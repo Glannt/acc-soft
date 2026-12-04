@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { errorMessage, listBusinessDays, runAudit } from "../api";
+import { errorMessage, listAuditRuns, listBusinessDays, loadAuditRun, runAudit } from "../api";
 import {
   findingLocation,
+  reviewStatusLabels,
+  reviewStatusTone,
   ruleLabel,
   ruleSummary,
   severityLabels,
   severityTone,
 } from "../lib/audit";
 import { formatDate, formatDateTime, formatMoney, formatNumber } from "../lib/format";
-import type { AuditRun, BusinessDay } from "../types";
+import type { AuditRun, BusinessDay, Finding, ReviewStatus, RunSummary } from "../types";
 import { Badge } from "./Badge";
+import { FindingPanel } from "./FindingPanel";
+import { KeywordSettings } from "./KeywordSettings";
 
 interface AuditTabProps {
   /** Changes whenever an import finished, so the day list is reloaded. */
@@ -18,6 +22,7 @@ interface AuditTabProps {
 }
 
 type Filter = "errors" | "all" | string;
+type StatusFilter = "all" | ReviewStatus;
 
 const rules = [
   ["DG06", "Sản phẩm có chữ SALE không được giảm giá dòng."],
@@ -37,6 +42,58 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("errors");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [history, setHistory] = useState<RunSummary[]>([]);
+  const [openFinding, setOpenFinding] = useState<string | null>(null);
+
+  const loadHistory = useCallback(async (day: string) => {
+    if (!day) {
+      setHistory([]);
+      return;
+    }
+    try {
+      setHistory(await listAuditRuns(day));
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHistory(date);
+  }, [date, loadHistory]);
+
+  const show = (result: AuditRun) => {
+    setRun(result);
+    setFilter(result.errorCount > 0 ? "errors" : "all");
+    setStatusFilter("all");
+  };
+
+  const reopen = async (runId: string) => {
+    if (!runId) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      show(await loadAuditRun(runId));
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateFinding = (updated: Finding) => {
+    setRun((current) =>
+      current
+        ? {
+            ...current,
+            findings: current.findings.map((item) => (item.id === updated.id ? updated : item)),
+          }
+        : current,
+    );
+    void loadHistory(date);
+  };
 
   const loadDays = useCallback(async () => {
     try {
@@ -61,9 +118,8 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
     setBusy(true);
     setError(null);
     try {
-      const result = await runAudit(date);
-      setRun(result);
-      setFilter(result.errorCount > 0 ? "errors" : "all");
+      show(await runAudit(date));
+      await loadHistory(date);
     } catch (cause) {
       setRun(null);
       setError(errorMessage(cause));
@@ -74,7 +130,9 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
 
   const summary = useMemo(() => ruleSummary(run?.findings ?? []), [run]);
   const visible = useMemo(() => {
-    const findings = run?.findings ?? [];
+    const findings = (run?.findings ?? []).filter(
+      (finding) => statusFilter === "all" || finding.status === statusFilter,
+    );
     if (filter === "errors") {
       return findings.filter((finding) => finding.severity === "ERROR");
     }
@@ -82,7 +140,7 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
       return findings;
     }
     return findings.filter((finding) => finding.ruleCode === filter);
-  }, [run, filter]);
+  }, [run, filter, statusFilter]);
 
   return (
     <section className="data-section audit" aria-labelledby="audit-heading">
@@ -142,6 +200,26 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
         </button>
       </div>
 
+      <div className="audit-history">
+        <label className="audit-field">
+          <span className="aside-label">Lần đối soát đã lưu ({formatNumber(history.length)})</span>
+          <select
+            value={run && history.some((item) => item.id === run.id) ? run.id : ""}
+            onChange={(event) => void reopen(event.target.value)}
+            disabled={history.length === 0 || busy}
+          >
+            <option value="">{history.length === 0 ? "Chưa có lần nào" : "— Mở lại một lần trước —"}</option>
+            {history.map((item) => (
+              <option key={item.id} value={item.id}>
+                {formatDateTime(item.startedAt)} · {item.errorCount} lỗi · còn mở {item.openCount} · từ khóa v
+                {item.keywordSetVersion ?? 1}
+              </option>
+            ))}
+          </select>
+        </label>
+        <KeywordSettings />
+      </div>
+
       {error && (
         <div className="notice notice-error" role="alert">
           <span className="notice-kicker">Không chạy được đối soát</span>
@@ -180,7 +258,7 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
             <div className="stat">
               <span className="stat-label">Bộ quy tắc</span>
               <span className="stat-value stat-value-small">{run.policyVersion}</span>
-              <span className="stat-caption">BC01–BC05 · DG01 · DG06</span>
+              <span className="stat-caption">BC01–BC05 · DG01 · DG06 · từ khóa SALE v{run.keywordSetVersion}</span>
             </div>
           </div>
 
@@ -215,6 +293,20 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
                 </button>
               ))}
             </div>
+            <label className="audit-status-filter">
+              <span className="sr-only">Lọc theo trạng thái xác minh</span>
+              <select
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+              >
+                <option value="all">Mọi trạng thái</option>
+                {(Object.keys(reviewStatusLabels) as ReviewStatus[]).map((status) => (
+                  <option key={status} value={status}>
+                    {reviewStatusLabels[status]}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
 
           <div className="table-frame">
@@ -235,6 +327,7 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
                 <thead>
                   <tr>
                     <th scope="col">Mức</th>
+                    <th scope="col">Xác minh</th>
                     <th scope="col">Quy tắc</th>
                     <th scope="col">Mã hóa đơn</th>
                     <th scope="col">Dòng</th>
@@ -247,10 +340,27 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
                 </thead>
                 <tbody>
                   {visible.map((finding, index) => (
-                    <tr key={`${finding.ruleCode}-${finding.invoiceCode ?? ""}-${index}`}>
+                    <tr
+                      key={finding.id || `${finding.ruleCode}-${index}`}
+                      className="is-clickable"
+                      tabIndex={0}
+                      onClick={() => setOpenFinding(finding.id)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setOpenFinding(finding.id);
+                        }
+                      }}
+                      aria-label={`Mở chi tiết ${finding.ruleCode} ${finding.invoiceCode ?? ""}`}
+                    >
                       <td>
                         <Badge tone={severityTone(finding.severity)}>
                           {severityLabels[finding.severity]}
+                        </Badge>
+                      </td>
+                      <td>
+                        <Badge tone={reviewStatusTone(finding.status)}>
+                          {reviewStatusLabels[finding.status]}
                         </Badge>
                       </td>
                       <td className="nowrap" title={finding.title}>
@@ -272,6 +382,14 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
             )}
           </div>
         </>
+      )}
+
+      {openFinding && (
+        <FindingPanel
+          findingId={openFinding}
+          onClose={() => setOpenFinding(null)}
+          onChanged={updateFinding}
+        />
       )}
     </section>
   );

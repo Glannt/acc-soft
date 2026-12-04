@@ -1,7 +1,7 @@
 //! Read-only shapes returned to the React UI.
 //!
 //! Field names are camelCase so the TypeScript contract mirrors Rust without a
-//! hand-written translation layer. This is contract version `0.4.0`.
+//! hand-written translation layer. This is contract version `0.5.0`.
 
 use serde::Serialize;
 
@@ -120,6 +120,9 @@ pub struct BusinessDayView {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FindingView {
+    pub id: String,
+    /// Review status: `OPEN`, `REVIEWED`, `RESOLVED` or `IGNORED`.
+    pub status: String,
     pub rule_code: String,
     /// `ERROR`, `WARNING` or `INFO`.
     pub severity: String,
@@ -148,7 +151,109 @@ pub struct AuditRunView {
     pub daily_file: Option<String>,
     pub started_at: String,
     pub policy_version: String,
+    /// SALE keyword version used by DG06.
+    pub keyword_set_version: i64,
     pub error_count: i64,
     pub info_count: i64,
     pub findings: Vec<FindingView>,
+}
+
+/// One stored run of a business day, without findings (APP-014).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunSummaryView {
+    pub id: String,
+    pub business_date: Option<String>,
+    pub started_at: String,
+    pub invoice_file: String,
+    pub daily_file: Option<String>,
+    pub policy_version: Option<String>,
+    pub keyword_set_version: Option<i64>,
+    pub error_count: i64,
+    pub info_count: i64,
+    pub open_count: i64,
+}
+
+/// One review status change (APP-012).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewEventView {
+    pub from_status: String,
+    pub to_status: String,
+    pub note: Option<String>,
+    pub created_at: String,
+}
+
+/// One product line of the bill behind a finding.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BillLineView {
+    pub source_row: i64,
+    pub product_code: Option<String>,
+    pub product_name: String,
+    pub quantity: String,
+    pub unit_price: Option<i64>,
+    pub discount_percent: Option<String>,
+    pub unit_discount: Option<i64>,
+    pub net_unit_price: Option<i64>,
+    pub line_total: Option<i64>,
+}
+
+/// The invoice-detail bill behind a finding.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BillView {
+    pub code: String,
+    pub source_row: i64,
+    pub status: Option<String>,
+    pub gross: Option<i64>,
+    pub discount: Option<i64>,
+    pub other_income: Option<i64>,
+    pub payable: Option<i64>,
+    pub paid: Option<i64>,
+    pub lines: Vec<BillLineView>,
+}
+
+/// One end-of-day report row behind a finding.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportRowView {
+    pub source_row: i64,
+    pub gross: Option<i64>,
+    pub discount: Option<i64>,
+    pub net_revenue: Option<i64>,
+    pub other_income: Option<i64>,
+    pub paid: Option<i64>,
+    pub debt: Option<i64>,
+}
+
+/// Everything shown when a finding is opened (APP-010).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FindingDetailView {
+    pub finding: FindingView,
+    /// Rule evidence (matched keyword, policy version, discounted lines...).
+    pub evidence: serde_json::Value,
+    pub run: RunSummaryView,
+    pub events: Vec<ReviewEventView>,
+    pub bill: Option<BillView>,
+    pub daily_rows: Vec<ReportRowView>,
+}
+
+/// One version of the SALE keyword list.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeywordVersionView {
+    pub version: i64,
+    pub keywords: Vec<String>,
+    pub note: Option<String>,
+    pub created_at: String,
+}
+
+/// The active SALE keyword list and every earlier version.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeywordSetView {
+    pub active: KeywordVersionView,
+    pub history: Vec<KeywordVersionView>,
 }

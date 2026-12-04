@@ -2,6 +2,12 @@ import type {
   AppStatus,
   AuditRun,
   BusinessDay,
+  Finding,
+  FindingDetail,
+  KeywordSet,
+  ReviewEvent,
+  ReviewStatus,
+  RunSummary,
   DailySummaryRow,
   ImportBatch,
   ImportKind,
@@ -456,6 +462,8 @@ export async function runAudit(date: string): Promise<AuditRun> {
   }
   const findings: AuditRun["findings"] = [
     {
+      id: id(),
+      status: "OPEN",
       ruleCode: "DG06",
       severity: "ERROR",
       title: "Sản phẩm SALE vẫn được giảm giá dòng",
@@ -469,6 +477,8 @@ export async function runAudit(date: string): Promise<AuditRun> {
       difference: null,
     },
     {
+      id: id(),
+      status: "OPEN",
       ruleCode: "DG01",
       severity: "ERROR",
       title: "Bill vừa giảm giá dòng vừa giảm giá hóa đơn",
@@ -482,6 +492,8 @@ export async function runAudit(date: string): Promise<AuditRun> {
       difference: null,
     },
     {
+      id: id(),
+      status: "OPEN",
       ruleCode: "BC05",
       severity: "ERROR",
       title: "Thực thu / Khách đã trả lệch giữa báo cáo cuối ngày và chi tiết hóa đơn",
@@ -495,6 +507,8 @@ export async function runAudit(date: string): Promise<AuditRun> {
       difference: 100_000,
     },
     {
+      id: id(),
+      status: "OPEN",
       ruleCode: "BC01",
       severity: "INFO",
       title: "Chứng từ trả hàng chỉ có trong báo cáo cuối ngày",
@@ -508,15 +522,163 @@ export async function runAudit(date: string): Promise<AuditRun> {
       difference: null,
     },
   ];
-  return {
+  const run: AuditRun = {
     id: id(),
     businessDate: date,
     invoiceFile: day.invoiceFile,
     dailyFile: day.dailyFile,
     startedAt: new Date().toISOString(),
     policyVersion: "CR-001/1",
+    keywordSetVersion: keywordVersions[0].version,
     errorCount: findings.filter((finding) => finding.severity === "ERROR").length,
     infoCount: findings.filter((finding) => finding.severity === "INFO").length,
     findings,
   };
+  runs = [run, ...runs];
+  return structuredClone(run);
+}
+
+// --- Review, history and keywords in the browser preview (in memory) ------
+
+let runs: AuditRun[] = [];
+const events = new Map<string, ReviewEvent[]>();
+let keywordVersions: KeywordSet["history"] = [
+  { version: 1, keywords: ["SALE"], note: "Mặc định theo CR-001", createdAt: "2026-12-04T09:00:00.000+07:00" },
+];
+
+const fail = (code: string, message: string) => {
+  throw { code, message };
+};
+
+function summary(run: AuditRun): RunSummary {
+  return {
+    id: run.id,
+    businessDate: run.businessDate,
+    startedAt: run.startedAt,
+    invoiceFile: run.invoiceFile,
+    dailyFile: run.dailyFile,
+    policyVersion: run.policyVersion,
+    keywordSetVersion: run.keywordSetVersion,
+    errorCount: run.errorCount,
+    infoCount: run.infoCount,
+    openCount: run.findings.filter((f) => f.status === "OPEN" && f.severity !== "INFO").length,
+  };
+}
+
+function locate(findingId: string): [AuditRun, Finding] {
+  for (const run of runs) {
+    const finding = run.findings.find((item) => item.id === findingId);
+    if (finding) {
+      return [run, finding];
+    }
+  }
+  return fail("FINDING_NOT_FOUND", "Không tìm thấy kết quả đối soát này.");
+}
+
+export async function listAuditRuns(date: string): Promise<RunSummary[]> {
+  await wait(60);
+  return runs.filter((run) => run.businessDate === date).map(summary);
+}
+
+export async function loadAuditRun(runId: string): Promise<AuditRun> {
+  await wait(120);
+  const run = runs.find((item) => item.id === runId);
+  return run ? structuredClone(run) : fail("AUDIT_RUN_NOT_FOUND", "Không tìm thấy lần đối soát này.");
+}
+
+export async function getFindingDetail(findingId: string): Promise<FindingDetail> {
+  await wait(120);
+  const [run, finding] = locate(findingId);
+  const row = finding.detailRows[0] ?? 2;
+  return {
+    finding: structuredClone(finding),
+    evidence: { policy_version: run.policyVersion, keyword_set_version: run.keywordSetVersion },
+    run: summary(run),
+    events: events.get(findingId) ?? [],
+    bill: finding.invoiceCode?.startsWith("HD")
+      ? {
+          code: finding.invoiceCode,
+          sourceRow: row,
+          status: "Hoàn thành",
+          gross: 320_000,
+          discount: finding.ruleCode === "DG01" ? 20_000 : 0,
+          otherIncome: 0,
+          payable: 300_000,
+          paid: 300_000,
+          lines: [
+            {
+              sourceRow: row,
+              productCode: "SP0001",
+              productName: finding.productName ?? "SẢN PHẨM MẪU A",
+              quantity: "1",
+              unitPrice: 320_000,
+              discountPercent: "5",
+              unitDiscount: 16_000,
+              netUnitPrice: 304_000,
+              lineTotal: 304_000,
+            },
+          ],
+        }
+      : null,
+    dailyRows: finding.dailyRows.map((sourceRow) => ({
+      sourceRow,
+      gross: 1_000_000,
+      discount: 0,
+      netRevenue: 1_000_000,
+      otherIncome: 0,
+      paid: finding.expected,
+      debt: 0,
+    })),
+  };
+}
+
+export async function setFindingStatus(
+  findingId: string,
+  status: ReviewStatus,
+  note: string | null,
+): Promise<Finding> {
+  await wait(120);
+  const [, finding] = locate(findingId);
+  const text = note?.trim() || null;
+  if (finding.status === status) {
+    fail("REVIEW_STATUS_UNCHANGED", "Kết quả đã ở trạng thái này.");
+  }
+  if ((status === "RESOLVED" || status === "IGNORED") && !text) {
+    fail("REVIEW_NOTE_REQUIRED", "Cần ghi chú lý do khi chuyển sang “Đã xử lý” hoặc “Không phải sai lệch”.");
+  }
+  events.set(findingId, [
+    ...(events.get(findingId) ?? []),
+    { fromStatus: finding.status, toStatus: status, note: text, createdAt: new Date().toISOString() },
+  ]);
+  finding.status = status;
+  return structuredClone(finding);
+}
+
+export async function getSaleKeywords(): Promise<KeywordSet> {
+  await wait(60);
+  return { active: keywordVersions[0], history: keywordVersions };
+}
+
+export async function saveSaleKeywords(keywords: string[], note: string | null): Promise<KeywordSet> {
+  await wait(150);
+  const cleaned = keywords.map((keyword) => keyword.trim().replace(/\s+/g, " ").toUpperCase());
+  if (cleaned.length === 0) {
+    fail("KEYWORDS_EMPTY", "Cần ít nhất một từ khóa SALE.");
+  }
+  if (new Set(cleaned).size !== cleaned.length) {
+    fail("KEYWORD_DUPLICATE", "Có từ khóa bị lặp.");
+  }
+  if (cleaned.join("|") === keywordVersions[0].keywords.join("|")) {
+    fail("KEYWORDS_UNCHANGED", "Danh sách từ khóa không thay đổi.");
+  }
+  keywordVersions = [
+    {
+      version: keywordVersions[0].version + 1,
+      keywords: cleaned,
+      note: note?.trim() || null,
+      createdAt: new Date().toISOString(),
+    },
+    ...keywordVersions,
+  ];
+  return { active: keywordVersions[0], history: keywordVersions };
 }

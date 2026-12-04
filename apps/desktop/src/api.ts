@@ -6,6 +6,11 @@ import type {
   AppStatus,
   AuditRun,
   BusinessDay,
+  Finding,
+  FindingDetail,
+  KeywordSet,
+  ReviewStatus,
+  RunSummary,
   DailySummaryRow,
   ImportBatch,
   ImportKind,
@@ -95,4 +100,43 @@ export function listBusinessDays(): Promise<BusinessDay[]> {
 /** Runs the CR-001 audit for one business day (YYYY-MM-DD) and stores it. */
 export function runAudit(date: string): Promise<AuditRun> {
   return isDesktop ? invoke<AuditRun>("run_audit", { date }) : mock.runAudit(date);
+}
+
+/** Stored runs of one business day, newest first (APP-014). */
+export function listAuditRuns(date: string): Promise<RunSummary[]> {
+  return isDesktop ? invoke<RunSummary[]>("list_audit_runs", { date }) : mock.listAuditRuns(date);
+}
+
+/** Re-opens a stored run without running the rules again. */
+export function loadAuditRun(runId: string): Promise<AuditRun> {
+  return isDesktop ? invoke<AuditRun>("load_audit_run", { runId }) : mock.loadAuditRun(runId);
+}
+
+/** One finding with its bill, report rows and review history (APP-010). */
+export function getFindingDetail(findingId: string): Promise<FindingDetail> {
+  return isDesktop
+    ? invoke<FindingDetail>("get_finding_detail", { findingId })
+    : mock.getFindingDetail(findingId);
+}
+
+/** Changes the review status of a finding (APP-011/012). */
+export function setFindingStatus(
+  findingId: string,
+  status: ReviewStatus,
+  note: string | null,
+): Promise<Finding> {
+  return isDesktop
+    ? invoke<Finding>("set_finding_status", { findingId, status, note })
+    : mock.setFindingStatus(findingId, status, note);
+}
+
+/** Active SALE keywords and every earlier version (AC-DG-001). */
+export function getSaleKeywords(): Promise<KeywordSet> {
+  return isDesktop ? invoke<KeywordSet>("get_sale_keywords") : mock.getSaleKeywords();
+}
+
+export function saveSaleKeywords(keywords: string[], note: string | null): Promise<KeywordSet> {
+  return isDesktop
+    ? invoke<KeywordSet>("save_sale_keywords", { keywords, note })
+    : mock.saveSaleKeywords(keywords, note);
 }

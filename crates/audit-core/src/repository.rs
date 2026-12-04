@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::ops::Deref;
 
 use import_engine::daily_summary::is_document_detail;
 use import_engine::time::now_vietnam_iso;
@@ -14,7 +15,9 @@ use uuid::Uuid;
 
 use crate::finding::{Finding, Severity};
 use crate::input::{DailyDocument, DailyRow, DocumentKind, InvoiceInput, LineInput};
-use crate::rules::{POLICY_VERSION, check_discounts, reconcile};
+use crate::rules::{
+    KeywordError, POLICY_VERSION, SaleKeywords, check_discounts, reconcile, validate_keywords,
+};
 
 /// A completed audit of one business day.
 #[derive(Debug, Clone)]
@@ -27,7 +30,66 @@ pub struct AuditRun {
     pub daily_batch_id: Option<String>,
     pub daily_file: Option<String>,
     pub started_at: String,
-    pub findings: Vec<Finding>,
+    /// `sale_keyword_set.version` used by DG06 in this run.
+    pub keyword_set_version: i64,
+    pub findings: Vec<StoredFinding>,
+}
+
+/// Review state of a finding (FR-REVIEW-002). The four values of the
+/// `audit_finding.status` column: Mới phát hiện, Đang xác minh, Đã xử lý,
+/// Không phải sai lệch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReviewStatus {
+    Open,
+    Reviewed,
+    Resolved,
+    Ignored,
+}
+
+impl ReviewStatus {
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Open => "OPEN",
+            Self::Reviewed => "REVIEWED",
+            Self::Resolved => "RESOLVED",
+            Self::Ignored => "IGNORED",
+        }
+    }
+
+    /// Parses the stored value.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "OPEN" => Some(Self::Open),
+            "REVIEWED" => Some(Self::Reviewed),
+            "RESOLVED" => Some(Self::Resolved),
+            "IGNORED" => Some(Self::Ignored),
+            _ => None,
+        }
+    }
+
+    /// Closing a finding needs a written reason (FR-REVIEW-003).
+    #[must_use]
+    pub fn needs_note(self) -> bool {
+        matches!(self, Self::Resolved | Self::Ignored)
+    }
+}
+
+/// A finding as stored: its id and current review status.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredFinding {
+    pub id: String,
+    pub status: ReviewStatus,
+    pub finding: Finding,
+}
+
+impl Deref for StoredFinding {
+    type Target = Finding;
+
+    fn deref(&self) -> &Finding {
+        &self.finding
+    }
 }
 
 /// Which sources are imported for one business day.
@@ -151,12 +213,13 @@ pub fn run_audit(conn: &mut Connection, date: &str) -> Result<AuditRun, AuditErr
     })?;
     let daily_batch = latest_batch(conn, "DAILY_SUMMARY", date)?;
 
+    let keywords = active_keywords(conn)?;
     let invoices = load_invoices(conn, &invoice_batch.id)?;
-    let mut findings = check_discounts(&invoices);
+    let mut findings = check_discounts(&invoices, &keywords);
     match &daily_batch {
         Some(batch) => findings.extend(reconcile(&load_daily(conn, &batch.id)?, &invoices)),
         None => findings.push(Finding {
-            rule_code: "SOURCE_MISSING",
+            rule_code: "SOURCE_MISSING".to_string(),
             severity: Severity::Info,
             title: "Chưa nhập báo cáo cuối ngày".to_string(),
             message: format!(
@@ -182,7 +245,15 @@ pub fn run_audit(conn: &mut Connection, date: &str) -> Result<AuditRun, AuditErr
         daily_batch_id: daily_batch.as_ref().map(|batch| batch.id.clone()),
         daily_file: daily_batch.map(|batch| batch.file_name),
         started_at,
-        findings,
+        keyword_set_version: keywords.version,
+        findings: findings
+            .into_iter()
+            .map(|finding| StoredFinding {
+                id: Uuid::new_v4().to_string(),
+                status: ReviewStatus::Open,
+                finding,
+            })
+            .collect(),
     };
     store(conn, &run)?;
 
@@ -198,7 +269,7 @@ pub fn run_audit(conn: &mut Connection, date: &str) -> Result<AuditRun, AuditErr
 /// Codes and counts only: findings can contain product and customer text,
 /// which must not reach ordinary logs (AGENTS.md §6.3).
 fn log_run(run: &AuditRun, errors: usize) {
-    let mut rules: Vec<&str> = run.findings.iter().map(|f| f.rule_code).collect();
+    let mut rules: Vec<&str> = run.findings.iter().map(|f| f.rule_code.as_str()).collect();
     rules.sort_unstable();
     rules.dedup();
     log::info!(
@@ -314,8 +385,8 @@ fn store(conn: &mut Connection, run: &AuditRun) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO audit_run (
              id, import_batch_id, status, started_at, completed_at,
-             business_date, daily_batch_id, rule_policy_version
-         ) VALUES (?1, ?2, 'COMPLETED', ?3, ?4, ?5, ?6, ?7)",
+             business_date, daily_batch_id, rule_policy_version, keyword_set_version
+         ) VALUES (?1, ?2, 'COMPLETED', ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             run.id,
             run.invoice_batch_id,
@@ -323,7 +394,8 @@ fn store(conn: &mut Connection, run: &AuditRun) -> rusqlite::Result<()> {
             now_vietnam_iso(),
             run.business_date,
             run.daily_batch_id,
-            POLICY_VERSION
+            POLICY_VERSION,
+            run.keyword_set_version
         ],
     )?;
 
@@ -337,12 +409,13 @@ fn store(conn: &mut Connection, run: &AuditRun) -> rusqlite::Result<()> {
                  actual_amount, actual_amount_currency,
                  difference, difference_currency,
                  evidence_json, created_at
-             ) VALUES (?1, ?2, ?3, ?4, 'OPEN', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
             params![
-                Uuid::new_v4().to_string(),
+                finding.id,
                 run.id,
                 finding.rule_code,
                 finding.severity.as_str(),
+                finding.status.as_str(),
                 finding.title,
                 finding.message,
                 finding.expected,
@@ -370,4 +443,645 @@ fn evidence(finding: &Finding) -> Value {
         map.insert("product_name".into(), json!(finding.product_name));
     }
     value
+}
+
+// ---------------------------------------------------------------------------
+// SALE keywords (AC-DG-001, spec §10.2)
+// ---------------------------------------------------------------------------
+
+/// One stored version of the SALE keyword list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeywordVersion {
+    pub version: i64,
+    pub keywords: Vec<String>,
+    pub note: Option<String>,
+    pub created_at: String,
+}
+
+fn keyword_version(row: &rusqlite::Row<'_>) -> rusqlite::Result<KeywordVersion> {
+    let json: String = row.get(1)?;
+    let keywords: Vec<String> = serde_json::from_str(&json).map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(error))
+    })?;
+    Ok(KeywordVersion {
+        version: row.get(0)?,
+        keywords,
+        note: row.get(2)?,
+        created_at: row.get(3)?,
+    })
+}
+
+/// The newest keyword version, used by every new audit run.
+///
+/// # Errors
+///
+/// Returns a database error when the keyword table cannot be read.
+pub fn active_keywords(conn: &Connection) -> rusqlite::Result<SaleKeywords> {
+    let latest = conn.query_row(
+        "SELECT version, keywords_json, note, created_at FROM sale_keyword_set
+         ORDER BY version DESC LIMIT 1",
+        [],
+        keyword_version,
+    )?;
+    Ok(SaleKeywords {
+        version: latest.version,
+        keywords: latest.keywords,
+    })
+}
+
+/// Every keyword version, newest first.
+///
+/// # Errors
+///
+/// Returns a database error when the keyword table cannot be read.
+pub fn keyword_history(conn: &Connection) -> rusqlite::Result<Vec<KeywordVersion>> {
+    let mut statement = conn.prepare(
+        "SELECT version, keywords_json, note, created_at FROM sale_keyword_set
+         ORDER BY version DESC",
+    )?;
+    statement.query_map([], keyword_version)?.collect()
+}
+
+/// Why keywords could not be saved.
+#[derive(Debug)]
+pub enum KeywordSaveError {
+    Invalid(KeywordError),
+    Unchanged,
+    Sqlite(rusqlite::Error),
+}
+
+impl KeywordSaveError {
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Invalid(error) => error.code(),
+            Self::Unchanged => "KEYWORDS_UNCHANGED",
+            Self::Sqlite(_) => "DATABASE_ERROR",
+        }
+    }
+}
+
+impl From<rusqlite::Error> for KeywordSaveError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Sqlite(error)
+    }
+}
+
+/// Validates `keywords` and stores them as a new version. Earlier versions
+/// are kept, so restoring one is saving its list again; past runs keep the
+/// version they used.
+///
+/// # Errors
+///
+/// [`KeywordSaveError::Invalid`] for a list that fails validation,
+/// [`KeywordSaveError::Unchanged`] when it equals the active version, and a
+/// database error when it cannot be stored.
+pub fn save_keywords(
+    conn: &Connection,
+    keywords: &[String],
+    note: Option<&str>,
+) -> Result<KeywordVersion, KeywordSaveError> {
+    let keywords = validate_keywords(keywords).map_err(KeywordSaveError::Invalid)?;
+    let active = active_keywords(conn)?;
+    if active.keywords == keywords {
+        return Err(KeywordSaveError::Unchanged);
+    }
+
+    let version = active.version + 1;
+    let note = note.map(str::trim).filter(|note| !note.is_empty());
+    let created_at = now_vietnam_iso();
+    conn.execute(
+        "INSERT INTO sale_keyword_set (version, keywords_json, note, created_at)
+         VALUES (?1, ?2, ?3, ?4)",
+        params![version, json!(keywords).to_string(), note, created_at],
+    )?;
+    log::info!(
+        "sale keywords saved: version={version} count={}",
+        keywords.len()
+    );
+    Ok(KeywordVersion {
+        version,
+        keywords,
+        note: note.map(str::to_string),
+        created_at,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Run history (APP-014)
+// ---------------------------------------------------------------------------
+
+/// One stored audit run, without its findings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunSummary {
+    pub id: String,
+    pub business_date: Option<String>,
+    pub started_at: String,
+    pub invoice_file: String,
+    pub daily_file: Option<String>,
+    pub policy_version: Option<String>,
+    pub keyword_set_version: Option<i64>,
+    pub error_count: i64,
+    pub info_count: i64,
+    /// Errors and warnings still `OPEN`; information findings need no action.
+    pub open_count: i64,
+}
+
+const RUN_SUMMARY_SQL: &str = "
+    SELECT run.id, run.business_date, run.started_at, invoice_file.file_name,
+           daily_file.file_name, run.rule_policy_version, run.keyword_set_version,
+           (SELECT COUNT(*) FROM audit_finding f WHERE f.audit_run_id = run.id AND f.severity = 'ERROR'),
+           (SELECT COUNT(*) FROM audit_finding f WHERE f.audit_run_id = run.id AND f.severity = 'INFO'),
+           (SELECT COUNT(*) FROM audit_finding f WHERE f.audit_run_id = run.id AND f.status = 'OPEN' AND f.severity <> 'INFO')
+    FROM audit_run run
+    JOIN source_file invoice_file ON invoice_file.import_batch_id = run.import_batch_id
+    LEFT JOIN source_file daily_file ON daily_file.import_batch_id = run.daily_batch_id";
+
+fn run_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunSummary> {
+    Ok(RunSummary {
+        id: row.get(0)?,
+        business_date: row.get(1)?,
+        started_at: row.get(2)?,
+        invoice_file: row.get(3)?,
+        daily_file: row.get(4)?,
+        policy_version: row.get(5)?,
+        keyword_set_version: row.get(6)?,
+        error_count: row.get(7)?,
+        info_count: row.get(8)?,
+        open_count: row.get(9)?,
+    })
+}
+
+/// Completed runs for one business day, newest first.
+///
+/// # Errors
+///
+/// Returns a database error when the ledger cannot be read.
+pub fn list_runs(conn: &Connection, date: &str) -> rusqlite::Result<Vec<RunSummary>> {
+    let mut statement = conn.prepare(&format!(
+        "{RUN_SUMMARY_SQL}
+         WHERE run.business_date = ?1 AND run.status = 'COMPLETED'
+         ORDER BY run.started_at DESC, run.rowid DESC"
+    ))?;
+    statement.query_map([date], run_summary)?.collect()
+}
+
+fn summary_by_id(conn: &Connection, run_id: &str) -> rusqlite::Result<Option<RunSummary>> {
+    conn.query_row(
+        &format!("{RUN_SUMMARY_SQL} WHERE run.id = ?1"),
+        [run_id],
+        run_summary,
+    )
+    .optional()
+}
+
+/// Why a stored run, finding or review action is not available.
+#[derive(Debug)]
+pub enum ReviewError {
+    RunNotFound,
+    FindingNotFound,
+    NoteRequired,
+    StatusUnchanged,
+    Sqlite(rusqlite::Error),
+}
+
+impl ReviewError {
+    /// Stable machine-readable code.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::RunNotFound => "AUDIT_RUN_NOT_FOUND",
+            Self::FindingNotFound => "FINDING_NOT_FOUND",
+            Self::NoteRequired => "REVIEW_NOTE_REQUIRED",
+            Self::StatusUnchanged => "REVIEW_STATUS_UNCHANGED",
+            Self::Sqlite(_) => "DATABASE_ERROR",
+        }
+    }
+}
+
+impl fmt::Display for ReviewError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::RunNotFound => write!(f, "audit run not found"),
+            Self::FindingNotFound => write!(f, "finding not found"),
+            Self::NoteRequired => write!(f, "a note is required to close a finding"),
+            Self::StatusUnchanged => write!(f, "the finding already has this status"),
+            Self::Sqlite(error) => write!(f, "database error: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for ReviewError {}
+
+impl From<rusqlite::Error> for ReviewError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Sqlite(error)
+    }
+}
+
+const FINDING_SQL: &str = "
+    SELECT id, audit_run_id, rule_code, severity, status, title, message,
+           expected_amount, actual_amount, difference, evidence_json
+    FROM audit_finding";
+
+fn rows_of(value: &Value) -> Vec<i64> {
+    value
+        .as_array()
+        .map(|rows| rows.iter().filter_map(Value::as_i64).collect())
+        .unwrap_or_default()
+}
+
+/// Rebuilds a stored finding; the location kept in `evidence_json` goes
+/// back to its own fields.
+fn stored_finding(row: &rusqlite::Row<'_>) -> rusqlite::Result<(String, StoredFinding)> {
+    let text = |index: usize, value: &str| {
+        rusqlite::Error::FromSqlConversionFailure(
+            index,
+            rusqlite::types::Type::Text,
+            format!("unexpected value {value:?}").into(),
+        )
+    };
+    let severity: String = row.get(3)?;
+    let severity = match severity.as_str() {
+        "ERROR" => Severity::Error,
+        "WARNING" => Severity::Warning,
+        "INFO" => Severity::Info,
+        other => return Err(text(3, other)),
+    };
+    let status: String = row.get(4)?;
+    let status = ReviewStatus::parse(&status).ok_or_else(|| text(4, &status))?;
+    let evidence: Option<String> = row.get(10)?;
+    let mut evidence: Value = evidence
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                10,
+                rusqlite::types::Type::Text,
+                Box::new(error),
+            )
+        })?
+        .unwrap_or_else(|| json!({}));
+
+    let mut take = |key: &str| {
+        evidence
+            .as_object_mut()
+            .and_then(|map| map.remove(key))
+            .unwrap_or(Value::Null)
+    };
+    let invoice_code = take("invoice_code").as_str().map(str::to_string);
+    let daily_rows = rows_of(&take("daily_rows"));
+    let detail_rows = rows_of(&take("detail_rows"));
+    let product_name = take("product_name").as_str().map(str::to_string);
+
+    Ok((
+        row.get(1)?,
+        StoredFinding {
+            id: row.get(0)?,
+            status,
+            finding: Finding {
+                rule_code: row.get(2)?,
+                severity,
+                title: row.get(5)?,
+                message: row.get(6)?,
+                invoice_code,
+                daily_rows,
+                detail_rows,
+                product_name,
+                expected: row.get(7)?,
+                actual: row.get(8)?,
+                difference: row.get(9)?,
+                evidence,
+            },
+        },
+    ))
+}
+
+/// `import_batch_id, business_date, started_at, daily_batch_id, keyword_set_version`.
+type RunRow = (String, Option<String>, String, Option<String>, Option<i64>);
+
+/// Re-opens a stored run with its findings and their current review status,
+/// without running the rules again.
+///
+/// # Errors
+///
+/// [`ReviewError::RunNotFound`] for an unknown id; a database error when the
+/// ledger cannot be read.
+pub fn load_run(conn: &Connection, run_id: &str) -> Result<AuditRun, ReviewError> {
+    let row: Option<RunRow> = conn
+        .query_row(
+            "SELECT run.import_batch_id, run.business_date, run.started_at, run.daily_batch_id,
+                    run.keyword_set_version
+             FROM audit_run run WHERE run.id = ?1",
+            [run_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some((invoice_batch_id, business_date, started_at, daily_batch_id, keyword_set_version)) =
+        row
+    else {
+        return Err(ReviewError::RunNotFound);
+    };
+    let summary = summary_by_id(conn, run_id)?.ok_or(ReviewError::RunNotFound)?;
+
+    let mut statement = conn.prepare(&format!(
+        "{FINDING_SQL} WHERE audit_run_id = ?1 ORDER BY rowid"
+    ))?;
+    let findings = statement
+        .query_map([run_id], stored_finding)?
+        .map(|row| row.map(|(_, finding)| finding))
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    Ok(AuditRun {
+        id: run_id.to_string(),
+        business_date: business_date.unwrap_or_default(),
+        invoice_batch_id,
+        invoice_file: summary.invoice_file,
+        daily_batch_id,
+        daily_file: summary.daily_file,
+        started_at,
+        // Runs stored before migration 0003 used the built-in CR-001 keyword.
+        keyword_set_version: keyword_set_version.unwrap_or(1),
+        findings,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Review (APP-011, APP-012)
+// ---------------------------------------------------------------------------
+
+/// One recorded status change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewEvent {
+    pub from_status: ReviewStatus,
+    pub to_status: ReviewStatus,
+    pub note: Option<String>,
+    pub created_at: String,
+}
+
+fn find(conn: &Connection, finding_id: &str) -> Result<(String, StoredFinding), ReviewError> {
+    conn.query_row(
+        &format!("{FINDING_SQL} WHERE id = ?1"),
+        [finding_id],
+        stored_finding,
+    )
+    .optional()?
+    .ok_or(ReviewError::FindingNotFound)
+}
+
+/// Changes the review status of a finding and records the change.
+///
+/// The finding's rule result is never changed; only `status` moves, and the
+/// append-only `audit_finding_event` keeps who-did-what history
+/// (AGENTS.md §3). `RESOLVED` and `IGNORED` need a note.
+///
+/// # Errors
+///
+/// [`ReviewError::FindingNotFound`], [`ReviewError::NoteRequired`],
+/// [`ReviewError::StatusUnchanged`], or a database error.
+pub fn set_finding_status(
+    conn: &mut Connection,
+    finding_id: &str,
+    to: ReviewStatus,
+    note: Option<&str>,
+) -> Result<StoredFinding, ReviewError> {
+    let (_, mut stored) = find(conn, finding_id)?;
+    let note = note.map(str::trim).filter(|note| !note.is_empty());
+    if stored.status == to {
+        return Err(ReviewError::StatusUnchanged);
+    }
+    if to.needs_note() && note.is_none() {
+        return Err(ReviewError::NoteRequired);
+    }
+
+    let tx = conn.transaction()?;
+    tx.execute(
+        "INSERT INTO audit_finding_event (id, audit_finding_id, from_status, to_status, note, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            Uuid::new_v4().to_string(),
+            finding_id,
+            stored.status.as_str(),
+            to.as_str(),
+            note,
+            now_vietnam_iso()
+        ],
+    )?;
+    tx.execute(
+        "UPDATE audit_finding SET status = ?1 WHERE id = ?2",
+        params![to.as_str(), finding_id],
+    )?;
+    tx.commit()?;
+
+    log::info!(
+        "finding reviewed: finding={finding_id} from={} to={}",
+        stored.status.as_str(),
+        to.as_str()
+    );
+    stored.status = to;
+    Ok(stored)
+}
+
+// ---------------------------------------------------------------------------
+// Finding detail (APP-010)
+// ---------------------------------------------------------------------------
+
+/// One product line of the bill behind a finding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BillLine {
+    pub source_row: i64,
+    pub product_code: Option<String>,
+    pub product_name: String,
+    pub quantity: String,
+    pub unit_price: Option<i64>,
+    pub discount_percent: Option<String>,
+    pub unit_discount: Option<i64>,
+    pub net_unit_price: Option<i64>,
+    pub line_total: Option<i64>,
+}
+
+/// The invoice-detail bill behind a finding, as imported.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Bill {
+    pub code: String,
+    pub source_row: i64,
+    pub status: Option<String>,
+    pub gross: Option<i64>,
+    pub discount: Option<i64>,
+    pub other_income: Option<i64>,
+    pub payable: Option<i64>,
+    pub paid: Option<i64>,
+    pub lines: Vec<BillLine>,
+}
+
+/// One row of the end-of-day report behind a finding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportRowDetail {
+    pub source_row: i64,
+    pub gross: Option<i64>,
+    pub discount: Option<i64>,
+    pub net_revenue: Option<i64>,
+    pub other_income: Option<i64>,
+    pub paid: Option<i64>,
+    pub debt: Option<i64>,
+}
+
+/// Everything shown when a finding is opened.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FindingDetail {
+    pub finding: StoredFinding,
+    pub run: RunSummary,
+    pub events: Vec<ReviewEvent>,
+    /// The bill with this invoice code in the run's invoice-detail import.
+    pub bill: Option<Bill>,
+    /// Rows with this code in the run's end-of-day report import.
+    pub daily_rows: Vec<ReportRowDetail>,
+}
+
+/// Loads a finding with its run, review history and source records.
+///
+/// # Errors
+///
+/// [`ReviewError::FindingNotFound`] for an unknown id; a database error when
+/// the ledger cannot be read.
+pub fn finding_detail(conn: &Connection, finding_id: &str) -> Result<FindingDetail, ReviewError> {
+    let (run_id, finding) = find(conn, finding_id)?;
+    let run = summary_by_id(conn, &run_id)?.ok_or(ReviewError::RunNotFound)?;
+    let (invoice_batch, daily_batch): (String, Option<String>) = conn.query_row(
+        "SELECT import_batch_id, daily_batch_id FROM audit_run WHERE id = ?1",
+        [&run_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+
+    let mut statement = conn.prepare(
+        "SELECT from_status, to_status, note, created_at FROM audit_finding_event
+         WHERE audit_finding_id = ?1 ORDER BY created_at, rowid",
+    )?;
+    let events = statement
+        .query_map([finding_id], |row| {
+            let parse = |index: usize| -> rusqlite::Result<ReviewStatus> {
+                let value: String = row.get(index)?;
+                ReviewStatus::parse(&value).ok_or_else(|| {
+                    rusqlite::Error::FromSqlConversionFailure(
+                        index,
+                        rusqlite::types::Type::Text,
+                        format!("unexpected status {value:?}").into(),
+                    )
+                })
+            };
+            Ok(ReviewEvent {
+                from_status: parse(0)?,
+                to_status: parse(1)?,
+                note: row.get(2)?,
+                created_at: row.get(3)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+
+    let (bill, daily_rows) = match finding.invoice_code.as_deref() {
+        Some(code) => (
+            load_bill(conn, &invoice_batch, code)?,
+            match daily_batch.as_deref() {
+                Some(batch) => load_report_rows(conn, batch, code)?,
+                None => Vec::new(),
+            },
+        ),
+        None => (None, Vec::new()),
+    };
+
+    Ok(FindingDetail {
+        finding,
+        run,
+        events,
+        bill,
+        daily_rows,
+    })
+}
+
+fn load_bill(conn: &Connection, batch_id: &str, code: &str) -> rusqlite::Result<Option<Bill>> {
+    let header = conn
+        .query_row(
+            "SELECT id, source_row, status, gross_amount, discount_amount, other_income_amount,
+                    payable_amount, paid_amount
+             FROM invoice WHERE import_batch_id = ?1 AND invoice_code = ?2
+             ORDER BY source_row LIMIT 1",
+            params![batch_id, code],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    Bill {
+                        code: code.to_string(),
+                        source_row: row.get::<_, Option<i64>>(1)?.unwrap_or_default(),
+                        status: row.get(2)?,
+                        gross: row.get(3)?,
+                        discount: row.get(4)?,
+                        other_income: row.get(5)?,
+                        payable: row.get(6)?,
+                        paid: row.get(7)?,
+                        lines: Vec::new(),
+                    },
+                ))
+            },
+        )
+        .optional()?;
+    let Some((invoice_id, mut bill)) = header else {
+        return Ok(None);
+    };
+
+    let mut statement = conn.prepare(
+        "SELECT source_row, product_code, product_name, quantity, unit_price, discount_percent,
+                unit_discount, net_unit_price, line_total
+         FROM invoice_line WHERE invoice_id = ?1 ORDER BY source_row",
+    )?;
+    bill.lines = statement
+        .query_map([invoice_id], |row| {
+            Ok(BillLine {
+                source_row: row.get::<_, Option<i64>>(0)?.unwrap_or_default(),
+                product_code: row.get(1)?,
+                product_name: row.get(2)?,
+                quantity: row.get(3)?,
+                unit_price: row.get(4)?,
+                discount_percent: row.get(5)?,
+                unit_discount: row.get(6)?,
+                net_unit_price: row.get(7)?,
+                line_total: row.get(8)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(Some(bill))
+}
+
+fn load_report_rows(
+    conn: &Connection,
+    batch_id: &str,
+    code: &str,
+) -> rusqlite::Result<Vec<ReportRowDetail>> {
+    let mut statement = conn.prepare(
+        "SELECT source_row, gross_amount, discount_amount, net_revenue_amount,
+                other_income_amount, paid_amount, debt_amount
+         FROM daily_summary WHERE import_batch_id = ?1 AND document_code = ?2
+         ORDER BY source_row",
+    )?;
+    statement
+        .query_map(params![batch_id, code], |row| {
+            Ok(ReportRowDetail {
+                source_row: row.get::<_, Option<i64>>(0)?.unwrap_or_default(),
+                gross: row.get(1)?,
+                discount: row.get(2)?,
+                net_revenue: row.get(3)?,
+                other_income: row.get(4)?,
+                paid: row.get(5)?,
+                debt: row.get(6)?,
+            })
+        })?
+        .collect()
 }

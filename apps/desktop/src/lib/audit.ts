@@ -1,7 +1,7 @@
 // Display helpers for CR-001 audit findings. The UI never decides whether
 // something is a finding; it only labels what the Rust core returned.
 
-import type { Finding, FindingSeverity } from "../types";
+import type { Finding, FindingSeverity, ReviewStatus } from "../types";
 import type { Tone } from "./format";
 
 const ruleLabels: Record<string, string> = {
@@ -81,4 +81,46 @@ export function ruleSummary(findings: Finding[]): RuleCount[] {
     return index === -1 ? ruleOrder.length : index;
   };
   return [...counts.values()].sort((a, b) => rank(a.ruleCode) - rank(b.ruleCode));
+}
+
+// Review status (FR-REVIEW-002). The backend enforces the rules; these
+// helpers only label and pre-fill the form.
+
+export const reviewStatusLabels: Record<ReviewStatus, string> = {
+  OPEN: "Mới phát hiện",
+  REVIEWED: "Đang xác minh",
+  RESOLVED: "Đã xử lý",
+  IGNORED: "Không phải sai lệch",
+};
+
+const reviewStatuses: ReviewStatus[] = ["OPEN", "REVIEWED", "RESOLVED", "IGNORED"];
+
+export function nextStatuses(current: ReviewStatus): ReviewStatus[] {
+  return reviewStatuses.filter((status) => status !== current);
+}
+
+/** Mirrors `ReviewStatus::needs_note` so the form can ask before saving. */
+export function statusNeedsNote(status: ReviewStatus): boolean {
+  return status === "RESOLVED" || status === "IGNORED";
+}
+
+export function reviewStatusTone(status: ReviewStatus): Tone {
+  switch (status) {
+    case "OPEN":
+      return "accent";
+    case "REVIEWED":
+      return "amber";
+    case "RESOLVED":
+      return "teal";
+    default:
+      return "muted";
+  }
+}
+
+/** Keywords typed one per line or separated by commas. */
+export function parseKeywords(text: string): string[] {
+  return text
+    .split(/[\n,]/)
+    .map((keyword) => keyword.trim())
+    .filter(Boolean);
 }

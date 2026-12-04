@@ -1,4 +1,4 @@
-// UI contract v0.4.0 — mirrors `src-tauri/src/views.rs`.
+// UI contract v0.5.0 — mirrors `src-tauri/src/views.rs`.
 // Update both sides together; never let the shapes drift silently.
 
 export type FileType = "DAILY_SUMMARY" | "INVOICE_DETAIL";
@@ -96,7 +96,11 @@ export interface BusinessDay {
 export type FindingSeverity = "ERROR" | "WARNING" | "INFO";
 
 /** One audit finding (CR-001). Rows are 1-based Excel rows. Amounts in VND. */
+export type ReviewStatus = "OPEN" | "REVIEWED" | "RESOLVED" | "IGNORED";
+
 export interface Finding {
+  id: string;
+  status: ReviewStatus;
   ruleCode: string;
   severity: FindingSeverity;
   title: string;
@@ -119,7 +123,87 @@ export interface AuditRun {
   dailyFile: string | null;
   startedAt: string;
   policyVersion: string;
+  keywordSetVersion: number;
   errorCount: number;
   infoCount: number;
   findings: Finding[];
+}
+
+/** One stored run of a business day (APP-014). */
+export interface RunSummary {
+  id: string;
+  businessDate: string | null;
+  startedAt: string;
+  invoiceFile: string;
+  dailyFile: string | null;
+  policyVersion: string | null;
+  keywordSetVersion: number | null;
+  errorCount: number;
+  infoCount: number;
+  /** Errors and warnings still open. */
+  openCount: number;
+}
+
+export interface ReviewEvent {
+  fromStatus: ReviewStatus;
+  toStatus: ReviewStatus;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface BillLine {
+  sourceRow: number;
+  productCode: string | null;
+  productName: string;
+  quantity: string;
+  unitPrice: number | null;
+  discountPercent: string | null;
+  unitDiscount: number | null;
+  netUnitPrice: number | null;
+  lineTotal: number | null;
+}
+
+export interface Bill {
+  code: string;
+  sourceRow: number;
+  status: string | null;
+  gross: number | null;
+  discount: number | null;
+  otherIncome: number | null;
+  payable: number | null;
+  paid: number | null;
+  lines: BillLine[];
+}
+
+export interface ReportRow {
+  sourceRow: number;
+  gross: number | null;
+  discount: number | null;
+  netRevenue: number | null;
+  otherIncome: number | null;
+  paid: number | null;
+  debt: number | null;
+}
+
+/** Everything shown when a finding is opened (APP-010). */
+export interface FindingDetail {
+  finding: Finding;
+  evidence: Record<string, unknown>;
+  run: RunSummary;
+  events: ReviewEvent[];
+  bill: Bill | null;
+  dailyRows: ReportRow[];
+}
+
+export interface KeywordVersion {
+  version: number;
+  keywords: string[];
+  note: string | null;
+  createdAt: string;
+}
+
+export interface KeywordSet {
+  active: KeywordVersion;
+  /** Every version, newest first (includes the active one). */
+  history: KeywordVersion[];
 }
