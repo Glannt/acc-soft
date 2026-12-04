@@ -5,7 +5,7 @@
 //! `+07:00` offset rather than converting to UTC, so the stored value always
 //! matches what the operator saw in `KiotViet`.
 
-use chrono::{Duration, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, Duration, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
 
 /// Vietnam is a fixed `UTC+7` offset and does not observe daylight saving time.
 fn vietnam_offset() -> FixedOffset {
@@ -58,6 +58,64 @@ pub fn parse_dmy_datetime(value: &str) -> Option<NaiveDateTime> {
         }
     }
     None
+}
+
+/// Reads the business day that `KiotViet` puts in an export's file name.
+///
+/// The exports are named `<KIND> <d>.<m>.<yy>.<ext>`, for example
+/// `BAO CAO CUOI NGAY 3.12.26.xls` for 3 December 2026. Day always comes
+/// before month. A two-digit year is in the 2000s; a four-digit year is also
+/// accepted. Directory components and the extension are ignored. Returns
+/// `None` when the name carries no valid `d.m.y` token.
+#[must_use]
+pub fn parse_file_name_date(file_name: &str) -> Option<NaiveDate> {
+    let base = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
+    let stem = base
+        .rsplit_once('.')
+        .filter(|(_, ext)| {
+            ext.chars().all(char::is_alphanumeric) && ext.chars().any(char::is_alphabetic)
+        })
+        .map_or(base, |(stem, _)| stem);
+
+    stem.split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .filter_map(parse_dotted_dmy)
+        .next_back()
+}
+
+fn parse_dotted_dmy(token: &str) -> Option<NaiveDate> {
+    let mut parts = token.split('.');
+    let (day, month, year) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() {
+        return None;
+    }
+
+    let valid_width = |part: &str, widths: &[usize]| {
+        widths.contains(&part.len()) && part.chars().all(|c| c.is_ascii_digit())
+    };
+    if !valid_width(day, &[1, 2]) || !valid_width(month, &[1, 2]) || !valid_width(year, &[2, 4]) {
+        return None;
+    }
+
+    let year: i32 = year.parse().ok()?;
+    let year = if year < 100 { 2000 + year } else { year };
+    NaiveDate::from_ymd_opt(year, month.parse().ok()?, day.parse().ok()?)
+}
+
+/// Returns the Vietnam-local business day (`YYYY-MM-DD`) of a stored value.
+///
+/// Accepts an RFC 3339 timestamp with any offset (converted to `UTC+7`, never
+/// to UTC) or an ISO date that is already date-only.
+#[must_use]
+pub fn vietnam_business_date(value: &str) -> Option<String> {
+    let value = value.trim();
+    if let Ok(dt) = DateTime::parse_from_rfc3339(value) {
+        return Some(date_to_iso(
+            dt.with_timezone(&vietnam_offset()).date_naive(),
+        ));
+    }
+    NaiveDate::parse_from_str(value, "%Y-%m-%d")
+        .ok()
+        .map(date_to_iso)
 }
 
 /// Converts an Excel 1900-system serial (including a fractional day) to an

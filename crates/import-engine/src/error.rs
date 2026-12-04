@@ -11,6 +11,12 @@ pub enum ImportError {
     Missing(&'static str),
     /// A cell held a value that could not be interpreted.
     Invalid { field: &'static str, value: String },
+    /// The `d.m.yy` date in the file name differs from the business day found
+    /// in the workbook content (both are Vietnam-local `YYYY-MM-DD`).
+    FileDateMismatch {
+        file_date: String,
+        content_date: String,
+    },
 }
 
 impl fmt::Display for ImportError {
@@ -21,6 +27,13 @@ impl fmt::Display for ImportError {
             Self::Invalid { field, value } => {
                 write!(f, "invalid value for {field}: {value:?}")
             }
+            Self::FileDateMismatch {
+                file_date,
+                content_date,
+            } => write!(
+                f,
+                "file name date {file_date} does not match workbook date {content_date}"
+            ),
         }
     }
 }

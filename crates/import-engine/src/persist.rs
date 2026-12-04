@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::daily_summary::{self, DailySummaryRow};
 use crate::error::ImportError;
 use crate::invoice_detail::{self, InvoiceRecord};
-use crate::time::now_vietnam_iso;
+use crate::time::{date_to_iso, now_vietnam_iso, parse_file_name_date, vietnam_business_date};
 
 /// Which importer a source file belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +48,11 @@ pub struct ImportResult {
     pub import_batch_id: String,
     pub source_file_id: String,
     pub row_count: usize,
+    /// Business day read from the `d.m.yy` token in the file name, if any.
+    pub file_date: Option<String>,
+    /// First and last Vietnam-local business day found in the content.
+    pub period_from: Option<String>,
+    pub period_to: Option<String>,
 }
 
 /// Failure while persisting an import.
@@ -88,6 +93,53 @@ impl From<std::io::Error> for PersistError {
     }
 }
 
+/// Maps the `d.m.yy` date in `file_name` to a business day and checks that
+/// every content date falls on that same Vietnam-local day.
+///
+/// Content dates may be date-only (`YYYY-MM-DD`) or timestamps with an offset;
+/// timestamps are compared on their `UTC+7` calendar day, never their UTC day.
+/// Returns the file date, or `None` when the name carries no date.
+///
+/// # Errors
+///
+/// Returns [`ImportError::FileDateMismatch`] for the first content date that
+/// belongs to another day, and [`ImportError::Invalid`] for a content date
+/// that cannot be read.
+pub fn check_file_date<'a>(
+    file_name: &str,
+    content_dates: impl IntoIterator<Item = &'a str>,
+) -> Result<Option<String>, ImportError> {
+    let Some(file_date) = parse_file_name_date(file_name).map(date_to_iso) else {
+        return Ok(None);
+    };
+
+    for value in content_dates {
+        let content_date = vietnam_business_date(value).ok_or_else(|| ImportError::Invalid {
+            field: "business date",
+            value: value.to_string(),
+        })?;
+        if content_date != file_date {
+            return Err(ImportError::FileDateMismatch {
+                file_date,
+                content_date,
+            });
+        }
+    }
+
+    Ok(Some(file_date))
+}
+
+/// First and last Vietnam-local business day of `values`.
+fn business_period<'a>(
+    values: impl IntoIterator<Item = &'a str>,
+) -> (Option<String>, Option<String>) {
+    let dates: Vec<String> = values
+        .into_iter()
+        .filter_map(vietnam_business_date)
+        .collect();
+    (dates.iter().min().cloned(), dates.iter().max().cloned())
+}
+
 /// Hashes and describes a workbook before importing it.
 ///
 /// # Errors
@@ -122,6 +174,10 @@ pub fn import_daily_summary(
 ) -> Result<ImportResult, PersistError> {
     let rows = daily_summary::parse_file(path)?;
     let source = describe_file(path, FileType::DailySummary)?;
+    check_file_date(
+        &source.file_name,
+        rows.iter().map(|row| row.report_date.as_str()),
+    )?;
     persist_daily_summary(conn, &source, &rows)
 }
 
@@ -137,6 +193,10 @@ pub fn import_invoice_detail(
 ) -> Result<ImportResult, PersistError> {
     let invoices = invoice_detail::parse_file(path)?;
     let source = describe_file(path, FileType::InvoiceDetail)?;
+    check_file_date(
+        &source.file_name,
+        invoices.iter().map(|invoice| invoice.invoice_date.as_str()),
+    )?;
     persist_invoice_detail(conn, &source, &invoices)
 }
 
@@ -151,8 +211,7 @@ pub fn persist_daily_summary(
     source: &SourceFile,
     rows: &[DailySummaryRow],
 ) -> Result<ImportResult, PersistError> {
-    let period_from = rows.iter().map(|row| row.report_date.clone()).min();
-    let period_to = rows.iter().map(|row| row.report_date.clone()).max();
+    let (period_from, period_to) = business_period(rows.iter().map(|row| row.report_date.as_str()));
 
     let tx = conn.transaction()?;
     let now = now_vietnam_iso();
@@ -175,6 +234,9 @@ pub fn persist_daily_summary(
         import_batch_id: ids.batch_id,
         source_file_id: ids.source_file_id,
         row_count: rows.len(),
+        file_date: parse_file_name_date(&source.file_name).map(date_to_iso),
+        period_from,
+        period_to,
     })
 }
 
@@ -189,14 +251,8 @@ pub fn persist_invoice_detail(
     source: &SourceFile,
     invoices: &[InvoiceRecord],
 ) -> Result<ImportResult, PersistError> {
-    let period_from = invoices
-        .iter()
-        .map(|invoice| invoice.invoice_date.clone())
-        .min();
-    let period_to = invoices
-        .iter()
-        .map(|invoice| invoice.invoice_date.clone())
-        .max();
+    let (period_from, period_to) =
+        business_period(invoices.iter().map(|invoice| invoice.invoice_date.as_str()));
 
     let tx = conn.transaction()?;
     let now = now_vietnam_iso();
@@ -219,6 +275,9 @@ pub fn persist_invoice_detail(
         import_batch_id: ids.batch_id,
         source_file_id: ids.source_file_id,
         row_count: invoices.len(),
+        file_date: parse_file_name_date(&source.file_name).map(date_to_iso),
+        period_from,
+        period_to,
     })
 }
 
