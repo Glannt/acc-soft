@@ -95,8 +95,8 @@ flowchart TD
 
 | Task ID | Priority | Task | Dependency | Status |
 |---|---|---|---|---|
-| DISC-001 | P0 | Thu thập file mẫu báo cáo cuối ngày | — | BLOCKED |
-| DISC-002 | P0 | Thu thập file mẫu chi tiết hóa đơn | — | BLOCKED |
+| DISC-001 | P0 | Thu thập file mẫu báo cáo cuối ngày | — | IN_PROGRESS |
+| DISC-002 | P0 | Thu thập file mẫu chi tiết hóa đơn | — | IN_PROGRESS |
 | DISC-003 | P0 | Lập data dictionary cho báo cáo cuối ngày | DISC-001 | TODO |
 | DISC-004 | P0 | Lập data dictionary cho chi tiết hóa đơn | DISC-002 | TODO |
 | DISC-005 | P0 | Xác nhận kỳ đối chiếu và timezone | DISC-001, DISC-002 | TODO |
@@ -163,16 +163,16 @@ flowchart TD
 
 | Task ID | Priority | Task | Dependency | Status |
 |---|---|---|---|---|
-| FOUND-001 | P0 | Chốt ADR cho stack và OS mục tiêu | DISC-013 hoặc quyết định chủ dự án | TODO |
-| FOUND-002 | P0 | Khởi tạo repository và cấu trúc workspace | FOUND-001 | TODO |
-| FOUND-003 | P0 | Thiết lập formatter, linter và CI | FOUND-002 | TODO |
-| FOUND-004 | P1 | Tạo Tauri desktop shell | FOUND-002 | TODO |
-| FOUND-005 | P1 | Tạo React + TypeScript frontend shell | FOUND-004 | TODO |
-| FOUND-006 | P1 | Tạo Rust core crate và public interfaces | FOUND-002 | TODO |
-| FOUND-007 | P1 | Thiết lập SQLite và migration framework | FOUND-006 | TODO |
-| FOUND-008 | P1 | Thiết lập error model và logging | FOUND-006 | TODO |
-| FOUND-009 | P1 | Thiết lập test conventions và fixtures structure | FOUND-003 | TODO |
-| FOUND-010 | P1 | Xây dựng app startup/offline smoke test | FOUND-004..009 | TODO |
+| FOUND-001 | P0 | Chốt ADR cho stack và OS mục tiêu | DISC-013 hoặc quyết định chủ dự án | DONE |
+| FOUND-002 | P0 | Khởi tạo repository và cấu trúc workspace | FOUND-001 | DONE |
+| FOUND-003 | P0 | Thiết lập formatter, linter và CI | FOUND-002 | IN_PROGRESS |
+| FOUND-004 | P1 | Tạo Tauri desktop shell | FOUND-002 | DONE |
+| FOUND-005 | P1 | Tạo React + TypeScript frontend shell | FOUND-004 | DONE |
+| FOUND-006 | P1 | Tạo Rust core crate và public interfaces | FOUND-002 | DONE |
+| FOUND-007 | P1 | Thiết lập SQLite và migration framework | FOUND-006 | DONE |
+| FOUND-008 | P1 | Thiết lập error model và logging | FOUND-006 | IN_PROGRESS |
+| FOUND-009 | P1 | Thiết lập test conventions và fixtures structure | FOUND-003 | IN_PROGRESS |
+| FOUND-010 | P1 | Xây dựng app startup/offline smoke test | FOUND-004..009 | IN_PROGRESS |
 
 ### FOUND-002 — Repository structure
 
@@ -228,21 +228,21 @@ project/
 | Task ID | Priority | Task | Dependency | Status |
 |---|---|---|---|---|
 | DATA-001 | P1 | Định nghĩa source profile contract | DISC-003, DISC-004 | TODO |
-| DATA-002 | P1 | Benchmark/chọn Excel reader | DISC-001, DISC-002 | TODO |
+| DATA-002 | P1 | Benchmark/chọn Excel reader | DISC-001, DISC-002 | DONE |
 | DATA-003 | P1 | Implement workbook inspector | DATA-001, DATA-002 | TODO |
 | DATA-004 | P1 | Implement sheet/header selection | DATA-003 | TODO |
 | DATA-005 | P1 | Implement raw row preview | DATA-003 | TODO |
 | DATA-006 | P1 | Implement field mapping model | DATA-001 | TODO |
 | DATA-007 | P1 | Implement mapping UI | DATA-005, DATA-006 | TODO |
-| DATA-008 | P1 | Implement type conversion | DATA-006 | TODO |
-| DATA-009 | P1 | Implement normalization pipeline | DATA-008 | TODO |
+| DATA-008 | P1 | Implement type conversion | DATA-006 | DONE |
+| DATA-009 | P1 | Implement normalization pipeline | DATA-008 | DONE |
 | DATA-010 | P1 | Implement import validation report | DATA-008, DATA-009 | TODO |
 | DATA-011 | P1 | Implement duplicate file detection | DATA-003 | TODO |
-| DATA-012 | P1 | Define canonical invoice/line/payment model | DISC-004..009 | TODO |
-| DATA-013 | P1 | Implement canonical record builder | DATA-009, DATA-012 | TODO |
-| DATA-014 | P1 | Preserve source references and raw values | DATA-013 | TODO |
-| DATA-015 | P1 | Persist import batch and canonical records | FOUND-007, DATA-013 | TODO |
-| DATA-016 | P1 | Import integration tests with KiotViet fixtures | DATA-015, DISC-012 | TODO |
+| DATA-012 | P1 | Define canonical invoice/line/payment model | DISC-004..009 | DONE |
+| DATA-013 | P1 | Implement canonical record builder | DATA-009, DATA-012 | DONE |
+| DATA-014 | P1 | Preserve source references and raw values | DATA-013 | DONE |
+| DATA-015 | P1 | Persist import batch and canonical records | FOUND-007, DATA-013 | DONE |
+| DATA-016 | P1 | Import integration tests with KiotViet fixtures | DATA-015, DISC-012 | IN_PROGRESS |
 
 ### DATA-003 — Workbook inspector
 
@@ -372,7 +372,7 @@ project/
 |---|---|---|---|---|
 | APP-001 | P1 | Implement workspace/session domain | FOUND-007 | TODO |
 | APP-002 | P1 | Implement create/list session UI | APP-001, FOUND-005 | TODO |
-| APP-003 | P1 | Implement file import wizard | DATA-003..010, APP-002 | TODO |
+| APP-003 | P1 | Implement file import wizard | DATA-003..010, APP-002 | IN_PROGRESS |
 | APP-004 | P1 | Implement source profile management UI | DATA-001, DATA-006 | TODO |
 | APP-005 | P1 | Implement configuration draft/validate/activate | AUDIT-003, DATA-006 | TODO |
 | APP-006 | P1 | Bind session to immutable config version | APP-005 | TODO |
@@ -595,3 +595,15 @@ After approval, implement and verify.
 - Không đánh dấu `DONE` chỉ vì agent báo code đã chạy.
 
 **Kết thúc — TASKS v0.1.0**
+---
+
+# 15. Trạng thái triển khai hiện tại (04/12/2026)
+
+Đã có bằng chứng chạy được cho MVP slice 1:
+
+- `crates/audit-infrastructure`: schema 12 bảng, migration idempotent, mở file SQLite với WAL + foreign keys; 13 test.
+- `crates/import-engine`: hai hàm nhập riêng cho báo cáo cuối ngày và chi tiết hóa đơn; giữ tiền INTEGER, số lượng TEXT, thiếu dữ liệu NULL, timestamp UTC+7; 19 test.
+- `apps/desktop`: Tauri 2 shell với 6 command (`app_status`, hai import, ba danh sách đọc), React 19 ba tab, chọn tệp, tìm kiếm, trạng thái rỗng/lỗi; 3 test Rust + 12 test frontend; build TypeScript/Vite thành công.
+- Chế độ trình duyệt dùng dữ liệu mẫu và được dán nhãn "Bản xem trước"; chỉ desktop ghi SQLite.
+
+Chưa làm trong slice này: rule engine, audit finding, preview/mapping tổng quát cho workbook lạ, export Excel, CI, logging, UAT. Các task tương ứng vẫn `TODO` hoặc `IN_PROGRESS`.

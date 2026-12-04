@@ -1,0 +1,451 @@
+use audit_infrastructure::{apply_migrations, open_at, open_in_memory};
+use rusqlite::{Connection, params};
+
+const TS: &str = "2026-12-04T00:00:00Z";
+
+fn migrated() -> Connection {
+    let mut conn = open_in_memory().expect("open in-memory database");
+    apply_migrations(&mut conn).expect("apply migrations");
+    conn
+}
+
+fn table_names(conn: &Connection) -> Vec<String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT name FROM sqlite_master \
+             WHERE type = 'table' AND name NOT LIKE 'sqlite_%' \
+             ORDER BY name",
+        )
+        .expect("prepare table query");
+    let rows = stmt
+        .query_map([], |row| row.get::<_, String>(0))
+        .expect("query tables");
+    rows.map(|row| row.expect("read table name")).collect()
+}
+
+fn columns(conn: &Connection, table: &str) -> Vec<(String, String)> {
+    let sql = format!("SELECT name, type FROM pragma_table_info('{table}') ORDER BY cid");
+    let mut stmt = conn.prepare(&sql).expect("prepare column query");
+    let rows = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .expect("query columns");
+    rows.map(|row| row.expect("read column")).collect()
+}
+
+fn column_names(conn: &Connection, table: &str) -> Vec<String> {
+    columns(conn, table)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect()
+}
+
+fn column_type(conn: &Connection, table: &str, column: &str) -> String {
+    columns(conn, table)
+        .into_iter()
+        .find(|(name, _)| name == column)
+        .map_or_else(
+            || panic!("missing column {table}.{column}"),
+            |(_, sql_type)| sql_type,
+        )
+}
+
+fn assert_columns(conn: &Connection, table: &str, expected: &[&str]) {
+    let names = column_names(conn, table);
+    for column in expected {
+        assert!(
+            names.iter().any(|name| name == column),
+            "missing {table}.{column}; got {names:?}"
+        );
+    }
+}
+
+fn seed_batch(conn: &Connection) -> (String, String) {
+    let batch_id = "batch-1".to_string();
+    let file_id = "file-1".to_string();
+
+    conn.execute(
+        "INSERT INTO import_batch (id, status, created_at) VALUES (?1, 'PROCESSING', ?2)",
+        params![batch_id, TS],
+    )
+    .expect("insert import batch");
+
+    conn.execute(
+        "INSERT INTO source_file (
+            id, import_batch_id, file_name, file_type, file_hash,
+            file_size, storage_status, imported_at
+         ) VALUES (?1, ?2, 'invoice-detail.xlsx', 'INVOICE_DETAIL', ?3, 1024, 'NOT_STORED', ?4)",
+        params![file_id, batch_id, "sha256:abc", TS],
+    )
+    .expect("insert source file");
+
+    (batch_id, file_id)
+}
+
+fn seed_invoice(conn: &Connection) -> String {
+    let (batch_id, file_id) = seed_batch(conn);
+    let invoice_id = "invoice-1".to_string();
+
+    conn.execute(
+        "INSERT INTO invoice (
+            id, import_batch_id, source_file_id, invoice_code, invoice_date,
+            gross_amount, gross_amount_currency, created_at
+         ) VALUES (?1, ?2, ?3, 'HD-0001', ?4, 100000, 'VND', ?5)",
+        params![invoice_id, batch_id, file_id, TS, TS],
+    )
+    .expect("insert invoice");
+
+    invoice_id
+}
+
+#[test]
+fn creates_every_mvp_table() {
+    let conn = migrated();
+    let names = table_names(&conn);
+
+    for expected in [
+        "import_batch",
+        "source_file",
+        "daily_summary",
+        "invoice",
+        "invoice_line",
+        "payment",
+        "audit_run",
+        "audit_finding",
+        "currency",
+    ] {
+        assert!(
+            names.iter().any(|name| name == expected),
+            "missing table {expected}; got {names:?}"
+        );
+    }
+}
+
+#[test]
+fn seeds_vnd_as_the_base_currency() {
+    let conn = migrated();
+    let (code, name, minor_unit): (String, String, i64) = conn
+        .query_row(
+            "SELECT code, name, minor_unit FROM currency WHERE code = 'VND'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .expect("VND must be seeded");
+
+    assert_eq!(code, "VND");
+    assert_eq!(minor_unit, 0, "VND has no minor unit in ISO 4217");
+    assert!(
+        name.to_lowercase().contains("vietnam") || name.to_lowercase().contains("dong"),
+        "unexpected currency name: {name}"
+    );
+}
+
+#[test]
+fn replaces_vnd_suffix_with_amount_and_currency_pairs() {
+    let conn = migrated();
+
+    let money_pairs = [
+        ("invoice", "gross_amount"),
+        ("invoice", "discount_amount"),
+        ("invoice", "other_income_amount"),
+        ("invoice", "payable_amount"),
+        ("invoice", "paid_amount"),
+        ("invoice", "debt_amount"),
+        ("daily_summary", "gross_amount"),
+        ("daily_summary", "discount_amount"),
+        ("daily_summary", "net_revenue_amount"),
+        ("daily_summary", "other_income_amount"),
+        ("daily_summary", "vat_amount"),
+        ("daily_summary", "rounding_amount"),
+        ("daily_summary", "return_fee_amount"),
+        ("daily_summary", "paid_amount"),
+        ("daily_summary", "debt_amount"),
+        ("invoice_line", "unit_price"),
+        ("invoice_line", "unit_discount"),
+        ("invoice_line", "net_unit_price"),
+        ("invoice_line", "line_total"),
+        ("payment", "amount"),
+        ("audit_finding", "expected_amount"),
+        ("audit_finding", "actual_amount"),
+        ("audit_finding", "difference"),
+    ];
+
+    for (table, amount) in money_pairs {
+        let names = column_names(&conn, table);
+        assert!(
+            names.iter().any(|name| name == amount),
+            "missing {table}.{amount}"
+        );
+        assert!(
+            names
+                .iter()
+                .any(|name| name == &format!("{amount}_currency")),
+            "missing {table}.{amount}_currency"
+        );
+        assert!(
+            !names.iter().any(|name| name.ends_with("_vnd")),
+            "{table} still exposes a *_vnd column: {names:?}"
+        );
+    }
+}
+
+#[test]
+fn stores_money_as_integer_minor_units() {
+    let conn = migrated();
+
+    assert_eq!(column_type(&conn, "invoice", "gross_amount"), "INTEGER");
+    assert_eq!(column_type(&conn, "payment", "amount"), "INTEGER");
+    assert_eq!(column_type(&conn, "audit_finding", "difference"), "INTEGER");
+    assert_eq!(
+        column_type(&conn, "invoice_line", "quantity"),
+        "TEXT",
+        "decimal quantities must stay lossless"
+    );
+    assert_eq!(
+        column_type(&conn, "invoice_line", "discount_percent"),
+        "TEXT",
+        "source percentages must not be coerced to floating point"
+    );
+    assert_eq!(
+        column_type(&conn, "daily_summary", "quantity"),
+        "TEXT",
+        "report quantities must stay lossless"
+    );
+}
+
+#[test]
+fn daily_summary_matches_the_end_of_day_report_shape() {
+    let conn = migrated();
+    assert_columns(
+        &conn,
+        "daily_summary",
+        &[
+            "report_date",
+            "payment_date",
+            "generated_at",
+            "branch_name",
+            "record_type",
+            "payment_method",
+            "document_count",
+            "quantity",
+            "gross_amount",
+            "discount_amount",
+            "net_revenue_amount",
+            "other_income_amount",
+            "vat_amount",
+            "rounding_amount",
+            "return_fee_amount",
+            "paid_amount",
+            "debt_amount",
+            "source_sheet",
+            "source_row",
+        ],
+    );
+}
+
+#[test]
+fn invoice_matches_the_invoice_detail_export_shape() {
+    let conn = migrated();
+    assert_columns(
+        &conn,
+        "invoice",
+        &[
+            "invoice_code",
+            "invoice_date",
+            "source_created_at",
+            "source_updated_at",
+            "return_code",
+            "customer_code",
+            "customer_name",
+            "price_list",
+            "seller_name",
+            "creator_name",
+            "note",
+            "status",
+            "gross_amount",
+            "discount_amount",
+            "other_income_amount",
+            "payable_amount",
+            "paid_amount",
+            "debt_amount",
+            "source_sheet",
+            "source_row",
+        ],
+    );
+    assert!(
+        !column_names(&conn, "invoice")
+            .iter()
+            .any(|name| name == "customer_phone"),
+        "phone numbers must not be stored by default"
+    );
+}
+
+#[test]
+fn invoice_line_matches_the_invoice_detail_export_shape() {
+    let conn = migrated();
+    assert_columns(
+        &conn,
+        "invoice_line",
+        &[
+            "product_barcode",
+            "product_code",
+            "product_name",
+            "category_name",
+            "brand_name",
+            "unit_name",
+            "line_note",
+            "quantity",
+            "unit_price",
+            "discount_percent",
+            "unit_discount",
+            "net_unit_price",
+            "line_total",
+            "source_sheet",
+            "source_row",
+        ],
+    );
+    assert!(
+        !column_names(&conn, "invoice_line")
+            .iter()
+            .any(|name| name == "discount"),
+        "ambiguous 'discount' must become unit_discount"
+    );
+}
+
+#[test]
+fn requires_currency_whenever_a_money_amount_is_present() {
+    let conn = migrated();
+    let (batch_id, file_id) = seed_batch(&conn);
+
+    let error = conn
+        .execute(
+            "INSERT INTO invoice (
+                id, import_batch_id, source_file_id, invoice_code, invoice_date,
+                gross_amount, created_at
+             ) VALUES ('invoice-bad', ?1, ?2, 'HD-BAD', ?3, 50000, ?3)",
+            params![batch_id, file_id, TS],
+        )
+        .expect_err("amount without currency must be rejected");
+
+    assert!(
+        error.to_string().to_lowercase().contains("check"),
+        "expected CHECK constraint failure, got: {error}"
+    );
+}
+
+#[test]
+fn rejects_unknown_daily_summary_record_type_or_payment_method() {
+    let conn = migrated();
+    let (batch_id, file_id) = seed_batch(&conn);
+
+    let record_type_error = conn
+        .execute(
+            "INSERT INTO daily_summary (
+                id, import_batch_id, source_file_id, report_date,
+                record_type, payment_method, created_at
+             ) VALUES ('ds-bad-1', ?1, ?2, '2026-12-03', 'UNKNOWN', 'ALL', ?3)",
+            params![batch_id, file_id, TS],
+        )
+        .expect_err("unknown record_type must be rejected");
+    assert!(
+        record_type_error
+            .to_string()
+            .to_lowercase()
+            .contains("check")
+    );
+
+    let payment_error = conn
+        .execute(
+            "INSERT INTO daily_summary (
+                id, import_batch_id, source_file_id, report_date,
+                record_type, payment_method, created_at
+             ) VALUES ('ds-bad-2', ?1, ?2, '2026-12-03', 'INVOICE', 'BITCOIN', ?3)",
+            params![batch_id, file_id, TS],
+        )
+        .expect_err("unknown payment_method must be rejected");
+    assert!(payment_error.to_string().to_lowercase().contains("check"));
+}
+
+#[test]
+fn preserves_decimal_quantity_as_text() {
+    let conn = migrated();
+    let invoice_id = seed_invoice(&conn);
+
+    conn.execute(
+        "INSERT INTO invoice_line (
+            id, invoice_id, product_name, quantity
+         ) VALUES ('line-1', ?1, 'Cà phê', '1.250')",
+        params![invoice_id],
+    )
+    .expect("insert invoice line");
+
+    let quantity: String = conn
+        .query_row(
+            "SELECT quantity FROM invoice_line WHERE id = 'line-1'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("read quantity");
+
+    assert_eq!(quantity, "1.250");
+}
+
+#[test]
+fn enforces_foreign_keys() {
+    let conn = migrated();
+
+    let error = conn
+        .execute(
+            "INSERT INTO invoice (
+                id, import_batch_id, source_file_id, invoice_code, invoice_date, created_at
+             ) VALUES ('invoice-orphan', 'missing-batch', 'missing-file', 'HD-ORPHAN', ?1, ?1)",
+            params![TS],
+        )
+        .expect_err("orphan invoice must be rejected");
+
+    assert!(
+        error.to_string().to_lowercase().contains("foreign key"),
+        "expected foreign key failure, got: {error}"
+    );
+}
+
+#[test]
+fn applying_migrations_twice_is_safe() {
+    let mut conn = migrated();
+    apply_migrations(&mut conn).expect("second migration run must be a no-op");
+
+    let currency_rows: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM currency WHERE code = 'VND'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count currency rows");
+
+    assert_eq!(currency_rows, 1);
+}
+
+#[test]
+fn opens_a_file_database_with_safety_pragmas_and_keeps_migrations() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let path = dir.path().join("audit.sqlite");
+
+    let mut conn = open_at(&path).expect("open file database");
+    apply_migrations(&mut conn).expect("apply migrations");
+
+    let foreign_keys: i64 = conn
+        .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+        .expect("read foreign_keys pragma");
+    assert_eq!(foreign_keys, 1);
+
+    drop(conn);
+
+    let mut conn = open_at(&path).expect("reopen file database");
+    apply_migrations(&mut conn).expect("second migration run must be a no-op");
+
+    let version: i64 = conn
+        .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+            row.get(0)
+        })
+        .expect("read applied schema version");
+    assert_eq!(version, 1);
+}

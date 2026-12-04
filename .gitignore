@@ -48,6 +48,7 @@ Cargo.lock.bak
 *.rlib
 *.rmeta
 src-tauri/gen/schemas/
+**/src-tauri/gen/
 src-tauri/target/
 
 # --- Local database / backups (sensitive business data) ---
@@ -99,3 +100,4 @@ blob-report/
 .opencode/cache/
 .claude/cache/
 graphify-out/
+.superpowers/

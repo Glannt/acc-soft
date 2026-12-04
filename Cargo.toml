@@ -1,0 +1,29 @@
+[workspace]
+members = [
+    "apps/desktop/src-tauri",
+    "crates/audit-infrastructure",
+    "crates/import-engine",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+
+[workspace.dependencies]
+audit-infrastructure = { path = "crates/audit-infrastructure" }
+import-engine = { path = "crates/import-engine" }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+calamine = { version = "0.39", features = ["dates"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+serde = { version = "1", features = ["derive"] }

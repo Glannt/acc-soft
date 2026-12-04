@@ -1,0 +1,368 @@
+import type {
+  AppStatus,
+  DailySummaryRow,
+  ImportBatch,
+  ImportKind,
+  ImportOutcome,
+  InvoiceRow,
+} from "./types";
+import { fileNameDate, formatDate } from "./lib/format";
+
+// Every value in this file is synthetic preview data. It is intentionally
+// unrelated to any real workbook so a browser preview can never be mistaken
+// for imported customer data.
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const id = () => globalThis.crypto?.randomUUID?.() ?? `mock-${Math.random()}`;
+
+const seedDaily: DailySummaryRow[] = [
+  {
+    id: id(),
+    documentCode: "HD900101",
+    recordType: "INVOICE",
+    paymentMethod: "ALL",
+    reportDate: "2026-12-03",
+    quantity: "3",
+    grossAmount: 1_250_000,
+    paidAmount: 1_250_000,
+    debtAmount: null,
+    sourceRow: 41,
+  },
+  {
+    id: id(),
+    documentCode: "HD900102",
+    recordType: "INVOICE",
+    paymentMethod: "ALL",
+    reportDate: "2026-12-03",
+    quantity: "1",
+    grossAmount: 320_000,
+    paidAmount: 320_000,
+    debtAmount: null,
+    sourceRow: 42,
+  },
+  {
+    id: id(),
+    documentCode: "HD900103",
+    recordType: "INVOICE",
+    paymentMethod: "ALL",
+    reportDate: "2026-12-03",
+    quantity: "2",
+    grossAmount: 780_000,
+    paidAmount: 0,
+    debtAmount: 780_000,
+    sourceRow: 43,
+  },
+  {
+    id: id(),
+    documentCode: "CHHD900001",
+    recordType: "RETURN",
+    paymentMethod: "ALL",
+    reportDate: "2026-12-03",
+    quantity: "1",
+    grossAmount: -120_000,
+    paidAmount: -120_000,
+    debtAmount: null,
+    sourceRow: 55,
+  },
+  {
+    id: id(),
+    documentCode: "Hóa đơn: 120",
+    recordType: "INVOICE",
+    paymentMethod: "ALL",
+    reportDate: "2026-12-03",
+    quantity: "240",
+    grossAmount: 62_400_000,
+    paidAmount: 48_200_000,
+    debtAmount: 14_200_000,
+    sourceRow: 60,
+  },
+  {
+    id: id(),
+    documentCode: "TM",
+    recordType: "PAYMENT_METHOD",
+    paymentMethod: "CASH",
+    reportDate: "2026-12-03",
+    quantity: null,
+    grossAmount: 22_500_000,
+    paidAmount: 22_500_000,
+    debtAmount: null,
+    sourceRow: 68,
+  },
+  {
+    id: id(),
+    documentCode: "CK",
+    recordType: "PAYMENT_METHOD",
+    paymentMethod: "TRANSFER",
+    reportDate: "2026-12-03",
+    quantity: null,
+    grossAmount: 25_700_000,
+    paidAmount: 25_700_000,
+    debtAmount: null,
+    sourceRow: 69,
+  },
+  {
+    id: id(),
+    documentCode: "Khác",
+    recordType: "OTHER",
+    paymentMethod: "OTHER",
+    reportDate: "2026-12-03",
+    quantity: null,
+    grossAmount: 150_000,
+    paidAmount: null,
+    debtAmount: null,
+    sourceRow: 71,
+  },
+];
+
+const seedInvoices: InvoiceRow[] = [
+  {
+    id: id(),
+    invoiceCode: "HD900101",
+    invoiceDate: "2026-12-03T09:12:00.000+07:00",
+    customerName: "KHÁCH LẺ",
+    status: "Hoàn thành",
+    payableAmount: 420_000,
+    paidAmount: 420_000,
+    debtAmount: 0,
+    lineCount: 3,
+  },
+  {
+    id: id(),
+    invoiceCode: "HD900102",
+    invoiceDate: "2026-12-03T09:40:00.000+07:00",
+    customerName: "CÔNG TY MINH AN",
+    status: "Hoàn thành",
+    payableAmount: 320_000,
+    paidAmount: 320_000,
+    debtAmount: 0,
+    lineCount: 1,
+  },
+  {
+    id: id(),
+    invoiceCode: "HD900103",
+    invoiceDate: "2026-12-03T10:05:00.000+07:00",
+    customerName: "CHỊ HỒNG",
+    status: "Hoàn thành",
+    payableAmount: 780_000,
+    paidAmount: 0,
+    debtAmount: 780_000,
+    lineCount: 2,
+  },
+  {
+    id: id(),
+    invoiceCode: "HD900104",
+    invoiceDate: "2026-12-03T10:25:00.000+07:00",
+    customerName: "ANH TUẤN",
+    status: "Đã hủy",
+    payableAmount: 150_000,
+    paidAmount: 0,
+    debtAmount: 150_000,
+    lineCount: 1,
+  },
+  {
+    id: id(),
+    invoiceCode: "HD900105",
+    invoiceDate: "2026-12-03T11:02:00.000+07:00",
+    customerName: "NHÀ THUỐC SỐ 4",
+    status: "Hoàn thành",
+    payableAmount: 2_100_000,
+    paidAmount: 1_000_000,
+    debtAmount: 1_100_000,
+    lineCount: 4,
+  },
+];
+
+const seedBatches: ImportBatch[] = [
+  {
+    id: id(),
+    fileName: "HOA DON NGAY (mau).xlsx",
+    fileType: "INVOICE_DETAIL",
+    status: "COMPLETED",
+    importedAt: "2026-12-04T10:18:00.000+07:00",
+    periodFrom: "2026-12-03",
+    periodTo: "2026-12-03",
+    recordCount: 5,
+  },
+  {
+    id: id(),
+    fileName: "BAO CAO CUOI NGAY (mau).xls",
+    fileType: "DAILY_SUMMARY",
+    status: "COMPLETED",
+    importedAt: "2026-12-04T10:13:00.000+07:00",
+    periodFrom: "2026-12-03",
+    periodTo: "2026-12-03",
+    recordCount: 8,
+  },
+];
+
+let dailyRows = [...seedDaily];
+let invoices = [...seedInvoices];
+let batches = [...seedBatches];
+
+export async function getStatus(): Promise<AppStatus> {
+  await wait(120);
+  return {
+    databasePath: "C:\\Users\\...\\AppData\\Roaming\\com.accsoft.kiotviet-audit\\audit.sqlite",
+    dailySummaryRows: dailyRows.length,
+    invoices: invoices.length,
+    importBatches: batches.length,
+  };
+}
+
+export async function listDailySummary(query: string): Promise<DailySummaryRow[]> {
+  await wait(80);
+  const term = query.trim().toLocaleLowerCase("vi");
+  return dailyRows
+    .filter((row) => !term || (row.documentCode ?? "").toLocaleLowerCase("vi").includes(term))
+    .slice(0, 200);
+}
+
+export async function listInvoices(query: string): Promise<InvoiceRow[]> {
+  await wait(80);
+  const term = query.trim().toLocaleLowerCase("vi");
+  return invoices
+    .filter(
+      (row) =>
+        !term ||
+        row.invoiceCode.toLocaleLowerCase("vi").includes(term) ||
+        (row.customerName ?? "").toLocaleLowerCase("vi").includes(term),
+    )
+    .slice(0, 200);
+}
+
+export async function listImportBatches(): Promise<ImportBatch[]> {
+  await wait(60);
+  return batches;
+}
+
+// The synthetic workbooks below all belong to 4 December 2026.
+const MOCK_BUSINESS_DATE = "2026-12-04";
+
+export async function importWorkbook(
+  kind: ImportKind,
+  path: string,
+): Promise<ImportOutcome> {
+  await wait(900);
+  const fileName = path.split(/[\\/]/).pop() ?? path;
+  const completedAt = new Date().toISOString();
+  const fileDate = fileNameDate(fileName);
+
+  // Same rule as the engine: the d.m.yy date in the name must be the content day.
+  if (fileDate && fileDate !== MOCK_BUSINESS_DATE) {
+    throw new Error(
+      `Không thể nhập tệp: ngày trên tên tệp (${formatDate(fileDate)}) không khớp ngày trong tệp ` +
+        `(${formatDate(MOCK_BUSINESS_DATE)}). Hãy kiểm tra lại đã chọn đúng tệp của ngày cần nhập.`,
+    );
+  }
+  const dates = { fileDate, periodFrom: MOCK_BUSINESS_DATE, periodTo: MOCK_BUSINESS_DATE };
+
+  if (kind === "daily") {
+    const newRows: DailySummaryRow[] = [
+      {
+        id: id(),
+        documentCode: "HD900110",
+        recordType: "INVOICE",
+        paymentMethod: "ALL",
+        reportDate: "2026-12-04",
+        quantity: "2",
+        grossAmount: 560_000,
+        paidAmount: 560_000,
+        debtAmount: null,
+        sourceRow: 118,
+      },
+      {
+        id: id(),
+        documentCode: "TM",
+        recordType: "PAYMENT_METHOD",
+        paymentMethod: "CASH",
+        reportDate: "2026-12-04",
+        quantity: null,
+        grossAmount: 560_000,
+        paidAmount: 560_000,
+        debtAmount: null,
+        sourceRow: 124,
+      },
+      {
+        id: id(),
+        documentCode: "Hóa đơn: 121",
+        recordType: "INVOICE",
+        paymentMethod: "ALL",
+        reportDate: "2026-12-04",
+        quantity: "2",
+        grossAmount: 560_000,
+        paidAmount: 560_000,
+        debtAmount: null,
+        sourceRow: 130,
+      },
+    ];
+    dailyRows = [...newRows, ...dailyRows];
+    batches = [
+      {
+        id: id(),
+        fileName,
+        fileType: "DAILY_SUMMARY",
+        status: "COMPLETED",
+        importedAt: completedAt,
+        periodFrom: MOCK_BUSINESS_DATE,
+        periodTo: MOCK_BUSINESS_DATE,
+        recordCount: newRows.length,
+      },
+      ...batches,
+    ];
+    return {
+      batchId: id(),
+      fileName,
+      fileType: "DAILY_SUMMARY",
+      rowCount: newRows.length,
+      ...dates,
+      completedAt,
+    };
+  }
+
+  const newInvoices: InvoiceRow[] = [
+    {
+      id: id(),
+      invoiceCode: "HD900110",
+      invoiceDate: "2026-12-04T09:12:00.000+07:00",
+      customerName: "KHÁCH LẺ",
+      status: "Hoàn thành",
+      payableAmount: 560_000,
+      paidAmount: 560_000,
+      debtAmount: 0,
+      lineCount: 2,
+    },
+    {
+      id: id(),
+      invoiceCode: "HD900111",
+      invoiceDate: "2026-12-04T09:26:00.000+07:00",
+      customerName: "CÔNG TY MINH AN",
+      status: "Hoàn thành",
+      payableAmount: 1_020_000,
+      paidAmount: 1_020_000,
+      debtAmount: 0,
+      lineCount: 3,
+    },
+  ];
+  invoices = [...newInvoices, ...invoices];
+  batches = [
+    {
+      id: id(),
+      fileName,
+      fileType: "INVOICE_DETAIL",
+      status: "COMPLETED",
+      importedAt: completedAt,
+      periodFrom: MOCK_BUSINESS_DATE,
+      periodTo: MOCK_BUSINESS_DATE,
+      recordCount: newInvoices.length,
+    },
+    ...batches,
+  ];
+  return {
+    batchId: id(),
+    fileName,
+    fileType: "INVOICE_DETAIL",
+    rowCount: newInvoices.length,
+    ...dates,
+    completedAt,
+  };
+}
