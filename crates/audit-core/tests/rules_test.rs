@@ -39,6 +39,7 @@ fn invoice(code: &str, row: i64, gross: i64, discount: i64, lines: Vec<LineInput
         other_income: Some(0),
         payable: Some(gross - discount),
         paid: Some(gross - discount),
+        debt: Some(0),
         lines,
     }
 }
@@ -50,7 +51,11 @@ fn daily_row(row: i64, gross: i64, discount: i64, paid: i64) -> DailyRow {
         discount: Some(-discount),
         net_revenue: Some(gross - discount),
         other_income: Some(0),
+        vat: Some(0),
+        rounding: Some(0),
+        return_fee: Some(0),
         paid: Some(paid),
+        debt: Some(gross - discount - paid),
     }
 }
 

@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | WF-SPEC-001 |
-| Phiên bản | 0.1.0 (Draft) |
+| Phiên bản | 0.2.0 (Draft) |
 | Ngày | 2026-12-04 |
 | Người yêu cầu | Chủ dự án |
 | Liên quan | `spec.md` §10.1 ("Workflow nghiệp vụ được hệ thống hỗ trợ"), §10.2, §10.3; `plan.md` §2, §4.2, §11, ADR-006, ADR-007; `AGENTS.md` §3, §5, §6, §10; CR-001 |
@@ -195,12 +195,38 @@ Mở rộng dự kiến khi có tệp trả hàng: thêm `source.return_detail �
 - Một lần chạy cho một ngày (≈ 300 hóa đơn, 700 dòng) dưới 5 giây trên máy văn phòng (cần benchmark).
 - Mọi thay đổi workflow và mọi lần chạy có audit event.
 
-## 9. Câu hỏi mở
+## 9. Câu hỏi và trả lời
 
-| ID | Câu hỏi | Ảnh hưởng |
-|---|---|---|
-| WF-Q1 | Cấu trúc tệp trả hàng KiotViet (tên tệp, cột, khóa liên kết với hóa đơn gốc) | `source.return_detail`, `rule.return_reconcile` |
-| WF-Q2 | Quy tắc đối soát 3 tệp: trả hàng trong báo cáo (CHHD/TH) khớp với tệp trả hàng theo chỉ tiêu nào? | `rule.return_reconcile` |
-| WF-Q3 | Lịch chạy tự động có cần không, hay chỉ kích hoạt theo thư mục? | WF-FR-005 |
-| WF-Q4 | Ai được kích hoạt workflow (khi có phân quyền) | ADR-010, PROD-001 |
-| WF-Q5 | Xuất Excel tự động khi có lỗi: lưu vào thư mục nào, đặt tên ra sao | `output.export_excel` |
+Trả lời của chủ dự án ngày 04/12/2026.
+
+| ID | Câu hỏi | Trả lời | Ảnh hưởng |
+|---|---|---|---|
+| WF-Q1 | Cấu trúc tệp trả hàng KiotViet (tên tệp, cột, khóa liên kết với hóa đơn gốc) | **Còn mở**: chờ tệp mẫu. | `source.return_detail` |
+| WF-Q2 | Quy tắc đối soát trả hàng | Xem §9.1. | `rule.return_reconcile` |
+| WF-Q3 | Lịch chạy tự động có cần không? | **Chỉ theo thư mục**: chạy khi thư mục đã chọn có đủ cặp tệp cùng ngày `d.m.yy`; vẫn bấm tay được. Không có lịch giờ cố định → WF-051 bỏ. | WF-FR-005, WF-050 |
+| WF-Q4 | Ai được chạy và sửa workflow / mapping | **Hoãn**: hiện một người dùng, ai mở app cũng chạy và sửa được; phân quyền làm cùng ADR-010. | ADR-010, PROD-001 |
+| WF-Q5 | Xuất Excel tự động khi có lỗi | **Thư mục riêng**: người dùng chọn một thư mục kết quả cố định trong cài đặt; tên tệp đề xuất `DOI SOAT d.m.yy.xlsx` (chưa duyệt tên). | `output.export_excel`, WF-052 |
+
+### 9.1. Ghi chú quy tắc trả hàng (WF-Q2, chưa triển khai)
+
+Chủ dự án mô tả (04/12/2026), ví dụ thật ngày 3.12.26:
+
+| Chứng từ | Khách hàng | Nhân viên | Tổng tiền hàng | Thu khác | Ghi nợ |
+|---|---|---|---|---|---|
+| `HD300227` (đơn bán) | Loan Hothithanh | ONLINE (Đức) | 367.000 | 25.000 | 392.000 |
+| `CHHD299974` (đơn trả) | Loan Hothithanh | ONLINE (Đức) | −367.000 | 0 | −367.000 |
+
+Quy tắc (dự thảo, mã tạm `RT01`):
+
+1. Mỗi đơn trả (`CHHD…`, `TH…`) phải có **đơn bán đi kèm** cùng **tên khách hàng** và cùng **tên nhân viên**.
+2. Chỉ so **Tổng tiền hàng**: tiền hàng đơn bán + tiền hàng đơn trả **= 0** (367.000 + (−367.000) = 0).
+3. **Không tính “Thu khác”** (thường là phí ship) và vì vậy **không so “Ghi nợ”**: đơn bán có thể có phụ thu nên ghi nợ khác nhau; đơn trả thường không có phụ thu.
+
+Dữ liệu cần: báo cáo cuối ngày đã có khách hàng ở cột C, nhân viên ở cột D cho từng dòng chứng từ (tiêu đề cùng cột). Bộ đọc hiện chưa lấy hai cột này; khi làm sẽ thêm vào profile báo cáo cuối ngày (WF-003) dưới dạng trường tùy chọn, rồi lưu vào `daily_summary` qua migration mới. Tên khách/nhân viên là dữ liệu khách hàng: không ghi vào log.
+
+Điểm còn phải hỏi trước khi viết CR:
+
+- Ghép đơn bán với đơn trả thế nào khi cùng khách + nhân viên có **nhiều** đơn bán trong ngày: theo tổng tiền hàng bằng nhau, theo thời gian gần nhất, hay theo `Mã trả hàng` trong tệp chi tiết hóa đơn?
+- Đơn trả **không** tìm được đơn bán đi kèm (trả hàng không đổi) là lỗi hay thông tin?
+- `TH…` (trả theo sản phẩm) có cùng quy tắc với `CHHD…` không?
+- Vai trò của tệp trả hàng (WF-Q1) khi đã có thông tin trên trong báo cáo cuối ngày.

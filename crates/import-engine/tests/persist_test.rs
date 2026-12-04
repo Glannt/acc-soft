@@ -22,6 +22,7 @@ fn daily_source() -> SourceFile {
         file_type: FileType::DailySummary,
         file_hash: "hash".to_string(),
         file_size: 42,
+        profile_version: None,
     }
 }
 
@@ -31,6 +32,7 @@ fn invoice_source() -> SourceFile {
         file_type: FileType::InvoiceDetail,
         file_hash: "hash".to_string(),
         file_size: 42,
+        profile_version: None,
     }
 }
 

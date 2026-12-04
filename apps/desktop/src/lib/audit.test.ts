@@ -99,3 +99,12 @@ describe("parseKeywords", () => {
     expect(parseKeywords("SALE, xả kho\n\nKM ,")).toEqual(["SALE", "xả kho", "KM"]);
   });
 });
+
+describe("ruleLabel for pairs the user added", () => {
+  it("uses the finding title when the code is not built in", () => {
+    expect(ruleLabel("NO01", "Ghi nợ lệch giữa báo cáo cuối ngày và chi tiết hóa đơn")).toBe(
+      "Ghi nợ lệch giữa báo cáo cuối ngày và chi tiết hóa đơn",
+    );
+    expect(ruleLabel("BC05", "bất kỳ")).toBe("Lệch thực thu");
+  });
+});

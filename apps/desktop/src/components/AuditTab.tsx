@@ -258,7 +258,10 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
             <div className="stat">
               <span className="stat-label">Bộ quy tắc</span>
               <span className="stat-value stat-value-small">{run.policyVersion}</span>
-              <span className="stat-caption">BC01–BC05 · DG01 · DG06 · từ khóa SALE v{run.keywordSetVersion}</span>
+              <span className="stat-caption">
+                BC01 · DG01 · DG06 · cặp đối soát v{run.reconcileProfileVersion} · từ khóa SALE v
+                {run.keywordSetVersion}
+              </span>
             </div>
           </div>
 
@@ -364,7 +367,7 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
                         </Badge>
                       </td>
                       <td className="nowrap" title={finding.title}>
-                        <code>{finding.ruleCode}</code> {ruleLabel(finding.ruleCode)}
+                        <code>{finding.ruleCode}</code> {ruleLabel(finding.ruleCode, finding.title)}
                       </td>
                       <td>
                         <span className="code">{finding.invoiceCode ?? "—"}</span>

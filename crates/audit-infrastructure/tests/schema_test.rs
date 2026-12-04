@@ -571,3 +571,42 @@ fn sale_keywords_are_versioned_append_only_and_seeded() {
     );
     assert!(column_names(&conn, "audit_run").contains(&"keyword_set_version".to_string()));
 }
+
+#[test]
+fn mapping_profiles_are_versioned_append_only_and_seeded() {
+    let conn = migrated();
+    let kinds: Vec<(String, i64)> = conn
+        .prepare("SELECT kind, version FROM mapping_profile ORDER BY kind")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        kinds,
+        [
+            ("DAILY_SUMMARY".to_string(), 1),
+            ("INVOICE_DETAIL".to_string(), 1),
+            ("RECONCILE".to_string(), 1),
+        ]
+    );
+
+    let update = conn.execute("UPDATE mapping_profile SET note = 'x'", []);
+    assert!(update.unwrap_err().to_string().contains("append-only"));
+    let delete = conn.execute("DELETE FROM mapping_profile", []);
+    assert!(delete.unwrap_err().to_string().contains("append-only"));
+
+    let bad_kind = conn.execute(
+        "INSERT INTO mapping_profile VALUES ('RETURNS', 1, '{}', NULL, 'x')",
+        [],
+    );
+    assert!(bad_kind.is_err(), "unknown kind refused");
+    let not_object = conn.execute(
+        "INSERT INTO mapping_profile VALUES ('RECONCILE', 2, '[]', NULL, 'x')",
+        [],
+    );
+    assert!(not_object.is_err(), "definition must be a JSON object");
+
+    assert!(column_names(&conn, "source_file").contains(&"profile_version".to_string()));
+    assert!(column_names(&conn, "audit_run").contains(&"reconcile_profile_version".to_string()));
+}

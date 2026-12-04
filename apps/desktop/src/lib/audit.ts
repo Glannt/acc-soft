@@ -18,8 +18,10 @@ const ruleLabels: Record<string, string> = {
 /** Display order: discount rules first, then reconciliation. */
 const ruleOrder = ["DG06", "DG01", "BC01", "BC02", "BC03", "BC04", "BC05", "SOURCE_MISSING"];
 
-export function ruleLabel(ruleCode: string): string {
-  return ruleLabels[ruleCode] ?? ruleCode;
+/** Built-in label, else `fallback` (a pair the user added names itself in
+ * the finding title), else the code. */
+export function ruleLabel(ruleCode: string, fallback?: string): string {
+  return ruleLabels[ruleCode] ?? fallback ?? ruleCode;
 }
 
 const rows = (values: number[]) => values.join(", ");
@@ -66,7 +68,7 @@ export function ruleSummary(findings: Finding[]): RuleCount[] {
   for (const finding of findings) {
     const entry = counts.get(finding.ruleCode) ?? {
       ruleCode: finding.ruleCode,
-      label: ruleLabel(finding.ruleCode),
+      label: ruleLabel(finding.ruleCode, finding.title),
       errors: 0,
       total: 0,
     };

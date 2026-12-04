@@ -364,6 +364,10 @@ fn daily_header(report_date: Option<&str>) -> Vec<Cell<Data>> {
         text(5, 1, "Ngày thanh toán:  03/12/2026"),
         text(9, 1, "Mã chứng từ"),
     ];
+    // Column labels of the real export, where the default profile expects them.
+    for anchor in &import_engine::profile::DailyLayout::builtin().anchors {
+        cells.push(text(9, anchor.header_column, &anchor.label));
+    }
     if let Some(date) = report_date {
         cells.push(text(4, 1, &format!("Ngày bán:  {date}")));
     }

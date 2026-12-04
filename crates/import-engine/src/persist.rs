@@ -43,6 +43,9 @@ pub struct SourceFile {
     pub file_type: FileType,
     pub file_hash: String,
     pub file_size: i64,
+    /// `mapping_profile.version` that read the file (WF-003); `None` when
+    /// the caller parsed it without a stored profile.
+    pub profile_version: Option<i64>,
 }
 
 /// Summary of a finished import.
@@ -66,6 +69,8 @@ pub enum PersistError {
     Import(ImportError),
     Sqlite(rusqlite::Error),
     Io(std::io::Error),
+    /// The active source profile cannot be loaded (WF-003).
+    Profile(crate::profile_store::ProfileStoreError),
 }
 
 impl PersistError {
@@ -78,6 +83,7 @@ impl PersistError {
             Self::Import(error) => error.code(),
             Self::Sqlite(_) => "DATABASE_ERROR",
             Self::Io(_) => "FILE_IO_ERROR",
+            Self::Profile(error) => error.code(),
         }
     }
 }
@@ -103,6 +109,7 @@ impl fmt::Display for PersistError {
             Self::Import(error) => write!(f, "{error}"),
             Self::Sqlite(error) => write!(f, "database error: {error}"),
             Self::Io(error) => write!(f, "file error: {error}"),
+            Self::Profile(error) => write!(f, "{error}"),
         }
     }
 }
@@ -118,6 +125,12 @@ impl From<ImportError> for PersistError {
 impl From<rusqlite::Error> for PersistError {
     fn from(error: rusqlite::Error) -> Self {
         Self::Sqlite(error)
+    }
+}
+
+impl From<crate::profile_store::ProfileStoreError> for PersistError {
+    fn from(error: crate::profile_store::ProfileStoreError) -> Self {
+        Self::Profile(error)
     }
 }
 
@@ -198,6 +211,7 @@ pub fn describe_file(path: &Path, file_type: FileType) -> Result<SourceFile, Per
         file_type,
         file_hash,
         file_size: i64::try_from(bytes.len()).unwrap_or(i64::MAX),
+        profile_version: None,
     })
 }
 
@@ -297,13 +311,15 @@ fn check_daily_summary(
             ));
         }
     };
-    let mut report = daily_summary::validate_range(&range, &sheet, &file_name);
+    let (profile_version, layout) = crate::profile_store::active_daily_layout(conn)?;
+    let mut report = daily_summary::validate_range_with(&range, &sheet, &file_name, &layout);
     if !report.is_importable() {
         return Ok((report, None));
     }
 
-    let rows = daily_summary::parse_range(&range, &sheet)?;
-    let source = describe_file(path, FileType::DailySummary)?;
+    let rows = daily_summary::parse_range_with(&range, &sheet, &layout)?;
+    let mut source = describe_file(path, FileType::DailySummary)?;
+    source.profile_version = Some(profile_version);
     let (from, to) = business_period(rows.iter().map(|row| row.report_date.as_str()));
     duplicates::check_file(conn, &mut report, &source, (from.as_deref(), to.as_deref()))?;
 
@@ -328,13 +344,15 @@ fn check_invoice_detail(
             ));
         }
     };
-    let mut report = invoice_detail::validate_range(&range, &sheet, &file_name);
+    let (profile_version, layout) = crate::profile_store::active_invoice_layout(conn)?;
+    let mut report = invoice_detail::validate_range_with(&range, &sheet, &file_name, &layout);
     if !report.is_importable() {
         return Ok((report, None));
     }
 
-    let invoices = invoice_detail::parse_range(&range, &sheet)?;
-    let source = describe_file(path, FileType::InvoiceDetail)?;
+    let invoices = invoice_detail::parse_range_with(&range, &sheet, &layout)?;
+    let mut source = describe_file(path, FileType::InvoiceDetail)?;
+    source.profile_version = Some(profile_version);
     // Defence in depth: the parsed content must still match the file date.
     check_file_date(
         &source.file_name,
@@ -502,8 +520,8 @@ fn begin_import(
     conn.execute(
         "INSERT INTO source_file (
              id, import_batch_id, file_name, file_type, file_hash, file_size,
-             storage_status, imported_at
-         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'NOT_STORED', ?7)",
+             storage_status, imported_at, profile_version
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'NOT_STORED', ?7, ?8)",
         params![
             source_file_id,
             batch_id,
@@ -512,6 +530,7 @@ fn begin_import(
             source.file_hash,
             source.file_size,
             now,
+            source.profile_version,
         ],
     )?;
 

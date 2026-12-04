@@ -13,9 +13,13 @@ import type {
   ImportKind,
   ImportOutcome,
   InvoiceRow,
+  Mapping,
+  ProfileKind,
+  ProfileSet,
   ValidationReport,
 } from "./types";
 import { fileNameDate, formatDate } from "./lib/format";
+import { defaultDaily, defaultInvoice, defaultReconcile, mappingCatalog } from "./mockMapping";
 
 // Every value in this file is synthetic preview data. It is intentionally
 // unrelated to any real workbook so a browser preview can never be mistaken
@@ -460,7 +464,11 @@ export async function runAudit(date: string): Promise<AuditRun> {
       message: `Chưa nhập chi tiết hóa đơn cho ngày ${formatDate(date)}.`,
     };
   }
-  const findings: AuditRun["findings"] = [
+  const reconcile = mappingSets.reconcile.active;
+  const disabled = new Set(
+    reconcile.definition.pairs.filter((pair) => !pair.enabled).map((pair) => pair.code),
+  );
+  const allFindings: AuditRun["findings"] = [
     {
       id: id(),
       status: "OPEN",
@@ -522,6 +530,7 @@ export async function runAudit(date: string): Promise<AuditRun> {
       difference: null,
     },
   ];
+  const findings = allFindings.filter((finding) => !disabled.has(finding.ruleCode));
   const run: AuditRun = {
     id: id(),
     businessDate: date,
@@ -530,6 +539,7 @@ export async function runAudit(date: string): Promise<AuditRun> {
     startedAt: new Date().toISOString(),
     policyVersion: "CR-001/1",
     keywordSetVersion: keywordVersions[0].version,
+    reconcileProfileVersion: reconcile.version,
     errorCount: findings.filter((finding) => finding.severity === "ERROR").length,
     infoCount: findings.filter((finding) => finding.severity === "INFO").length,
     findings,
@@ -681,4 +691,115 @@ export async function saveSaleKeywords(keywords: string[], note: string | null):
     ...keywordVersions,
   ];
   return { active: keywordVersions[0], history: keywordVersions };
+}
+
+// --- Mapping (WF-003) in the browser preview (in memory) -------------------
+
+const seededAt = "2026-12-04T09:00:00.000+07:00";
+
+function seedSet<T>(kind: ProfileKind, definition: T, note: string): ProfileSet<T> {
+  const first = { version: 1, definition, note, createdAt: seededAt };
+  return { kind, active: first, history: [first] };
+}
+
+const mappingSets: Omit<Mapping, "catalog"> = {
+  daily: seedSet("DAILY_SUMMARY", defaultDaily, "Mặc định: bố cục đã kiểm chứng trên tệp 3.12.26"),
+  invoice: seedSet("INVOICE_DETAIL", defaultInvoice, "Mặc định: tiêu đề cột chuẩn của KiotViet"),
+  reconcile: seedSet("RECONCILE", defaultReconcile, "Mặc định: CR-001 BC02–BC05"),
+};
+
+const setKey: Record<ProfileKind, keyof typeof mappingSets> = {
+  DAILY_SUMMARY: "daily",
+  INVOICE_DETAIL: "invoice",
+  RECONCILE: "reconcile",
+};
+
+export async function getMapping(): Promise<Mapping> {
+  await wait(60);
+  return structuredClone({ ...mappingSets, catalog: mappingCatalog });
+}
+
+/** A few of the Rust checks, enough to show the error path in the preview. */
+function previewProblems(kind: ProfileKind, definition: unknown): string[] {
+  const problems: string[] = [];
+  if (kind === "RECONCILE") {
+    const { pairs } = definition as typeof defaultReconcile;
+    const seen = new Set<string>();
+    pairs.forEach((pair, index) => {
+      const at = `Cặp thứ ${index + 1} (${pair.code})`;
+      if (!/^[A-Z][A-Z0-9]{1,9}$/.test(pair.code)) {
+        problems.push(`${at}: mã phải gồm 2–10 chữ in hoa hoặc số, bắt đầu bằng chữ (vd. NO01).`);
+      } else if (mappingCatalog.reservedCodes.includes(pair.code)) {
+        problems.push(`${at}: mã ${pair.code} đã dùng cho quy tắc khác.`);
+      }
+      if (seen.has(pair.code)) {
+        problems.push(`${at}: mã ${pair.code} bị trùng.`);
+      }
+      seen.add(pair.code);
+      if (!pair.label.trim()) {
+        problems.push(`${at}: chưa đặt tên.`);
+      }
+      if (pair.report.length === 0) {
+        problems.push(`${at}: chưa chọn trường nào của báo cáo cuối ngày.`);
+      }
+    });
+  }
+  if (kind === "INVOICE_DETAIL") {
+    const { fields } = definition as typeof defaultInvoice;
+    for (const field of mappingCatalog.invoiceFields.filter((item) => item.required)) {
+      if (!fields[field.key]?.trim()) {
+        problems.push(`Chưa gán tiêu đề cho trường bắt buộc “${field.label}”.`);
+      }
+    }
+  }
+  return problems;
+}
+
+export async function saveMapping(
+  kind: ProfileKind,
+  definition: unknown,
+  note: string | null,
+): Promise<Mapping> {
+  await wait(150);
+  const set = mappingSets[setKey[kind]] as ProfileSet<unknown>;
+  const problems = previewProblems(kind, definition);
+  if (problems.length > 0) {
+    fail("PROFILE_INVALID", problems.join("\n"));
+  }
+  if (JSON.stringify(set.active.definition) === JSON.stringify(definition)) {
+    fail("PROFILE_UNCHANGED", "Cấu hình không đổi so với phiên bản đang dùng.");
+  }
+  const next = {
+    version: set.active.version + 1,
+    definition: structuredClone(definition),
+    note: note?.trim() || null,
+    createdAt: new Date().toISOString(),
+  };
+  set.active = next;
+  set.history = [next, ...set.history];
+  return getMapping();
+}
+
+export async function checkWithMapping(
+  kind: ProfileKind,
+  path: string,
+  definition: unknown,
+): Promise<ValidationReport> {
+  await wait(300);
+  const problems = previewProblems(kind, definition);
+  if (problems.length > 0) {
+    fail("PROFILE_INVALID", problems.join("\n"));
+  }
+  const fileName = path.split(/[\\/]/).pop() ?? path;
+  return {
+    fileName,
+    sheet: kind === "DAILY_SUMMARY" ? "EndOfDayDocumentLC" : "Sheet1",
+    dataRows: 42,
+    blankRows: 0,
+    fileDate: fileNameDate(fileName),
+    errorCount: 0,
+    warningCount: 0,
+    importable: true,
+    issues: [],
+  };
 }

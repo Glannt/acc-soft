@@ -358,3 +358,92 @@ fn findings_are_reviewed_reopened_and_keywords_versioned_through_ipc() {
     assert_eq!(saved["active"]["keywords"], json!(["SALE", "XẢ KHO"]));
     assert_eq!(saved["history"].as_array().unwrap().len(), 2);
 }
+
+#[test]
+fn the_mapping_is_read_checked_and_versioned_through_ipc() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (_app, webview) = app(dir.path());
+
+    let mapping = invoke(&webview, "get_mapping", json!({})).unwrap();
+    for kind in ["daily", "invoice", "reconcile"] {
+        assert_eq!(mapping[kind]["active"]["version"], 1, "{kind}");
+    }
+    assert_eq!(
+        mapping["daily"]["active"]["definition"]["codeColumn"],
+        json!(null)
+    );
+    assert_eq!(mapping["daily"]["active"]["definition"]["code_column"], "B");
+    assert_eq!(
+        mapping["reconcile"]["active"]["definition"]["pairs"][3]["code"],
+        "BC05"
+    );
+    assert!(
+        mapping["catalog"]["invoiceFields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|field| field["key"] == "invoice_code" && field["required"] == true)
+    );
+    assert_eq!(
+        mapping["catalog"]["reservedCodes"],
+        json!(["BC01", "DG01", "DG06"])
+    );
+
+    // A draft is checked against a file before it is saved.
+    let path = invoice_workbook(dir.path(), "HOA DON NGAY 3.12.26.xlsx");
+    let mut draft = mapping["invoice"]["active"]["definition"].clone();
+    draft["fields"]["invoice_code"] = json!("Mã HĐ");
+    let report = invoke(
+        &webview,
+        "check_with_mapping",
+        json!({ "kind": "INVOICE_DETAIL", "path": path, "definition": draft }),
+    )
+    .unwrap();
+    assert_eq!(report["importable"], false);
+    assert_eq!(report["issues"][0]["code"], "HEADER_MISSING");
+
+    // Invalid pairs are refused with each reason.
+    let mut pairs = mapping["reconcile"]["active"]["definition"].clone();
+    pairs["pairs"][0]["code"] = json!("DG01");
+    let error = invoke(
+        &webview,
+        "save_mapping",
+        json!({ "kind": "RECONCILE", "definition": pairs, "note": null }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "PROFILE_INVALID");
+    assert!(error["message"].as_str().unwrap().contains("DG01"));
+
+    // A definition that does not even fit the shape is refused too.
+    let error = invoke(
+        &webview,
+        "save_mapping",
+        json!({ "kind": "RECONCILE", "definition": { "pairs": 3 }, "note": null }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "PROFILE_INVALID");
+
+    let mut pairs = mapping["reconcile"]["active"]["definition"].clone();
+    pairs["pairs"][3]["enabled"] = json!(false);
+    let saved = invoke(
+        &webview,
+        "save_mapping",
+        json!({ "kind": "RECONCILE", "definition": pairs, "note": "Tắt BC05" }),
+    )
+    .unwrap();
+    assert_eq!(saved["reconcile"]["active"]["version"], 2);
+    assert_eq!(saved["reconcile"]["active"]["note"], "Tắt BC05");
+    assert_eq!(saved["reconcile"]["history"].as_array().unwrap().len(), 2);
+
+    invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
+    let run = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap();
+    assert_eq!(run["reconcileProfileVersion"], 2);
+
+    let error = invoke(
+        &webview,
+        "save_mapping",
+        json!({ "kind": "RETURNS", "definition": {}, "note": null }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "INVALID_INPUT");
+}

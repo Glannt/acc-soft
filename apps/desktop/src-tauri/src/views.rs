@@ -1,7 +1,7 @@
 //! Read-only shapes returned to the React UI.
 //!
 //! Field names are camelCase so the TypeScript contract mirrors Rust without a
-//! hand-written translation layer. This is contract version `0.5.0`.
+//! hand-written translation layer. This is contract version `0.6.0`.
 
 use serde::Serialize;
 
@@ -153,6 +153,8 @@ pub struct AuditRunView {
     pub policy_version: String,
     /// SALE keyword version used by DG06.
     pub keyword_set_version: i64,
+    /// Version of the comparison pairs the run used (WF-003).
+    pub reconcile_profile_version: i64,
     pub error_count: i64,
     pub info_count: i64,
     pub findings: Vec<FindingView>,
@@ -256,4 +258,57 @@ pub struct KeywordVersionView {
 pub struct KeywordSetView {
     pub active: KeywordVersionView,
     pub history: Vec<KeywordVersionView>,
+}
+
+/// One stored version of a mapping profile. `definition` is the profile as
+/// stored (snake_case keys), edited by the UI and sent back unchanged.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileVersionView {
+    pub version: i64,
+    pub definition: serde_json::Value,
+    pub note: Option<String>,
+    pub created_at: String,
+}
+
+/// The active version of one profile kind and every version, newest first.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileSetView {
+    pub kind: &'static str,
+    pub active: ProfileVersionView,
+    pub history: Vec<ProfileVersionView>,
+}
+
+/// A field the user can map or compare.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FieldView {
+    pub key: &'static str,
+    pub label: &'static str,
+    pub required: bool,
+    /// `invoice` / `line` for invoice-detail fields, otherwise empty.
+    pub level: &'static str,
+}
+
+/// What can be mapped and compared (closed catalog, ADR-011).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MappingCatalogView {
+    pub daily_fields: Vec<FieldView>,
+    pub invoice_fields: Vec<FieldView>,
+    pub report_fields: Vec<FieldView>,
+    pub detail_fields: Vec<FieldView>,
+    pub reserved_codes: Vec<&'static str>,
+    pub max_pairs: usize,
+}
+
+/// Every mapping profile with its catalog (WF-003).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MappingView {
+    pub daily: ProfileSetView,
+    pub invoice: ProfileSetView,
+    pub reconcile: ProfileSetView,
+    pub catalog: MappingCatalogView,
 }

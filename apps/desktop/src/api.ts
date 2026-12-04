@@ -16,6 +16,8 @@ import type {
   ImportKind,
   ImportOutcome,
   InvoiceRow,
+  Mapping,
+  ProfileKind,
   ValidationReport,
 } from "./types";
 
@@ -139,4 +141,31 @@ export function saveSaleKeywords(keywords: string[], note: string | null): Promi
   return isDesktop
     ? invoke<KeywordSet>("save_sale_keywords", { keywords, note })
     : mock.saveSaleKeywords(keywords, note);
+}
+
+/** Every mapping profile with history, plus the field catalog (WF-003). */
+export function getMapping(): Promise<Mapping> {
+  return isDesktop ? invoke<Mapping>("get_mapping") : mock.getMapping();
+}
+
+/** Saves a new version of one profile; earlier imports and runs keep theirs. */
+export function saveMapping(
+  kind: ProfileKind,
+  definition: unknown,
+  note: string | null,
+): Promise<Mapping> {
+  return isDesktop
+    ? invoke<Mapping>("save_mapping", { kind, definition, note })
+    : mock.saveMapping(kind, definition, note);
+}
+
+/** Checks a workbook with a draft source profile, before saving it. */
+export function checkWithMapping(
+  kind: ProfileKind,
+  path: string,
+  definition: unknown,
+): Promise<ValidationReport> {
+  return isDesktop
+    ? invoke<ValidationReport>("check_with_mapping", { kind, path, definition })
+    : mock.checkWithMapping(kind, path, definition);
 }

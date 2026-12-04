@@ -8,6 +8,7 @@ use serde_json::json;
 
 use crate::finding::{Finding, Severity};
 use crate::input::{DailyDocument, DocumentKind, InvoiceInput, LineInput};
+use crate::reconcile_profile::{ComparisonPair, ReconcileProfile};
 
 /// Version of the rule definitions in CR-001.
 pub const POLICY_VERSION: &str = "CR-001/1";
@@ -276,29 +277,6 @@ pub fn check_discounts(invoices: &[InvoiceInput], keywords: &SaleKeywords) -> Ve
 // BC01–BC05 — end-of-day report vs invoice detail
 // ---------------------------------------------------------------------------
 
-/// Sum of one amount over every row of a document, or `None` when no row
-/// carries it. A document paid by several methods is listed once per payment
-/// section, so amounts are summed per invoice code before comparing.
-fn sum(
-    document: &DailyDocument,
-    pick: impl Fn(&crate::input::DailyRow) -> Option<i64>,
-) -> Option<i64> {
-    document
-        .rows
-        .iter()
-        .filter_map(pick)
-        .fold(None, |total, amount| Some(total.unwrap_or(0) + amount))
-}
-
-struct Comparison {
-    rule: &'static str,
-    label: &'static str,
-    /// From the end-of-day report.
-    expected: Option<i64>,
-    /// From the invoice detail.
-    actual: Option<i64>,
-}
-
 /// BC01–BC05: matches the end-of-day report with the invoice detail by
 /// invoice code.
 ///
@@ -311,6 +289,18 @@ struct Comparison {
 ///   liệu" finding instead of being treated as zero.
 #[must_use]
 pub fn reconcile(daily: &[DailyDocument], invoices: &[InvoiceInput]) -> Vec<Finding> {
+    reconcile_with(daily, invoices, &ReconcileProfile::default())
+}
+
+/// BC01 plus the enabled comparison pairs of `profile` (WF-003). Amounts of a
+/// document listed in several payment sections are summed per invoice code
+/// before comparing.
+#[must_use]
+pub fn reconcile_with(
+    daily: &[DailyDocument],
+    invoices: &[InvoiceInput],
+    profile: &ReconcileProfile,
+) -> Vec<Finding> {
     let mut findings = Vec::new();
     let reported: BTreeMap<&str, &DailyDocument> = daily
         .iter()
@@ -332,38 +322,8 @@ pub fn reconcile(daily: &[DailyDocument], invoices: &[InvoiceInput]) -> Vec<Find
             findings.push(missing_in_report(invoice));
             continue;
         };
-
-        let net = sum(document, |row| row.net_revenue);
-        let other = sum(document, |row| row.other_income);
-        let comparisons = [
-            Comparison {
-                rule: "BC02",
-                label: "Tổng tiền hàng",
-                expected: sum(document, |row| row.gross),
-                actual: invoice.gross,
-            },
-            Comparison {
-                rule: "BC03",
-                label: "Giảm giá hóa đơn",
-                expected: sum(document, |row| row.discount).map(|amount| -amount),
-                actual: invoice.discount,
-            },
-            Comparison {
-                rule: "BC04",
-                label: "Khách cần trả (Doanh thu + Thu khác)",
-                expected: net.zip(other).map(|(net, other)| net + other),
-                actual: invoice.payable,
-            },
-            Comparison {
-                rule: "BC05",
-                label: "Thực thu / Khách đã trả",
-                expected: sum(document, |row| row.paid),
-                actual: invoice.paid,
-            },
-        ];
-
-        for comparison in comparisons {
-            if let Some(finding) = compare(document, invoice, &comparison) {
+        for pair in profile.pairs.iter().filter(|pair| pair.enabled) {
+            if let Some(finding) = compare(document, invoice, pair) {
                 findings.push(finding);
             }
         }
@@ -436,17 +396,17 @@ fn missing_in_report(invoice: &InvoiceInput) -> Finding {
 fn compare(
     document: &DailyDocument,
     invoice: &InvoiceInput,
-    comparison: &Comparison,
+    pair: &ComparisonPair,
 ) -> Option<Finding> {
+    let expected = pair.report_total(&document.rows);
+    let actual = pair.detail.pick(invoice);
+    let label = pair.label.trim();
     let rows = daily_rows(document);
-    let (severity, title, message, difference) = match (comparison.expected, comparison.actual) {
+    let (severity, title, message, difference) = match (expected, actual) {
         (Some(expected), Some(actual)) if expected == actual => return None,
         (Some(expected), Some(actual)) => (
             Severity::Error,
-            format!(
-                "{} lệch giữa báo cáo cuối ngày và chi tiết hóa đơn",
-                comparison.label
-            ),
+            format!("{label} lệch giữa báo cáo cuối ngày và chi tiết hóa đơn"),
             format!(
                 "{}: báo cáo cuối ngày (dòng {}) ghi {}, chi tiết hóa đơn (dòng {}) ghi {}, chênh lệch {}.",
                 invoice.code,
@@ -460,19 +420,19 @@ fn compare(
         ),
         _ => (
             Severity::Info,
-            format!("{}: không đủ dữ liệu để đối chiếu", comparison.label),
+            format!("{label}: không đủ dữ liệu để đối chiếu"),
             format!(
                 "{}: Không đủ dữ liệu. Báo cáo cuối ngày ghi {}, chi tiết hóa đơn ghi {}; ô trống không được coi là 0.",
                 invoice.code,
-                money(comparison.expected),
-                money(comparison.actual)
+                money(expected),
+                money(actual)
             ),
             None,
         ),
     };
 
     Some(Finding {
-        rule_code: comparison.rule.to_string(),
+        rule_code: pair.code.clone(),
         severity,
         title,
         message,
@@ -480,12 +440,13 @@ fn compare(
         daily_rows: rows,
         detail_rows: vec![invoice.source_row],
         product_name: None,
-        expected: comparison.expected,
-        actual: comparison.actual,
+        expected,
+        actual,
         difference,
         evidence: json!({
             "policy_version": POLICY_VERSION,
-            "field": comparison.label,
+            "field": label,
+            "pair": pair,
             "invoice_status": invoice.status,
         }),
     })

@@ -7,6 +7,8 @@ pub mod error;
 pub mod invoice_detail;
 pub mod model;
 pub mod persist;
+pub mod profile;
+pub mod profile_store;
 pub mod time;
 pub mod validation;
 pub mod workbook;

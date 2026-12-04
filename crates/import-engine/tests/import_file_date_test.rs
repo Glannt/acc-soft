@@ -97,6 +97,7 @@ fn invoice_batch_period_is_the_vietnam_business_date() {
         file_type: FileType::InvoiceDetail,
         file_hash: "hash".to_string(),
         file_size: 1,
+        profile_version: None,
     };
     let invoices = vec![
         invoice("HD1", "2026-12-03T00:30:00.000+07:00"),

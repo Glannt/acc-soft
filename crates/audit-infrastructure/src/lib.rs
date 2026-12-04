@@ -34,6 +34,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0003_review_history_and_sale_keywords",
         sql: include_str!("../migrations/0003_review_history_and_sale_keywords.sql"),
     },
+    Migration {
+        version: 4,
+        name: "0004_mapping_profiles",
+        sql: include_str!("../migrations/0004_mapping_profiles.sql"),
+    },
 ];
 
 /// Failure while applying a migration.

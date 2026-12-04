@@ -46,6 +46,9 @@ pub enum IssueCode {
     PeriodAlreadyImported,
     /// Invoice codes that already exist in the ledger from another import.
     InvoiceCodeAlreadyImported,
+    /// A header label the source profile anchors is not where it should be:
+    /// the export layout changed (WF-003).
+    ProfileHeaderMismatch,
 }
 
 impl IssueCode {
@@ -64,6 +67,7 @@ impl IssueCode {
             Self::FileNameReused => "FILE_NAME_REUSED",
             Self::PeriodAlreadyImported => "PERIOD_ALREADY_IMPORTED",
             Self::InvoiceCodeAlreadyImported => "INVOICE_CODE_ALREADY_IMPORTED",
+            Self::ProfileHeaderMismatch => "PROFILE_HEADER_MISMATCH",
         }
     }
 }

@@ -43,7 +43,7 @@ impl CommandError {
 
     /// A failed read of the local ledger. The SQLite message carries no row
     /// data, so it is safe to log.
-    fn database(context: &str, error: &rusqlite::Error) -> Self {
+    pub(crate) fn database(context: &str, error: &rusqlite::Error) -> Self {
         log::error!("command failed: code=DATABASE_ERROR context={context:?} error={error}");
         Self {
             code: "DATABASE_ERROR",
@@ -52,7 +52,7 @@ impl CommandError {
     }
 }
 
-fn lock_database<'a>(
+pub(crate) fn lock_database<'a>(
     state: &'a State<'_, AppState>,
 ) -> Result<MutexGuard<'a, Database>, CommandError> {
     state.database.lock().map_err(|_| CommandError::busy())
@@ -121,7 +121,7 @@ fn validation_refusal(report: &ValidationReport) -> String {
 }
 
 /// Maps an engine report to the UI contract, errors first.
-fn report_view(report: ValidationReport) -> ValidationReportView {
+pub(crate) fn report_view(report: ValidationReport) -> ValidationReportView {
     let to_i64 = |value: usize| i64::try_from(value).unwrap_or(i64::MAX);
     let error_count = to_i64(report.error_count());
     let warning_count = to_i64(report.warning_count());
@@ -258,6 +258,7 @@ fn audit_view(run: AuditRun) -> AuditRunView {
         started_at: run.started_at,
         policy_version: POLICY_VERSION.to_string(),
         keyword_set_version: run.keyword_set_version,
+        reconcile_profile_version: run.reconcile_profile_version,
         error_count,
         info_count,
         findings: run.findings.into_iter().map(finding_view).collect(),
@@ -367,6 +368,9 @@ pub fn run_audit(date: String, state: State<'_, AppState>) -> Result<AuditRunVie
                 repository::AuditError::MissingInvoiceDetail { date } => format!(
                     "Chưa nhập chi tiết hóa đơn cho ngày {}. Hãy nhập tệp “HOA DON NGAY …” của ngày này trước.",
                     dmy(date)
+                ),
+                repository::AuditError::Profile(inner) => format!(
+                    "Không chạy được đối soát: {inner}"
                 ),
                 repository::AuditError::Sqlite(inner) => {
                     log::error!("command failed: code=DATABASE_ERROR context=\"run_audit\" error={inner}");

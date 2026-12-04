@@ -13,6 +13,7 @@ import { AuditTab } from "./components/AuditTab";
 import { DataTab } from "./components/DataTab";
 import type { DataView } from "./components/DataTab";
 import { ImportTab } from "./components/ImportTab";
+import { MappingTab } from "./components/MappingTab";
 import { Masthead } from "./components/Masthead";
 import { formatNumber } from "./lib/format";
 import type { AppStatus, DailySummaryRow, ImportBatch, InvoiceRow } from "./types";
@@ -22,6 +23,7 @@ const tabs = [
   { id: "invoices", label: "Chi tiết hóa đơn", index: "02" },
   { id: "data", label: "Sổ đã nhập", index: "03" },
   { id: "audit", label: "Đối soát", index: "04" },
+  { id: "mapping", label: "Cấu hình đối soát", index: "05" },
 ] as const;
 
 type TabId = (typeof tabs)[number]["id"];
@@ -257,12 +259,23 @@ export default function App() {
           >
             <AuditTab refreshKey={importCount} />
           </div>
+
+          <div
+            id="panel-mapping"
+            role="tabpanel"
+            aria-labelledby="tab-mapping"
+            tabIndex={0}
+            hidden={activeTab !== "mapping"}
+            className="tab-panel"
+          >
+            {activeTab === "mapping" && <MappingTab />}
+          </div>
         </div>
       </main>
 
       <footer className="app-footer">
         <span>Sổ cục bộ · dữ liệu không rời khỏi máy này</span>
-        <span>UTC+7 · VND · hợp đồng giao diện 0.4.0</span>
+        <span>UTC+7 · VND · hợp đồng giao diện 0.6.0</span>
       </footer>
     </div>
   );

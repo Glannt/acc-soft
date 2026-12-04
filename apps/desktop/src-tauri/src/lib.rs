@@ -5,6 +5,7 @@
 
 mod commands;
 mod db;
+mod mapping;
 mod views;
 
 #[cfg(test)]
@@ -50,6 +51,9 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         commands::set_finding_status,
         commands::get_sale_keywords,
         commands::save_sale_keywords,
+        mapping::get_mapping,
+        mapping::save_mapping,
+        mapping::check_with_mapping,
     ])
 }
 

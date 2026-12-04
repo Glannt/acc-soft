@@ -8,6 +8,7 @@ use std::fmt;
 use std::ops::Deref;
 
 use import_engine::daily_summary::is_document_detail;
+use import_engine::profile_store::{self, ProfileKind, ProfileStoreError, StoredProfile};
 use import_engine::time::now_vietnam_iso;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -15,8 +16,9 @@ use uuid::Uuid;
 
 use crate::finding::{Finding, Severity};
 use crate::input::{DailyDocument, DailyRow, DocumentKind, InvoiceInput, LineInput};
+use crate::reconcile_profile::ReconcileProfile;
 use crate::rules::{
-    KeywordError, POLICY_VERSION, SaleKeywords, check_discounts, reconcile, validate_keywords,
+    KeywordError, POLICY_VERSION, SaleKeywords, check_discounts, reconcile_with, validate_keywords,
 };
 
 /// A completed audit of one business day.
@@ -32,6 +34,8 @@ pub struct AuditRun {
     pub started_at: String,
     /// `sale_keyword_set.version` used by DG06 in this run.
     pub keyword_set_version: i64,
+    /// `mapping_profile` version (kind `RECONCILE`) of the comparison pairs.
+    pub reconcile_profile_version: i64,
     pub findings: Vec<StoredFinding>,
 }
 
@@ -106,6 +110,8 @@ pub enum AuditError {
     MissingInvoiceDetail {
         date: String,
     },
+    /// The active comparison pairs cannot be loaded (WF-003).
+    Profile(ProfileStoreError),
     Sqlite(rusqlite::Error),
 }
 
@@ -115,6 +121,7 @@ impl AuditError {
     pub fn code(&self) -> &'static str {
         match self {
             Self::MissingInvoiceDetail { .. } => "AUDIT_INVOICE_DETAIL_MISSING",
+            Self::Profile(error) => error.code(),
             Self::Sqlite(_) => "DATABASE_ERROR",
         }
     }
@@ -126,12 +133,19 @@ impl fmt::Display for AuditError {
             Self::MissingInvoiceDetail { date } => {
                 write!(f, "no invoice detail imported for {date}")
             }
+            Self::Profile(error) => write!(f, "{error}"),
             Self::Sqlite(error) => write!(f, "database error: {error}"),
         }
     }
 }
 
 impl std::error::Error for AuditError {}
+
+impl From<ProfileStoreError> for AuditError {
+    fn from(error: ProfileStoreError) -> Self {
+        Self::Profile(error)
+    }
+}
 
 impl From<rusqlite::Error> for AuditError {
     fn from(error: rusqlite::Error) -> Self {
@@ -214,10 +228,15 @@ pub fn run_audit(conn: &mut Connection, date: &str) -> Result<AuditRun, AuditErr
     let daily_batch = latest_batch(conn, "DAILY_SUMMARY", date)?;
 
     let keywords = active_keywords(conn)?;
+    let (reconcile_profile_version, pairs) = active_reconcile(conn)?;
     let invoices = load_invoices(conn, &invoice_batch.id)?;
     let mut findings = check_discounts(&invoices, &keywords);
     match &daily_batch {
-        Some(batch) => findings.extend(reconcile(&load_daily(conn, &batch.id)?, &invoices)),
+        Some(batch) => findings.extend(reconcile_with(
+            &load_daily(conn, &batch.id)?,
+            &invoices,
+            &pairs,
+        )),
         None => findings.push(Finding {
             rule_code: "SOURCE_MISSING".to_string(),
             severity: Severity::Info,
@@ -246,6 +265,7 @@ pub fn run_audit(conn: &mut Connection, date: &str) -> Result<AuditRun, AuditErr
         daily_file: daily_batch.map(|batch| batch.file_name),
         started_at,
         keyword_set_version: keywords.version,
+        reconcile_profile_version,
         findings: findings
             .into_iter()
             .map(|finding| StoredFinding {
@@ -309,7 +329,7 @@ fn load_invoices(conn: &Connection, batch_id: &str) -> rusqlite::Result<Vec<Invo
 
     let mut statement = conn.prepare(
         "SELECT id, invoice_code, source_row, status, gross_amount, discount_amount,
-                other_income_amount, payable_amount, paid_amount
+                other_income_amount, payable_amount, paid_amount, debt_amount
          FROM invoice
          WHERE import_batch_id = ?1
          ORDER BY source_row",
@@ -326,6 +346,7 @@ fn load_invoices(conn: &Connection, batch_id: &str) -> rusqlite::Result<Vec<Invo
             other_income: row.get(6)?,
             payable: row.get(7)?,
             paid: row.get(8)?,
+            debt: row.get(9)?,
         })
     })?;
     invoices.collect()
@@ -334,7 +355,8 @@ fn load_invoices(conn: &Connection, batch_id: &str) -> rusqlite::Result<Vec<Invo
 fn load_daily(conn: &Connection, batch_id: &str) -> rusqlite::Result<Vec<DailyDocument>> {
     let mut statement = conn.prepare(
         "SELECT document_code, record_type, source_row, gross_amount, discount_amount,
-                net_revenue_amount, other_income_amount, paid_amount
+                net_revenue_amount, other_income_amount, paid_amount, vat_amount,
+                rounding_amount, return_fee_amount, debt_amount
          FROM daily_summary
          WHERE import_batch_id = ?1 AND document_code IS NOT NULL
            AND record_type IN ('INVOICE', 'RETURN')
@@ -351,6 +373,10 @@ fn load_daily(conn: &Connection, batch_id: &str) -> rusqlite::Result<Vec<DailyDo
                 net_revenue: row.get(5)?,
                 other_income: row.get(6)?,
                 paid: row.get(7)?,
+                vat: row.get(8)?,
+                rounding: row.get(9)?,
+                return_fee: row.get(10)?,
+                debt: row.get(11)?,
             },
         ))
     })?;
@@ -385,8 +411,9 @@ fn store(conn: &mut Connection, run: &AuditRun) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO audit_run (
              id, import_batch_id, status, started_at, completed_at,
-             business_date, daily_batch_id, rule_policy_version, keyword_set_version
-         ) VALUES (?1, ?2, 'COMPLETED', ?3, ?4, ?5, ?6, ?7, ?8)",
+             business_date, daily_batch_id, rule_policy_version, keyword_set_version,
+             reconcile_profile_version
+         ) VALUES (?1, ?2, 'COMPLETED', ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
             run.id,
             run.invoice_batch_id,
@@ -395,7 +422,8 @@ fn store(conn: &mut Connection, run: &AuditRun) -> rusqlite::Result<()> {
             run.business_date,
             run.daily_batch_id,
             POLICY_VERSION,
-            run.keyword_set_version
+            run.keyword_set_version,
+            run.reconcile_profile_version
         ],
     )?;
 
@@ -443,6 +471,42 @@ fn evidence(finding: &Finding) -> Value {
         map.insert("product_name".into(), json!(finding.product_name));
     }
     value
+}
+
+// ---------------------------------------------------------------------------
+// Comparison pairs (WF-003)
+// ---------------------------------------------------------------------------
+
+/// Active comparison pairs and their `mapping_profile` version.
+///
+/// # Errors
+///
+/// [`ProfileStoreError::Corrupt`] when the stored pairs no longer validate.
+pub fn active_reconcile(conn: &Connection) -> Result<(i64, ReconcileProfile), ProfileStoreError> {
+    let (version, profile): (i64, ReconcileProfile) =
+        profile_store::active_typed(conn, ProfileKind::Reconcile)?;
+    if profile.validate().is_err() {
+        return Err(ProfileStoreError::Corrupt {
+            kind: ProfileKind::Reconcile,
+            version,
+        });
+    }
+    Ok((version, profile))
+}
+
+/// Validates and saves comparison pairs as a new version.
+///
+/// # Errors
+///
+/// [`ProfileStoreError::Invalid`], [`ProfileStoreError::Unchanged`] or a
+/// database error.
+pub fn save_reconcile(
+    conn: &Connection,
+    profile: &ReconcileProfile,
+    note: Option<&str>,
+) -> Result<StoredProfile, ProfileStoreError> {
+    profile.validate().map_err(ProfileStoreError::Invalid)?;
+    profile_store::append(conn, ProfileKind::Reconcile, profile, note)
 }
 
 // ---------------------------------------------------------------------------
@@ -758,8 +822,16 @@ fn stored_finding(row: &rusqlite::Row<'_>) -> rusqlite::Result<(String, StoredFi
     ))
 }
 
-/// `import_batch_id, business_date, started_at, daily_batch_id, keyword_set_version`.
-type RunRow = (String, Option<String>, String, Option<String>, Option<i64>);
+/// `import_batch_id, business_date, started_at, daily_batch_id, keyword_set_version,
+/// reconcile_profile_version`.
+type RunRow = (
+    String,
+    Option<String>,
+    String,
+    Option<String>,
+    Option<i64>,
+    Option<i64>,
+);
 
 /// Re-opens a stored run with its findings and their current review status,
 /// without running the rules again.
@@ -772,7 +844,7 @@ pub fn load_run(conn: &Connection, run_id: &str) -> Result<AuditRun, ReviewError
     let row: Option<RunRow> = conn
         .query_row(
             "SELECT run.import_batch_id, run.business_date, run.started_at, run.daily_batch_id,
-                    run.keyword_set_version
+                    run.keyword_set_version, run.reconcile_profile_version
              FROM audit_run run WHERE run.id = ?1",
             [run_id],
             |row| {
@@ -782,12 +854,19 @@ pub fn load_run(conn: &Connection, run_id: &str) -> Result<AuditRun, ReviewError
                     row.get(2)?,
                     row.get(3)?,
                     row.get(4)?,
+                    row.get(5)?,
                 ))
             },
         )
         .optional()?;
-    let Some((invoice_batch_id, business_date, started_at, daily_batch_id, keyword_set_version)) =
-        row
+    let Some((
+        invoice_batch_id,
+        business_date,
+        started_at,
+        daily_batch_id,
+        keyword_set_version,
+        reconcile_profile_version,
+    )) = row
     else {
         return Err(ReviewError::RunNotFound);
     };
@@ -811,6 +890,8 @@ pub fn load_run(conn: &Connection, run_id: &str) -> Result<AuditRun, ReviewError
         started_at,
         // Runs stored before migration 0003 used the built-in CR-001 keyword.
         keyword_set_version: keyword_set_version.unwrap_or(1),
+        // Runs stored before migration 0004 used the built-in BC02–BC05.
+        reconcile_profile_version: reconcile_profile_version.unwrap_or(1),
         findings,
     })
 }

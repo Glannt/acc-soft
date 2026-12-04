@@ -227,13 +227,13 @@ project/
 
 | Task ID | Priority | Task | Dependency | Status |
 |---|---|---|---|---|
-| DATA-001 | P1 | Định nghĩa source profile contract | DISC-003, DISC-004 | TODO |
+| DATA-001 | P1 | Định nghĩa source profile contract | DISC-003, DISC-004 | IN_REVIEW |
 | DATA-002 | P1 | Benchmark/chọn Excel reader | DISC-001, DISC-002 | DONE |
 | DATA-003 | P1 | Implement workbook inspector | DATA-001, DATA-002 | TODO |
 | DATA-004 | P1 | Implement sheet/header selection | DATA-003 | TODO |
 | DATA-005 | P1 | Implement raw row preview | DATA-003 | TODO |
-| DATA-006 | P1 | Implement field mapping model | DATA-001 | TODO |
-| DATA-007 | P1 | Implement mapping UI | DATA-005, DATA-006 | TODO |
+| DATA-006 | P1 | Implement field mapping model | DATA-001 | IN_REVIEW |
+| DATA-007 | P1 | Implement mapping UI | DATA-005, DATA-006 | IN_REVIEW |
 | DATA-008 | P1 | Implement type conversion | DATA-006 | DONE |
 | DATA-009 | P1 | Implement normalization pipeline | DATA-008 | DONE |
 | DATA-010 | P1 | Implement import validation report | DATA-008, DATA-009 | IN_REVIEW |
@@ -243,6 +243,13 @@ project/
 | DATA-014 | P1 | Preserve source references and raw values | DATA-013 | DONE |
 | DATA-015 | P1 | Persist import batch and canonical records | FOUND-007, DATA-013 | DONE |
 | DATA-016 | P1 | Import integration tests with KiotViet fixtures | DATA-015, DISC-012 | IN_PROGRESS |
+
+> **WF-003 (04/12/2026):** DATA-001, DATA-006, DATA-007 và APP-004 được làm cùng nhau theo
+> `docs/workflow/audit-workflow-plan.md` WF-003: profile báo cáo cuối ngày (chữ cái cột + tiêu
+> đề kiểm tra), profile chi tiết hóa đơn (tên cột), cặp đối soát do người dùng chọn; lưu phiên bản
+> append-only (migration 0004), `source_file.profile_version`, `audit_run.reconcile_profile_version`;
+> tab "05 Cấu hình đối soát". Chưa làm: DATA-003..005 (inspector, chọn sheet/header, xem dòng
+> thô) — mapping UI hiện sửa trực tiếp và kiểm tra thử bằng một tệp.
 
 ### DATA-003 — Workbook inspector
 
@@ -373,7 +380,7 @@ project/
 | APP-001 | P1 | Implement workspace/session domain | FOUND-007 | TODO |
 | APP-002 | P1 | Implement create/list session UI | APP-001, FOUND-005 | TODO |
 | APP-003 | P1 | Implement file import wizard | DATA-003..010, APP-002 | IN_PROGRESS |
-| APP-004 | P1 | Implement source profile management UI | DATA-001, DATA-006 | TODO |
+| APP-004 | P1 | Implement source profile management UI | DATA-001, DATA-006 | IN_REVIEW |
 | APP-005 | P1 | Implement configuration draft/validate/activate | AUDIT-003, DATA-006 | TODO |
 | APP-006 | P1 | Bind session to immutable config version | APP-005 | TODO |
 | APP-007 | P1 | Implement run audit use case | AUDIT-012, APP-001 | IN_PROGRESS |

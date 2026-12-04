@@ -11,6 +11,7 @@ use calamine::{Data, Range};
 
 use crate::cell;
 use crate::error::ImportError;
+use crate::profile::InvoiceLayout;
 use crate::time::{date_to_iso, parse_file_name_date, to_vietnam_iso};
 use crate::validation::{
     IssueCode, Severity, ValidationReport, display, dmy, excel_row, is_plain_decimal, is_present,
@@ -95,15 +96,28 @@ pub fn parse_range(
     range: &Range<Data>,
     sheet_name: &str,
 ) -> Result<Vec<InvoiceRecord>, ImportError> {
+    parse_range_with(range, sheet_name, &InvoiceLayout::builtin())
+}
+
+/// Parses a worksheet whose header labels follow `layout` (WF-003).
+///
+/// # Errors
+///
+/// Returns [`ImportError`] when the header row is missing or a required invoice
+/// or line field cannot be read.
+pub fn parse_range_with(
+    range: &Range<Data>,
+    sheet_name: &str,
+    layout: &InvoiceLayout,
+) -> Result<Vec<InvoiceRecord>, ImportError> {
     let (start_row, start_col) = range
         .start()
         .ok_or(ImportError::Missing("worksheet data"))?;
     let (end_row, end_col) = range.end().ok_or(ImportError::Missing("worksheet data"))?;
 
-    let header_row = (start_row..=end_row)
-        .find(|&row| text_at(range, row, start_col).as_deref() == Some("Mã hóa đơn"))
+    let header_row = find_header(range, layout, (start_row, start_col), (end_row, end_col))
         .ok_or(ImportError::Missing("Mã hóa đơn"))?;
-    let columns = HeaderIndex::read(range, header_row, start_col, end_col);
+    let columns = HeaderIndex::read(range, header_row, start_col, end_col, layout);
 
     let mut invoices: Vec<InvoiceRecord> = Vec::new();
     let mut positions: HashMap<String, usize> = HashMap::new();
@@ -228,18 +242,42 @@ fn build_line(
     })
 }
 
+/// Header row: the first row with the mapped invoice-code label in any cell.
+fn find_header(
+    range: &Range<Data>,
+    layout: &InvoiceLayout,
+    (start_row, start_col): (u32, u32),
+    (end_row, end_col): (u32, u32),
+) -> Option<u32> {
+    let label = layout.source_label("Mã hóa đơn")?;
+    (start_row..=end_row).find(|&row| {
+        (start_col..=end_col).any(|col| text_at(range, row, col).is_some_and(|t| t.trim() == label))
+    })
+}
+
+/// Column of each field, keyed by the standard label the parser uses.
 struct HeaderIndex {
-    columns: HashMap<String, u32>,
+    columns: HashMap<&'static str, u32>,
 }
 
 impl HeaderIndex {
-    fn read(range: &Range<Data>, row: u32, start_col: u32, end_col: u32) -> Self {
-        let mut columns = HashMap::new();
+    fn read(
+        range: &Range<Data>,
+        row: u32,
+        start_col: u32,
+        end_col: u32,
+        layout: &InvoiceLayout,
+    ) -> Self {
+        let mut in_file: HashMap<String, u32> = HashMap::new();
         for col in start_col..=end_col {
             if let Some(name) = text_at(range, row, col) {
-                columns.entry(name).or_insert(col);
+                in_file.entry(name.trim().to_string()).or_insert(col);
             }
         }
+        let columns = layout
+            .mapped()
+            .filter_map(|(standard, label)| in_file.get(label).map(|&col| (standard, col)))
+            .collect();
         Self { columns }
     }
 
@@ -334,26 +372,38 @@ pub fn validate_file(path: &Path) -> ValidationReport {
 /// duplicate-key rule has been approved yet.
 #[must_use]
 pub fn validate_range(range: &Range<Data>, sheet_name: &str, file_name: &str) -> ValidationReport {
+    validate_range_with(range, sheet_name, file_name, &InvoiceLayout::builtin())
+}
+
+/// Validates a worksheet whose header labels follow `layout` (WF-003).
+/// Messages name the label the profile expects in the file.
+#[must_use]
+pub fn validate_range_with(
+    range: &Range<Data>,
+    sheet_name: &str,
+    file_name: &str,
+    layout: &InvoiceLayout,
+) -> ValidationReport {
     let mut report = ValidationReport::new(file_name, Some(sheet_name));
     report.file_date = parse_file_name_date(file_name).map(date_to_iso);
 
     let (Some((start_row, start_col)), Some((end_row, end_col))) = (range.start(), range.end())
     else {
-        missing_header(&mut report);
+        missing_header(&mut report, layout);
         return report;
     };
 
-    let Some(header_row) = (start_row..=end_row)
-        .find(|&row| text_at(range, row, start_col).as_deref() == Some("Mã hóa đơn"))
+    let Some(header_row) = find_header(range, layout, (start_row, start_col), (end_row, end_col))
     else {
-        missing_header(&mut report);
+        missing_header(&mut report, layout);
         return report;
     };
 
-    let columns = HeaderIndex::read(range, header_row, start_col, end_col);
+    let columns = HeaderIndex::read(range, header_row, start_col, end_col, layout);
     let missing: Vec<&str> = REQUIRED_COLUMNS
         .into_iter()
         .filter(|name| columns.col(name).is_none())
+        .map(|name| layout.source_label(name).unwrap_or(name))
         .collect();
     for name in &missing {
         report.push(
@@ -397,15 +447,17 @@ pub fn validate_range(range: &Range<Data>, sheet_name: &str, file_name: &str) ->
     report
 }
 
-fn missing_header(report: &mut ValidationReport) {
+fn missing_header(report: &mut ValidationReport, layout: &InvoiceLayout) {
+    let label = layout.source_label("Mã hóa đơn").unwrap_or("Mã hóa đơn");
     report.push(
         Severity::Error,
         IssueCode::HeaderMissing,
         None,
         None,
-        "Không tìm thấy dòng tiêu đề có cột “Mã hóa đơn”. Tệp có thể không phải \
-         danh sách chi tiết hóa đơn KiotViet."
-            .to_string(),
+        format!(
+            "Không tìm thấy dòng tiêu đề có cột “{label}”. Tệp có thể không phải \
+             danh sách chi tiết hóa đơn KiotViet, hoặc cấu hình mapping không khớp."
+        ),
     );
 }
 
