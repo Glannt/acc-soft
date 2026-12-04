@@ -1,0 +1,146 @@
+# Kế hoạch triển khai — Audit Workflow
+
+| Thuộc tính | Giá trị |
+|---|---|
+| Mã tài liệu | WF-PLAN-001 |
+| Phiên bản | 0.1.0 (Draft) |
+| Ngày | 2026-12-04 |
+| Đặc tả | [`audit-workflow-spec.md`](audit-workflow-spec.md) |
+| Quyết định | [`ADR-011`](../adr/ADR-011-audit-workflow-engine.md) (Proposed) |
+
+## 1. Hiện trạng làm nền
+
+Những gì đã có và sẽ được bọc thành node, **không viết lại**:
+
+| Thành phần | Mã nguồn | Thành node |
+|---|---|---|
+| Kiểm tra tệp | `import_engine::{daily_summary,invoice_detail}::validate_range` | `import.validate` |
+| Chống nhập trùng | `import_engine::duplicates` | `import.duplicate_check` |
+| Đọc + ghi sổ | `import_engine::persist::import_*` | `import.map_columns` + `import.persist` |
+| Quy tắc CR-001 | `audit_core::rules::{reconcile, check_discounts}` | `rule.bc_reconcile`, `rule.dg01_*`, `rule.dg06_*` |
+| Lưu kết quả | `audit_core::repository::run_audit` (phần store) | `output.store_run` |
+| Xác minh, lịch sử | APP-010/011/012/014 | dùng lại nguyên vẹn |
+
+Điểm phải làm trước: **source profile + mapping** (DATA-001/006). Hiện bộ đọc dò cột cố định (xem mục 6), nên `import.map_columns` cần một mô hình mapping có phiên bản để workflow thay nguồn mà không sửa code.
+
+## 2. Kiến trúc
+
+```mermaid
+flowchart TB
+    subgraph UI["apps/desktop (React)"]
+        CANVAS["Workflow canvas<br/>(@xyflow/react, MIT)"]
+        RUNS["Run inspector"]
+    end
+    subgraph Core["crates/workflow-engine (Rust, mới)"]
+        MODEL["Model + JSON schema<br/>(ADR-006)"]
+        VALID["Validator: DAG, kiểu cổng, tham số"]
+        EXEC["Executor: topo order, node runs"]
+        CATALOG["Node catalog (đóng)"]
+    end
+    subgraph Existing["Crates hiện có"]
+        IE["import-engine"]
+        AC["audit-core"]
+        AI["audit-infrastructure (migrations)"]
+    end
+    CANVAS -->|Tauri commands| MODEL
+    RUNS --> EXEC
+    MODEL --> VALID --> EXEC --> CATALOG
+    CATALOG --> IE
+    CATALOG --> AC
+    EXEC --> AI
+```
+
+Nguyên tắc:
+- `workflow-engine` không biết công thức kế toán; mỗi node gọi hàm đã có của `import-engine`/`audit-core`.
+- Node là **enum Rust đóng** (`NodeKind`), không nạp plugin, không đánh giá chuỗi lệnh.
+- Dữ liệu giữa node truyền trong bộ nhớ của một lần chạy; chỉ kết quả và nhật ký được ghi xuống SQLite.
+- Mọi bảng mới chỉ thêm (append-only) giống `audit_finding_event`.
+
+### 2.1. Lược đồ dữ liệu dự kiến (migration 0004+)
+
+| Bảng | Cột chính |
+|---|---|
+| `workflow` | `id`, `name`, `created_at` |
+| `workflow_version` | `workflow_id`, `version`, `status` (`DRAFT`/`ACTIVE`/`RETIRED`), `definition_json` (+ `schema_version`), `sha256`, `note`, `created_at` |
+| `workflow_run` | `id`, `workflow_id`, `version`, `business_date`, `trigger`, `status` (`RUNNING`/`COMPLETED`/`PARTIAL`/`FAILED`), `started_at`, `completed_at`, `audit_run_id` |
+| `workflow_node_run` | `run_id`, `node_id`, `node_kind`, `status` (`SUCCEEDED`/`FAILED`/`SKIPPED`/`INSUFFICIENT_DATA`), `started_at`, `duration_ms`, `records_in`, `records_out`, `error_code` |
+
+## 3. Giai đoạn và task
+
+Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR vào `dev`, CI xanh.
+
+### W0 — Hợp đồng (trước khi code)
+
+| ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| WF-001 | Duyệt WF-SPEC-001 và ADR-011 | — | Chủ dự án duyệt; câu hỏi WF-Q1..Q5 có câu trả lời hoặc được hoãn rõ |
+| WF-002 | JSON schema cho workflow + kiểu dữ liệu cổng (ADR-006) | WF-001 | Schema có `schema_version`; ví dụ "Đối soát ngày" hợp lệ; ví dụ sai bị từ chối |
+| WF-003 | Source profile + mapping có phiên bản (DATA-001/006) cho 2 tệp hiện có | WF-001 | Bộ đọc dùng profile thay vì dò cột cố định; 2 tệp 3.12.26 cho kết quả **y hệt** hiện tại |
+
+### W1 — Lõi chạy, chưa có giao diện
+
+| ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| WF-010 | Crate `workflow-engine`: model, parse, validator (DAG, kiểu cổng, tham số) | WF-002 | Test: chu trình, sai kiểu, thiếu tham số, node lạ đều bị từ chối kèm vị trí |
+| WF-011 | Executor: thứ tự topo, `SKIPPED` khi đầu vào lỗi, `PARTIAL`/`FAILED` | WF-010 | Test: lỗi ở một nhánh không chặn nhánh độc lập; kết quả xác định |
+| WF-012 | Bọc node có sẵn: source, import.*, rule.*, flow.*, output.store_run | WF-011, WF-003 | Workflow mẫu chạy trên 2 tệp 3.12.26 cho **đúng** các kết quả của `run_audit` hiện tại (0 lỗi, 8 trả hàng) |
+| WF-013 | Migration 0004 + lưu `workflow_run`/`workflow_node_run`, append-only | WF-011 | Trigger chặn UPDATE/DELETE nhật ký; liên kết `audit_run_id` |
+| WF-014 | Seed workflow mẫu "Đối soát ngày" `ACTIVE`; tab Đối soát chạy qua workflow | WF-012, WF-013 | Smoke IPC hiện có vẫn xanh; người dùng không thấy khác biệt |
+
+### W2 — Phiên bản và vòng đời
+
+| ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| WF-020 | Lưu phiên bản, `DRAFT`→`ACTIVE`→`RETIRED`, khôi phục | WF-013 | Một `ACTIVE`/workflow; bản `DRAFT` không chạy production |
+| WF-021 | Lần chạy ghi phiên bản workflow + từ khóa + quy tắc + SHA-256 nguồn | WF-020 | Chạy lại lần cũ với cùng đầu vào cho cùng kết quả |
+
+### W3 — Giao diện xem và quan sát
+
+| ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| WF-030 | Tab "Workflow": canvas chỉ xem (@xyflow/react) | WF-014 | Hiển thị workflow mẫu; kiểm tra offline (không URL ngoài) vẫn xanh |
+| WF-031 | Run inspector: trạng thái, thời gian, số bản ghi từng node; mở kết quả của node quy tắc | WF-030 | Log node không chứa giá trị ô (test giống `logging_test`) |
+
+### W4 — Sửa workflow
+
+| ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| WF-040 | Kéo thả node, nối cổng, sửa tham số, kiểm tra trực tiếp | WF-030, WF-020 | Lỗi kiểm tra hiện ngay trên node; bàn phím dùng được |
+| WF-041 | Nhân bản / đổi tên / so sánh hai phiên bản | WF-040 | Diff hiển thị node/cạnh/tham số thay đổi |
+
+### W5 — Kích hoạt tự động
+
+| ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| WF-050 | `trigger.folder`: theo dõi thư mục được cấp, ghép cặp tệp theo ngày `d.m.yy` | WF-021 | Không chạy hai lần cùng cặp SHA-256; thêm quyền Tauri giới hạn đúng thư mục |
+| WF-051 | `trigger.schedule` cục bộ (nếu WF-Q3 cần) | WF-021 | Không chạy bù âm thầm khi app tắt |
+| WF-052 | `output.export_excel` + `flow.if_findings` | APP-013 | Chống formula injection; tên tệp theo WF-Q5 |
+
+### W6 — Tệp trả hàng (khi có tệp mẫu)
+
+| ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| WF-060 | Profile + parser + validate cho tệp trả hàng | WF-Q1, WF-003 | Theo quy trình DATA-010/011 hiện có |
+| WF-061 | `rule.return_reconcile` (CR mới) | WF-Q2 | Trả hàng CHHD/TH trong báo cáo không còn chỉ là "thông tin" mà được đối soát |
+
+## 4. Thứ tự đề xuất
+
+`WF-001 → WF-002 → WF-003 → W1 → W2 → W3 → W4 → W5 → W6`
+
+W1–W2 có giá trị ngay cả khi chưa có canvas: tab Đối soát chạy qua engine có nhật ký từng bước và phiên bản. Canvas (W3–W4) là phần tốn công nhất nên làm sau khi lõi ổn định.
+
+## 5. Rủi ro
+
+| Rủi ro | Giảm thiểu |
+|---|---|
+| Workflow trở thành "ngôn ngữ lập trình" trá hình | Danh mục node đóng; tham số khai báo; không node code/HTTP (ADR-011) |
+| Kết quả khác `run_audit` hiện tại sau khi chuyển sang engine | WF-012 yêu cầu so khớp từng kết quả trên tệp thật + test hồi quy |
+| Mapping cố định vỡ khi KiotViet đổi mẫu xuất | WF-003 trước W1; validation hiện có chặn nhiều trường hợp nhưng không chặn được cột số bị đổi chỗ (mục 6) |
+| Theo dõi thư mục cần thêm quyền hệ thống tệp | Quyền giới hạn đúng thư mục người dùng chọn; kiểm tra tĩnh capabilities cập nhật theo |
+| Phạm vi canvas phình to | Chỉ những gì WF-FR-006 yêu cầu; không marketplace (`plan.md` §4.2) |
+
+## 6. Ghi chú: mapping hiện tại hoạt động thế nào
+
+- **Chi tiết hóa đơn:** bộ đọc tìm dòng tiêu đề có ô đầu là `Mã hóa đơn`, rồi tra cột **theo tên tiêu đề** (`Tổng tiền hàng`, `Giảm giá`, `Tên hàng`…). Đổi thứ tự cột vẫn đọc đúng; đổi **tên** cột thì kiểm tra báo "thiếu cột bắt buộc" (với cột bắt buộc) hoặc cột đó thành trống.
+- **Báo cáo cuối ngày:** tệp không có tiêu đề cho từng cột tiền, nên bộ đọc dùng **vị trí cột cố định** đã kiểm chứng trên tệp thật (B = mã chứng từ, M = tổng tiền hàng, N = giảm giá, P = doanh thu, Q = thu khác, U = thực thu, V = ghi nợ) cùng nhãn `Ngày bán:`… ở phần đầu. Nếu KiotViet chèn thêm một cột số, giá trị có thể bị đọc lệch cột mà kiểm tra hiện tại không phát hiện được. Đây là lý do WF-003 đứng trước.
+- Hai tệp **không** giống nhau từ đầu: một tệp là mỗi dòng một sản phẩm, header hóa đơn lặp lại; tệp kia chia mục theo phương thức thanh toán, có dòng tổng, dòng xuống hàng. Việc ghép hai tệp diễn ra **lúc đối soát**, theo mã hóa đơn, sau khi cộng các dòng của cùng một chứng từ.
