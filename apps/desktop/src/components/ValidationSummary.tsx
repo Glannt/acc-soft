@@ -53,8 +53,9 @@ export function ValidationSummary({ report }: ValidationSummaryProps) {
 
       {!report.importable && (
         <p className="validation-hint">
-          Sửa tệp gốc trong KiotViet rồi xuất lại, hoặc chọn đúng tệp của ngày cần nhập. Tệp có lỗi
-          sẽ không được ghi vào sổ.
+          {report.issues.some((issue) => issue.code === "DUPLICATE_FILE")
+            ? "Dữ liệu của tệp này đã có trong sổ, không cần nhập lại. Mở “Sổ đã nhập” để xem."
+            : "Sửa tệp gốc trong KiotViet rồi xuất lại, hoặc chọn đúng tệp của ngày cần nhập. Tệp có lỗi sẽ không được ghi vào sổ."}
         </p>
       )}
     </section>
