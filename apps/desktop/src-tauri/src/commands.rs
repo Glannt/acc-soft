@@ -259,6 +259,9 @@ fn audit_view(run: AuditRun) -> AuditRunView {
         policy_version: POLICY_VERSION.to_string(),
         keyword_set_version: run.keyword_set_version,
         reconcile_profile_version: run.reconcile_profile_version,
+        workflow_run_id: None,
+        workflow_status: None,
+        workflow_version: None,
         error_count,
         info_count,
         findings: run.findings.into_iter().map(finding_view).collect(),
@@ -361,8 +364,16 @@ pub fn run_audit(date: String, state: State<'_, AppState>) -> Result<AuditRunVie
     }
 
     let mut database = lock_database(&state)?;
-    repository::run_audit(&mut database.conn, &date)
-        .map(audit_view)
+    // WF-014: the tab runs the "from the ledger" workflow; the result and
+    // the error codes are the same as the direct audit.
+    audit_core::workflow_store::run_day(&mut database.conn, &date)
+        .map(|day| {
+            let mut view = audit_view(day.run);
+            view.workflow_run_id = Some(day.workflow_run_id);
+            view.workflow_status = Some(day.status.as_str().to_string());
+            view.workflow_version = Some(day.workflow_version);
+            view
+        })
         .map_err(|error| {
             let message = match &error {
                 repository::AuditError::MissingInvoiceDetail { date } => format!(
@@ -372,6 +383,10 @@ pub fn run_audit(date: String, state: State<'_, AppState>) -> Result<AuditRunVie
                 repository::AuditError::Profile(inner) => format!(
                     "Không chạy được đối soát: {inner}"
                 ),
+                repository::AuditError::Workflow { code } => {
+                    log::error!("command failed: code=WORKFLOW_FAILED node_code={code}");
+                    format!("Không chạy được đối soát: một bước của quy trình bị lỗi (mã {code}).")
+                }
                 repository::AuditError::Sqlite(inner) => {
                     log::error!("command failed: code=DATABASE_ERROR context=\"run_audit\" error={inner}");
                     format!("Không chạy được đối soát: {inner}")

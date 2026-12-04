@@ -44,6 +44,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0005_daily_customer_staff_time",
         sql: include_str!("../migrations/0005_daily_customer_staff_time.sql"),
     },
+    Migration {
+        version: 6,
+        name: "0006_workflow_runs",
+        sql: include_str!("../migrations/0006_workflow_runs.sql"),
+    },
 ];
 
 /// Failure while applying a migration.

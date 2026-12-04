@@ -84,8 +84,8 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 | WF-010 | Crate `workflow-engine`: model, parse, validator (DAG, kiểu cổng, tham số) | WF-002 | Test: chu trình, sai kiểu, thiếu tham số, node lạ đều bị từ chối kèm vị trí. **IN_REVIEW**: mục 8 |
 | WF-011 | Executor: thứ tự topo, `SKIPPED` khi đầu vào lỗi, `PARTIAL`/`FAILED` | WF-010 | Test: lỗi ở một nhánh không chặn nhánh độc lập; kết quả xác định. **IN_REVIEW**: mục 9 |
 | WF-012 | Bọc node có sẵn: source, import.*, rule.*, flow.*, output.store_run | WF-011, WF-003 | Workflow mẫu chạy trên 2 tệp 3.12.26 cho **đúng** các kết quả của `run_audit` hiện tại. **IN_REVIEW**: 11 kết quả (8 trả hàng BC01 + 3 RT01, 1 lỗi) trùng `run_audit` — con số đổi so với ban đầu vì đã thêm bước 4 (RT01) |
-| WF-013 | Migration 0004 + lưu `workflow_run`/`workflow_node_run`, append-only | WF-011 | Trigger chặn UPDATE/DELETE nhật ký; liên kết `audit_run_id` |
-| WF-014 | Seed workflow mẫu "Đối soát ngày" `ACTIVE`; tab Đối soát chạy qua workflow | WF-012, WF-013 | Smoke IPC hiện có vẫn xanh; người dùng không thấy khác biệt |
+| WF-013 | Migration 0006 + lưu `workflow_run`/`workflow_node_run`, append-only | WF-011 | Trigger chặn UPDATE/DELETE nhật ký; liên kết `audit_run_id`. **IN_REVIEW**: mục 10 |
+| WF-014 | Seed workflow mẫu "Đối soát ngày" `ACTIVE`; tab Đối soát chạy qua workflow | WF-012, WF-013 | Smoke IPC hiện có vẫn xanh; người dùng không thấy khác biệt. **IN_REVIEW**: mục 10 |
 
 ### W2 — Phiên bản và vòng đời
 
@@ -184,3 +184,12 @@ Tiếp theo: WF-011 (executor: SKIPPED/PARTIAL/FAILED), rồi WF-012 bọc node 
 Kiểm chứng: mẫu "Đối soát ngày" trên tệp giả lập và **tệp thật 3.12.26** cho đúng tập kết quả của `run_audit`; tệp báo cáo sai ngày → nhánh báo cáo dừng, bước 1 vẫn được lưu, lần chạy `PARTIAL`; chạy lại cùng cặp tệp → không nhập lại, không lưu, `FAILED` (đúng WF-FR-005). Thử phá handler (DG06 lọc nhầm quy tắc) và executor (bỏ "gộp với bước còn sống") thì test tương ứng đỏ.
 
 Tiếp theo: WF-013 (migration lưu `workflow_run` / `workflow_node_run`, append-only), WF-014 (tab Đối soát chạy qua workflow; người dùng không thấy khác biệt).
+
+## 10. WF-013 + WF-014 đã làm (04/12/2026)
+
+- **Migration 0006**: `workflow`, `workflow_version` (định nghĩa + SHA-256), `workflow_run` (ngày bán, kích hoạt, trạng thái, liên kết `audit_run`), `workflow_node_run` (thứ tự, trạng thái, nguyên nhân bỏ qua, mã lỗi, số bản ghi, thời gian, bước thiếu ở cổng gộp). Cả 4 bảng **append-only** (trigger chặn UPDATE/DELETE); nhật ký ghi một lần khi lần chạy kết thúc.
+- **Mẫu có sẵn** được lưu từ Rust khi chạy lần đầu (`daily-audit-ledger`, `daily-audit-files`); bản dựng sau có định nghĩa khác thì thêm phiên bản mới, giữ bản cũ. Vòng đời DRAFT/ACTIVE/RETIRED để WF-020; hiện bản mới nhất là bản chạy.
+- **Tab Đối soát chạy qua workflow** "Đối soát ngày từ dữ liệu đã nhập" (`source.ledger` → bước 1, 2, 4 → lưu). Kết quả, thông báo "Chưa nhập báo cáo cuối ngày" và mã lỗi `AUDIT_INVOICE_DETAIL_MISSING` giữ nguyên; kết quả trả thêm `workflowRunId`, `workflowStatus`, `workflowVersion` (hợp đồng UI 0.7.0). Thiếu chi tiết hóa đơn vẫn ghi một lần chạy `FAILED` để tra cứu.
+- Kiểm chứng: tập kết quả trùng `run_audit` (có/không có báo cáo cuối ngày; tệp thật 3.12.26: 11 kết quả); smoke IPC xanh.
+
+Tiếp theo: W2 (WF-020 vòng đời phiên bản, WF-021 chạy lại lần cũ cho cùng kết quả), W3 (WF-030 canvas chỉ xem, WF-031 xem từng bước của lần chạy).

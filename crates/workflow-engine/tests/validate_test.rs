@@ -419,3 +419,11 @@ fn the_json_schema_lists_exactly_the_catalog() {
     assert_eq!(listed, catalog);
     assert_eq!(schema["properties"]["schema_version"]["const"], 1);
 }
+
+#[test]
+fn every_builtin_workflow_is_valid() {
+    for (key, definition) in workflow_engine::template::BUILTIN {
+        let validated = validate_json(definition).unwrap_or_else(|e| panic!("{key}: {e:?}"));
+        assert_eq!(validated.order[0], "start", "{key}");
+    }
+}

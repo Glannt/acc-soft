@@ -126,6 +126,10 @@ export interface AuditRun {
   keywordSetVersion: number;
   /** Version of the comparison pairs the run used (WF-003). */
   reconcileProfileVersion: number;
+  /** Set when the run was just made through a workflow (WF-014). */
+  workflowRunId?: string | null;
+  workflowStatus?: "COMPLETED" | "PARTIAL" | "FAILED" | null;
+  workflowVersion?: number | null;
   errorCount: number;
   infoCount: number;
   findings: Finding[];

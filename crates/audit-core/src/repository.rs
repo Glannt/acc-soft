@@ -113,6 +113,10 @@ pub enum AuditError {
     },
     /// The active comparison pairs cannot be loaded (WF-003).
     Profile(ProfileStoreError),
+    /// The audit workflow stored nothing; `code` is the first node error.
+    Workflow {
+        code: String,
+    },
     Sqlite(rusqlite::Error),
 }
 
@@ -123,6 +127,7 @@ impl AuditError {
         match self {
             Self::MissingInvoiceDetail { .. } => "AUDIT_INVOICE_DETAIL_MISSING",
             Self::Profile(error) => error.code(),
+            Self::Workflow { .. } => "WORKFLOW_FAILED",
             Self::Sqlite(_) => "DATABASE_ERROR",
         }
     }
@@ -135,6 +140,7 @@ impl fmt::Display for AuditError {
                 write!(f, "no invoice detail imported for {date}")
             }
             Self::Profile(error) => write!(f, "{error}"),
+            Self::Workflow { code } => write!(f, "audit workflow stored nothing ({code})"),
             Self::Sqlite(error) => write!(f, "database error: {error}"),
         }
     }
@@ -242,23 +248,7 @@ pub fn run_audit(conn: &mut Connection, date: &str) -> Result<AuditRun, AuditErr
             findings.extend(reconcile_with(&daily, &invoices, &pairs));
             findings.extend(check_returns(&daily, &pairs.return_pairing));
         }
-        None => findings.push(Finding {
-            rule_code: "SOURCE_MISSING".to_string(),
-            severity: Severity::Info,
-            title: "Chưa nhập báo cáo cuối ngày".to_string(),
-            message: format!(
-                "Chưa có báo cáo cuối ngày cho ngày {date}; chỉ kiểm tra giảm giá (DG01, DG06), \
-                 chưa đối chiếu BC01–BC05."
-            ),
-            invoice_code: None,
-            daily_rows: Vec::new(),
-            detail_rows: Vec::new(),
-            product_name: None,
-            expected: None,
-            actual: None,
-            difference: None,
-            evidence: json!({ "policy_version": POLICY_VERSION }),
-        }),
+        None => findings.push(source_missing(date)),
     }
 
     let run = AuditRun {
@@ -289,6 +279,29 @@ pub fn run_audit(conn: &mut Connection, date: &str) -> Result<AuditRun, AuditErr
         .count();
     log_run(&run, errors);
     Ok(run)
+}
+
+/// INFO finding of a day audited without its end-of-day report: only the
+/// discount rules ran.
+#[must_use]
+pub fn source_missing(date: &str) -> Finding {
+    Finding {
+        rule_code: "SOURCE_MISSING".to_string(),
+        severity: Severity::Info,
+        title: "Chưa nhập báo cáo cuối ngày".to_string(),
+        message: format!(
+            "Chưa có báo cáo cuối ngày cho ngày {date}; chỉ kiểm tra giảm giá (DG01, DG06), \
+             chưa đối chiếu BC01–BC05."
+        ),
+        invoice_code: None,
+        daily_rows: Vec::new(),
+        detail_rows: Vec::new(),
+        product_name: None,
+        expected: None,
+        actual: None,
+        difference: None,
+        evidence: json!({ "policy_version": POLICY_VERSION }),
+    }
 }
 
 /// Codes and counts only: findings can contain product and customer text,

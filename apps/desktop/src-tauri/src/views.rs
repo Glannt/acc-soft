@@ -1,7 +1,7 @@
 //! Read-only shapes returned to the React UI.
 //!
 //! Field names are camelCase so the TypeScript contract mirrors Rust without a
-//! hand-written translation layer. This is contract version `0.6.0`.
+//! hand-written translation layer. This is contract version `0.7.0`.
 
 use serde::Serialize;
 
@@ -155,6 +155,11 @@ pub struct AuditRunView {
     pub keyword_set_version: i64,
     /// Version of the comparison pairs the run used (WF-003).
     pub reconcile_profile_version: i64,
+    /// Set when the run was just made through a workflow (WF-014).
+    pub workflow_run_id: Option<String>,
+    /// `COMPLETED`, `PARTIAL` or `FAILED`.
+    pub workflow_status: Option<String>,
+    pub workflow_version: Option<i64>,
     pub error_count: i64,
     pub info_count: i64,
     pub findings: Vec<FindingView>,

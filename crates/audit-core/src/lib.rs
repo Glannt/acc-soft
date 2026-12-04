@@ -12,5 +12,6 @@ pub mod reconcile_profile;
 pub mod repository;
 pub mod rules;
 pub mod workflow;
+pub mod workflow_store;
 
 pub use finding::{Finding, Severity};

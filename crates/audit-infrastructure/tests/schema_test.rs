@@ -652,3 +652,68 @@ fn migration_0005_appends_customer_staff_and_time_to_the_users_daily_profile() {
         assert!(column_names(&conn, "daily_summary").contains(&column.to_string()));
     }
 }
+
+#[test]
+fn workflow_runs_are_logged_append_only_and_linked_to_the_audit_run() {
+    let conn = migrated();
+    for table in [
+        "workflow",
+        "workflow_version",
+        "workflow_run",
+        "workflow_node_run",
+    ] {
+        assert!(table_names(&conn).contains(&table.to_string()), "{table}");
+    }
+    conn.execute_batch(
+        "INSERT INTO workflow VALUES ('w1', 'daily-audit-ledger', 'Đối soát', 'now');
+         INSERT INTO workflow_version VALUES ('w1', 1, 'ACTIVE', 1, '{}', 'abc', NULL, 'now');
+         INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
+                                   started_at, completed_at, audit_run_id)
+         VALUES ('r1', 'w1', 1, '2026-12-03', 'manual', 'PARTIAL', 'a', 'b', NULL);
+         INSERT INTO workflow_node_run (run_id, seq, node_id, node_kind, status, skip_json,
+                                        error_code, records_in, records_out, duration_ms,
+                                        missing_inputs_json)
+         VALUES ('r1', 0, 'start', 'trigger.manual', 'SUCCEEDED', NULL, NULL, 0, 0, 1, '[]');",
+    )
+    .unwrap();
+
+    for table in [
+        "workflow",
+        "workflow_version",
+        "workflow_run",
+        "workflow_node_run",
+    ] {
+        let update = conn.execute(&format!("UPDATE {table} SET rowid = rowid"), []);
+        assert!(
+            update.unwrap_err().to_string().contains("append-only"),
+            "{table} update"
+        );
+        let delete = conn.execute(&format!("DELETE FROM {table}"), []);
+        assert!(
+            delete.unwrap_err().to_string().contains("append-only"),
+            "{table} delete"
+        );
+    }
+
+    let bad_status = conn.execute(
+        "INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
+                                   started_at, completed_at)
+         VALUES ('r2', 'w1', 1, '2026-12-03', 'manual', 'DONE', 'a', 'b')",
+        [],
+    );
+    assert!(bad_status.is_err(), "status is checked");
+    let unknown_run = conn.execute(
+        "INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
+                                   started_at, completed_at, audit_run_id)
+         VALUES ('r3', 'w1', 1, '2026-12-03', 'manual', 'COMPLETED', 'a', 'b', 'no-such-run')",
+        [],
+    );
+    assert!(unknown_run.is_err(), "audit_run_id must exist");
+    let unknown_version = conn.execute(
+        "INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
+                                   started_at, completed_at)
+         VALUES ('r4', 'w1', 9, '2026-12-03', 'manual', 'COMPLETED', 'a', 'b')",
+        [],
+    );
+    assert!(unknown_version.is_err(), "the workflow version must exist");
+}

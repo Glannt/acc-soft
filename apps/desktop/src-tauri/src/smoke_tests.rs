@@ -250,6 +250,10 @@ fn the_audit_runs_for_an_imported_day_through_ipc() {
 
     let run = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap();
     assert_eq!(run["businessDate"], "2026-12-03");
+    // WF-014: run through the ledger workflow; no report imported → PARTIAL.
+    assert_eq!(run["workflowStatus"], "PARTIAL");
+    assert_eq!(run["workflowVersion"], 1);
+    assert!(run["workflowRunId"].is_string());
     assert_eq!(run["errorCount"], 1, "{run}");
     let sale = run["findings"]
         .as_array()
