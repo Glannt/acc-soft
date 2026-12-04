@@ -186,3 +186,91 @@ fn a_remote_origin_cannot_call_the_commands() {
         assert!(result.is_err(), "{cmd} must be refused for a remote origin");
     }
 }
+
+fn sale_discount_workbook(dir: &Path) -> String {
+    use rust_xlsxwriter::{ExcelDateTime, Format, Workbook};
+
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet();
+    let headers = [
+        "Mã hóa đơn",
+        "Thời gian",
+        "Tổng tiền hàng",
+        "Giảm giá hóa đơn",
+        "Khách cần trả",
+        "Khách đã trả",
+        "Tên hàng",
+        "Số lượng",
+        "Đơn giá",
+        "Giảm giá %",
+        "Giảm giá",
+        "Thành tiền",
+    ];
+    for (col, header) in headers.iter().enumerate() {
+        sheet
+            .write_string(0, u16::try_from(col).unwrap(), *header)
+            .unwrap();
+    }
+    let time = ExcelDateTime::parse_from_str("2026-12-03 09:15:00").unwrap();
+    let date_format = Format::new().set_num_format("dd/mm/yyyy hh:mm:ss");
+    sheet.write_string(1, 0, "HD9").unwrap();
+    sheet
+        .write_datetime_with_format(1, 1, &time, &date_format)
+        .unwrap();
+    for (col, value) in [(2, 95_000.0), (3, 0.0), (4, 95_000.0), (5, 95_000.0)] {
+        sheet.write_number(1, col, value).unwrap();
+    }
+    sheet.write_string(1, 6, "Kem dưỡng SALE").unwrap();
+    for (col, value) in [
+        (7, 1.0),
+        (8, 100_000.0),
+        (9, 5.0),
+        (10, 5_000.0),
+        (11, 95_000.0),
+    ] {
+        sheet.write_number(1, col, value).unwrap();
+    }
+    let path = dir.join("HOA DON NGAY 3.12.26.xlsx");
+    workbook.save(&path).unwrap();
+    path.display().to_string()
+}
+
+#[test]
+fn the_audit_runs_for_an_imported_day_through_ipc() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    let path = sale_discount_workbook(files.path());
+    invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
+
+    let days = invoke(&webview, "list_business_days", json!({})).unwrap();
+    assert_eq!(days[0]["date"], "2026-12-03", "{days}");
+    assert_eq!(days[0]["invoiceFile"], "HOA DON NGAY 3.12.26.xlsx");
+    assert_eq!(days[0]["dailyFile"], Value::Null);
+
+    let run = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap();
+    assert_eq!(run["businessDate"], "2026-12-03");
+    assert_eq!(run["errorCount"], 1, "{run}");
+    let sale = run["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["ruleCode"] == "DG06")
+        .unwrap_or_else(|| panic!("{run}"));
+    assert_eq!(sale["invoiceCode"], "HD9");
+    assert_eq!(sale["detailRows"], json!([2]));
+    assert_eq!(sale["productName"], "Kem dưỡng SALE");
+    assert_eq!(sale["severity"], "ERROR");
+}
+
+#[test]
+fn the_audit_rejects_a_malformed_date_and_a_day_without_data() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+
+    let error = invoke(&webview, "run_audit", json!({ "date": "03/12/2026" })).unwrap_err();
+    assert_eq!(error["code"], "INVALID_INPUT", "{error}");
+
+    let error = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap_err();
+    assert_eq!(error["code"], "AUDIT_INVOICE_DETAIL_MISSING", "{error}");
+}

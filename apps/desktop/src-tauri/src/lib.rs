@@ -42,6 +42,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         commands::list_daily_summary,
         commands::list_invoices,
         commands::list_import_batches,
+        commands::list_business_days,
+        commands::run_audit,
     ])
 }
 

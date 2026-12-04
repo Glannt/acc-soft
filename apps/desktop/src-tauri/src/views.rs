@@ -1,7 +1,7 @@
 //! Read-only shapes returned to the React UI.
 //!
 //! Field names are camelCase so the TypeScript contract mirrors Rust without a
-//! hand-written translation layer. This is contract version `0.3.0`.
+//! hand-written translation layer. This is contract version `0.4.0`.
 
 use serde::Serialize;
 
@@ -104,4 +104,51 @@ pub struct ValidationReportView {
     pub warning_count: i64,
     pub importable: bool,
     pub issues: Vec<ValidationIssueView>,
+}
+
+/// One business day and the files imported for it.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BusinessDayView {
+    /// `YYYY-MM-DD`, Vietnam-local.
+    pub date: String,
+    pub invoice_file: Option<String>,
+    pub daily_file: Option<String>,
+}
+
+/// One audit finding located in the source files (CR-001).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FindingView {
+    pub rule_code: String,
+    /// `ERROR`, `WARNING` or `INFO`.
+    pub severity: String,
+    pub title: String,
+    pub message: String,
+    pub invoice_code: Option<String>,
+    /// 1-based Excel rows in the end-of-day report.
+    pub daily_rows: Vec<i64>,
+    /// 1-based Excel rows in the invoice detail.
+    pub detail_rows: Vec<i64>,
+    pub product_name: Option<String>,
+    /// End-of-day report value (VND).
+    pub expected: Option<i64>,
+    /// Value recomputed from the invoice detail (VND).
+    pub actual: Option<i64>,
+    pub difference: Option<i64>,
+}
+
+/// A stored audit run for one business day.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuditRunView {
+    pub id: String,
+    pub business_date: String,
+    pub invoice_file: String,
+    pub daily_file: Option<String>,
+    pub started_at: String,
+    pub policy_version: String,
+    pub error_count: i64,
+    pub info_count: i64,
+    pub findings: Vec<FindingView>,
 }

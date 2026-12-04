@@ -1,5 +1,7 @@
 import type {
   AppStatus,
+  AuditRun,
+  BusinessDay,
   DailySummaryRow,
   ImportBatch,
   ImportKind,
@@ -418,5 +420,103 @@ export async function importWorkbook(
     rowCount: newInvoices.length,
     ...dates,
     completedAt,
+  };
+}
+
+export async function listBusinessDays(): Promise<BusinessDay[]> {
+  await wait(80);
+  const days = new Map<string, BusinessDay>();
+  for (const batch of batches) {
+    const date = batch.periodFrom?.slice(0, 10);
+    if (!date) {
+      continue;
+    }
+    const day = days.get(date) ?? { date, invoiceFile: null, dailyFile: null };
+    if (batch.fileType === "INVOICE_DETAIL") {
+      day.invoiceFile ??= batch.fileName;
+    } else {
+      day.dailyFile ??= batch.fileName;
+    }
+    days.set(date, day);
+  }
+  return [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
+}
+
+// Synthetic findings that show what each CR-001 rule looks like in the
+// browser preview. They are not computed from any workbook.
+export async function runAudit(date: string): Promise<AuditRun> {
+  await wait(500);
+  const days = await listBusinessDays();
+  const day = days.find((item) => item.date === date);
+  if (!day?.invoiceFile) {
+    throw {
+      code: "AUDIT_INVOICE_DETAIL_MISSING",
+      message: `Chưa nhập chi tiết hóa đơn cho ngày ${formatDate(date)}.`,
+    };
+  }
+  const findings: AuditRun["findings"] = [
+    {
+      ruleCode: "DG06",
+      severity: "ERROR",
+      title: "Sản phẩm SALE vẫn được giảm giá dòng",
+      message: "Hóa đơn HD900102 dòng 4: sản phẩm “KEM DƯỠNG MẪU SALE” có chữ “SALE” nhưng vẫn giảm 16.000 ₫ (Giảm giá %: 5).",
+      invoiceCode: "HD900102",
+      dailyRows: [],
+      detailRows: [4],
+      productName: "KEM DƯỠNG MẪU SALE",
+      expected: null,
+      actual: null,
+      difference: null,
+    },
+    {
+      ruleCode: "DG01",
+      severity: "ERROR",
+      title: "Bill vừa giảm giá dòng vừa giảm giá hóa đơn",
+      message: "Hóa đơn HD900103 có 1 dòng giảm giá sản phẩm và đồng thời giảm 20.000 ₫ ở tổng hóa đơn.",
+      invoiceCode: "HD900103",
+      dailyRows: [],
+      detailRows: [5, 6],
+      productName: null,
+      expected: null,
+      actual: null,
+      difference: null,
+    },
+    {
+      ruleCode: "BC05",
+      severity: "ERROR",
+      title: "Thực thu / Khách đã trả lệch giữa báo cáo cuối ngày và chi tiết hóa đơn",
+      message: "HD900105: báo cáo cuối ngày (dòng 44) ghi 1.000.000 ₫, chi tiết hóa đơn (dòng 9) ghi 1.100.000 ₫, chênh lệch 100.000 ₫.",
+      invoiceCode: "HD900105",
+      dailyRows: [44],
+      detailRows: [9],
+      productName: null,
+      expected: 1_000_000,
+      actual: 1_100_000,
+      difference: 100_000,
+    },
+    {
+      ruleCode: "BC01",
+      severity: "INFO",
+      title: "Chứng từ trả hàng chỉ có trong báo cáo cuối ngày",
+      message: "CHHD900001 (dòng 46) là chứng từ trả hàng; tệp chi tiết hóa đơn không chứa trả hàng nên không đối chiếu.",
+      invoiceCode: "CHHD900001",
+      dailyRows: [46],
+      detailRows: [],
+      productName: null,
+      expected: null,
+      actual: null,
+      difference: null,
+    },
+  ];
+  return {
+    id: id(),
+    businessDate: date,
+    invoiceFile: day.invoiceFile,
+    dailyFile: day.dailyFile,
+    startedAt: new Date().toISOString(),
+    policyVersion: "CR-001/1",
+    errorCount: findings.filter((finding) => finding.severity === "ERROR").length,
+    infoCount: findings.filter((finding) => finding.severity === "INFO").length,
+    findings,
   };
 }

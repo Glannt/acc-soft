@@ -4,6 +4,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import * as mock from "./mock";
 import type {
   AppStatus,
+  AuditRun,
+  BusinessDay,
   DailySummaryRow,
   ImportBatch,
   ImportKind,
@@ -83,4 +85,14 @@ export function validateWorkbook(kind: ImportKind, path: string): Promise<Valida
   return isDesktop
     ? invoke<ValidationReport>(validateCommandFor[kind], { path })
     : mock.validateWorkbook(kind, path);
+}
+
+/** Business days that have imported data, newest first. */
+export function listBusinessDays(): Promise<BusinessDay[]> {
+  return isDesktop ? invoke<BusinessDay[]>("list_business_days") : mock.listBusinessDays();
+}
+
+/** Runs the CR-001 audit for one business day (YYYY-MM-DD) and stores it. */
+export function runAudit(date: string): Promise<AuditRun> {
+  return isDesktop ? invoke<AuditRun>("run_audit", { date }) : mock.runAudit(date);
 }

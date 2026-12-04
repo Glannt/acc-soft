@@ -9,6 +9,7 @@ import {
   listImportBatches,
   listInvoices,
 } from "./api";
+import { AuditTab } from "./components/AuditTab";
 import { DataTab } from "./components/DataTab";
 import type { DataView } from "./components/DataTab";
 import { ImportTab } from "./components/ImportTab";
@@ -20,6 +21,7 @@ const tabs = [
   { id: "daily", label: "Báo cáo cuối ngày", index: "01" },
   { id: "invoices", label: "Chi tiết hóa đơn", index: "02" },
   { id: "data", label: "Sổ đã nhập", index: "03" },
+  { id: "audit", label: "Đối soát", index: "04" },
 ] as const;
 
 type TabId = (typeof tabs)[number]["id"];
@@ -99,6 +101,7 @@ export default function App() {
   const [batches, setBatches] = useState<ImportBatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [fatal, setFatal] = useState<string | null>(null);
+  const [importCount, setImportCount] = useState(0);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -126,6 +129,7 @@ export default function App() {
   }, [refresh]);
 
   const handleImported = useCallback(async () => {
+    setImportCount((count) => count + 1);
     await refresh();
   }, [refresh]);
 
@@ -242,12 +246,23 @@ export default function App() {
               onViewChange={setDataView}
             />
           </div>
+
+          <div
+            id="panel-audit"
+            role="tabpanel"
+            aria-labelledby="tab-audit"
+            tabIndex={0}
+            hidden={activeTab !== "audit"}
+            className="tab-panel"
+          >
+            <AuditTab refreshKey={importCount} />
+          </div>
         </div>
       </main>
 
       <footer className="app-footer">
         <span>Sổ cục bộ · dữ liệu không rời khỏi máy này</span>
-        <span>UTC+7 · VND · hợp đồng giao diện 0.3.0</span>
+        <span>UTC+7 · VND · hợp đồng giao diện 0.4.0</span>
       </footer>
     </div>
   );

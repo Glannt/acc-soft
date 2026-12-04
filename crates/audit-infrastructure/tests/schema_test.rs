@@ -447,7 +447,10 @@ fn opens_a_file_database_with_safety_pragmas_and_keeps_migrations() {
             row.get(0)
         })
         .expect("read applied schema version");
-    assert_eq!(version, 1);
+    assert_eq!(
+        version,
+        audit_infrastructure::MIGRATIONS.last().unwrap().version
+    );
 }
 
 #[test]
@@ -483,4 +486,22 @@ fn records_migration_time_in_vietnam_time_not_utc() {
 fn migration_errors_have_a_stable_code() {
     let error = audit_infrastructure::MigrationError::Sqlite(rusqlite::Error::InvalidQuery);
     assert_eq!(error.code(), "DATABASE_MIGRATION_FAILED");
+}
+
+#[test]
+fn audit_run_records_the_business_day_both_batches_and_rule_version() {
+    let conn = migrated();
+    let names = column_names(&conn, "audit_run");
+    for column in ["business_date", "daily_batch_id", "rule_policy_version"] {
+        assert!(
+            names.contains(&column.to_string()),
+            "missing audit_run.{column}: {names:?}"
+        );
+    }
+    let version: i64 = conn
+        .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(version, 2);
 }

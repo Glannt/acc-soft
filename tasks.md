@@ -296,13 +296,13 @@ project/
 | AUDIT-004 | P1 | Xây allowlisted expression evaluator | AUDIT-003 | TODO |
 | AUDIT-005 | P1 | Xây aggregation/grouping primitives | DATA-013, AUDIT-001 | TODO |
 | AUDIT-006 | P1 | Implement BC reconciliation engine | AUDIT-005, DISC-003..009 | TODO |
-| AUDIT-007 | P1 | Implement BC01–BC09 đã được duyệt | AUDIT-006, DISC-012 | TODO |
-| AUDIT-008 | P1 | Implement DG rule group | AUDIT-004, DISC-011, DISC-012 | TODO |
+| AUDIT-007 | P1 | Implement BC01–BC09 đã được duyệt | AUDIT-006, DISC-012 | IN_PROGRESS |
+| AUDIT-008 | P1 | Implement DG rule group | AUDIT-004, DISC-011, DISC-012 | IN_PROGRESS |
 | AUDIT-009 | P1 | Implement TC rule group | AUDIT-004, DISC-009, DISC-012 | TODO |
 | AUDIT-010 | P1 | Implement TN/CH classification | AUDIT-004, DISC-010, DISC-012 | TODO |
 | AUDIT-011 | P1 | Implement evidence/source linking | DATA-014, AUDIT-002 | TODO |
 | AUDIT-012 | P1 | Implement deterministic execution | AUDIT-006..011 | TODO |
-| AUDIT-013 | P1 | Persist rule execution and findings | FOUND-007, AUDIT-002 | TODO |
+| AUDIT-013 | P1 | Persist rule execution and findings | FOUND-007, AUDIT-002 | IN_REVIEW |
 | AUDIT-014 | P1 | Golden tests for approved rules | DISC-012, AUDIT-007..013 | TODO |
 | AUDIT-015 | P1 | Rule execution error/insufficient-data handling | AUDIT-006..014 | TODO |
 
@@ -376,9 +376,9 @@ project/
 | APP-004 | P1 | Implement source profile management UI | DATA-001, DATA-006 | TODO |
 | APP-005 | P1 | Implement configuration draft/validate/activate | AUDIT-003, DATA-006 | TODO |
 | APP-006 | P1 | Bind session to immutable config version | APP-005 | TODO |
-| APP-007 | P1 | Implement run audit use case | AUDIT-012, APP-001 | TODO |
+| APP-007 | P1 | Implement run audit use case | AUDIT-012, APP-001 | IN_PROGRESS |
 | APP-008 | P1 | Implement session summary/dashboard | APP-007, AUDIT-013 | TODO |
-| APP-009 | P1 | Implement findings list/filter | AUDIT-013 | TODO |
+| APP-009 | P1 | Implement findings list/filter | AUDIT-013 | IN_REVIEW |
 | APP-010 | P1 | Implement finding detail/evidence view | AUDIT-011, APP-009 | TODO |
 | APP-011 | P1 | Implement review state transitions | APP-010 | TODO |
 | APP-012 | P1 | Implement review notes and history | APP-011 | TODO |
@@ -611,6 +611,7 @@ After approval, implement and verify.
 - Error model và logging (FOUND-008, `IN_REVIEW`; AGENTS.md §6.3, §10): `ImportError`, `PersistError`, `MigrationError` có mã lỗi ổn định (`IMPORT_VALIDATION_FAILED`, `IMPORT_FILE_DATE_MISMATCH`, `DATABASE_ERROR`…). Mọi Tauri command trả `{code, message}` (hợp đồng giao diện 0.3.0); UI hiển thị kèm mã lỗi. Log file qua `tauri-plugin-log` (thư mục log của ứng dụng, Info trở lên, xoay vòng 5 × 5 MB, giờ máy): chỉ ghi loại tệp, tên tệp, mã lô, số đếm, thời lượng và mã lỗi; không ghi đường dẫn đầy đủ, giá trị ô hay nội dung thông báo lỗi. Có test kiểm tra log không chứa dữ liệu cá nhân. `schema_migrations.applied_at` từ nay ghi theo UTC+7 (dòng cũ giữ nguyên).
 - Quy ước test và cấu trúc fixture (FOUND-009, `IN_REVIEW`; AGENTS.md §9): `docs/testing.md` mô tả quy trình RED→GREEN, các lớp test và nơi đặt, cách đặt tên, chính sách dữ liệu. `tests/fixtures/` và `tests/golden/` có README; mỗi case cần `manifest.json` ghim SHA-256 và khai báo `personal_data`; golden `APPROVED` cần `owner`, `approval_ref`, `approved_at`. `fixture_policy_test` chặn fixture bị sửa/thiếu/không khai báo. Security test cho workbook rỗng, cắt cụt, byte ngẫu nhiên, tệp không tồn tại và chuỗi giống công thức (lưu nguyên văn, không đánh giá). Chưa có golden case nào (chờ DISC-012); chưa có giới hạn kích thước tệp (spec chưa chốt).
 - Smoke test khởi động/offline (FOUND-010, `IN_REVIEW`; plan.md §9.3, §10, §13 exit criteria Phase 1): app được dựng trên runtime giả lập của Tauri với đúng danh sách command, capabilities và cửa sổ thật, mở SQLite thật trong thư mục tạm, rồi gọi qua IPC: trạng thái → kiểm tra → nhập → xem → nhập trùng bị từ chối; mở lại sổ vẫn còn dữ liệu; command lạ và origin từ Internet bị chặn. Kiểm tra tĩnh: CSP chỉ cho phép chính ứng dụng, không có updater, quyền chỉ `core:default` và `dialog:default`, mã giao diện không chứa URL ngoài. Giới hạn: chưa tự động mở cửa sổ thật trên Windows; CI chỉ build `audit-desktop.exe`.
+- Đối soát theo ngày (CR-001, chỉ thị chủ dự án 04/12/2026; `docs/change-requests/CR-001-owner-directed-audit-rules.md`): crate `audit-core` chạy BC01–BC05 (báo cáo cuối ngày ↔ chi tiết hóa đơn theo mã, cộng các dòng thanh toán nhiều phương thức), DG01 (không giảm cả dòng lẫn hóa đơn) và DG06 (sản phẩm SALE không giảm giá dòng). Mỗi kết quả có mã hóa đơn, dòng Excel ở từng tệp, sản phẩm, giá trị báo cáo/chi tiết/chênh lệch; lưu vào `audit_run`/`audit_finding` (migration 0002). Tab "04 Đối soát" chọn ngày, chạy và lọc theo quy tắc. Tệp thật 3.12.26: 0 lỗi, 8 chứng từ trả hàng ở mức thông tin. AUDIT-007/008 và APP-007 vẫn `IN_PROGRESS` vì mới có tập quy tắc của CR-001 (chưa có BC06–BC09, DG02–DG05, phiên rà soát); AUDIT-013, APP-009 `IN_REVIEW`.
 - Câu hỏi mở cho DISC-009: báo cáo cuối ngày 3.12.26 liệt kê một số chứng từ hai lần (ví dụ `HD300293` dòng 127 và 288). Chưa coi là trùng cho đến khi kế toán xác nhận ý nghĩa.
 
 Chưa làm trong slice này: rule engine, audit finding, preview/mapping tổng quát cho workbook lạ, export Excel, CI, logging, UAT. Các task tương ứng vẫn `TODO` hoặc `IN_PROGRESS`.

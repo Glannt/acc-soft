@@ -1,0 +1,84 @@
+// Display helpers for CR-001 audit findings. The UI never decides whether
+// something is a finding; it only labels what the Rust core returned.
+
+import type { Finding, FindingSeverity } from "../types";
+import type { Tone } from "./format";
+
+const ruleLabels: Record<string, string> = {
+  DG06: "SALE vẫn giảm giá dòng",
+  DG01: "Giảm cả dòng lẫn hóa đơn",
+  BC01: "Thiếu hóa đơn ở một nguồn",
+  BC02: "Lệch tổng tiền hàng",
+  BC03: "Lệch giảm giá hóa đơn",
+  BC04: "Lệch khách cần trả",
+  BC05: "Lệch thực thu",
+  SOURCE_MISSING: "Thiếu nguồn dữ liệu",
+};
+
+/** Display order: discount rules first, then reconciliation. */
+const ruleOrder = ["DG06", "DG01", "BC01", "BC02", "BC03", "BC04", "BC05", "SOURCE_MISSING"];
+
+export function ruleLabel(ruleCode: string): string {
+  return ruleLabels[ruleCode] ?? ruleCode;
+}
+
+const rows = (values: number[]) => values.join(", ");
+
+/** "Báo cáo: dòng 127, 288 · Chi tiết: dòng 198" */
+export function findingLocation(finding: Finding): string {
+  const parts: string[] = [];
+  if (finding.dailyRows.length > 0) {
+    parts.push(`Báo cáo: dòng ${rows(finding.dailyRows)}`);
+  }
+  if (finding.detailRows.length > 0) {
+    parts.push(`Chi tiết: dòng ${rows(finding.detailRows)}`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : "—";
+}
+
+export function severityTone(severity: FindingSeverity): Tone {
+  switch (severity) {
+    case "ERROR":
+      return "danger";
+    case "WARNING":
+      return "amber";
+    default:
+      return "muted";
+  }
+}
+
+export const severityLabels: Record<FindingSeverity, string> = {
+  ERROR: "Lỗi",
+  WARNING: "Cảnh báo",
+  INFO: "Thông tin",
+};
+
+export interface RuleCount {
+  ruleCode: string;
+  label: string;
+  errors: number;
+  total: number;
+}
+
+/** Findings per rule in display order; rules without findings are omitted. */
+export function ruleSummary(findings: Finding[]): RuleCount[] {
+  const counts = new Map<string, RuleCount>();
+  for (const finding of findings) {
+    const entry = counts.get(finding.ruleCode) ?? {
+      ruleCode: finding.ruleCode,
+      label: ruleLabel(finding.ruleCode),
+      errors: 0,
+      total: 0,
+    };
+    entry.total += 1;
+    if (finding.severity === "ERROR") {
+      entry.errors += 1;
+    }
+    counts.set(finding.ruleCode, entry);
+  }
+  const rank = (code: string) => {
+    const index = ruleOrder.indexOf(code);
+    return index === -1 ? ruleOrder.length : index;
+  };
+  return [...counts.values()].sort((a, b) => rank(a.ruleCode) - rank(b.ruleCode));
+}

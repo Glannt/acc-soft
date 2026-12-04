@@ -228,7 +228,10 @@ fn classify(code: &str) -> (RecordType, PaymentMethod) {
     }
 }
 
-fn is_document_detail(code: &str) -> bool {
+/// `true` for a per-document detail row (`HD…`, `CHHD…`, `TH…`) as opposed to
+/// a subtotal or payment-method row.
+#[must_use]
+pub fn is_document_detail(code: &str) -> bool {
     let code = code.trim();
     code.starts_with("HD") || code.starts_with("CHHD") || code.starts_with("TH")
 }

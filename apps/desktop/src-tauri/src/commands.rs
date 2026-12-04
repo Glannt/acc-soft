@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::MutexGuard;
 
+use audit_core::repository::{self, AuditRun};
+use audit_core::rules::POLICY_VERSION;
 use import_engine::ImportError;
 use import_engine::persist::{self, ImportResult, PersistError};
 use import_engine::time::now_vietnam_iso;
@@ -14,8 +16,8 @@ use tauri::State;
 use crate::AppState;
 use crate::db::Database;
 use crate::views::{
-    AppStatus, DailySummaryRowView, ImportBatchView, ImportOutcome, InvoiceRowView,
-    ValidationIssueView, ValidationReportView,
+    AppStatus, AuditRunView, BusinessDayView, DailySummaryRowView, FindingView, ImportBatchView,
+    ImportOutcome, InvoiceRowView, ValidationIssueView, ValidationReportView,
 };
 
 /// Error returned by every command: a stable code for support and a
@@ -176,6 +178,128 @@ pub fn validate_invoice_detail(
         .map_err(|error| CommandError {
             code: error.code(),
             message: format!("Không kiểm tra được tệp: {error}"),
+        })
+}
+
+/// `true` for a real calendar date written as `YYYY-MM-DD`.
+fn is_iso_date(value: &str) -> bool {
+    let parts: Vec<&str> = value.split('-').collect();
+    let [year, month, day] = parts.as_slice() else {
+        return false;
+    };
+    let numeric =
+        |part: &str, len: usize| part.len() == len && part.chars().all(|c| c.is_ascii_digit());
+    if !(numeric(year, 4) && numeric(month, 2) && numeric(day, 2)) {
+        return false;
+    }
+    let (Ok(year), Ok(month), Ok(day)) = (
+        year.parse::<i32>(),
+        month.parse::<u32>(),
+        day.parse::<u32>(),
+    ) else {
+        return false;
+    };
+    let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+    let days = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
+}
+
+fn audit_view(run: AuditRun) -> AuditRunView {
+    let count = |severity: audit_core::Severity| {
+        let total = run
+            .findings
+            .iter()
+            .filter(|f| f.severity == severity)
+            .count();
+        i64::try_from(total).unwrap_or(i64::MAX)
+    };
+    let error_count = count(audit_core::Severity::Error);
+    let info_count = count(audit_core::Severity::Info);
+    let findings = run
+        .findings
+        .into_iter()
+        .map(|finding| FindingView {
+            rule_code: finding.rule_code.to_string(),
+            severity: finding.severity.as_str().to_string(),
+            title: finding.title,
+            message: finding.message,
+            invoice_code: finding.invoice_code,
+            daily_rows: finding.daily_rows,
+            detail_rows: finding.detail_rows,
+            product_name: finding.product_name,
+            expected: finding.expected,
+            actual: finding.actual,
+            difference: finding.difference,
+        })
+        .collect();
+
+    AuditRunView {
+        id: run.id,
+        business_date: run.business_date,
+        invoice_file: run.invoice_file,
+        daily_file: run.daily_file,
+        started_at: run.started_at,
+        policy_version: POLICY_VERSION.to_string(),
+        error_count,
+        info_count,
+        findings,
+    }
+}
+
+/// Business days with imported data, newest first.
+#[tauri::command]
+pub fn list_business_days(
+    state: State<'_, AppState>,
+) -> Result<Vec<BusinessDayView>, CommandError> {
+    let database = lock_database(&state)?;
+    let days = repository::business_days(&database.conn)
+        .map_err(|error| CommandError::database("Không đọc được danh sách ngày đã nhập", &error))?;
+    Ok(days
+        .into_iter()
+        .map(|day| BusinessDayView {
+            date: day.date,
+            invoice_file: day.invoice_file,
+            daily_file: day.daily_file,
+        })
+        .collect())
+}
+
+/// Runs the CR-001 audit (BC01–BC05, DG01, DG06) for one business day and
+/// stores the run.
+#[tauri::command]
+pub fn run_audit(date: String, state: State<'_, AppState>) -> Result<AuditRunView, CommandError> {
+    let date = date.trim().to_string();
+    if !is_iso_date(&date) {
+        return Err(CommandError {
+            code: "INVALID_INPUT",
+            message: format!("Ngày đối soát không hợp lệ: “{date}”. Cần dạng YYYY-MM-DD."),
+        });
+    }
+
+    let mut database = lock_database(&state)?;
+    repository::run_audit(&mut database.conn, &date)
+        .map(audit_view)
+        .map_err(|error| {
+            let message = match &error {
+                repository::AuditError::MissingInvoiceDetail { date } => format!(
+                    "Chưa nhập chi tiết hóa đơn cho ngày {}. Hãy nhập tệp “HOA DON NGAY …” của ngày này trước.",
+                    dmy(date)
+                ),
+                repository::AuditError::Sqlite(inner) => {
+                    log::error!("command failed: code=DATABASE_ERROR context=\"run_audit\" error={inner}");
+                    format!("Không chạy được đối soát: {inner}")
+                }
+            };
+            CommandError {
+                code: error.code(),
+                message,
+            }
         })
 }
 
@@ -480,6 +604,24 @@ mod tests {
                 .unwrap()
                 .starts_with("Không thể nhập tệp")
         );
+    }
+
+    #[test]
+    fn only_real_iso_dates_are_accepted_for_an_audit() {
+        for date in ["2026-12-03", "2024-02-29", "2026-01-31"] {
+            assert!(super::is_iso_date(date), "{date}");
+        }
+        for date in [
+            "03/12/2026",
+            "2026-2-3",
+            "2026-02-29",
+            "2026-13-01",
+            "2026-12-32",
+            "",
+            "2026-12-03x",
+        ] {
+            assert!(!super::is_iso_date(date), "{date}");
+        }
     }
 
     #[test]
