@@ -275,7 +275,7 @@ export default function App() {
 
       <footer className="app-footer">
         <span>Sổ cục bộ · dữ liệu không rời khỏi máy này</span>
-        <span>UTC+7 · VND · hợp đồng giao diện 0.6.0</span>
+        <span>UTC+7 · VND · hợp đồng giao diện 0.7.0</span>
       </footer>
     </div>
   );

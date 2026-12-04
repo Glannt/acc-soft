@@ -523,6 +523,11 @@ impl AuditHandler<'_> {
             Some(version) => version,
             None => reconcile_profile(self.conn, None)?.0,
         };
+        let mut findings = set.findings.clone();
+        if set.daily_batch.is_none() {
+            // As run_audit: say the reconciliation steps had no report.
+            findings.push(repository::source_missing(&self.request.date));
+        }
         let run = AuditRun {
             id: Uuid::new_v4().to_string(),
             business_date: self.request.date.clone(),
@@ -533,10 +538,8 @@ impl AuditHandler<'_> {
             started_at: self.started_at.clone(),
             keyword_set_version,
             reconcile_profile_version,
-            findings: set
-                .findings
-                .iter()
-                .cloned()
+            findings: findings
+                .into_iter()
                 .map(|finding| StoredFinding {
                     id: Uuid::new_v4().to_string(),
                     status: ReviewStatus::Open,
