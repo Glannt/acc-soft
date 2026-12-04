@@ -7,6 +7,7 @@ mod commands;
 mod db;
 mod mapping;
 mod views;
+mod window;
 
 #[cfg(test)]
 mod smoke_tests;
@@ -91,6 +92,11 @@ pub fn run() {
             // The path holds the Windows user name, so it is not logged.
             log::info!("database ready");
             app.manage(AppState::new(database));
+            // Opened hidden (tauri.conf.json) so it appears once, already
+            // sized for this screen and its scale factor.
+            if let Some(main) = app.get_webview_window("main") {
+                window::fit_and_show(&main);
+            }
             Ok(())
         })
         .run(tauri::generate_context!())

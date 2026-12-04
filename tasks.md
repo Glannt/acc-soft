@@ -393,6 +393,7 @@ project/
 | APP-014 | P1 | Implement session history and rerun flow | APP-001, APP-007 | IN_PROGRESS |
 | APP-015 | P1 | Implement audit trail for critical actions | FOUND-008, APP-005, APP-011 | TODO |
 | APP-016 | P1 | End-to-end tests for complete review journey | APP-002..015 | TODO |
+| APP-017 | P1 | Cửa sổ desktop mở lần đầu vừa màn hình (độ phân giải + scale factor), giao diện gọn khi cửa sổ thấp/hẹp | FOUND-010 | IN_REVIEW |
 
 ### APP-003 — File import wizard
 
