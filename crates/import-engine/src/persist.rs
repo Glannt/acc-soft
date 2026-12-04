@@ -15,6 +15,8 @@ use crate::daily_summary::{self, DailySummaryRow};
 use crate::error::ImportError;
 use crate::invoice_detail::{self, InvoiceRecord};
 use crate::time::{date_to_iso, now_vietnam_iso, parse_file_name_date, vietnam_business_date};
+use crate::validation::{Severity, ValidationReport};
+use crate::workbook::read_first_sheet;
 
 /// Which importer a source file belongs to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +60,8 @@ pub struct ImportResult {
 /// Failure while persisting an import.
 #[derive(Debug)]
 pub enum PersistError {
+    /// Validation found errors; nothing was written (DATA-010).
+    Validation(ValidationReport),
     Import(ImportError),
     Sqlite(rusqlite::Error),
     Io(std::io::Error),
@@ -66,6 +70,21 @@ pub enum PersistError {
 impl fmt::Display for PersistError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Validation(report) => {
+                write!(
+                    f,
+                    "validation failed with {} error(s)",
+                    report.error_count()
+                )?;
+                if let Some(issue) = report
+                    .issues
+                    .iter()
+                    .find(|issue| issue.severity == Severity::Error)
+                {
+                    write!(f, ": {}", issue.message)?;
+                }
+                Ok(())
+            }
             Self::Import(error) => write!(f, "{error}"),
             Self::Sqlite(error) => write!(f, "database error: {error}"),
             Self::Io(error) => write!(f, "file error: {error}"),
@@ -140,6 +159,14 @@ fn business_period<'a>(
     (dates.iter().min().cloned(), dates.iter().max().cloned())
 }
 
+/// The file name of `path` (without directories), as stored in `source_file`.
+#[must_use]
+pub fn file_name_of(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
 /// Hashes and describes a workbook before importing it.
 ///
 /// # Errors
@@ -152,47 +179,55 @@ pub fn describe_file(path: &Path, file_type: FileType) -> Result<SourceFile, Per
     let file_hash = format!("{:x}", hasher.finalize());
 
     Ok(SourceFile {
-        file_name: path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        file_name: file_name_of(path),
         file_type,
         file_hash,
         file_size: i64::try_from(bytes.len()).unwrap_or(i64::MAX),
     })
 }
 
-/// Imports an end-of-day workbook from disk.
+/// Validates, then imports an end-of-day workbook from disk.
 ///
 /// # Errors
 ///
-/// Returns [`PersistError`] when the workbook cannot be parsed, hashed, or
-/// written to the database.
+/// Returns [`PersistError::Validation`] when validation finds any error (and
+/// writes nothing), or another [`PersistError`] when the workbook cannot be
+/// read, hashed, or written to the database.
 pub fn import_daily_summary(
     conn: &mut Connection,
     path: &Path,
 ) -> Result<ImportResult, PersistError> {
-    let rows = daily_summary::parse_file(path)?;
+    let (sheet, range) = read_first_sheet(path)?;
+    let report = daily_summary::validate_range(&range, &sheet, &file_name_of(path));
+    if !report.is_importable() {
+        return Err(PersistError::Validation(report));
+    }
+
+    let rows = daily_summary::parse_range(&range, &sheet)?;
     let source = describe_file(path, FileType::DailySummary)?;
-    check_file_date(
-        &source.file_name,
-        rows.iter().map(|row| row.report_date.as_str()),
-    )?;
     persist_daily_summary(conn, &source, &rows)
 }
 
-/// Imports an invoice-detail workbook from disk.
+/// Validates, then imports an invoice-detail workbook from disk.
 ///
 /// # Errors
 ///
-/// Returns [`PersistError`] when the workbook cannot be parsed, hashed, or
-/// written to the database.
+/// Returns [`PersistError::Validation`] when validation finds any error (and
+/// writes nothing), or another [`PersistError`] when the workbook cannot be
+/// read, hashed, or written to the database.
 pub fn import_invoice_detail(
     conn: &mut Connection,
     path: &Path,
 ) -> Result<ImportResult, PersistError> {
-    let invoices = invoice_detail::parse_file(path)?;
+    let (sheet, range) = read_first_sheet(path)?;
+    let report = invoice_detail::validate_range(&range, &sheet, &file_name_of(path));
+    if !report.is_importable() {
+        return Err(PersistError::Validation(report));
+    }
+
+    let invoices = invoice_detail::parse_range(&range, &sheet)?;
     let source = describe_file(path, FileType::InvoiceDetail)?;
+    // Defence in depth: the parsed content must still match the file date.
     check_file_date(
         &source.file_name,
         invoices.iter().map(|invoice| invoice.invoice_date.as_str()),

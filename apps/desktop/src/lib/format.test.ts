@@ -8,6 +8,8 @@ import {
   formatMoney,
   formatNumber,
   fileNameDate,
+  issueLocation,
+  validationHeadline,
   invoiceStatusTone,
   paymentMethodLabels,
   recordTypeLabels,
@@ -94,5 +96,50 @@ describe("fileNameDate", () => {
     expect(fileNameDate("daily-summary.xls")).toBeNull();
     expect(fileNameDate("HOA DON NGAY 31.2.26.xlsx")).toBeNull();
     expect(fileNameDate("export v1.2.xlsx")).toBeNull();
+  });
+});
+
+describe("validation summary", () => {
+  const issue = {
+    severity: "ERROR" as const,
+    code: "INVALID_VALUE",
+    sheet: "DanhSachChiTietHoaDon",
+    row: 12,
+    column: "Khách cần trả",
+    message: "…",
+  };
+
+  it("locates an issue by sheet, row and column", () => {
+    expect(issueLocation(issue)).toBe("DanhSachChiTietHoaDon · dòng 12 · cột Khách cần trả");
+    expect(issueLocation({ ...issue, sheet: null, column: null })).toBe("dòng 12");
+    expect(issueLocation({ ...issue, sheet: null, row: null, column: null })).toBe("Toàn tệp");
+  });
+
+  const report = {
+    fileName: "HOA DON NGAY 3.12.26.xlsx",
+    sheet: "DanhSachChiTietHoaDon",
+    dataRows: 658,
+    blankRows: 0,
+    fileDate: "2026-12-03",
+    errorCount: 0,
+    warningCount: 0,
+    importable: true,
+    issues: [],
+  };
+
+  it("says a clean file is ready to import", () => {
+    expect(validationHeadline(report)).toBe("Hợp lệ · 658 dòng dữ liệu sẵn sàng nhập");
+  });
+
+  it("mentions warnings without blocking", () => {
+    expect(validationHeadline({ ...report, warningCount: 2 })).toBe(
+      "Có thể nhập · 658 dòng dữ liệu · 2 cảnh báo cần xem lại",
+    );
+  });
+
+  it("says the file is blocked when there are errors", () => {
+    expect(
+      validationHeadline({ ...report, importable: false, errorCount: 3, warningCount: 1 }),
+    ).toBe("Chưa thể nhập · 3 lỗi cần sửa · 1 cảnh báo");
   });
 });

@@ -7,6 +7,7 @@ pub mod invoice_detail;
 pub mod model;
 pub mod persist;
 pub mod time;
+pub mod validation;
 pub mod workbook;
 
 pub use error::ImportError;

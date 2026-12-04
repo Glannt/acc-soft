@@ -9,10 +9,16 @@ import type {
   ImportKind,
   ImportOutcome,
   InvoiceRow,
+  ValidationReport,
 } from "./types";
 
 export const isDesktop =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+const validateCommandFor: Record<ImportKind, string> = {
+  daily: "validate_daily_summary",
+  invoices: "validate_invoice_detail",
+};
 
 const commandFor: Record<ImportKind, string> = {
   daily: "import_daily_summary",
@@ -78,4 +84,11 @@ export function importWorkbook(kind: ImportKind, path: string): Promise<ImportOu
   return isDesktop
     ? invoke<ImportOutcome>(commandFor[kind], { path })
     : mock.importWorkbook(kind, path);
+}
+
+/** Checks a workbook without writing anything (DATA-010). */
+export function validateWorkbook(kind: ImportKind, path: string): Promise<ValidationReport> {
+  return isDesktop
+    ? invoke<ValidationReport>(validateCommandFor[kind], { path })
+    : mock.validateWorkbook(kind, path);
 }

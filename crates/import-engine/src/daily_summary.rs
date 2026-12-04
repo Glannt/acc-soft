@@ -11,7 +11,11 @@ use calamine::{Data, Range};
 
 use crate::cell;
 use crate::error::ImportError;
-use crate::time::{date_to_iso, parse_dmy_datetime, to_vietnam_iso};
+use crate::time::{date_to_iso, parse_dmy_datetime, parse_file_name_date, to_vietnam_iso};
+use crate::validation::{
+    IssueCode, Severity, ValidationReport, display, dmy, excel_column, excel_row, is_plain_decimal,
+    is_present, is_whole_amount,
+};
 use crate::workbook::read_first_sheet;
 
 pub use crate::model::{PaymentMethod, RecordType};
@@ -263,4 +267,166 @@ fn amount_at(range: &Range<Data>, row: u32, col: u32) -> Option<i64> {
 
 fn decimal_at(range: &Range<Data>, row: u32, col: u32) -> Option<String> {
     range.get_value((row, col)).and_then(cell::decimal_text)
+}
+
+// ---------------------------------------------------------------------------
+// Validation (DATA-010)
+// ---------------------------------------------------------------------------
+
+/// Money columns of the export, checked on every row below the header
+/// (including wrapped continuation rows).
+const AMOUNT_COLUMNS: [u32; 9] = [
+    COL_GROSS,
+    COL_DISCOUNT,
+    COL_NET_REVENUE,
+    COL_OTHER_INCOME,
+    COL_VAT,
+    COL_ROUNDING,
+    COL_RETURN_FEE,
+    COL_PAID,
+    COL_DEBT,
+];
+
+/// Opens an end-of-day workbook and validates its first worksheet.
+///
+/// Never fails: an unreadable workbook yields a report with a
+/// `FILE_UNREADABLE` error.
+#[must_use]
+pub fn validate_file(path: &Path) -> ValidationReport {
+    let file_name = crate::persist::file_name_of(path);
+    match read_first_sheet(path) {
+        Ok((sheet, range)) => validate_range(&range, &sheet, &file_name),
+        Err(error) => ValidationReport::unreadable(&file_name, &error.to_string()),
+    }
+}
+
+/// Validates an already-loaded end-of-day worksheet without importing it.
+///
+/// The export has no header labels above its amount columns, so issues are
+/// located by Excel column letter. A document code listed more than once is
+/// not flagged: the real report lists some documents in two sections, and its
+/// meaning is still open (DISC-009).
+#[must_use]
+pub fn validate_range(range: &Range<Data>, sheet_name: &str, file_name: &str) -> ValidationReport {
+    let mut report = ValidationReport::new(file_name, Some(sheet_name));
+    report.file_date = parse_file_name_date(file_name).map(date_to_iso);
+
+    let (Some((start_row, _)), Some((end_row, end_col))) = (range.start(), range.end()) else {
+        daily_missing_header(&mut report);
+        return report;
+    };
+
+    let Some(header_row) = (start_row..=end_row)
+        .find(|&row| text_at(range, row, COL_DOCUMENT_CODE).as_deref() == Some("Mã chứng từ"))
+    else {
+        daily_missing_header(&mut report);
+        return report;
+    };
+
+    match read_metadata(range, start_row, end_row) {
+        Ok(metadata) => {
+            if let Some(file_date) = report.file_date.clone()
+                && metadata.report_date != file_date
+            {
+                report.push(
+                    Severity::Error,
+                    IssueCode::FileDateMismatch,
+                    None,
+                    None,
+                    format!(
+                        "“Ngày bán” trong báo cáo là {} nhưng tên tệp ghi ngày {}.",
+                        dmy(&metadata.report_date),
+                        dmy(&file_date)
+                    ),
+                );
+            }
+        }
+        Err(_) => report.push(
+            Severity::Error,
+            IssueCode::RequiredValueMissing,
+            None,
+            Some(&excel_column(COL_DOCUMENT_CODE)),
+            "Không tìm thấy “Ngày bán:” hợp lệ (dd/mm/yyyy) ở phần đầu báo cáo.".to_string(),
+        ),
+    }
+
+    for row in (header_row + 1)..=end_row {
+        let has_any = (0..=end_col).any(|col| range.get_value((row, col)).is_some_and(is_present));
+        if !has_any {
+            report.blank_rows += 1;
+            continue;
+        }
+        let code = text_at(range, row, COL_DOCUMENT_CODE);
+        if code.is_some() {
+            report.data_rows += 1;
+        }
+        validate_daily_cells(&mut report, range, row, code.as_deref());
+    }
+
+    report
+}
+
+fn daily_missing_header(report: &mut ValidationReport) {
+    report.push(
+        Severity::Error,
+        IssueCode::HeaderMissing,
+        None,
+        None,
+        "Không tìm thấy dòng tiêu đề “Mã chứng từ” ở cột B. Tệp có thể không phải \
+         báo cáo cuối ngày KiotViet."
+            .to_string(),
+    );
+}
+
+fn validate_daily_cells(
+    report: &mut ValidationReport,
+    range: &Range<Data>,
+    row: u32,
+    code: Option<&str>,
+) {
+    let present = |col: u32| range.get_value((row, col)).filter(|data| is_present(data));
+
+    for col in AMOUNT_COLUMNS {
+        if let Some(data) = present(col)
+            && !is_whole_amount(data)
+        {
+            let letter = excel_column(col);
+            report.push(
+                Severity::Error,
+                IssueCode::InvalidValue,
+                Some(excel_row(row)),
+                Some(&letter),
+                format!(
+                    "Giá trị “{}” ở cột {letter} không phải số tiền nguyên (VND).",
+                    display(data)
+                ),
+            );
+        }
+    }
+
+    // Same column choice as `parse_range`: detail rows keep their quantity in K
+    // (column H holds the document time there); subtotal rows use H or I.
+    // Wrapped continuation rows carry no quantity.
+    let quantity_columns: &[u32] = match code {
+        Some(code) if is_document_detail(code) => &[COL_QUANTITY_DETAIL],
+        Some(_) => &COL_QUANTITY_AGGREGATE,
+        None => &[],
+    };
+    for &col in quantity_columns {
+        if let Some(data) = present(col)
+            && !is_plain_decimal(data)
+        {
+            let letter = excel_column(col);
+            report.push(
+                Severity::Error,
+                IssueCode::InvalidValue,
+                Some(excel_row(row)),
+                Some(&letter),
+                format!(
+                    "Giá trị “{}” ở cột {letter} không phải số lượng hợp lệ.",
+                    display(data)
+                ),
+            );
+        }
+    }
 }
