@@ -164,12 +164,12 @@ flowchart TD
 | Task ID | Priority | Task | Dependency | Status |
 |---|---|---|---|---|
 | FOUND-001 | P0 | Chốt ADR cho stack và OS mục tiêu | DISC-013 hoặc quyết định chủ dự án | TODO |
-| FOUND-002 | P0 | Khởi tạo repository và cấu trúc workspace | FOUND-001 | TODO |
+| FOUND-002 | P0 | Khởi tạo repository và cấu trúc workspace | FOUND-001 | IN_PROGRESS |
 | FOUND-003 | P0 | Thiết lập formatter, linter và CI | FOUND-002 | TODO |
 | FOUND-004 | P1 | Tạo Tauri desktop shell | FOUND-002 | TODO |
 | FOUND-005 | P1 | Tạo React + TypeScript frontend shell | FOUND-004 | TODO |
-| FOUND-006 | P1 | Tạo Rust core crate và public interfaces | FOUND-002 | TODO |
-| FOUND-007 | P1 | Thiết lập SQLite và migration framework | FOUND-006 | TODO |
+| FOUND-006 | P1 | Tạo Rust core crate và public interfaces | FOUND-002 | IN_PROGRESS |
+| FOUND-007 | P1 | Thiết lập SQLite và migration framework | FOUND-006 | IN_PROGRESS |
 | FOUND-008 | P1 | Thiết lập error model và logging | FOUND-006 | TODO |
 | FOUND-009 | P1 | Thiết lập test conventions và fixtures structure | FOUND-003 | TODO |
 | FOUND-010 | P1 | Xây dựng app startup/offline smoke test | FOUND-004..009 | TODO |

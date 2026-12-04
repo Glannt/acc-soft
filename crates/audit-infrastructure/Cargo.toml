@@ -1,0 +1,13 @@
+[package]
+name = "audit-infrastructure"
+description = "SQLite persistence and migrations for the KiotViet invoice audit MVP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+
+[lints]
+workspace = true

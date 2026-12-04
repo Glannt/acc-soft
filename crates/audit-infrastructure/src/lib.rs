@@ -1,0 +1,105 @@
+//! Persistence foundation for the `KiotViet` invoice audit MVP.
+//!
+//! The crate owns the physical SQLite schema and the versioned migration
+//! runner. Business rules must not live here.
+
+use std::error::Error;
+use std::fmt;
+
+use rusqlite::{params, Connection};
+
+/// One immutable, ordered database migration.
+#[derive(Debug, Clone, Copy)]
+pub struct Migration {
+    pub version: i64,
+    pub name: &'static str,
+    pub sql: &'static str,
+}
+
+/// Every migration this build knows about, in ascending version order.
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    name: "0001_init",
+    sql: include_str!("../migrations/0001_init.sql"),
+}];
+
+/// Failure while applying a migration.
+#[derive(Debug)]
+pub enum MigrationError {
+    Sqlite(rusqlite::Error),
+}
+
+impl fmt::Display for MigrationError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sqlite(error) => write!(f, "database migration failed: {error}"),
+        }
+    }
+}
+
+impl Error for MigrationError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Sqlite(error) => Some(error),
+        }
+    }
+}
+
+impl From<rusqlite::Error> for MigrationError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Sqlite(error)
+    }
+}
+
+/// Opens an in-memory SQLite connection with the same safety pragmas used by
+/// the application.
+///
+/// # Errors
+///
+/// Returns an error when SQLite cannot open the in-memory database or when
+/// enabling foreign-key enforcement fails.
+pub fn open_in_memory() -> rusqlite::Result<Connection> {
+    let conn = Connection::open_in_memory()?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    Ok(conn)
+}
+
+/// Applies every pending migration. Safe to call more than once.
+///
+/// # Errors
+///
+/// Returns [`MigrationError`] when the migration bookkeeping table cannot be
+/// created, a migration transaction fails, or the applied version cannot be
+/// recorded.
+pub fn apply_migrations(conn: &mut Connection) -> Result<(), MigrationError> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (
+             version    INTEGER PRIMARY KEY,
+             name       TEXT NOT NULL,
+             applied_at TEXT NOT NULL
+         ) STRICT;",
+    )?;
+
+    for migration in MIGRATIONS {
+        let already_applied: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM schema_migrations WHERE version = ?1",
+            [migration.version],
+            |row| row.get(0),
+        )?;
+
+        if already_applied > 0 {
+            continue;
+        }
+
+        let transaction = conn.transaction()?;
+        transaction.execute_batch(migration.sql)?;
+        transaction.execute(
+            "INSERT INTO schema_migrations (version, name, applied_at)
+             VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            params![migration.version, migration.name],
+        )?;
+        transaction.commit()?;
+    }
+
+    Ok(())
+}
