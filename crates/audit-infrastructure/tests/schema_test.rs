@@ -1,4 +1,4 @@
-use audit_infrastructure::{apply_migrations, open_in_memory};
+use audit_infrastructure::{apply_migrations, open_at, open_in_memory};
 use rusqlite::{Connection, params};
 
 const TS: &str = "2026-12-04T00:00:00Z";
@@ -422,4 +422,30 @@ fn applying_migrations_twice_is_safe() {
         .expect("count currency rows");
 
     assert_eq!(currency_rows, 1);
+}
+
+#[test]
+fn opens_a_file_database_with_safety_pragmas_and_keeps_migrations() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let path = dir.path().join("audit.sqlite");
+
+    let mut conn = open_at(&path).expect("open file database");
+    apply_migrations(&mut conn).expect("apply migrations");
+
+    let foreign_keys: i64 = conn
+        .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+        .expect("read foreign_keys pragma");
+    assert_eq!(foreign_keys, 1);
+
+    drop(conn);
+
+    let mut conn = open_at(&path).expect("reopen file database");
+    apply_migrations(&mut conn).expect("second migration run must be a no-op");
+
+    let version: i64 = conn
+        .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
+            row.get(0)
+        })
+        .expect("read applied schema version");
+    assert_eq!(version, 1);
 }

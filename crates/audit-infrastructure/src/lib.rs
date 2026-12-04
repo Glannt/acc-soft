@@ -5,6 +5,7 @@
 
 use std::error::Error;
 use std::fmt;
+use std::path::Path;
 
 use rusqlite::{Connection, params};
 
@@ -61,6 +62,23 @@ impl From<rusqlite::Error> for MigrationError {
 pub fn open_in_memory() -> rusqlite::Result<Connection> {
     let conn = Connection::open_in_memory()?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
+    Ok(conn)
+}
+
+/// Opens the application's on-disk database with the same safety pragmas used
+/// by the in-memory connection, plus write-ahead logging for a single desktop
+/// process and a bounded busy timeout.
+///
+/// # Errors
+///
+/// Returns an error when SQLite cannot open the file or apply its pragmas.
+pub fn open_at(path: &Path) -> rusqlite::Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         PRAGMA journal_mode = WAL;
+         PRAGMA busy_timeout = 5000;",
+    )?;
     Ok(conn)
 }
 
