@@ -16,7 +16,7 @@ Mục tiêu: chốt schema vật lý SQLite cho 8 bảng nghiệp vụ MVP, cộ
 | Quy ước | Giá trị |
 |---|---|
 | ID | `TEXT` UUID do application sinh |
-| Thời gian | `TEXT` ISO-8601 UTC |
+| Thời gian | `TEXT` ISO-8601 UTC+7 (`...+07:00`) |
 | Tiền | `INTEGER` theo minor unit của currency |
 | Tiền tệ | `TEXT` FK → `currency.code` |
 | Số lượng thập phân | `TEXT`, parse lossless trong Rust |
