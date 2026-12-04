@@ -248,8 +248,14 @@ Chủ dự án xuất **mọi cột** (04/12/2026), lược bớt sau: Mã trả
 
 So theo **mã đơn trả** (Mã trả hàng ↔ cột B của báo cáo): **tên khách** (Khách hàng ↔ cột C), **tổng tiền hàng**, **ghi nợ** (trả lời 04/12/2026: "thu nợ" = cột Ghi nợ của báo cáo). Dự kiến: báo cáo ghi đơn trả là số âm; nếu tệp trả hàng ghi số dương thì Ghi nợ báo cáo = −(Cần trả khách − Đã trả khách) — **phải kiểm chứng trên tệp mẫu** trước khi cài.
 
-### 9.4. Câu hỏi còn mở (đưa vào CR khi duyệt)
+### 9.4. Đang chờ chủ dự án (ghi ngày 04/12/2026)
 
-- Đơn trả không có đơn bán đi kèm: Cảnh báo (hiện tại) hay Lỗi?
-- Đổi một phần (đơn bán lớn hơn đơn trả, vd. `TH008608`/`HD300308`) có hợp lệ không?
-- `TH…` hiện dùng chung quy tắc với `CHHD…`.
+Chủ dự án sẽ gửi cùng tệp trả hàng; cho tới lúc đó giữ nguyên hành vi hiện tại.
+
+| # | Việc | Hiện tại | Ảnh hưởng |
+|---|---|---|---|
+| P-1 | Gửi một tệp trả hàng thật (vd. `TRA HANG 3.12.26.xlsx`, xuất đủ 24 cột) | Chưa có | WF-060 (nhập), WF-062 (bước 3) |
+| P-2 | Đơn trả **không có đơn bán đi kèm**: Cảnh báo hay Lỗi? | **Cảnh báo** (tạm) | RT01 mức độ |
+| P-3 | **Đổi một phần** (đơn bán lớn hơn đơn trả, vd. `TH008608` −139.000 / `HD300308` 278.000): đúng hay sai? | Báo **Lỗi** lệch tiền | RT01: nếu đúng thì cần quy tắc "đơn bán ≥ đơn trả" hoặc ghép một đơn bán với nhiều dòng |
+
+Ghi chú khác: `TH…` dùng chung quy tắc với `CHHD…`.
