@@ -17,7 +17,11 @@ pub struct DailyRow {
     pub discount: Option<i64>,
     pub net_revenue: Option<i64>,
     pub other_income: Option<i64>,
+    pub vat: Option<i64>,
+    pub rounding: Option<i64>,
+    pub return_fee: Option<i64>,
     pub paid: Option<i64>,
+    pub debt: Option<i64>,
 }
 
 /// Every row of one document code in the end-of-day report.
@@ -25,6 +29,11 @@ pub struct DailyRow {
 pub struct DailyDocument {
     pub code: String,
     pub kind: DocumentKind,
+    /// `Khách hàng`, `Nhân viên` and time of the document row (RT01).
+    pub customer: Option<String>,
+    pub staff: Option<String>,
+    /// `YYYY-MM-DDTHH:MM:SS.fff+07:00`.
+    pub time: Option<String>,
     pub rows: Vec<DailyRow>,
 }
 
@@ -52,5 +61,7 @@ pub struct InvoiceInput {
     pub other_income: Option<i64>,
     pub payable: Option<i64>,
     pub paid: Option<i64>,
+    /// `Khách cần trả − Khách đã trả` as imported.
+    pub debt: Option<i64>,
     pub lines: Vec<LineInput>,
 }

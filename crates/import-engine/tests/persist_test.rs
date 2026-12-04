@@ -22,6 +22,7 @@ fn daily_source() -> SourceFile {
         file_type: FileType::DailySummary,
         file_hash: "hash".to_string(),
         file_size: 42,
+        profile_version: None,
     }
 }
 
@@ -31,6 +32,7 @@ fn invoice_source() -> SourceFile {
         file_type: FileType::InvoiceDetail,
         file_hash: "hash".to_string(),
         file_size: 42,
+        profile_version: None,
     }
 }
 
@@ -54,6 +56,9 @@ fn daily_row(document_code: &str) -> DailySummaryRow {
         return_fee_amount: None,
         paid_amount: Some(125_000),
         debt_amount: None,
+        customer_name: None,
+        staff_name: None,
+        document_time: None,
         source_sheet: "EndOfDayDocumentLC".to_string(),
         source_row: 79,
     }

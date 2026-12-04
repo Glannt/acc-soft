@@ -95,7 +95,7 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
             <p className="eyebrow">
               {finding ? `${finding.ruleCode} · ${detail?.run.policyVersion ?? ""}` : "Đang mở…"}
             </p>
-            <h2 id="finding-title">{finding ? ruleLabel(finding.ruleCode) : "Kết quả đối soát"}</h2>
+            <h2 id="finding-title">{finding ? ruleLabel(finding.ruleCode, finding.title) : "Kết quả đối soát"}</h2>
           </div>
           <button type="button" className="link-button" onClick={onClose}>
             Đóng ✕

@@ -124,6 +124,8 @@ export interface AuditRun {
   startedAt: string;
   policyVersion: string;
   keywordSetVersion: number;
+  /** Version of the comparison pairs the run used (WF-003). */
+  reconcileProfileVersion: number;
   errorCount: number;
   infoCount: number;
   findings: Finding[];
@@ -206,4 +208,109 @@ export interface KeywordSet {
   active: KeywordVersion;
   /** Every version, newest first (includes the active one). */
   history: KeywordVersion[];
+}
+
+// ---------------------------------------------------------------------------
+// Mapping (WF-003). Definitions keep the stored snake_case keys: the UI edits
+// them and sends them back unchanged; the Rust core validates.
+// ---------------------------------------------------------------------------
+
+export type ProfileKind = "DAILY_SUMMARY" | "INVOICE_DETAIL" | "RECONCILE" | "RETURN_DETAIL";
+
+export interface HeaderAnchor {
+  label: string;
+  column: string;
+}
+
+export interface DailyColumn {
+  field: string;
+  column: string;
+  header?: HeaderAnchor | null;
+}
+
+export interface DailyProfile {
+  header_label: string;
+  code_column: string;
+  columns: DailyColumn[];
+}
+
+export interface InvoiceProfile {
+  /** Field key → header label in the file; blank = not read. */
+  fields: Record<string, string>;
+}
+
+export interface ReportTerm {
+  field: string;
+  negate: boolean;
+}
+
+export interface ComparisonPair {
+  code: string;
+  label: string;
+  enabled: boolean;
+  report: ReportTerm[];
+  detail: string;
+}
+
+/** RT01: the end-of-day report pairs each return with a sale. */
+export interface ReturnPairing {
+  enabled: boolean;
+  match_customer: boolean;
+  match_staff: boolean;
+  /** Columns summed for the sale (positive). */
+  sale: ReportTerm[];
+  /** Columns summed for the return (negative). */
+  return: ReportTerm[];
+}
+
+export interface ReconcileProfile {
+  pairs: ComparisonPair[];
+  return_pairing: ReturnPairing;
+}
+
+/** Returns export mapping: field key → header label in the file. */
+export interface ReturnProfile {
+  fields: Record<string, string>;
+}
+
+export interface ProfileVersion<T> {
+  version: number;
+  definition: T;
+  note: string | null;
+  createdAt: string;
+}
+
+export interface ProfileSet<T> {
+  kind: ProfileKind;
+  active: ProfileVersion<T>;
+  /** Every version, newest first (includes the active one). */
+  history: ProfileVersion<T>[];
+}
+
+export interface MappingField {
+  key: string;
+  label: string;
+  /** Plain-language meaning shown under the field. */
+  description: string;
+  required: boolean;
+  /** "invoice" / "line" for invoice-detail fields, otherwise "". */
+  level: string;
+}
+
+export interface MappingCatalog {
+  dailyFields: MappingField[];
+  invoiceFields: MappingField[];
+  returnFields: MappingField[];
+  reportFields: MappingField[];
+  detailFields: MappingField[];
+  reservedCodes: string[];
+  maxPairs: number;
+}
+
+export interface Mapping {
+  daily: ProfileSet<DailyProfile>;
+  invoice: ProfileSet<InvoiceProfile>;
+  reconcile: ProfileSet<ReconcileProfile>;
+  returns: ProfileSet<ReturnProfile>;
+  catalog: MappingCatalog;
 }

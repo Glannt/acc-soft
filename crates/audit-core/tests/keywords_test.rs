@@ -54,6 +54,7 @@ fn dg06_records_which_keyword_and_set_version_matched() {
         other_income: Some(0),
         payable: Some(95_000),
         paid: Some(95_000),
+        debt: Some(0),
         lines: vec![LineInput {
             source_row: 2,
             product_name: "Áo thun xả kho".to_string(),

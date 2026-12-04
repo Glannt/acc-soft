@@ -16,6 +16,8 @@ import type {
   ImportKind,
   ImportOutcome,
   InvoiceRow,
+  Mapping,
+  ProfileKind,
   ValidationReport,
 } from "./types";
 
@@ -54,17 +56,27 @@ export function listImportBatches(): Promise<ImportBatch[]> {
   return isDesktop ? invoke<ImportBatch[]>("list_import_batches") : mock.listImportBatches();
 }
 
-export async function chooseWorkbook(kind: ImportKind): Promise<string | null> {
+const previewFiles: Record<ImportKind | "returns", string> = {
+  daily: "C:\\KiotViet\\BAO CAO CUOI NGAY 4.12.26.xls",
+  invoices: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
+  returns: "C:\\KiotViet\\TRA HANG 4.12.26.xlsx",
+};
+
+const dialogTitles: Record<ImportKind | "returns", string> = {
+  daily: "Chọn báo cáo cuối ngày",
+  invoices: "Chọn chi tiết hóa đơn",
+  returns: "Chọn danh sách trả hàng",
+};
+
+export async function chooseWorkbook(kind: ImportKind | "returns"): Promise<string | null> {
   if (!isDesktop) {
-    return kind === "daily"
-      ? "C:\\KiotViet\\BAO CAO CUOI NGAY 4.12.26.xls"
-      : "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx";
+    return previewFiles[kind];
   }
 
   const selected = await open({
     multiple: false,
     directory: false,
-    title: kind === "daily" ? "Chọn báo cáo cuối ngày" : "Chọn chi tiết hóa đơn",
+    title: dialogTitles[kind],
     filters: [
       {
         name: "Bảng tính Excel",
@@ -139,4 +151,31 @@ export function saveSaleKeywords(keywords: string[], note: string | null): Promi
   return isDesktop
     ? invoke<KeywordSet>("save_sale_keywords", { keywords, note })
     : mock.saveSaleKeywords(keywords, note);
+}
+
+/** Every mapping profile with history, plus the field catalog (WF-003). */
+export function getMapping(): Promise<Mapping> {
+  return isDesktop ? invoke<Mapping>("get_mapping") : mock.getMapping();
+}
+
+/** Saves a new version of one profile; earlier imports and runs keep theirs. */
+export function saveMapping(
+  kind: ProfileKind,
+  definition: unknown,
+  note: string | null,
+): Promise<Mapping> {
+  return isDesktop
+    ? invoke<Mapping>("save_mapping", { kind, definition, note })
+    : mock.saveMapping(kind, definition, note);
+}
+
+/** Checks a workbook with a draft source profile, before saving it. */
+export function checkWithMapping(
+  kind: ProfileKind,
+  path: string,
+  definition: unknown,
+): Promise<ValidationReport> {
+  return isDesktop
+    ? invoke<ValidationReport>("check_with_mapping", { kind, path, definition })
+    : mock.checkWithMapping(kind, path, definition);
 }

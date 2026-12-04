@@ -75,6 +75,16 @@ pub fn daily_workbook(dir: &Path, file_name: &str, sale_date: &str, codes: &[&st
         .write_string(5, 1, format!("Ngày thanh toán:  {sale_date}"))
         .unwrap();
     sheet.write_string(9, 1, "Mã chứng từ").unwrap();
+    // Column labels of the real export, where the default profile expects them.
+    for anchor in &import_engine::profile::DailyLayout::builtin().anchors {
+        sheet
+            .write_string(
+                9,
+                u16::try_from(anchor.header_column).unwrap(),
+                &anchor.label,
+            )
+            .unwrap();
+    }
     for (index, code) in codes.iter().enumerate() {
         let row = u32::try_from(index).unwrap() + 11;
         sheet.write_string(row, 1, *code).unwrap();

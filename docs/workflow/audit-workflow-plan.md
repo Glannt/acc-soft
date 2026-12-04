@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | WF-PLAN-001 |
-| Phiên bản | 0.1.0 (Draft) |
+| Phiên bản | 0.2.0 (Draft) |
 | Ngày | 2026-12-04 |
 | Đặc tả | [`audit-workflow-spec.md`](audit-workflow-spec.md) |
 | Quyết định | [`ADR-011`](../adr/ADR-011-audit-workflow-engine.md) (Proposed) |
@@ -75,7 +75,7 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 |---|---|---|---|
 | WF-001 | Duyệt WF-SPEC-001 và ADR-011 | — | Chủ dự án duyệt; câu hỏi WF-Q1..Q5 có câu trả lời hoặc được hoãn rõ |
 | WF-002 | JSON schema cho workflow + kiểu dữ liệu cổng (ADR-006) | WF-001 | Schema có `schema_version`; ví dụ "Đối soát ngày" hợp lệ; ví dụ sai bị từ chối |
-| WF-003 | Source profile + mapping có phiên bản (DATA-001/006) cho 2 tệp hiện có | WF-001 | Bộ đọc dùng profile thay vì dò cột cố định; 2 tệp 3.12.26 cho kết quả **y hệt** hiện tại |
+| WF-003 | Source profile + mapping có phiên bản (DATA-001/006) cho 2 tệp hiện có, **và cặp đối soát do người dùng chọn** | WF-001 | Bộ đọc dùng profile thay vì dò cột cố định; 2 tệp 3.12.26 cho kết quả **y hệt** hiện tại. **IN_REVIEW**: xem mục 7 |
 
 ### W1 — Lõi chạy, chưa có giao diện
 
@@ -113,15 +113,16 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
 |---|---|---|---|
 | WF-050 | `trigger.folder`: theo dõi thư mục được cấp, ghép cặp tệp theo ngày `d.m.yy` | WF-021 | Không chạy hai lần cùng cặp SHA-256; thêm quyền Tauri giới hạn đúng thư mục |
-| WF-051 | `trigger.schedule` cục bộ (nếu WF-Q3 cần) | WF-021 | Không chạy bù âm thầm khi app tắt |
-| WF-052 | `output.export_excel` + `flow.if_findings` | APP-013 | Chống formula injection; tên tệp theo WF-Q5 |
+| ~~WF-051~~ | ~~`trigger.schedule` cục bộ~~ | — | **Bỏ** theo WF-Q3 (chỉ kích hoạt theo thư mục) |
+| WF-052 | `output.export_excel` + `flow.if_findings` | APP-013 | Chống formula injection; lưu vào **thư mục kết quả do người dùng chọn** (WF-Q5) |
 
 ### W6 — Tệp trả hàng (khi có tệp mẫu)
 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
 |---|---|---|---|
-| WF-060 | Profile + parser + validate cho tệp trả hàng | WF-Q1, WF-003 | Theo quy trình DATA-010/011 hiện có |
-| WF-061 | `rule.return_reconcile` (CR mới) | WF-Q2 | Trả hàng CHHD/TH trong báo cáo không còn chỉ là "thông tin" mà được đối soát |
+| WF-060 | Profile + parser + validate cho tệp trả hàng | WF-Q1, WF-003 | Theo quy trình DATA-010/011 hiện có. **Một phần**: profile 24 cột + kiểm tra tiêu đề/giá trị; còn nhập vào sổ (chờ tệp mẫu) |
+| WF-061 | Bước 4 `RT01`: báo cáo tự ghép đơn trả ↔ đơn bán (spec §9.1) | WF-Q2 | **IN_REVIEW**: cùng khách + NV, tiền cộng = 0, cột tiền tùy chỉnh; tệp thật: 5/8 ghép, 1 lỗi, 2 cảnh báo |
+| WF-062 | Bước 3: tệp trả hàng ↔ báo cáo cuối ngày (spec §9.3) | WF-060 | Mã, tên khách, tổng tiền hàng, ghi nợ; chờ tệp mẫu |
 
 ## 4. Thứ tự đề xuất
 
@@ -144,3 +145,16 @@ W1–W2 có giá trị ngay cả khi chưa có canvas: tab Đối soát chạy q
 - **Chi tiết hóa đơn:** bộ đọc tìm dòng tiêu đề có ô đầu là `Mã hóa đơn`, rồi tra cột **theo tên tiêu đề** (`Tổng tiền hàng`, `Giảm giá`, `Tên hàng`…). Đổi thứ tự cột vẫn đọc đúng; đổi **tên** cột thì kiểm tra báo "thiếu cột bắt buộc" (với cột bắt buộc) hoặc cột đó thành trống.
 - **Báo cáo cuối ngày:** tệp không có tiêu đề cho từng cột tiền, nên bộ đọc dùng **vị trí cột cố định** đã kiểm chứng trên tệp thật (B = mã chứng từ, M = tổng tiền hàng, N = giảm giá, P = doanh thu, Q = thu khác, U = thực thu, V = ghi nợ) cùng nhãn `Ngày bán:`… ở phần đầu. Nếu KiotViet chèn thêm một cột số, giá trị có thể bị đọc lệch cột mà kiểm tra hiện tại không phát hiện được. Đây là lý do WF-003 đứng trước.
 - Hai tệp **không** giống nhau từ đầu: một tệp là mỗi dòng một sản phẩm, header hóa đơn lặp lại; tệp kia chia mục theo phương thức thanh toán, có dòng tổng, dòng xuống hàng. Việc ghép hai tệp diễn ra **lúc đối soát**, theo mã hóa đơn, sau khi cộng các dòng của cùng một chứng từ.
+
+## 7. WF-003 đã làm (04/12/2026)
+
+| Phần | Nội dung |
+|---|---|
+| Profile báo cáo cuối ngày | `import_engine::profile::DailyProfile`: chữ cái cột cho từng trường + **tiêu đề kiểm tra** (nhãn phải nằm ở ô nào của dòng tiêu đề hoặc dòng trên). Mặc định = bố cục đã kiểm chứng (B, M, N, P, Q, R, S, T, U, V, K, H/I). Chèn thêm cột → lỗi `PROFILE_HEADER_MISMATCH` chỉ rõ ô mong đợi và cột nhãn đang nằm, thay vì đọc lệch. |
+| Profile chi tiết hóa đơn | `InvoiceProfile`: trường → tên cột trong tệp (34 trường, 4 bắt buộc). |
+| Cặp đối soát | `audit_core::reconcile_profile`: mỗi cặp = Σ trường báo cáo (có dấu ±) **=** một trường chi tiết hóa đơn; bật/tắt, thêm cặp mã riêng (vd. `NO01`). Mặc định = BC02–BC05. BC01 luôn chạy. |
+| Lưu phiên bản | Bảng `mapping_profile` (migration 0004), append-only, v1 = mặc định (test bảo đảm khớp code). `source_file.profile_version`, `audit_run.reconcile_profile_version`. |
+| Giao diện | Tab "05 Cấu hình đối soát": sửa bản nháp, kiểm tra thử với một tệp (không ghi), lưu kèm ghi chú, lịch sử, nạp lại phiên bản cũ, về mặc định. |
+| Kiểm chứng | Dữ liệu đọc từ 2 tệp 3.12.26 trùng từng byte trước/sau; đối soát cho cùng 8 dòng trả hàng, 0 lỗi. |
+
+Còn lại cho DATA-003..005: chọn sheet/dòng tiêu đề và xem dòng thô khi lập profile mới.

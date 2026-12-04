@@ -7,6 +7,7 @@ import {
   reviewStatusLabels,
   reviewStatusTone,
   ruleLabel,
+  ruleStep,
   ruleSummary,
   severityTone,
   statusNeedsNote,
@@ -97,5 +98,26 @@ describe("review status", () => {
 describe("parseKeywords", () => {
   it("splits on commas and new lines and drops empty entries", () => {
     expect(parseKeywords("SALE, xả kho\n\nKM ,")).toEqual(["SALE", "xả kho", "KM"]);
+  });
+});
+
+describe("ruleLabel for pairs the user added", () => {
+  it("uses the finding title when the code is not built in", () => {
+    expect(ruleLabel("NO01", "Ghi nợ lệch giữa báo cáo cuối ngày và chi tiết hóa đơn")).toBe(
+      "Ghi nợ lệch giữa báo cáo cuối ngày và chi tiết hóa đơn",
+    );
+    expect(ruleLabel("BC05", "bất kỳ")).toBe("Lệch thực thu");
+  });
+});
+
+describe("ruleStep", () => {
+  it("places each rule in its workflow step", () => {
+    expect(ruleStep("DG06")).toBe(1);
+    expect(ruleStep("DG01")).toBe(1);
+    expect(ruleStep("BC01")).toBe(2);
+    expect(ruleStep("NO01")).toBe(2);
+    expect(ruleStep("RT01")).toBe(4);
+    expect(ruleStep("SOURCE_MISSING")).toBe(0);
+    expect(ruleLabel("RT01")).toBe("Đơn trả chưa khớp đơn bán");
   });
 });

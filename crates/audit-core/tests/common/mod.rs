@@ -111,6 +111,16 @@ pub fn report_workbook(dir: &Path, name: &str, rows: &[ReportRow<'_>]) -> (PathB
         .write_string(5, 1, "Ngày thanh toán:  03/12/2026")
         .unwrap();
     sheet.write_string(9, 1, "Mã chứng từ").unwrap();
+    // Column labels of the real export, where the default profile expects them.
+    for anchor in &import_engine::profile::DailyLayout::builtin().anchors {
+        sheet
+            .write_string(
+                9,
+                u16::try_from(anchor.header_column).unwrap(),
+                &anchor.label,
+            )
+            .unwrap();
+    }
     sheet.write_string(11, 1, "TM").unwrap();
 
     let mut excel_rows = Vec::new();

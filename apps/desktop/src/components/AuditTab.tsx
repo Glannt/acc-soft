@@ -6,6 +6,7 @@ import {
   reviewStatusLabels,
   reviewStatusTone,
   ruleLabel,
+  ruleStep,
   ruleSummary,
   severityLabels,
   severityTone,
@@ -25,10 +26,10 @@ type Filter = "errors" | "all" | string;
 type StatusFilter = "all" | ReviewStatus;
 
 const rules = [
-  ["DG06", "Sản phẩm có chữ SALE không được giảm giá dòng."],
-  ["DG01", "Mỗi bill chỉ giảm ở dòng sản phẩm hoặc ở tổng hóa đơn, không được cả hai."],
-  ["BC01", "Mỗi hóa đơn phải có ở cả báo cáo cuối ngày và chi tiết hóa đơn."],
-  ["BC02–BC05", "Tiền hàng, giảm giá hóa đơn, khách cần trả và thực thu phải khớp giữa hai tệp."],
+  ["Bước 1", "Sản phẩm SALE không được giảm giá dòng (DG06); mỗi bill chỉ giảm ở dòng hoặc ở tổng, không cả hai (DG01)."],
+  ["Bước 2", "Hóa đơn phải có ở cả hai tệp (BC01) và các khoản tiền khớp nhau theo phép so ở tab Cấu hình (BC02–BC05…)."],
+  ["Bước 3", "So tệp trả hàng với báo cáo cuối ngày: chờ tệp mẫu."],
+  ["Bước 4", "Mỗi đơn trả trong báo cáo có đơn bán cùng khách, cùng nhân viên, tiền cộng lại bằng 0 (RT01)."],
 ] as const;
 
 /**
@@ -129,6 +130,10 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
   };
 
   const summary = useMemo(() => ruleSummary(run?.findings ?? []), [run]);
+  const earlierErrors = (run?.findings ?? []).filter(
+    (finding) => finding.severity === "ERROR" && [1, 2].includes(ruleStep(finding.ruleCode)),
+  ).length;
+  const hasStep4 = (run?.findings ?? []).some((finding) => ruleStep(finding.ruleCode) === 4);
   const visible = useMemo(() => {
     const findings = (run?.findings ?? []).filter(
       (finding) => statusFilter === "all" || finding.status === statusFilter,
@@ -258,10 +263,19 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
             <div className="stat">
               <span className="stat-label">Bộ quy tắc</span>
               <span className="stat-value stat-value-small">{run.policyVersion}</span>
-              <span className="stat-caption">BC01–BC05 · DG01 · DG06 · từ khóa SALE v{run.keywordSetVersion}</span>
+              <span className="stat-caption">
+                BC01 · DG01 · DG06 · cặp đối soát v{run.reconcileProfileVersion} · từ khóa SALE v
+                {run.keywordSetVersion}
+              </span>
             </div>
           </div>
 
+          {earlierErrors > 0 && hasStep4 && (
+            <p className="notice step-notice" role="note">
+              Bước 1–2 còn {formatNumber(earlierErrors)} lỗi. Bước 4 (ghép đơn trả với đơn bán) vẫn
+              chạy, nhưng nên sửa các lỗi đó trước vì kết quả bước 4 có thể thay đổi.
+            </p>
+          )}
           <div className="data-toolbar">
             <div className="segmented" role="group" aria-label="Lọc kết quả">
               <button
@@ -289,6 +303,7 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
                   onClick={() => setFilter(item.ruleCode)}
                   title={item.label}
                 >
+                  {ruleStep(item.ruleCode) > 0 ? `B${ruleStep(item.ruleCode)} · ` : ""}
                   {item.ruleCode} ({formatNumber(item.total)})
                 </button>
               ))}
@@ -364,7 +379,7 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
                         </Badge>
                       </td>
                       <td className="nowrap" title={finding.title}>
-                        <code>{finding.ruleCode}</code> {ruleLabel(finding.ruleCode)}
+                        <code>{finding.ruleCode}</code> {ruleLabel(finding.ruleCode, finding.title)}
                       </td>
                       <td>
                         <span className="code">{finding.invoiceCode ?? "—"}</span>

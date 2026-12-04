@@ -250,7 +250,7 @@ fn business_days_list_which_sources_are_imported() {
 }
 
 #[test]
-fn the_real_3_12_26_files_reconcile_with_only_returns_listed() {
+fn the_real_3_12_26_files_reconcile_and_pair_their_returns() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/local");
     let daily = root.join("BAO CAO CUOI NGAY 3.12.26.xls");
     let detail = root.join("HOA DON NGAY 3.12.26.xlsx");
@@ -266,9 +266,28 @@ fn the_real_3_12_26_files_reconcile_with_only_returns_listed() {
     let errors: Vec<_> = run
         .findings
         .iter()
-        .filter(|f| f.severity == Severity::Error)
+        .filter(|f| f.severity == Severity::Error && f.rule_code != "RT01")
         .collect();
     assert!(errors.is_empty(), "{errors:#?}");
+
+    // RT01 on the real day: 5 of 8 returns pair with a sale of the same
+    // customer and staff; TH008608 (−139 000) meets a 278 000 sale, and
+    // TH008607 / TH008609 have no sale of the same customer and staff.
+    let mut paired: Vec<(String, Severity)> = run
+        .findings
+        .iter()
+        .filter(|f| f.rule_code == "RT01")
+        .map(|f| (f.invoice_code.clone().unwrap(), f.severity))
+        .collect();
+    paired.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        paired,
+        [
+            ("TH008607".to_string(), Severity::Warning),
+            ("TH008608".to_string(), Severity::Error),
+            ("TH008609".to_string(), Severity::Warning),
+        ]
+    );
     let returns: Vec<_> = run
         .findings
         .iter()
@@ -280,4 +299,59 @@ fn the_real_3_12_26_files_reconcile_with_only_returns_listed() {
         "real 3.12.26: {} findings, returns {returns:?}",
         run.findings.len()
     );
+}
+
+// ---------------------------------------------------------------------------
+// WF-003: comparison pairs chosen by the user
+// ---------------------------------------------------------------------------
+
+#[test]
+fn version_1_of_the_comparison_pairs_is_cr_001() {
+    let conn = database();
+    let (version, profile) = audit_core::repository::active_reconcile(&conn).unwrap();
+    assert_eq!(version, 1);
+    assert_eq!(
+        profile,
+        audit_core::reconcile_profile::ReconcileProfile::default()
+    );
+}
+
+#[test]
+fn a_run_uses_and_records_the_active_comparison_pairs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = database();
+    scenario(dir.path(), &mut conn);
+
+    let first = run_audit(&mut conn, DAY).unwrap();
+    assert_eq!(first.reconcile_profile_version, 1);
+    assert!(first.findings.iter().any(|f| f.rule_code == "BC05"));
+
+    let mut profile = audit_core::reconcile_profile::ReconcileProfile::default();
+    profile
+        .pairs
+        .iter_mut()
+        .find(|pair| pair.code == "BC05")
+        .unwrap()
+        .enabled = false;
+    let saved = audit_core::repository::save_reconcile(&conn, &profile, Some("Tắt BC05")).unwrap();
+    assert_eq!(saved.version, 2);
+
+    let second = run_audit(&mut conn, DAY).unwrap();
+    assert_eq!(second.reconcile_profile_version, 2);
+    assert!(!second.findings.iter().any(|f| f.rule_code == "BC05"));
+
+    // Old runs keep the pairs they used.
+    let reopened = audit_core::repository::load_run(&conn, &first.id).unwrap();
+    assert_eq!(reopened.reconcile_profile_version, 1);
+    assert!(reopened.findings.iter().any(|f| f.rule_code == "BC05"));
+}
+
+#[test]
+fn invalid_comparison_pairs_are_not_saved() {
+    let conn = database();
+    let mut profile = audit_core::reconcile_profile::ReconcileProfile::default();
+    profile.pairs[0].code = "DG01".to_string();
+    let error = audit_core::repository::save_reconcile(&conn, &profile, None).unwrap_err();
+    assert_eq!(error.code(), "PROFILE_INVALID");
+    assert_eq!(error.details()[0].code, "PAIR_CODE_RESERVED");
 }

@@ -39,6 +39,7 @@ fn invoice(code: &str, row: i64, gross: i64, discount: i64, lines: Vec<LineInput
         other_income: Some(0),
         payable: Some(gross - discount),
         paid: Some(gross - discount),
+        debt: Some(0),
         lines,
     }
 }
@@ -50,7 +51,11 @@ fn daily_row(row: i64, gross: i64, discount: i64, paid: i64) -> DailyRow {
         discount: Some(-discount),
         net_revenue: Some(gross - discount),
         other_income: Some(0),
+        vat: Some(0),
+        rounding: Some(0),
+        return_fee: Some(0),
         paid: Some(paid),
+        debt: Some(gross - discount - paid),
     }
 }
 
@@ -58,6 +63,9 @@ fn daily(code: &str, rows: Vec<DailyRow>) -> DailyDocument {
     DailyDocument {
         code: code.to_string(),
         kind: DocumentKind::Invoice,
+        customer: None,
+        staff: None,
+        time: None,
         rows,
     }
 }
@@ -280,6 +288,9 @@ fn returns_in_the_report_are_listed_as_information_not_as_missing_invoices() {
     let ret = DailyDocument {
         code: "CHHD300181".to_string(),
         kind: DocumentKind::Return,
+        customer: None,
+        staff: None,
+        time: None,
         rows: vec![daily_row(300, -240_000, 0, -240_000)],
     };
     let findings = reconcile(&[ret], &[]);
