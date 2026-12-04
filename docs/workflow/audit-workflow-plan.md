@@ -73,15 +73,15 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
 |---|---|---|---|
-| WF-001 | Duyệt WF-SPEC-001 và ADR-011 | — | Chủ dự án duyệt; câu hỏi WF-Q1..Q5 có câu trả lời hoặc được hoãn rõ |
-| WF-002 | JSON schema cho workflow + kiểu dữ liệu cổng (ADR-006) | WF-001 | Schema có `schema_version`; ví dụ "Đối soát ngày" hợp lệ; ví dụ sai bị từ chối |
+| WF-001 | Duyệt WF-SPEC-001 và ADR-011 | — | Chủ dự án duyệt; câu hỏi WF-Q1..Q5 có câu trả lời hoặc được hoãn rõ. **Một phần**: WF-Q2..Q5 đã trả lời, WF-Q1 chờ tệp mẫu; chủ dự án cho làm tiếp (04/12/2026); ADR-011 vẫn Proposed |
+| WF-002 | JSON schema cho workflow + kiểu dữ liệu cổng (ADR-006) | WF-001 | Schema có `schema_version`; ví dụ "Đối soát ngày" hợp lệ; ví dụ sai bị từ chối. **IN_REVIEW**: `docs/workflow/workflow.schema.json`, mẫu `crates/workflow-engine/templates/daily-audit.json` (bước 1, 2, 4) |
 | WF-003 | Source profile + mapping có phiên bản (DATA-001/006) cho 2 tệp hiện có, **và cặp đối soát do người dùng chọn** | WF-001 | Bộ đọc dùng profile thay vì dò cột cố định; 2 tệp 3.12.26 cho kết quả **y hệt** hiện tại. **IN_REVIEW**: xem mục 7 |
 
 ### W1 — Lõi chạy, chưa có giao diện
 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
 |---|---|---|---|
-| WF-010 | Crate `workflow-engine`: model, parse, validator (DAG, kiểu cổng, tham số) | WF-002 | Test: chu trình, sai kiểu, thiếu tham số, node lạ đều bị từ chối kèm vị trí |
+| WF-010 | Crate `workflow-engine`: model, parse, validator (DAG, kiểu cổng, tham số) | WF-002 | Test: chu trình, sai kiểu, thiếu tham số, node lạ đều bị từ chối kèm vị trí. **IN_REVIEW**: mục 8 |
 | WF-011 | Executor: thứ tự topo, `SKIPPED` khi đầu vào lỗi, `PARTIAL`/`FAILED` | WF-010 | Test: lỗi ở một nhánh không chặn nhánh độc lập; kết quả xác định |
 | WF-012 | Bọc node có sẵn: source, import.*, rule.*, flow.*, output.store_run | WF-011, WF-003 | Workflow mẫu chạy trên 2 tệp 3.12.26 cho **đúng** các kết quả của `run_audit` hiện tại (0 lỗi, 8 trả hàng) |
 | WF-013 | Migration 0004 + lưu `workflow_run`/`workflow_node_run`, append-only | WF-011 | Trigger chặn UPDATE/DELETE nhật ký; liên kết `audit_run_id` |
@@ -158,3 +158,13 @@ W1–W2 có giá trị ngay cả khi chưa có canvas: tab Đối soát chạy q
 | Kiểm chứng | Dữ liệu đọc từ 2 tệp 3.12.26 trùng từng byte trước/sau; đối soát cho cùng 8 dòng trả hàng, 0 lỗi. |
 
 Còn lại cho DATA-003..005: chọn sheet/dòng tiêu đề và xem dòng thô khi lập profile mới.
+
+## 8. WF-002 + WF-010 đã làm (04/12/2026)
+
+- **Danh mục node đóng** (`catalog.rs`): 20 loại, 4 loại "dành chỗ" bị từ chối khi dùng (`source.return_detail`, `rule.return_reconcile` chờ tệp trả hàng; `output.export_excel` chờ APP-013; `output.notify_local`). Không có `trigger.schedule` (WF-Q3). Thêm so với spec: `rule.return_pairing` (bước 4, RT01). Bỏ `flow.filter_day` (dữ liệu đã lọc theo ngày ở nguồn).
+- Cổng có kiểu cố định hoặc theo tham số `file` (`daily_report` / `invoice_detail` / `return_detail`), nên `import.*` dùng chung cho mọi loại tệp. `import.validate` và `import.duplicate_check` cho ra lại tệp (đi tiếp khi không lỗi) và báo cáo kiểm tra.
+- **Validator** báo mọi lỗi một lần, mỗi lỗi có mã ổn định và bước/cạnh gây lỗi: phiên bản định dạng, tên, mã bước (trùng/sai ký tự), loại lạ, loại dành chỗ, tham số (thiếu/lạ/sai), cạnh tới bước/cổng không có, **sai kiểu cổng**, một cổng nhận hai cạnh, cổng bắt buộc chưa nối, **vòng lặp**, số bước kích hoạt ≠ 1, bước không nối từ kích hoạt, kết quả quy tắc không đi tới `output.store_run`.
+- **Thứ tự chạy** theo topo, hòa thì theo thứ tự khai báo ⇒ cùng định nghĩa luôn cùng thứ tự.
+- Kiểm chứng: 20 test; thử phá validator (bỏ kiểm tra kiểu cổng, bỏ kiểm tra bước không nối) thì test tương ứng đỏ.
+
+Tiếp theo: WF-011 (executor: SKIPPED/PARTIAL/FAILED), rồi WF-012 bọc node vào hàm có sẵn và so kết quả với `run_audit` trên tệp 3.12.26.
