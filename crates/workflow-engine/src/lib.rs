@@ -5,6 +5,7 @@
 //! `audit-core`. W1 step 1 (WF-010): model, catalog and validator.
 
 pub mod catalog;
+pub mod execute;
 pub mod model;
 pub mod template;
 mod validate;

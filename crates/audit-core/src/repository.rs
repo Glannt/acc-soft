@@ -154,13 +154,17 @@ impl From<rusqlite::Error> for AuditError {
     }
 }
 
-struct Batch {
-    id: String,
-    file_name: String,
+pub(crate) struct Batch {
+    pub(crate) id: String,
+    pub(crate) file_name: String,
 }
 
 /// The latest completed batch of `file_type` whose period covers `date`.
-fn latest_batch(conn: &Connection, file_type: &str, date: &str) -> rusqlite::Result<Option<Batch>> {
+pub(crate) fn latest_batch(
+    conn: &Connection,
+    file_type: &str,
+    date: &str,
+) -> rusqlite::Result<Option<Batch>> {
     conn.query_row(
         "SELECT batch.id, file.file_name
          FROM import_batch batch
@@ -289,7 +293,7 @@ pub fn run_audit(conn: &mut Connection, date: &str) -> Result<AuditRun, AuditErr
 
 /// Codes and counts only: findings can contain product and customer text,
 /// which must not reach ordinary logs (AGENTS.md §6.3).
-fn log_run(run: &AuditRun, errors: usize) {
+pub(crate) fn log_run(run: &AuditRun, errors: usize) {
     let mut rules: Vec<&str> = run.findings.iter().map(|f| f.rule_code.as_str()).collect();
     rules.sort_unstable();
     rules.dedup();
@@ -302,7 +306,10 @@ fn log_run(run: &AuditRun, errors: usize) {
     );
 }
 
-fn load_invoices(conn: &Connection, batch_id: &str) -> rusqlite::Result<Vec<InvoiceInput>> {
+pub(crate) fn load_invoices(
+    conn: &Connection,
+    batch_id: &str,
+) -> rusqlite::Result<Vec<InvoiceInput>> {
     let mut lines: BTreeMap<String, Vec<LineInput>> = BTreeMap::new();
     let mut statement = conn.prepare(
         "SELECT line.invoice_id, line.source_row, line.product_name, line.unit_discount,
@@ -353,7 +360,10 @@ fn load_invoices(conn: &Connection, batch_id: &str) -> rusqlite::Result<Vec<Invo
     invoices.collect()
 }
 
-fn load_daily(conn: &Connection, batch_id: &str) -> rusqlite::Result<Vec<DailyDocument>> {
+pub(crate) fn load_daily(
+    conn: &Connection,
+    batch_id: &str,
+) -> rusqlite::Result<Vec<DailyDocument>> {
     let mut statement = conn.prepare(
         "SELECT document_code, record_type, source_row, gross_amount, discount_amount,
                 net_revenue_amount, other_income_amount, paid_amount, vat_amount,
@@ -422,7 +432,7 @@ fn load_daily(conn: &Connection, batch_id: &str) -> rusqlite::Result<Vec<DailyDo
     Ok(documents)
 }
 
-fn store(conn: &mut Connection, run: &AuditRun) -> rusqlite::Result<()> {
+pub(crate) fn store(conn: &mut Connection, run: &AuditRun) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     tx.execute(
         "INSERT INTO audit_run (
