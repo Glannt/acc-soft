@@ -28,46 +28,46 @@ fn fixture() -> Range<Data> {
         // Column header row that marks the start of the data block.
         text(9, 1, "Mã chứng từ"),
         // Invoice subtotal, with its discount wrapped onto the next row.
-        text(11, 1, "Hóa đơn: 301"),
-        int(11, 7, 969),
-        int(11, 12, 314_791_050),
-        int(11, 15, 313_163_300),
-        int(11, 16, 1_672_302),
-        int(11, 20, 253_106_250),
-        int(11, 21, 61_729_352),
-        int(12, 13, -1_627_750),
+        text(11, 1, "Hóa đơn: 12"),
+        int(11, 7, 24),
+        int(11, 12, 9_000_000),
+        int(11, 15, 8_950_000),
+        int(11, 16, 30_000),
+        int(11, 20, 7_000_000),
+        int(11, 21, 1_950_000),
+        int(12, 13, -50_000),
         // "Other" subtotal.
         text(13, 1, "Khác"),
-        int(13, 8, 188),
-        int(13, 12, 60_524_150),
-        int(13, 13, -466_100),
-        int(13, 15, 60_058_050),
-        int(13, 21, 61_705_352),
+        int(13, 8, 6),
+        int(13, 12, 2_400_000),
+        int(13, 13, -40_000),
+        int(13, 15, 2_360_000),
+        int(13, 21, 1_100_000),
         // Payment-method subtotals.
         text(76, 1, "TM"),
-        int(76, 8, 529),
-        int(76, 12, 171_133_850),
+        int(76, 8, 9),
+        int(76, 12, 5_000_000),
         text(77, 1, "CK"),
-        int(77, 8, 6),
-        int(77, 12, 5_754_000),
+        int(77, 8, 2),
+        int(77, 12, 1_250_000),
         text(78, 1, "Ví"),
-        int(78, 8, 246),
-        int(78, 12, 77_379_050),
+        int(78, 8, 4),
+        int(78, 12, 2_750_000),
         // Detail rows: invoice, return-by-document, return-by-product.
-        text(79, 1, "HD300383"),
-        int(79, 7, 46_359),
+        text(79, 1, "HD900201"),
+        int(79, 7, 12),
         int(79, 10, 1),
-        int(79, 12, 499_000),
-        int(79, 15, 499_000),
-        int(79, 20, 499_000),
-        text(80, 1, "CHHD300219"),
+        int(79, 12, 125_000),
+        int(79, 15, 125_000),
+        int(79, 20, 125_000),
+        text(80, 1, "CHHD900001"),
         int(80, 10, 2),
-        int(80, 12, -354_000),
-        text(81, 1, "TH008609"),
+        int(80, 12, -240_000),
+        text(81, 1, "TH900001"),
         int(81, 10, 1),
-        int(81, 12, -469_000),
+        int(81, 12, -310_000),
         // A row with no monetary values at all: missing must stay NULL.
-        text(82, 1, "HD300001"),
+        text(82, 1, "HD900002"),
         int(82, 10, 1),
     ];
 
@@ -101,18 +101,18 @@ fn reads_the_header_block() {
 #[test]
 fn classifies_the_invoice_subtotal_and_merges_the_wrapped_discount() {
     let all = rows();
-    let row = find(&all, "Hóa đơn: 301");
+    let row = find(&all, "Hóa đơn: 12");
 
     assert_eq!(row.record_type, RecordType::Invoice);
     assert_eq!(row.payment_method, PaymentMethod::All);
-    assert_eq!(row.document_count, Some(301));
-    assert_eq!(row.quantity.as_deref(), Some("969"));
-    assert_eq!(row.gross_amount, Some(314_791_050));
-    assert_eq!(row.discount_amount, Some(-1_627_750));
-    assert_eq!(row.net_revenue_amount, Some(313_163_300));
-    assert_eq!(row.other_income_amount, Some(1_672_302));
-    assert_eq!(row.paid_amount, Some(253_106_250));
-    assert_eq!(row.debt_amount, Some(61_729_352));
+    assert_eq!(row.document_count, Some(12));
+    assert_eq!(row.quantity.as_deref(), Some("24"));
+    assert_eq!(row.gross_amount, Some(9_000_000));
+    assert_eq!(row.discount_amount, Some(-50_000));
+    assert_eq!(row.net_revenue_amount, Some(8_950_000));
+    assert_eq!(row.other_income_amount, Some(30_000));
+    assert_eq!(row.paid_amount, Some(7_000_000));
+    assert_eq!(row.debt_amount, Some(1_950_000));
     assert_eq!(row.source_row, 12);
 }
 
@@ -123,12 +123,12 @@ fn classifies_other_and_payment_method_subtotals() {
     let other = find(&all, "Khác");
     assert_eq!(other.record_type, RecordType::Other);
     assert_eq!(other.payment_method, PaymentMethod::Other);
-    assert_eq!(other.quantity.as_deref(), Some("188"));
+    assert_eq!(other.quantity.as_deref(), Some("6"));
 
     let cash = find(&all, "TM");
     assert_eq!(cash.record_type, RecordType::PaymentMethod);
     assert_eq!(cash.payment_method, PaymentMethod::Cash);
-    assert_eq!(cash.quantity.as_deref(), Some("529"));
+    assert_eq!(cash.quantity.as_deref(), Some("9"));
 
     assert_eq!(find(&all, "CK").payment_method, PaymentMethod::Transfer);
     assert_eq!(find(&all, "Ví").payment_method, PaymentMethod::Wallet);
@@ -138,20 +138,20 @@ fn classifies_other_and_payment_method_subtotals() {
 fn classifies_detail_rows_from_their_document_code() {
     let all = rows();
 
-    let invoice = find(&all, "HD300383");
+    let invoice = find(&all, "HD900201");
     assert_eq!(invoice.record_type, RecordType::Invoice);
     assert_eq!(invoice.payment_method, PaymentMethod::All);
     assert_eq!(invoice.quantity.as_deref(), Some("1"));
-    assert_eq!(invoice.gross_amount, Some(499_000));
+    assert_eq!(invoice.gross_amount, Some(125_000));
 
-    assert_eq!(find(&all, "CHHD300219").record_type, RecordType::Return);
-    assert_eq!(find(&all, "TH008609").record_type, RecordType::Return);
+    assert_eq!(find(&all, "CHHD900001").record_type, RecordType::Return);
+    assert_eq!(find(&all, "TH900001").record_type, RecordType::Return);
 }
 
 #[test]
 fn missing_amounts_stay_null_instead_of_zero() {
     let all = rows();
-    let row = find(&all, "HD300001");
+    let row = find(&all, "HD900002");
 
     assert_eq!(row.gross_amount, None);
     assert_eq!(row.discount_amount, None);

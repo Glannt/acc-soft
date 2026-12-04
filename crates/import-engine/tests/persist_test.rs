@@ -45,14 +45,14 @@ fn daily_row(document_code: &str) -> DailySummaryRow {
         document_code: Some(document_code.to_string()),
         document_count: None,
         quantity: Some("1".to_string()),
-        gross_amount: Some(499_000),
+        gross_amount: Some(125_000),
         discount_amount: None,
-        net_revenue_amount: Some(499_000),
+        net_revenue_amount: Some(125_000),
         other_income_amount: None,
         vat_amount: None,
         rounding_amount: None,
         return_fee_amount: None,
-        paid_amount: Some(499_000),
+        paid_amount: Some(125_000),
         debt_amount: None,
         source_sheet: "EndOfDayDocumentLC".to_string(),
         source_row: 79,
@@ -101,9 +101,9 @@ fn persists_daily_summary_rows_with_currency_and_completed_batch() {
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .unwrap();
-    assert_eq!(gross, Some(499_000));
+    assert_eq!(gross, Some(125_000));
     assert_eq!(currency.as_deref(), Some("VND"));
-    assert_eq!(paid, Some(499_000));
+    assert_eq!(paid, Some(125_000));
     assert_eq!(debt, None);
 
     let missing_gross: Option<i64> = conn

@@ -66,9 +66,9 @@ fn customer_headers() -> Vec<Cell<Data>> {
 /// Row 1 of the fixture: one invoice line, paid fully by cash.
 fn first_line() -> Vec<Cell<Data>> {
     vec![
-        text(1, 0, "HD300383"),
-        datetime(1, 1, 46_359.823_944_409_72),
-        datetime(1, 2, 46_359.823_944_409_72),
+        text(1, 0, "HD900201"),
+        datetime(1, 1, 46_359.385_416_666_7),
+        datetime(1, 2, 46_359.385_416_666_7),
         text(1, 3, ""),
         text(1, 4, ""),
         text(1, 5, "KH0001"),
@@ -78,29 +78,29 @@ fn first_line() -> Vec<Cell<Data>> {
         text(1, 9, "NHÂN VIÊN MẪU"),
         text(1, 10, "SHOPEE"),
         text(1, 11, ""),
-        int(1, 12, 499_000),
+        int(1, 12, 228_000),
         int(1, 13, 0),
         int(1, 14, 0),
-        int(1, 15, 499_000),
-        int(1, 16, 499_000),
-        int(1, 17, 499_000),
+        int(1, 15, 228_000),
+        int(1, 16, 228_000),
+        int(1, 17, 228_000),
         int(1, 18, 0),
         int(1, 19, 0),
         int(1, 20, 0),
         text(1, 21, "Hoàn thành"),
         text(1, 22, "Nhóm A"),
         text(1, 23, "SP0001"),
-        text(1, 24, "8930000000001"),
+        text(1, 24, "0000000000001"),
         text(1, 25, "Sản phẩm mẫu"),
         text(1, 26, "Thương hiệu mẫu"),
         text(1, 27, "Hộp"),
         text(1, 28, ""),
         int(1, 29, 2),
-        int(1, 30, 579_000),
+        int(1, 30, 120_000),
         int(1, 31, 5),
-        int(1, 32, 28_950),
-        int(1, 33, 550_050),
-        int(1, 34, 1_100_100),
+        int(1, 32, 6_000),
+        int(1, 33, 114_000),
+        int(1, 34, 228_000),
     ]
 }
 
@@ -119,29 +119,29 @@ fn second_line() -> Vec<Cell<Data>> {
 /// Row 3: a second, split-payment invoice.
 fn split_payment_invoice() -> Vec<Cell<Data>> {
     vec![
-        text(3, 0, "HD300384"),
-        datetime(3, 1, 46_359.83),
+        text(3, 0, "HD900202"),
+        datetime(3, 1, 46_359.395_833_333_3),
         text(3, 3, ""),
         text(3, 5, "KH0002"),
         text(3, 6, "KHÁCH MẪU 2"),
         text(3, 11, ""),
-        int(3, 12, 150_000),
+        int(3, 12, 90_000),
         int(3, 13, 0),
         int(3, 14, 0),
-        int(3, 15, 150_000),
-        int(3, 16, 150_000),
-        int(3, 17, 100_000),
+        int(3, 15, 90_000),
+        int(3, 16, 90_000),
+        int(3, 17, 60_000),
         int(3, 18, 0),
-        int(3, 19, 50_000),
+        int(3, 19, 30_000),
         int(3, 20, 0),
         text(3, 21, "Hoàn thành"),
         text(3, 25, "Sản phẩm mẫu 2"),
         int(3, 29, 1),
-        int(3, 30, 150_000),
+        int(3, 30, 90_000),
         int(3, 31, 0),
         int(3, 32, 0),
-        int(3, 33, 150_000),
-        int(3, 34, 150_000),
+        int(3, 33, 90_000),
+        int(3, 34, 90_000),
     ]
 }
 
@@ -170,36 +170,36 @@ fn groups_repeated_header_rows_into_one_invoice_with_its_lines() {
 
     assert_eq!(all.len(), 2, "expected two distinct invoices");
 
-    let invoice = find(&all, "HD300383");
+    let invoice = find(&all, "HD900201");
     assert_eq!(invoice.lines.len(), 2);
-    assert_eq!(invoice.invoice_date, "2026-12-03T19:46:28.797+07:00");
+    assert_eq!(invoice.invoice_date, "2026-12-03T09:15:00.000+07:00");
     assert_eq!(invoice.status.as_deref(), Some("Hoàn thành"));
     assert_eq!(invoice.customer_code.as_deref(), Some("KH0001"));
     assert_eq!(invoice.customer_name.as_deref(), Some("KHÁCH MẪU"));
-    assert_eq!(invoice.gross_amount, Some(499_000));
-    assert_eq!(invoice.payable_amount, Some(499_000));
-    assert_eq!(invoice.paid_amount, Some(499_000));
+    assert_eq!(invoice.gross_amount, Some(228_000));
+    assert_eq!(invoice.payable_amount, Some(228_000));
+    assert_eq!(invoice.paid_amount, Some(228_000));
     assert_eq!(invoice.debt_amount, Some(0));
 }
 
 #[test]
 fn maps_invoice_lines_without_losing_source_formatting() {
     let all = invoices();
-    let line = &find(&all, "HD300383").lines[0];
+    let line = &find(&all, "HD900201").lines[0];
 
     assert_eq!(line.product_code.as_deref(), Some("SP0001"));
-    assert_eq!(line.product_barcode.as_deref(), Some("8930000000001"));
+    assert_eq!(line.product_barcode.as_deref(), Some("0000000000001"));
     assert_eq!(line.product_name, "Sản phẩm mẫu");
     assert_eq!(line.category_name.as_deref(), Some("Nhóm A"));
     assert_eq!(line.brand_name.as_deref(), Some("Thương hiệu mẫu"));
     assert_eq!(line.unit_name.as_deref(), Some("Hộp"));
     assert_eq!(line.line_note, None);
     assert_eq!(line.quantity, "2");
-    assert_eq!(line.unit_price, Some(579_000));
+    assert_eq!(line.unit_price, Some(120_000));
     assert_eq!(line.discount_percent.as_deref(), Some("5"));
-    assert_eq!(line.unit_discount, Some(28_950));
-    assert_eq!(line.net_unit_price, Some(550_050));
-    assert_eq!(line.line_total, Some(1_100_100));
+    assert_eq!(line.unit_discount, Some(6_000));
+    assert_eq!(line.net_unit_price, Some(114_000));
+    assert_eq!(line.line_total, Some(228_000));
     assert_eq!(line.source_row, 2);
 }
 
@@ -207,31 +207,31 @@ fn maps_invoice_lines_without_losing_source_formatting() {
 fn creates_payment_rows_only_for_methods_the_source_reports() {
     let all = invoices();
 
-    let cash_only = find(&all, "HD300383");
+    let cash_only = find(&all, "HD900201");
     assert_eq!(cash_only.payments.len(), 1);
     assert_eq!(cash_only.payments[0].payment_method, PaymentMethod::Cash);
-    assert_eq!(cash_only.payments[0].amount, 499_000);
+    assert_eq!(cash_only.payments[0].amount, 228_000);
 
-    let split = find(&all, "HD300384");
+    let split = find(&all, "HD900202");
     assert_eq!(split.payments.len(), 2);
     assert!(
         split
             .payments
             .iter()
-            .any(|p| p.payment_method == PaymentMethod::Cash && p.amount == 100_000)
+            .any(|p| p.payment_method == PaymentMethod::Cash && p.amount == 60_000)
     );
     assert!(
         split
             .payments
             .iter()
-            .any(|p| p.payment_method == PaymentMethod::Wallet && p.amount == 50_000)
+            .any(|p| p.payment_method == PaymentMethod::Wallet && p.amount == 30_000)
     );
 }
 
 #[test]
 fn empty_optional_cells_become_null_instead_of_empty_strings() {
     let all = invoices();
-    let invoice = find(&all, "HD300383");
+    let invoice = find(&all, "HD900201");
 
     assert_eq!(invoice.note, None);
     assert_eq!(invoice.source_updated_at, None);
