@@ -250,7 +250,7 @@ fn business_days_list_which_sources_are_imported() {
 }
 
 #[test]
-fn the_real_3_12_26_files_reconcile_with_only_returns_listed() {
+fn the_real_3_12_26_files_reconcile_and_pair_their_returns() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/local");
     let daily = root.join("BAO CAO CUOI NGAY 3.12.26.xls");
     let detail = root.join("HOA DON NGAY 3.12.26.xlsx");
@@ -266,9 +266,28 @@ fn the_real_3_12_26_files_reconcile_with_only_returns_listed() {
     let errors: Vec<_> = run
         .findings
         .iter()
-        .filter(|f| f.severity == Severity::Error)
+        .filter(|f| f.severity == Severity::Error && f.rule_code != "RT01")
         .collect();
     assert!(errors.is_empty(), "{errors:#?}");
+
+    // RT01 on the real day: 5 of 8 returns pair with a sale of the same
+    // customer and staff; TH008608 (−139 000) meets a 278 000 sale, and
+    // TH008607 / TH008609 have no sale of the same customer and staff.
+    let mut paired: Vec<(String, Severity)> = run
+        .findings
+        .iter()
+        .filter(|f| f.rule_code == "RT01")
+        .map(|f| (f.invoice_code.clone().unwrap(), f.severity))
+        .collect();
+    paired.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        paired,
+        [
+            ("TH008607".to_string(), Severity::Warning),
+            ("TH008608".to_string(), Severity::Error),
+            ("TH008609".to_string(), Severity::Warning),
+        ]
+    );
     let returns: Vec<_> = run
         .findings
         .iter()

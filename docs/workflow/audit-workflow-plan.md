@@ -120,8 +120,9 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
 |---|---|---|---|
-| WF-060 | Profile + parser + validate cho tệp trả hàng | WF-Q1, WF-003 | Theo quy trình DATA-010/011 hiện có |
-| WF-061 | `rule.return_reconcile` (CR mới, dự thảo `RT01` ở spec §9.1) | WF-Q2 | Đơn trả CHHD/TH ghép với đơn bán cùng khách + nhân viên, tiền hàng cộng lại = 0, bỏ qua thu khác |
+| WF-060 | Profile + parser + validate cho tệp trả hàng | WF-Q1, WF-003 | Theo quy trình DATA-010/011 hiện có. **Một phần**: profile 24 cột + kiểm tra tiêu đề/giá trị; còn nhập vào sổ (chờ tệp mẫu) |
+| WF-061 | Bước 4 `RT01`: báo cáo tự ghép đơn trả ↔ đơn bán (spec §9.1) | WF-Q2 | **IN_REVIEW**: cùng khách + NV, tiền cộng = 0, cột tiền tùy chỉnh; tệp thật: 5/8 ghép, 1 lỗi, 2 cảnh báo |
+| WF-062 | Bước 3: tệp trả hàng ↔ báo cáo cuối ngày (spec §9.3) | WF-060 | Mã, tên khách, tổng tiền hàng, ghi nợ; chờ tệp mẫu |
 
 ## 4. Thứ tự đề xuất
 

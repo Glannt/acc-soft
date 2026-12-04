@@ -120,6 +120,7 @@ name = "audit-core"
 version = "0.1.0"
 dependencies = [
  "audit-infrastructure",
+ "chrono",
  "import-engine",
  "log",
  "rusqlite",

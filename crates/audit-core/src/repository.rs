@@ -18,7 +18,8 @@ use crate::finding::{Finding, Severity};
 use crate::input::{DailyDocument, DailyRow, DocumentKind, InvoiceInput, LineInput};
 use crate::reconcile_profile::ReconcileProfile;
 use crate::rules::{
-    KeywordError, POLICY_VERSION, SaleKeywords, check_discounts, reconcile_with, validate_keywords,
+    KeywordError, POLICY_VERSION, SaleKeywords, check_discounts, check_returns, reconcile_with,
+    validate_keywords,
 };
 
 /// A completed audit of one business day.
@@ -232,11 +233,11 @@ pub fn run_audit(conn: &mut Connection, date: &str) -> Result<AuditRun, AuditErr
     let invoices = load_invoices(conn, &invoice_batch.id)?;
     let mut findings = check_discounts(&invoices, &keywords);
     match &daily_batch {
-        Some(batch) => findings.extend(reconcile_with(
-            &load_daily(conn, &batch.id)?,
-            &invoices,
-            &pairs,
-        )),
+        Some(batch) => {
+            let daily = load_daily(conn, &batch.id)?;
+            findings.extend(reconcile_with(&daily, &invoices, &pairs));
+            findings.extend(check_returns(&daily, &pairs.return_pairing));
+        }
         None => findings.push(Finding {
             rule_code: "SOURCE_MISSING".to_string(),
             severity: Severity::Info,
@@ -356,7 +357,8 @@ fn load_daily(conn: &Connection, batch_id: &str) -> rusqlite::Result<Vec<DailyDo
     let mut statement = conn.prepare(
         "SELECT document_code, record_type, source_row, gross_amount, discount_amount,
                 net_revenue_amount, other_income_amount, paid_amount, vat_amount,
-                rounding_amount, return_fee_amount, debt_amount
+                rounding_amount, return_fee_amount, debt_amount,
+                customer_name, staff_name, document_time
          FROM daily_summary
          WHERE import_batch_id = ?1 AND document_code IS NOT NULL
            AND record_type IN ('INVOICE', 'RETURN')
@@ -378,13 +380,18 @@ fn load_daily(conn: &Connection, batch_id: &str) -> rusqlite::Result<Vec<DailyDo
                 return_fee: row.get(10)?,
                 debt: row.get(11)?,
             },
+            (
+                row.get::<_, Option<String>>(12)?,
+                row.get::<_, Option<String>>(13)?,
+                row.get::<_, Option<String>>(14)?,
+            ),
         ))
     })?;
 
     let mut documents: Vec<DailyDocument> = Vec::new();
     let mut index: BTreeMap<String, usize> = BTreeMap::new();
     for row in rows {
-        let (code, record_type, daily_row) = row?;
+        let (code, record_type, daily_row, (customer, staff, time)) = row?;
         // Subtotal rows such as "Hóa đơn: 301" share the record type.
         if !is_document_detail(&code) {
             continue;
@@ -397,11 +404,20 @@ fn load_daily(conn: &Connection, batch_id: &str) -> rusqlite::Result<Vec<DailyDo
                 } else {
                     DocumentKind::Invoice
                 },
+                customer: None,
+                staff: None,
+                time: None,
                 rows: Vec::new(),
             });
             documents.len() - 1
         });
-        documents[position].rows.push(daily_row);
+        let document = &mut documents[position];
+        // A document paid by several methods repeats its row; the first row
+        // that carries a value wins.
+        document.customer = document.customer.take().or(customer);
+        document.staff = document.staff.take().or(staff);
+        document.time = document.time.take().or(time);
+        document.rows.push(daily_row);
     }
     Ok(documents)
 }

@@ -576,7 +576,7 @@ fn sale_keywords_are_versioned_append_only_and_seeded() {
 fn mapping_profiles_are_versioned_append_only_and_seeded() {
     let conn = migrated();
     let kinds: Vec<(String, i64)> = conn
-        .prepare("SELECT kind, version FROM mapping_profile ORDER BY kind")
+        .prepare("SELECT kind, version FROM mapping_profile WHERE version = 1 ORDER BY kind")
         .unwrap()
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
         .unwrap()
@@ -588,6 +588,7 @@ fn mapping_profiles_are_versioned_append_only_and_seeded() {
             ("DAILY_SUMMARY".to_string(), 1),
             ("INVOICE_DETAIL".to_string(), 1),
             ("RECONCILE".to_string(), 1),
+            ("RETURN_DETAIL".to_string(), 1),
         ]
     );
 
@@ -609,4 +610,45 @@ fn mapping_profiles_are_versioned_append_only_and_seeded() {
 
     assert!(column_names(&conn, "source_file").contains(&"profile_version".to_string()));
     assert!(column_names(&conn, "audit_run").contains(&"reconcile_profile_version".to_string()));
+}
+
+#[test]
+fn migration_0005_appends_customer_staff_and_time_to_the_users_daily_profile() {
+    let conn = Connection::open_in_memory().unwrap();
+    let up_to = |last: i64| {
+        for migration in audit_infrastructure::MIGRATIONS
+            .iter()
+            .filter(|m| m.version <= last)
+        {
+            conn.execute_batch(migration.sql).unwrap();
+        }
+    };
+    up_to(4);
+    // A user mapping saved before 0005: gross moved to column N.
+    conn.execute(
+        "INSERT INTO mapping_profile VALUES ('DAILY_SUMMARY', 2,
+         '{\"header_label\":\"Mã chứng từ\",\"code_column\":\"B\",\"columns\":[{\"field\":\"gross\",\"column\":\"N\"}]}',
+         'tùy chỉnh', 'x')",
+        [],
+    )
+    .unwrap();
+    conn.execute_batch(audit_infrastructure::MIGRATIONS[4].sql)
+        .unwrap();
+
+    let (version, fields): (i64, String) = conn
+        .query_row(
+            "SELECT version, (SELECT group_concat(json_extract(value, '$.field') || '@' ||
+                                 json_extract(value, '$.column'), ',')
+                              FROM json_each(definition_json, '$.columns'))
+             FROM mapping_profile WHERE kind = 'DAILY_SUMMARY' ORDER BY version DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(version, 3);
+    assert_eq!(fields, "gross@N,customer@C,staff@D,document_time@H");
+
+    for column in ["customer_name", "staff_name", "document_time"] {
+        assert!(column_names(&conn, "daily_summary").contains(&column.to_string()));
+    }
 }

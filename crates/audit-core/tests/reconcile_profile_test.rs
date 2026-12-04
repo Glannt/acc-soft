@@ -15,6 +15,9 @@ fn document(code: &str, row: DailyRow) -> DailyDocument {
     DailyDocument {
         code: code.to_string(),
         kind: DocumentKind::Invoice,
+        customer: None,
+        staff: None,
+        time: None,
         rows: vec![row],
     }
 }

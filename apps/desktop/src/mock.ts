@@ -19,7 +19,13 @@ import type {
   ValidationReport,
 } from "./types";
 import { fileNameDate, formatDate } from "./lib/format";
-import { defaultDaily, defaultInvoice, defaultReconcile, mappingCatalog } from "./mockMapping";
+import {
+  defaultDaily,
+  defaultInvoice,
+  defaultReconcile,
+  defaultReturns,
+  mappingCatalog,
+} from "./mockMapping";
 
 // Every value in this file is synthetic preview data. It is intentionally
 // unrelated to any real workbook so a browser preview can never be mistaken
@@ -530,6 +536,24 @@ export async function runAudit(date: string): Promise<AuditRun> {
       difference: null,
     },
   ];
+  if (reconcile.definition.return_pairing.enabled) {
+    allFindings.push({
+      id: id(),
+      status: "OPEN",
+      ruleCode: "RT01",
+      severity: "ERROR",
+      title: "Đơn trả lệch tiền với đơn bán cùng khách",
+      message:
+        "TH900002 (dòng 47) trả -139.000 ₫; đơn bán gần nhất cùng khách “Khách Mẫu”, nhân viên “NV Mẫu” là HD900106 (dòng 30) ghi 278.000 ₫. Cộng lại còn 139.000 ₫, phải bằng 0.",
+      invoiceCode: "TH900002",
+      dailyRows: [30, 47],
+      detailRows: [],
+      productName: null,
+      expected: 139_000,
+      actual: 278_000,
+      difference: 139_000,
+    });
+  }
   const findings = allFindings.filter((finding) => !disabled.has(finding.ruleCode));
   const run: AuditRun = {
     id: id(),
@@ -706,12 +730,14 @@ const mappingSets: Omit<Mapping, "catalog"> = {
   daily: seedSet("DAILY_SUMMARY", defaultDaily, "Mặc định: bố cục đã kiểm chứng trên tệp 3.12.26"),
   invoice: seedSet("INVOICE_DETAIL", defaultInvoice, "Mặc định: tiêu đề cột chuẩn của KiotViet"),
   reconcile: seedSet("RECONCILE", defaultReconcile, "Mặc định: CR-001 BC02–BC05"),
+  returns: seedSet("RETURN_DETAIL", defaultReturns, "Mặc định: mọi cột của danh sách trả hàng KiotViet"),
 };
 
 const setKey: Record<ProfileKind, keyof typeof mappingSets> = {
   DAILY_SUMMARY: "daily",
   INVOICE_DETAIL: "invoice",
   RECONCILE: "reconcile",
+  RETURN_DETAIL: "returns",
 };
 
 export async function getMapping(): Promise<Mapping> {
@@ -723,7 +749,15 @@ export async function getMapping(): Promise<Mapping> {
 function previewProblems(kind: ProfileKind, definition: unknown): string[] {
   const problems: string[] = [];
   if (kind === "RECONCILE") {
-    const { pairs } = definition as typeof defaultReconcile;
+    const { pairs, return_pairing: pairing } = definition as typeof defaultReconcile;
+    if (pairing.enabled) {
+      if (!pairing.match_customer && !pairing.match_staff) {
+        problems.push("Đối chiếu đơn bán – đơn trả: cần ghép theo khách hàng, nhân viên hoặc cả hai.");
+      }
+      if (pairing.sale.length === 0 || pairing.return.length === 0) {
+        problems.push("Đối chiếu đơn bán – đơn trả: chưa chọn cột tiền cho đơn bán hoặc đơn trả.");
+      }
+    }
     const seen = new Set<string>();
     pairs.forEach((pair, index) => {
       const at = `Cặp thứ ${index + 1} (${pair.code})`;
@@ -744,9 +778,10 @@ function previewProblems(kind: ProfileKind, definition: unknown): string[] {
       }
     });
   }
-  if (kind === "INVOICE_DETAIL") {
+  if (kind === "INVOICE_DETAIL" || kind === "RETURN_DETAIL") {
     const { fields } = definition as typeof defaultInvoice;
-    for (const field of mappingCatalog.invoiceFields.filter((item) => item.required)) {
+    const catalog = kind === "INVOICE_DETAIL" ? mappingCatalog.invoiceFields : mappingCatalog.returnFields;
+    for (const field of catalog.filter((item) => item.required)) {
       if (!fields[field.key]?.trim()) {
         problems.push(`Chưa gán tiêu đề cho trường bắt buộc “${field.label}”.`);
       }

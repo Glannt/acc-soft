@@ -215,7 +215,7 @@ export interface KeywordSet {
 // them and sends them back unchanged; the Rust core validates.
 // ---------------------------------------------------------------------------
 
-export type ProfileKind = "DAILY_SUMMARY" | "INVOICE_DETAIL" | "RECONCILE";
+export type ProfileKind = "DAILY_SUMMARY" | "INVOICE_DETAIL" | "RECONCILE" | "RETURN_DETAIL";
 
 export interface HeaderAnchor {
   label: string;
@@ -252,8 +252,25 @@ export interface ComparisonPair {
   detail: string;
 }
 
+/** RT01: the end-of-day report pairs each return with a sale. */
+export interface ReturnPairing {
+  enabled: boolean;
+  match_customer: boolean;
+  match_staff: boolean;
+  /** Columns summed for the sale (positive). */
+  sale: ReportTerm[];
+  /** Columns summed for the return (negative). */
+  return: ReportTerm[];
+}
+
 export interface ReconcileProfile {
   pairs: ComparisonPair[];
+  return_pairing: ReturnPairing;
+}
+
+/** Returns export mapping: field key → header label in the file. */
+export interface ReturnProfile {
+  fields: Record<string, string>;
 }
 
 export interface ProfileVersion<T> {
@@ -273,6 +290,8 @@ export interface ProfileSet<T> {
 export interface MappingField {
   key: string;
   label: string;
+  /** Plain-language meaning shown under the field. */
+  description: string;
   required: boolean;
   /** "invoice" / "line" for invoice-detail fields, otherwise "". */
   level: string;
@@ -281,6 +300,7 @@ export interface MappingField {
 export interface MappingCatalog {
   dailyFields: MappingField[];
   invoiceFields: MappingField[];
+  returnFields: MappingField[];
   reportFields: MappingField[];
   detailFields: MappingField[];
   reservedCodes: string[];
@@ -291,5 +311,6 @@ export interface Mapping {
   daily: ProfileSet<DailyProfile>;
   invoice: ProfileSet<InvoiceProfile>;
   reconcile: ProfileSet<ReconcileProfile>;
+  returns: ProfileSet<ReturnProfile>;
   catalog: MappingCatalog;
 }

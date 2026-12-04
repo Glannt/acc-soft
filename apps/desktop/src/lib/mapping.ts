@@ -1,24 +1,58 @@
 // Display and editing helpers for the mapping settings (WF-003). The Rust
 // core validates and stores; these only label and pre-fill.
 
-import type { ComparisonPair, MappingCatalog } from "../types";
+import type { ComparisonPair, MappingCatalog, ReportTerm, ReturnPairing } from "../types";
 import type { CommandError } from "./errors";
 
 const labelOf = (fields: MappingCatalog["reportFields"], key: string) =>
   fields.find((field) => field.key === key)?.label ?? key;
 
-/** "Doanh thu + Thu khác = Khách cần trả" */
-export function pairFormula(pair: ComparisonPair, catalog: MappingCatalog): string {
-  const report = pair.report
+/** Plain-language meaning of a field, or "". */
+export function fieldDescription(fields: MappingCatalog["reportFields"], key: string): string {
+  return fields.find((field) => field.key === key)?.description ?? "";
+}
+
+/** "Tổng tiền hàng + Thu khác − Giảm giá" */
+export function termsText(terms: ReportTerm[], catalog: MappingCatalog): string {
+  return terms
     .map((term, index) => {
       const label = labelOf(catalog.reportFields, term.field);
-      if (term.negate) {
-        return `${index === 0 ? "" : " "}− ${label}`;
+      if (index === 0) {
+        return term.negate && terms.length > 1 ? `− ${label}` : label;
       }
-      return index === 0 ? label : ` + ${label}`;
+      return `${term.negate ? "−" : "+"} ${label}`;
     })
-    .join("");
-  return `${report} = ${labelOf(catalog.detailFields, pair.detail)}`;
+    .join(" ");
+}
+
+/** A sum of several columns gets brackets; one negated column says "đổi dấu". */
+function termsPhrase(terms: ReportTerm[], catalog: MappingCatalog): string {
+  if (terms.length === 1) {
+    const label = labelOf(catalog.reportFields, terms[0].field);
+    return terms[0].negate ? `${label} (đổi dấu)` : label;
+  }
+  return `(${termsText(terms, catalog)})`;
+}
+
+/** "Với mỗi hóa đơn: … trong báo cáo cuối ngày phải bằng … trong chi tiết hóa đơn." */
+export function pairFormula(pair: ComparisonPair, catalog: MappingCatalog): string {
+  return `Với mỗi hóa đơn: ${termsPhrase(pair.report, catalog)} trong báo cáo cuối ngày phải bằng ${labelOf(
+    catalog.detailFields,
+    pair.detail,
+  )} trong chi tiết hóa đơn.`;
+}
+
+/** RT01 in one sentence. */
+export function pairingSentence(pairing: ReturnPairing, catalog: MappingCatalog): string {
+  const keys = [
+    pairing.match_customer ? "cùng khách hàng" : null,
+    pairing.match_staff ? "cùng nhân viên" : null,
+  ].filter(Boolean);
+  const same = keys.length > 0 ? ` ${keys.join(" và ")}` : "";
+  return `Mỗi đơn trả phải có một đơn bán${same}, sao cho ${termsPhrase(
+    pairing.sale,
+    catalog,
+  )} của đơn bán cộng ${termsPhrase(pairing.return, catalog)} của đơn trả bằng 0.`;
 }
 
 /** A new enabled pair with the next free `U01`, `U02`… code. */

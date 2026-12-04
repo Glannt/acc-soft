@@ -583,11 +583,12 @@ fn insert_daily_summary(
              return_fee_amount, return_fee_amount_currency,
              paid_amount, paid_amount_currency,
              debt_amount, debt_amount_currency,
-             source_sheet, source_row, created_at
+             source_sheet, source_row, created_at,
+             customer_name, staff_name, document_time
          ) VALUES (
              ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
              ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24,
-             ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33
+             ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36
          )",
         params![
             Uuid::new_v4().to_string(),
@@ -623,6 +624,9 @@ fn insert_daily_summary(
             row.source_sheet,
             row.source_row,
             now,
+            row.customer_name,
+            row.staff_name,
+            row.document_time,
         ],
     )?;
     Ok(())

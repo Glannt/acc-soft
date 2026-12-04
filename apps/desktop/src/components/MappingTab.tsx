@@ -1,13 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { checkWithMapping, chooseWorkbook, getMapping, saveMapping } from "../api";
 import { formatDateTime } from "../lib/format";
 import {
+  fieldDescription,
   isColumnLetter,
   messageLines,
   newPair,
   pairFormula,
+  pairingSentence,
   sameDefinition,
   versionLabel,
 } from "../lib/mapping";
@@ -18,18 +20,22 @@ import type {
   InvoiceProfile,
   Mapping,
   MappingCatalog,
+  MappingField,
   ProfileKind,
   ProfileSet,
   ReconcileProfile,
+  ReportTerm,
+  ReturnPairing,
+  ReturnProfile,
   ValidationReport,
 } from "../types";
 import { ValidationSummary } from "./ValidationSummary";
 
 /**
- * WF-003: where each field of the two KiotViet exports is read, and which
- * end-of-day field is compared with which invoice-detail field. Every save is
- * a new version; imports and audit runs record the version they used. The
- * Rust core validates; this screen only edits a draft.
+ * WF-003: what the audit compares, written for an accountant. The workflow
+ * steps come first; which column of each Excel file holds which value is
+ * folded below because it rarely changes. Every save is a new version;
+ * imports and audit runs keep the version they used. The Rust core validates.
  */
 export function MappingTab() {
   const [mapping, setMapping] = useState<Mapping | null>(null);
@@ -50,22 +56,119 @@ export function MappingTab() {
       <header className="data-heading">
         <div>
           <p className="eyebrow">Cấu hình đối soát</p>
-          <h2>Đối chiếu cái gì với cái gì</h2>
+          <h2>Khi bấm “Chạy đối soát”, app kiểm tra gì?</h2>
         </div>
         <p className="data-note">
-          Mỗi lần lưu tạo phiên bản mới. Lần nhập và lần đối soát cũ giữ phiên bản đã dùng.
+          Mỗi lần lưu tạo một phiên bản mới. Kết quả các lần đối soát trước không bị thay đổi.
         </p>
       </header>
 
-      <PairsEditor set={mapping.reconcile} catalog={mapping.catalog} onSaved={setMapping} />
-      <DailyEditor set={mapping.daily} catalog={mapping.catalog} onSaved={setMapping} />
-      <InvoiceEditor set={mapping.invoice} catalog={mapping.catalog} onSaved={setMapping} />
+      <WorkflowSteps rules={mapping.reconcile.active.definition} catalog={mapping.catalog} />
+
+      <RulesEditor set={mapping.reconcile} catalog={mapping.catalog} onSaved={setMapping} />
+
+      <details className="mapping-files panel">
+        <summary>
+          <span className="mapping-files-title">Đọc số liệu ở cột nào trong mỗi file Excel</span>
+          <span className="finding-sub">
+            Thường không cần sửa. Chỉ mở khi KiotViet đổi mẫu xuất file (thêm, bớt hoặc đổi tên cột).
+          </span>
+        </summary>
+        <DailyEditor set={mapping.daily} catalog={mapping.catalog} onSaved={setMapping} />
+        <HeaderEditor
+          kind="INVOICE_DETAIL"
+          title="File Chi tiết hóa đơn (HOA DON NGAY …)"
+          lede="File này có một dòng tiêu đề nên app tìm cột theo tên, thứ tự cột không quan trọng. Khi KiotViet đổi tên một cột, sửa tên ở đây cho khớp."
+          fields={mapping.catalog.invoiceFields}
+          set={mapping.invoice}
+          catalog={mapping.catalog}
+          onSaved={setMapping}
+        />
+        <HeaderEditor
+          kind="RETURN_DETAIL"
+          title="File Trả hàng (danh sách trả hàng KiotViet)"
+          lede="Đủ mọi cột KiotViet cho xuất; cột nào không dùng có thể xóa tên sau. Hiện app chỉ kiểm tra tiêu đề và dữ liệu của file này; bước 3 (so với báo cáo cuối ngày) sẽ chạy khi có file mẫu."
+          fields={mapping.catalog.returnFields}
+          set={mapping.returns}
+          catalog={mapping.catalog}
+          onSaved={setMapping}
+        />
+      </details>
     </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Shared: draft, save, history
+// Overview
+// ---------------------------------------------------------------------------
+
+function WorkflowSteps({ rules, catalog }: { rules: ReconcileProfile; catalog: MappingCatalog }) {
+  const enabledPairs = rules.pairs.filter((pair) => pair.enabled).length;
+  const steps = [
+    {
+      n: 1,
+      title: "Kiểm tra giảm giá",
+      files: "Chi tiết hóa đơn",
+      body: "Sản phẩm có chữ SALE không được giảm giá. Mỗi hóa đơn chỉ được giảm ở từng sản phẩm hoặc ở tổng hóa đơn, không được cả hai.",
+      status: "Luôn chạy · từ khóa SALE sửa ở tab Đối soát",
+      tone: "teal",
+    },
+    {
+      n: 2,
+      title: "So hóa đơn với báo cáo cuối ngày",
+      files: "Chi tiết hóa đơn ↔ Báo cáo cuối ngày",
+      body: "Ghép theo mã hóa đơn rồi so từng khoản tiền. Hóa đơn chỉ có ở một file cũng được báo.",
+      status: `${enabledPairs} phép so đang dùng`,
+      tone: "teal",
+    },
+    {
+      n: 3,
+      title: "So file trả hàng với báo cáo cuối ngày",
+      files: "Trả hàng ↔ Báo cáo cuối ngày",
+      body: "So mã đơn trả, tên khách, tổng tiền hàng và ghi nợ.",
+      status: "Chờ file mẫu · đã có mapping cột",
+      tone: "amber",
+    },
+    {
+      n: 4,
+      title: "Báo cáo tự ghép đơn trả với đơn bán",
+      files: "Báo cáo cuối ngày",
+      body: pairingSentence(rules.return_pairing, catalog),
+      status: rules.return_pairing.enabled ? "Đang dùng" : "Đang tắt",
+      tone: rules.return_pairing.enabled ? "teal" : "muted",
+    },
+  ];
+
+  return (
+    <section className="workflow-steps" aria-label="Các bước đối soát">
+      <ol>
+        {steps.map((step) => (
+          <li key={step.n} className="workflow-step">
+            <span className="workflow-step-n" aria-hidden="true">
+              {step.n}
+            </span>
+            <div>
+              <h3>
+                <span className="sr-only">Bước {step.n}: </span>
+                {step.title}
+              </h3>
+              <p className="workflow-files">File: {step.files}</p>
+              <p>{step.body}</p>
+              <span className={`badge badge-${step.tone}`}>{step.status}</span>
+            </div>
+          </li>
+        ))}
+      </ol>
+      <p className="finding-sub">
+        Cả 4 bước đều chạy mỗi lần. Kết quả được xếp theo bước; nếu bước trước còn lỗi, nên sửa
+        bước đó trước vì kết quả bước sau có thể thay đổi.
+      </p>
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Shared pieces
 // ---------------------------------------------------------------------------
 
 function ErrorList({ lines }: { lines: string[] }) {
@@ -77,6 +180,35 @@ function ErrorList({ lines }: { lines: string[] }) {
           <li key={line}>{line}</li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/** A labelled control with a help line under it. */
+function Field({
+  label,
+  help,
+  children,
+  className = "",
+}: {
+  label: string;
+  help?: ReactNode;
+  children: (id: string, helpId: string | undefined) => ReactNode;
+  className?: string;
+}) {
+  const id = useId();
+  const helpId = help ? `${id}-help` : undefined;
+  return (
+    <div className={`field ${className}`}>
+      <label className="field-label" htmlFor={id}>
+        {label}
+      </label>
+      {children(id, helpId)}
+      {help && (
+        <p className="field-help" id={helpId}>
+          {help}
+        </p>
+      )}
     </div>
   );
 }
@@ -140,7 +272,7 @@ function Section<T>({ title, lede, set, draft, actions, children }: SectionProps
           <p className="panel-lede">{lede}</p>
         </div>
         <span className={`badge ${draft.dirty ? "badge-amber" : "badge-teal"}`}>
-          {draft.dirty ? "Bản nháp chưa lưu" : `Đang dùng ${versionLabel(set.active.version)}`}
+          {draft.dirty ? "Có thay đổi chưa lưu" : `Đang dùng ${versionLabel(set.active.version)}`}
         </span>
       </header>
 
@@ -149,14 +281,21 @@ function Section<T>({ title, lede, set, draft, actions, children }: SectionProps
       {draft.errors && <ErrorList lines={draft.errors} />}
 
       <div className="mapping-save">
-        <label className="mapping-note">
-          <span className="aside-label">Ghi chú thay đổi</span>
-          <input
-            value={draft.note}
-            placeholder="Ví dụ: KiotViet thêm cột “Mã vận đơn”"
-            onChange={(event) => draft.setNote(event.target.value)}
-          />
-        </label>
+        <Field
+          className="mapping-note"
+          label="Ghi chú cho lần thay đổi này"
+          help="Không bắt buộc. Giúp người sau hiểu vì sao cấu hình đổi."
+        >
+          {(id, helpId) => (
+            <input
+              id={id}
+              aria-describedby={helpId}
+              value={draft.note}
+              placeholder="Ví dụ: tính cả phí ship vào đơn bán"
+              onChange={(event) => draft.setNote(event.target.value)}
+            />
+          )}
+        </Field>
         <div className="import-actions">
           <button
             type="button"
@@ -164,7 +303,7 @@ function Section<T>({ title, lede, set, draft, actions, children }: SectionProps
             onClick={draft.save}
             disabled={!draft.dirty || draft.saving}
           >
-            {draft.saving ? "Đang lưu…" : "Lưu phiên bản mới"}
+            {draft.saving ? "Đang lưu…" : "Lưu thay đổi"}
           </button>
           <button
             type="button"
@@ -172,13 +311,13 @@ function Section<T>({ title, lede, set, draft, actions, children }: SectionProps
             onClick={() => draft.load(set.active.definition, "")}
             disabled={!draft.dirty}
           >
-            Hoàn tác
+            Bỏ thay đổi
           </button>
           {builtin && set.active.version !== 1 && (
             <button
               type="button"
               className="link-button"
-              onClick={() => draft.load(builtin.definition, "Về mặc định (v1)")}
+              onClick={() => draft.load(builtin.definition, "Về cấu hình mặc định")}
             >
               Về mặc định
             </button>
@@ -188,7 +327,7 @@ function Section<T>({ title, lede, set, draft, actions, children }: SectionProps
       </div>
 
       <details className="mapping-history">
-        <summary className="aside-label">Lịch sử · {set.history.length} phiên bản</summary>
+        <summary className="aside-label">Các phiên bản đã lưu · {set.history.length}</summary>
         <ol className="review-history">
           {set.history.map((version) => (
             <li key={version.version}>
@@ -205,7 +344,7 @@ function Section<T>({ title, lede, set, draft, actions, children }: SectionProps
                     draft.load(version.definition, `Khôi phục phiên bản ${version.version}`)
                   }
                 >
-                  Nạp vào bản nháp
+                  Dùng lại bản này
                 </button>
               )}
               {version.note && <span className="review-note">{version.note}</span>}
@@ -217,14 +356,15 @@ function Section<T>({ title, lede, set, draft, actions, children }: SectionProps
   );
 }
 
-/** "Kiểm tra thử với tệp…": validates a workbook with the draft, writes nothing. */
+/** "Thử với một file": checks a workbook with the draft, writes nothing. */
 function TryWithFile({ kind, definition }: { kind: ProfileKind; definition: unknown }) {
   const [report, setReport] = useState<ValidationReport | null>(null);
   const [error, setError] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const fileKind = kind === "DAILY_SUMMARY" ? "daily" : kind === "RETURN_DETAIL" ? "returns" : "invoices";
 
   const run = async () => {
-    const path = await chooseWorkbook(kind === "DAILY_SUMMARY" ? "daily" : "invoices");
+    const path = await chooseWorkbook(fileKind);
     if (!path) {
       return;
     }
@@ -242,8 +382,14 @@ function TryWithFile({ kind, definition }: { kind: ProfileKind; definition: unkn
 
   return (
     <>
-      <button type="button" className="button button-secondary" onClick={run} disabled={busy}>
-        {busy ? "Đang kiểm tra…" : "Kiểm tra thử với tệp…"}
+      <button
+        type="button"
+        className="button button-secondary"
+        onClick={run}
+        disabled={busy}
+        title="Đọc thử một file bằng cấu hình đang sửa. Không nhập gì vào sổ."
+      >
+        {busy ? "Đang đọc thử…" : "Thử với một file…"}
       </button>
       {(report || error) && (
         <div className="mapping-try">
@@ -255,176 +401,324 @@ function TryWithFile({ kind, definition }: { kind: ProfileKind; definition: unkn
   );
 }
 
-// ---------------------------------------------------------------------------
-// Comparison pairs
-// ---------------------------------------------------------------------------
-
-function PairsEditor({ set, catalog, onSaved }: EditorProps<ReconcileProfile>) {
-  const draft = useDraft(set, "RECONCILE", onSaved);
-  const pairs = draft.draft.pairs;
-
-  const update = (index: number, change: Partial<ComparisonPair>) =>
-    draft.setDraft({
-      pairs: pairs.map((pair, i) => (i === index ? { ...pair, ...change } : pair)),
-    });
-  const remove = (index: number) => draft.setDraft({ pairs: pairs.filter((_, i) => i !== index) });
+/** A sum of end-of-day columns: each row is "cộng/trừ" + column. */
+function TermList({
+  terms,
+  catalog,
+  onChange,
+  addLabel,
+  describedBy,
+}: {
+  terms: ReportTerm[];
+  catalog: MappingCatalog;
+  onChange: (terms: ReportTerm[]) => void;
+  addLabel: string;
+  describedBy?: string;
+}) {
+  const update = (index: number, change: Partial<ReportTerm>) =>
+    onChange(terms.map((term, i) => (i === index ? { ...term, ...change } : term)));
+  const unused = catalog.reportFields.find((field) => !terms.some((term) => term.field === field.key));
 
   return (
-    <Section
-      title="Cặp đối soát"
-      lede={
-        <>
-          Với mỗi mã hóa đơn có ở cả hai tệp, tổng các trường bên trái (cộng mọi dòng của chứng từ
-          trong báo cáo) phải bằng trường bên phải. <code>BC01</code> (hóa đơn chỉ có ở một tệp)
-          luôn chạy.
-        </>
-      }
-      set={set}
-      draft={draft}
-    >
-      <ol className="pair-list">
-        {pairs.map((pair, index) => (
-          <li key={index} className={`pair-card${pair.enabled ? "" : " is-off"}`}>
-            <div className="pair-head">
-              <label className="pair-toggle">
-                <input
-                  type="checkbox"
-                  checked={pair.enabled}
-                  onChange={(event) => update(index, { enabled: event.target.checked })}
-                />
-                <span>{pair.enabled ? "Đang bật" : "Đang tắt"}</span>
-              </label>
-              <label className="pair-code">
-                <span className="sr-only">Mã quy tắc</span>
-                <input
-                  value={pair.code}
-                  maxLength={10}
-                  onChange={(event) => update(index, { code: event.target.value.toUpperCase() })}
-                />
-              </label>
-              <label className="pair-label">
-                <span className="sr-only">Tên cặp</span>
-                <input value={pair.label} onChange={(event) => update(index, { label: event.target.value })} />
-              </label>
-              <button type="button" className="link-button" onClick={() => remove(index)}>
-                Xóa
-              </button>
-            </div>
-
-            <div className="pair-sides">
-              <div className="pair-side">
-                <span className="aside-label">Báo cáo cuối ngày</span>
-                {pair.report.map((term, termIndex) => (
-                  <span key={termIndex} className="pair-term">
-                    <select
-                      aria-label="Dấu"
-                      value={term.negate ? "-" : "+"}
-                      onChange={(event) =>
-                        update(index, {
-                          report: pair.report.map((t, i) =>
-                            i === termIndex ? { ...t, negate: event.target.value === "-" } : t,
-                          ),
-                        })
-                      }
-                    >
-                      <option value="+">+</option>
-                      <option value="-">−</option>
-                    </select>
-                    <select
-                      aria-label="Trường báo cáo"
-                      value={term.field}
-                      onChange={(event) =>
-                        update(index, {
-                          report: pair.report.map((t, i) =>
-                            i === termIndex ? { ...t, field: event.target.value } : t,
-                          ),
-                        })
-                      }
-                    >
-                      {catalog.reportFields.map((field) => (
-                        <option key={field.key} value={field.key}>
-                          {field.label}
-                        </option>
-                      ))}
-                    </select>
-                    {pair.report.length > 1 && (
-                      <button
-                        type="button"
-                        className="link-button"
-                        aria-label="Bỏ trường này"
-                        onClick={() =>
-                          update(index, { report: pair.report.filter((_, i) => i !== termIndex) })
-                        }
-                      >
-                        ×
-                      </button>
-                    )}
-                  </span>
-                ))}
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() =>
-                    update(index, {
-                      report: [
-                        ...pair.report,
-                        {
-                          field:
-                            catalog.reportFields.find(
-                              (field) => !pair.report.some((term) => term.field === field.key),
-                            )?.key ?? catalog.reportFields[0].key,
-                          negate: false,
-                        },
-                      ],
-                    })
-                  }
-                >
-                  + cộng thêm trường
-                </button>
-              </div>
-
-              <span className="pair-equals" aria-hidden="true">
-                =
-              </span>
-
-              <label className="pair-side">
-                <span className="aside-label">Chi tiết hóa đơn</span>
-                <select value={pair.detail} onChange={(event) => update(index, { detail: event.target.value })}>
-                  {catalog.detailFields.map((field) => (
-                    <option key={field.key} value={field.key}>
-                      {field.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <p className="pair-formula">{pairFormula(pair, catalog)}</p>
-          </li>
-        ))}
-      </ol>
-      <button
-        type="button"
-        className="button button-secondary"
-        disabled={pairs.length >= catalog.maxPairs}
-        onClick={() => draft.setDraft({ pairs: [...pairs, newPair(pairs, catalog)] })}
-      >
-        + Thêm cặp đối soát
-      </button>
-    </Section>
+    <div className="term-list" aria-describedby={describedBy}>
+      {terms.map((term, index) => (
+        <div key={index} className="term-row">
+          <select
+            aria-label="Cộng hay trừ cột này"
+            value={term.negate ? "-" : "+"}
+            onChange={(event) => update(index, { negate: event.target.value === "-" })}
+          >
+            <option value="+">{index === 0 ? "lấy" : "cộng"}</option>
+            <option value="-">{index === 0 ? "đổi dấu" : "trừ"}</option>
+          </select>
+          <div className="term-field">
+            <select
+              aria-label="Cột trong báo cáo cuối ngày"
+              value={term.field}
+              onChange={(event) => update(index, { field: event.target.value })}
+            >
+              {catalog.reportFields.map((field) => (
+                <option key={field.key} value={field.key} title={field.description}>
+                  {field.label}
+                </option>
+              ))}
+            </select>
+            <span className="term-help">{fieldDescription(catalog.reportFields, term.field)}</span>
+          </div>
+          {terms.length > 1 && (
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => onChange(terms.filter((_, i) => i !== index))}
+            >
+              Bỏ
+            </button>
+          )}
+        </div>
+      ))}
+      {unused && (
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => onChange([...terms, { field: unused.key, negate: false }])}
+        >
+          {addLabel}
+        </button>
+      )}
+    </div>
   );
 }
 
 // ---------------------------------------------------------------------------
-// End-of-day report: column letters
+// Steps 2 and 4: comparison rules
+// ---------------------------------------------------------------------------
+
+function RulesEditor({ set, catalog, onSaved }: EditorProps<ReconcileProfile>) {
+  const draft = useDraft(set, "RECONCILE", onSaved);
+  const { pairs, return_pairing: pairing } = draft.draft;
+  const setPairs = (next: ComparisonPair[]) => draft.setDraft({ ...draft.draft, pairs: next });
+  const setPairing = (change: Partial<ReturnPairing>) =>
+    draft.setDraft({ ...draft.draft, return_pairing: { ...pairing, ...change } });
+
+  return (
+    <Section
+      title="Quy tắc so sánh"
+      lede="Chỉnh bước 2 và bước 4. Các thay đổi áp dụng cho lần chạy đối soát sau khi lưu."
+      set={set}
+      draft={draft}
+    >
+      <div className="step-block">
+        <h4>
+          <span className="step-tag">Bước 2</span> So hóa đơn với báo cáo cuối ngày
+        </h4>
+        <p className="panel-lede">
+          App ghép hai file theo <strong>mã hóa đơn</strong> (vd. HD300227). Với mỗi hóa đơn có ở cả
+          hai file, mỗi phép so dưới đây lấy số trong <strong>báo cáo cuối ngày</strong> (cộng mọi dòng
+          của hóa đơn đó, vì một hóa đơn trả bằng nhiều cách sẽ nằm ở nhiều dòng) rồi so với số trong{" "}
+          <strong>chi tiết hóa đơn</strong>. Lệch nhau thì báo lỗi.
+        </p>
+
+        <ol className="pair-list">
+          {pairs.map((pair, index) => (
+            <PairCard
+              key={index}
+              pair={pair}
+              index={index}
+              catalog={catalog}
+              onChange={(next) => setPairs(pairs.map((p, i) => (i === index ? next : p)))}
+              onRemove={() => setPairs(pairs.filter((_, i) => i !== index))}
+            />
+          ))}
+        </ol>
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={pairs.length >= catalog.maxPairs}
+          onClick={() => setPairs([...pairs, newPair(pairs, catalog)])}
+        >
+          + Thêm một phép so
+        </button>
+      </div>
+
+      <div className="step-block">
+        <h4>
+          <span className="step-tag">Bước 4</span> Báo cáo cuối ngày tự ghép đơn trả với đơn bán
+        </h4>
+        <p className="panel-lede">
+          Báo cáo cuối ngày có cả đơn bán (mã HD…, số tiền dương) và đơn trả (mã CHHD…, TH…, số tiền
+          âm). Khi khách đổi hàng, đơn trả phải đi kèm một đơn bán mới. App tìm đơn bán đó và kiểm
+          tra hai số tiền cộng lại bằng 0.
+        </p>
+
+        <label className="pair-toggle">
+          <input
+            type="checkbox"
+            checked={pairing.enabled}
+            onChange={(event) => setPairing({ enabled: event.target.checked })}
+          />
+          <span>Dùng bước này</span>
+        </label>
+
+        <fieldset className="pairing-keys" disabled={!pairing.enabled}>
+          <legend className="field-label">Đơn bán được coi là đi kèm đơn trả khi</legend>
+          <label className="pair-toggle">
+            <input
+              type="checkbox"
+              checked={pairing.match_customer}
+              onChange={(event) => setPairing({ match_customer: event.target.checked })}
+            />
+            <span>cùng tên khách hàng (cột Khách hàng)</span>
+          </label>
+          <label className="pair-toggle">
+            <input
+              type="checkbox"
+              checked={pairing.match_staff}
+              onChange={(event) => setPairing({ match_staff: event.target.checked })}
+            />
+            <span>cùng nhân viên ra đơn (cột Nhân viên)</span>
+          </label>
+          <p className="field-help">
+            Tên được so không phân biệt chữ hoa/thường và khoảng trắng thừa.
+          </p>
+        </fieldset>
+
+        <div className="pair-sides" aria-disabled={!pairing.enabled}>
+          <div className="pair-side">
+            <p className="field-label">Số tiền của đơn bán</p>
+            <p className="field-help">
+              Mặc định chỉ lấy Tổng tiền hàng. Muốn tính cả phí ship thì cộng thêm cột “Thu khác”.
+            </p>
+            <TermList
+              terms={pairing.sale}
+              catalog={catalog}
+              onChange={(sale) => setPairing({ sale })}
+              addLabel="+ Cộng thêm một cột vào đơn bán"
+            />
+          </div>
+          <span className="pair-equals">cộng với</span>
+          <div className="pair-side">
+            <p className="field-label">Số tiền của đơn trả</p>
+            <p className="field-help">Đơn trả thường không có phụ thu, nên mặc định chỉ lấy Tổng tiền hàng.</p>
+            <TermList
+              terms={pairing.return}
+              catalog={catalog}
+              onChange={(next) => setPairing({ return: next })}
+              addLabel="+ Cộng thêm một cột vào đơn trả"
+            />
+          </div>
+        </div>
+
+        <p className="pair-formula">
+          {pairingSentence(pairing, catalog)} Nếu có nhiều đơn bán phù hợp, app chọn đơn có số tiền
+          khớp và gần giờ đơn trả nhất; mỗi đơn bán chỉ ghép với một đơn trả.
+        </p>
+        <p className="field-help">
+          Ví dụ: đơn bán 367.000 (phí ship 25.000 ghi riêng ở Thu khác) và đơn trả −367.000 → khớp
+          khi chỉ lấy Tổng tiền hàng; nếu cộng thêm Thu khác thì đơn bán thành 392.000 và bị báo lệch
+          25.000.
+        </p>
+      </div>
+    </Section>
+  );
+}
+
+function PairCard({
+  pair,
+  index,
+  catalog,
+  onChange,
+  onRemove,
+}: {
+  pair: ComparisonPair;
+  index: number;
+  catalog: MappingCatalog;
+  onChange: (pair: ComparisonPair) => void;
+  onRemove: () => void;
+}) {
+  const update = (change: Partial<ComparisonPair>) => onChange({ ...pair, ...change });
+  const reportHelp = useId();
+
+  return (
+    <li className={`pair-card${pair.enabled ? "" : " is-off"}`}>
+      <div className="pair-head">
+        <label className="pair-toggle">
+          <input
+            type="checkbox"
+            checked={pair.enabled}
+            onChange={(event) => update({ enabled: event.target.checked })}
+          />
+          <span>{pair.enabled ? `Phép so ${index + 1} · đang dùng` : `Phép so ${index + 1} · đang tắt`}</span>
+        </label>
+        <button type="button" className="link-button" onClick={onRemove}>
+          Xóa phép so này
+        </button>
+      </div>
+
+      <div className="pair-names">
+        <Field label="Tên phép so" help="Tên hiện trong kết quả đối soát khi hai số lệch nhau.">
+          {(id, helpId) => (
+            <input
+              id={id}
+              aria-describedby={helpId}
+              value={pair.label}
+              onChange={(event) => update({ label: event.target.value })}
+            />
+          )}
+        </Field>
+        <Field
+          className="pair-code"
+          label="Mã ngắn"
+          help="Để tra cứu và lọc kết quả. 2–10 chữ in hoa hoặc số."
+        >
+          {(id, helpId) => (
+            <input
+              id={id}
+              aria-describedby={helpId}
+              value={pair.code}
+              maxLength={10}
+              onChange={(event) => update({ code: event.target.value.toUpperCase() })}
+            />
+          )}
+        </Field>
+      </div>
+
+      <div className="pair-sides">
+        <div className="pair-side">
+          <p className="field-label">Số trong file Báo cáo cuối ngày</p>
+          <p className="field-help" id={reportHelp}>
+            Cộng các cột sau trên mọi dòng của hóa đơn.
+          </p>
+          <TermList
+            terms={pair.report}
+            catalog={catalog}
+            onChange={(report) => update({ report })}
+            addLabel="+ Cộng thêm một cột"
+            describedBy={reportHelp}
+          />
+        </div>
+
+        <span className="pair-equals">phải bằng</span>
+
+        <Field
+          className="pair-side"
+          label="Số trong file Chi tiết hóa đơn"
+          help={fieldDescription(catalog.detailFields, pair.detail)}
+        >
+          {(id, helpId) => (
+            <select
+              id={id}
+              aria-describedby={helpId}
+              value={pair.detail}
+              onChange={(event) => update({ detail: event.target.value })}
+            >
+              {catalog.detailFields.map((field) => (
+                <option key={field.key} value={field.key} title={field.description}>
+                  {field.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      </div>
+
+      <p className="pair-formula">{pairFormula(pair, catalog)}</p>
+    </li>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Where each file keeps its values
 // ---------------------------------------------------------------------------
 
 function ColumnInput({
   value,
   label,
+  describedBy,
   onChange,
 }: {
   value: string;
   label: string;
+  describedBy?: string;
   onChange: (value: string) => void;
 }) {
   const valid = isColumnLetter(value);
@@ -433,6 +727,7 @@ function ColumnInput({
       className={`column-input${valid ? "" : " is-invalid"}`}
       aria-label={label}
       aria-invalid={!valid}
+      aria-describedby={describedBy}
       value={value}
       maxLength={3}
       onChange={(event) => onChange(event.target.value.toUpperCase())}
@@ -453,12 +748,13 @@ function DailyEditor({ set, catalog, onSaved }: EditorProps<DailyProfile>) {
 
   return (
     <Section
-      title="Báo cáo cuối ngày · vị trí cột"
+      title="File Báo cáo cuối ngày (BAO CAO CUOI NGAY …)"
       lede={
         <>
-          Tệp này không có tiêu đề rõ cho từng cột tiền nên đọc theo <strong>chữ cái cột</strong>.
-          Mỗi cột có một tiêu đề kiểm tra: nếu KiotViet chèn thêm cột, tiêu đề lệch chỗ và tệp bị
-          chặn thay vì đọc sai.
+          Các cột tiền của file này không có tiêu đề riêng nên app đọc theo{" "}
+          <strong>chữ cái cột Excel</strong> (A, B, C…). Để không đọc nhầm khi KiotViet chèn thêm
+          cột, mỗi cột có một <strong>chữ để kiểm tra</strong>: app tìm chữ đó ở dòng tiêu đề; nếu
+          chữ bị lệch sang cột khác, file bị chặn và app chỉ rõ chỗ lệch.
         </>
       }
       set={set}
@@ -466,31 +762,39 @@ function DailyEditor({ set, catalog, onSaved }: EditorProps<DailyProfile>) {
       actions={<TryWithFile kind="DAILY_SUMMARY" definition={profile} />}
     >
       <div className="mapping-inline">
-        <label>
-          <span className="aside-label">Tiêu đề dòng bắt đầu</span>
-          <input
-            value={profile.header_label}
-            onChange={(event) => draft.setDraft({ ...profile, header_label: event.target.value })}
-          />
-        </label>
-        <label>
-          <span className="aside-label">Cột mã chứng từ</span>
-          <ColumnInput
-            label="Cột mã chứng từ"
-            value={profile.code_column}
-            onChange={(value) => draft.setDraft({ ...profile, code_column: value })}
-          />
-        </label>
+        <Field
+          label="Chữ ở ô đầu bảng"
+          help="Dòng có chữ này là dòng tiêu đề; số liệu bắt đầu ngay bên dưới."
+        >
+          {(id, helpId) => (
+            <input
+              id={id}
+              aria-describedby={helpId}
+              value={profile.header_label}
+              onChange={(event) => draft.setDraft({ ...profile, header_label: event.target.value })}
+            />
+          )}
+        </Field>
+        <Field label="Cột mã hóa đơn" help="Cột chứa mã HD…, CHHD…, TH… (mặc định cột B).">
+          {(_, helpId) => (
+            <ColumnInput
+              label="Cột mã hóa đơn"
+              describedBy={helpId}
+              value={profile.code_column}
+              onChange={(value) => draft.setDraft({ ...profile, code_column: value })}
+            />
+          )}
+        </Field>
       </div>
 
       <div className="table-frame mapping-table">
         <table>
           <thead>
             <tr>
-              <th>Trường</th>
-              <th>Cột dữ liệu</th>
-              <th>Tiêu đề kiểm tra</th>
-              <th>Ô tiêu đề</th>
+              <th>Thông tin cần đọc</th>
+              <th title="Chữ cái cột Excel chứa số liệu">Đọc ở cột</th>
+              <th title="Chữ phải có ở dòng tiêu đề để chắc cột không bị lệch">Chữ để kiểm tra</th>
+              <th title="Cột Excel nơi chữ kiểm tra phải nằm">Chữ đó nằm ở cột</th>
               <th aria-label="Thao tác" />
             </tr>
           </thead>
@@ -499,28 +803,29 @@ function DailyEditor({ set, catalog, onSaved }: EditorProps<DailyProfile>) {
               <tr key={index}>
                 <td>
                   <select
-                    aria-label="Trường"
+                    aria-label="Thông tin cần đọc"
                     value={column.field}
                     onChange={(event) => updateColumn(index, { field: event.target.value })}
                   >
                     {catalog.dailyFields.map((field) => (
-                      <option key={field.key} value={field.key}>
+                      <option key={field.key} value={field.key} title={field.description}>
                         {field.label}
                         {field.required ? " *" : ""}
                       </option>
                     ))}
                   </select>
+                  <span className="term-help">{fieldDescription(catalog.dailyFields, column.field)}</span>
                 </td>
                 <td>
                   <ColumnInput
-                    label={`Cột dữ liệu của ${label(column.field)}`}
+                    label={`Cột đọc ${label(column.field)}`}
                     value={column.column}
                     onChange={(value) => updateColumn(index, { column: value })}
                   />
                 </td>
                 <td>
                   <input
-                    aria-label={`Tiêu đề kiểm tra của ${label(column.field)}`}
+                    aria-label={`Chữ để kiểm tra cột ${label(column.field)}`}
                     placeholder="(không kiểm tra)"
                     value={column.header?.label ?? ""}
                     onChange={(event) => {
@@ -536,7 +841,7 @@ function DailyEditor({ set, catalog, onSaved }: EditorProps<DailyProfile>) {
                 <td>
                   {column.header ? (
                     <ColumnInput
-                      label={`Ô tiêu đề của ${label(column.field)}`}
+                      label={`Cột của chữ kiểm tra ${label(column.field)}`}
                       value={column.header.column}
                       onChange={(value) =>
                         updateColumn(index, {
@@ -568,7 +873,8 @@ function DailyEditor({ set, catalog, onSaved }: EditorProps<DailyProfile>) {
         </table>
       </div>
       <p className="finding-sub">
-        * trường bắt buộc. “SL (dòng tổng)” có thể có nhiều cột; ô có số đầu tiên được dùng.
+        * bắt buộc. Chữ kiểm tra có thể nằm lệch một cột so với số liệu vì file gộp ô tiêu đề (vd.
+        “Tổng tiền hàng” ở cột L nhưng số ở cột M); mặc định đã đúng với file 3.12.26.
       </p>
       <button
         type="button"
@@ -586,56 +892,57 @@ function DailyEditor({ set, catalog, onSaved }: EditorProps<DailyProfile>) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Invoice detail: header labels
-// ---------------------------------------------------------------------------
-
-function InvoiceEditor({ set, catalog, onSaved }: EditorProps<InvoiceProfile>) {
-  const draft = useDraft(set, "INVOICE_DETAIL", onSaved);
+function HeaderEditor<P extends InvoiceProfile | ReturnProfile>({
+  kind,
+  title,
+  lede,
+  fields: catalogFields,
+  set,
+  onSaved,
+}: EditorProps<P> & { kind: ProfileKind; title: string; lede: string; fields: MappingField[] }) {
+  const draft = useDraft(set, kind, onSaved);
   const fields = draft.draft.fields;
 
   return (
     <Section
-      title="Chi tiết hóa đơn · tên cột"
-      lede={
-        <>
-          Tệp này có một dòng tiêu đề nên đọc theo <strong>tên cột</strong>; thứ tự cột không quan
-          trọng. Khi KiotViet đổi tên cột, sửa tên ở đây. Để trống = không đọc trường đó.
-        </>
-      }
+      title={title}
+      lede={lede}
       set={set}
       draft={draft}
-      actions={<TryWithFile kind="INVOICE_DETAIL" definition={draft.draft} />}
+      actions={<TryWithFile kind={kind} definition={draft.draft} />}
     >
       <div className="table-frame mapping-table">
         <table>
           <thead>
             <tr>
-              <th>Trường</th>
-              <th>Cấp</th>
-              <th>Tên cột trong tệp</th>
+              <th>Thông tin</th>
+              <th>Thuộc về</th>
+              <th title="Tên cột đúng như dòng tiêu đề trong file Excel">Tên cột trong file</th>
             </tr>
           </thead>
           <tbody>
-            {catalog.invoiceFields.map((field) => {
+            {catalogFields.map((field) => {
               const value = fields[field.key] ?? "";
               const missing = field.required && !value.trim();
               return (
                 <tr key={field.key}>
                   <td>
                     {field.label}
-                    {field.required && <span className="required-mark"> *</span>}
+                    {field.required && <span className="required-mark"> * bắt buộc</span>}
                   </td>
-                  <td className="muted">{field.level === "line" ? "Dòng hàng" : "Hóa đơn"}</td>
+                  <td className="muted">{field.level === "line" ? "Từng sản phẩm" : "Cả đơn"}</td>
                   <td>
                     <input
                       className={missing ? "is-invalid" : undefined}
                       aria-invalid={missing}
                       aria-label={`Tên cột của ${field.label}`}
-                      placeholder="(không đọc)"
+                      placeholder="(để trống = không đọc)"
                       value={value}
                       onChange={(event) =>
-                        draft.setDraft({ fields: { ...fields, [field.key]: event.target.value } })
+                        draft.setDraft({
+                          ...draft.draft,
+                          fields: { ...fields, [field.key]: event.target.value },
+                        })
                       }
                     />
                   </td>

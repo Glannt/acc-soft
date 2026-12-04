@@ -102,10 +102,17 @@ pub enum DailyField {
     QuantityDetail,
     /// Quantity on a subtotal row; may list several columns, first non-empty wins.
     QuantityAggregate,
+    /// Customer name on a document row (`Khách hàng`).
+    Customer,
+    /// Staff who made the document (`Nhân viên`).
+    Staff,
+    /// Date and time of a document row. Shares its column with the subtotal
+    /// quantity: document rows keep the time there, subtotal rows the quantity.
+    DocumentTime,
 }
 
 impl DailyField {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 14] = [
         Self::Gross,
         Self::Discount,
         Self::NetRevenue,
@@ -117,6 +124,9 @@ impl DailyField {
         Self::Debt,
         Self::QuantityDetail,
         Self::QuantityAggregate,
+        Self::Customer,
+        Self::Staff,
+        Self::DocumentTime,
     ];
 
     /// Fields the audit rules read; a profile without them is refused.
@@ -155,6 +165,9 @@ impl DailyField {
             Self::Debt => "debt",
             Self::QuantityDetail => "quantity_detail",
             Self::QuantityAggregate => "quantity_aggregate",
+            Self::Customer => "customer",
+            Self::Staff => "staff",
+            Self::DocumentTime => "document_time",
         }
     }
 
@@ -173,6 +186,34 @@ impl DailyField {
             Self::Debt => "Ghi nợ",
             Self::QuantityDetail => "SL (dòng chứng từ)",
             Self::QuantityAggregate => "SL (dòng tổng)",
+            Self::Customer => "Khách hàng",
+            Self::Staff => "Nhân viên",
+            Self::DocumentTime => "Thời gian chứng từ",
+        }
+    }
+
+    /// Plain-language meaning for the settings screen.
+    #[must_use]
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Gross => "Tiền hàng trước giảm giá.",
+            Self::Discount => "Giảm giá trên tổng hóa đơn (số âm).",
+            Self::NetRevenue => "Tiền hàng sau giảm giá.",
+            Self::OtherIncome => "Phụ thu, thường là phí ship.",
+            Self::Vat => "Thuế VAT.",
+            Self::Rounding => "Số tiền làm tròn.",
+            Self::ReturnFee => "Phí trả hàng.",
+            Self::Paid => "Tiền khách đã thực trả.",
+            Self::Debt => "Tiền còn nợ.",
+            Self::QuantityDetail => "Số lượng trên dòng của từng hóa đơn / đơn trả.",
+            Self::QuantityAggregate => {
+                "Số lượng trên dòng tổng (vd. “Hóa đơn: 301”). Có thể khai nhiều cột, ô có số đầu tiên được dùng."
+            }
+            Self::Customer => "Tên khách hàng của hóa đơn / đơn trả (để ghép đơn bán với đơn trả).",
+            Self::Staff => "Nhân viên ra đơn (để ghép đơn bán với đơn trả).",
+            Self::DocumentTime => {
+                "Giờ của hóa đơn / đơn trả. Cùng cột với số lượng dòng tổng: dòng hóa đơn chứa giờ, dòng tổng chứa số lượng."
+            }
         }
     }
 
@@ -248,6 +289,10 @@ impl Default for DailyProfile {
                 anchored(DailyField::QuantityDetail, "K", "SL", "J"),
                 plain(DailyField::QuantityAggregate, "H"),
                 plain(DailyField::QuantityAggregate, "I"),
+                // Added by migration 0005 (RT01 pairs sales and returns).
+                anchored(DailyField::Customer, "C", "Khách hàng", "C"),
+                anchored(DailyField::Staff, "D", "Nhân viên", "D"),
+                anchored(DailyField::DocumentTime, "H", "Thời gian", "G"),
             ],
         }
     }
@@ -299,6 +344,15 @@ impl DailyLayout {
     }
 }
 
+/// Document rows keep their time where subtotal rows keep their quantity.
+fn shares_column(a: DailyField, b: DailyField) -> bool {
+    matches!(
+        (a, b),
+        (DailyField::DocumentTime, DailyField::QuantityAggregate)
+            | (DailyField::QuantityAggregate, DailyField::DocumentTime)
+    )
+}
+
 impl DailyProfile {
     /// Checks the profile and resolves its column letters.
     ///
@@ -341,7 +395,9 @@ impl DailyProfile {
                         entry.field.label()
                     ),
                 ));
-            } else if let Some(other) = used.insert(col, entry.field) {
+            } else if let Some(other) = used.insert(col, entry.field)
+                && !shares_column(other, entry.field)
+            {
                 errors.push(ProfileError::new(
                     "PROFILE_COLUMN_CONFLICT",
                     format!(
@@ -460,10 +516,6 @@ pub const INVOICE_FIELDS: [InvoiceFieldSpec; 34] = [
     line_field("line_total", "Thành tiền", false),
 ];
 
-fn invoice_spec(key: &str) -> Option<&'static InvoiceFieldSpec> {
-    INVOICE_FIELDS.iter().find(|spec| spec.key == key)
-}
-
 /// Mapping of the invoice-detail export: field key → header label in the file.
 /// A field left out (or blank) is not read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -515,6 +567,55 @@ impl InvoiceLayout {
     }
 }
 
+/// Checks a label map against a field catalog; returns standard label →
+/// label in the file for every mapped field.
+fn validate_fields(
+    fields: &BTreeMap<String, String>,
+    catalog: &'static [InvoiceFieldSpec],
+    file_kind: &str,
+) -> Result<HashMap<&'static str, String>, Vec<ProfileError>> {
+    let mut errors = Vec::new();
+    let mut labels = HashMap::new();
+    let mut seen: HashSet<String> = HashSet::new();
+
+    for (key, label) in fields {
+        let Some(spec) = catalog.iter().find(|spec| spec.key == key) else {
+            errors.push(ProfileError::new(
+                "PROFILE_FIELD_UNKNOWN",
+                format!("Trường “{key}” không có trong danh mục {file_kind}."),
+            ));
+            continue;
+        };
+        let trimmed = label.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        check_label(trimmed, &format!("trường “{}”", spec.label), &mut errors);
+        if !seen.insert(trimmed.to_lowercase()) {
+            errors.push(ProfileError::new(
+                "PROFILE_LABEL_DUPLICATE",
+                format!("Tiêu đề “{trimmed}” được gán cho nhiều trường."),
+            ));
+        }
+        labels.insert(spec.label, trimmed.to_string());
+    }
+
+    for spec in catalog.iter().filter(|spec| spec.required) {
+        if !labels.contains_key(spec.label) {
+            errors.push(ProfileError::new(
+                "PROFILE_FIELD_MISSING",
+                format!("Chưa gán tiêu đề cho trường bắt buộc “{}”.", spec.label),
+            ));
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(labels)
+    } else {
+        Err(errors)
+    }
+}
+
 impl InvoiceProfile {
     /// Maps `key` to `label` (helper for callers and tests).
     pub fn set(&mut self, key: &str, label: &str) {
@@ -527,45 +628,73 @@ impl InvoiceProfile {
     ///
     /// Every problem found, each with a stable code.
     pub fn validate(&self) -> Result<InvoiceLayout, Vec<ProfileError>> {
-        let mut errors = Vec::new();
-        let mut labels = HashMap::new();
-        let mut seen: HashSet<String> = HashSet::new();
+        validate_fields(&self.fields, &INVOICE_FIELDS, "chi tiết hóa đơn")
+            .map(|labels| InvoiceLayout { labels })
+    }
+}
 
-        for (key, label) in &self.fields {
-            let Some(spec) = invoice_spec(key) else {
-                errors.push(ProfileError::new(
-                    "PROFILE_FIELD_UNKNOWN",
-                    format!("Trường “{key}” không có trong danh mục chi tiết hóa đơn."),
-                ));
-                continue;
-            };
-            let trimmed = label.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            check_label(trimmed, &format!("trường “{}”", spec.label), &mut errors);
-            if !seen.insert(trimmed.to_lowercase()) {
-                errors.push(ProfileError::new(
-                    "PROFILE_LABEL_DUPLICATE",
-                    format!("Tiêu đề “{trimmed}” được gán cho nhiều trường."),
-                ));
-            }
-            labels.insert(spec.label, trimmed.to_string());
-        }
+// ---------------------------------------------------------------------------
+// Returns export (WF-060): mapped by header label like the invoice detail.
+// Columns as exported by the owner on 04/12/2026 ("lấy hết", trimmed later).
+// ---------------------------------------------------------------------------
 
-        for spec in INVOICE_FIELDS.iter().filter(|spec| spec.required) {
-            if !labels.contains_key(spec.label) {
-                errors.push(ProfileError::new(
-                    "PROFILE_FIELD_MISSING",
-                    format!("Chưa gán tiêu đề cho trường bắt buộc “{}”.", spec.label),
-                ));
-            }
-        }
+/// Every column of the `KiotViet` returns list export.
+pub const RETURN_FIELDS: [InvoiceFieldSpec; 24] = [
+    invoice_field("return_code", "Mã trả hàng", true),
+    invoice_field("invoice_code", "Mã hóa đơn", false),
+    invoice_field("sale_waybill", "Mã vận đơn bán", false),
+    invoice_field("return_waybill", "Mã vận đơn trả", false),
+    invoice_field("seller_name", "Người bán", false),
+    invoice_field("return_time", "Thời gian", true),
+    invoice_field("created_at", "Thời gian tạo", false),
+    invoice_field("customer_code", "Mã KH", false),
+    invoice_field("customer_name", "Khách hàng", false),
+    invoice_field("branch_name", "Chi nhánh", false),
+    invoice_field("receiver_name", "Người nhận trả", false),
+    invoice_field("creator_name", "Người tạo", false),
+    invoice_field("sales_channel", "Kênh bán", false),
+    invoice_field("note", "Ghi chú", false),
+    invoice_field("gross_amount", "Tổng tiền hàng", false),
+    invoice_field("discount_amount", "Giảm giá", false),
+    invoice_field("net_amount", "Tổng sau giảm giá", false),
+    invoice_field("tax_refund", "Giảm thuế hoàn lại", false),
+    invoice_field("return_fee", "Phí trả hàng", false),
+    invoice_field("other_income_refund", "Thu khác hoàn lại", false),
+    invoice_field("payable_to_customer", "Cần trả khách", false),
+    invoice_field("paid_to_customer", "Đã trả khách", false),
+    invoice_field("status", "Trạng thái", false),
+    invoice_field("delivery_status", "Trạng thái giao hàng", false),
+];
 
-        if errors.is_empty() {
-            Ok(InvoiceLayout { labels })
-        } else {
-            Err(errors)
+/// Mapping of the returns export: field key → header label in the file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReturnProfile {
+    pub fields: BTreeMap<String, String>,
+}
+
+impl Default for ReturnProfile {
+    fn default() -> Self {
+        Self {
+            fields: RETURN_FIELDS
+                .iter()
+                .map(|spec| (spec.key.to_string(), spec.label.to_string()))
+                .collect(),
         }
+    }
+}
+
+impl ReturnProfile {
+    pub fn set(&mut self, key: &str, label: &str) {
+        self.fields.insert(key.to_string(), label.to_string());
+    }
+
+    /// Checks the profile.
+    ///
+    /// # Errors
+    ///
+    /// Every problem found, each with a stable code.
+    pub fn validate(&self) -> Result<InvoiceLayout, Vec<ProfileError>> {
+        validate_fields(&self.fields, &RETURN_FIELDS, "trả hàng")
+            .map(|labels| InvoiceLayout { labels })
     }
 }

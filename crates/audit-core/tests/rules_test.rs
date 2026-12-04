@@ -63,6 +63,9 @@ fn daily(code: &str, rows: Vec<DailyRow>) -> DailyDocument {
     DailyDocument {
         code: code.to_string(),
         kind: DocumentKind::Invoice,
+        customer: None,
+        staff: None,
+        time: None,
         rows,
     }
 }
@@ -285,6 +288,9 @@ fn returns_in_the_report_are_listed_as_information_not_as_missing_invoices() {
     let ret = DailyDocument {
         code: "CHHD300181".to_string(),
         kind: DocumentKind::Return,
+        customer: None,
+        staff: None,
+        time: None,
         rows: vec![daily_row(300, -240_000, 0, -240_000)],
     };
     let findings = reconcile(&[ret], &[]);

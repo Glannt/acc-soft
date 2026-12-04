@@ -12,11 +12,40 @@ const ruleLabels: Record<string, string> = {
   BC03: "Lệch giảm giá hóa đơn",
   BC04: "Lệch khách cần trả",
   BC05: "Lệch thực thu",
+  RT01: "Đơn trả chưa khớp đơn bán",
   SOURCE_MISSING: "Thiếu nguồn dữ liệu",
 };
 
 /** Display order: discount rules first, then reconciliation. */
-const ruleOrder = ["DG06", "DG01", "BC01", "BC02", "BC03", "BC04", "BC05", "SOURCE_MISSING"];
+const ruleOrder = [
+  "DG06",
+  "DG01",
+  "BC01",
+  "BC02",
+  "BC03",
+  "BC04",
+  "BC05",
+  "RT01",
+  "SOURCE_MISSING",
+];
+
+/**
+ * Workflow step of a rule (configuration screen): 1 discounts, 2 invoice
+ * detail vs end-of-day report (built-in and user pairs), 3 returns file vs
+ * report (not yet), 4 the report pairs returns with sales; 0 = notice.
+ */
+export function ruleStep(ruleCode: string): number {
+  if (ruleCode === "DG01" || ruleCode === "DG06") {
+    return 1;
+  }
+  if (ruleCode === "RT01") {
+    return 4;
+  }
+  if (ruleCode === "SOURCE_MISSING") {
+    return 0;
+  }
+  return 2;
+}
 
 /** Built-in label, else `fallback` (a pair the user added names itself in
  * the finding title), else the code. */

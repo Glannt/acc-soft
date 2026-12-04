@@ -9,7 +9,9 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::profile::{DailyLayout, DailyProfile, InvoiceLayout, InvoiceProfile, ProfileError};
+use crate::profile::{
+    DailyLayout, DailyProfile, InvoiceLayout, InvoiceProfile, ProfileError, ReturnProfile,
+};
 use crate::time::now_vietnam_iso;
 
 const MAX_NOTE_CHARS: usize = 200;
@@ -21,6 +23,8 @@ pub enum ProfileKind {
     DailySummary,
     InvoiceDetail,
     Reconcile,
+    /// Returns export (WF-060).
+    ReturnDetail,
 }
 
 impl ProfileKind {
@@ -30,6 +34,7 @@ impl ProfileKind {
             Self::DailySummary => "DAILY_SUMMARY",
             Self::InvoiceDetail => "INVOICE_DETAIL",
             Self::Reconcile => "RECONCILE",
+            Self::ReturnDetail => "RETURN_DETAIL",
         }
     }
 }
@@ -296,4 +301,28 @@ pub fn save_invoice(
 ) -> Result<StoredProfile, ProfileStoreError> {
     profile.validate().map_err(ProfileStoreError::Invalid)?;
     append(conn, ProfileKind::InvoiceDetail, profile, note)
+}
+
+/// Active returns-export profile and its version.
+///
+/// # Errors
+///
+/// See [`active_typed`].
+pub fn active_return(conn: &Connection) -> Result<(i64, ReturnProfile), ProfileStoreError> {
+    active_typed(conn, ProfileKind::ReturnDetail)
+}
+
+/// Validates and saves a returns-export profile.
+///
+/// # Errors
+///
+/// [`ProfileStoreError::Invalid`], [`ProfileStoreError::Unchanged`] or a
+/// database error.
+pub fn save_return(
+    conn: &Connection,
+    profile: &ReturnProfile,
+    note: Option<&str>,
+) -> Result<StoredProfile, ProfileStoreError> {
+    profile.validate().map_err(ProfileStoreError::Invalid)?;
+    append(conn, ProfileKind::ReturnDetail, profile, note)
 }

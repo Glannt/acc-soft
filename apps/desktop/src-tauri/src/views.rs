@@ -286,6 +286,8 @@ pub struct ProfileSetView {
 pub struct FieldView {
     pub key: &'static str,
     pub label: &'static str,
+    /// Plain-language meaning shown under the field.
+    pub description: &'static str,
     pub required: bool,
     /// `invoice` / `line` for invoice-detail fields, otherwise empty.
     pub level: &'static str,
@@ -297,6 +299,8 @@ pub struct FieldView {
 pub struct MappingCatalogView {
     pub daily_fields: Vec<FieldView>,
     pub invoice_fields: Vec<FieldView>,
+    /// Columns of the returns export (WF-060).
+    pub return_fields: Vec<FieldView>,
     pub report_fields: Vec<FieldView>,
     pub detail_fields: Vec<FieldView>,
     pub reserved_codes: Vec<&'static str>,
@@ -310,5 +314,6 @@ pub struct MappingView {
     pub daily: ProfileSetView,
     pub invoice: ProfileSetView,
     pub reconcile: ProfileSetView,
+    pub returns: ProfileSetView,
     pub catalog: MappingCatalogView,
 }

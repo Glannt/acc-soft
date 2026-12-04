@@ -56,17 +56,27 @@ export function listImportBatches(): Promise<ImportBatch[]> {
   return isDesktop ? invoke<ImportBatch[]>("list_import_batches") : mock.listImportBatches();
 }
 
-export async function chooseWorkbook(kind: ImportKind): Promise<string | null> {
+const previewFiles: Record<ImportKind | "returns", string> = {
+  daily: "C:\\KiotViet\\BAO CAO CUOI NGAY 4.12.26.xls",
+  invoices: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
+  returns: "C:\\KiotViet\\TRA HANG 4.12.26.xlsx",
+};
+
+const dialogTitles: Record<ImportKind | "returns", string> = {
+  daily: "Chọn báo cáo cuối ngày",
+  invoices: "Chọn chi tiết hóa đơn",
+  returns: "Chọn danh sách trả hàng",
+};
+
+export async function chooseWorkbook(kind: ImportKind | "returns"): Promise<string | null> {
   if (!isDesktop) {
-    return kind === "daily"
-      ? "C:\\KiotViet\\BAO CAO CUOI NGAY 4.12.26.xls"
-      : "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx";
+    return previewFiles[kind];
   }
 
   const selected = await open({
     multiple: false,
     directory: false,
-    title: kind === "daily" ? "Chọn báo cáo cuối ngày" : "Chọn chi tiết hóa đơn",
+    title: dialogTitles[kind],
     filters: [
       {
         name: "Bảng tính Excel",

@@ -56,6 +56,9 @@ fn daily_row(document_code: &str) -> DailySummaryRow {
         return_fee_amount: None,
         paid_amount: Some(125_000),
         debt_amount: None,
+        customer_name: None,
+        staff_name: None,
+        document_time: None,
         source_sheet: "EndOfDayDocumentLC".to_string(),
         source_row: 79,
     }

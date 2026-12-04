@@ -365,7 +365,9 @@ fn the_mapping_is_read_checked_and_versioned_through_ipc() {
     let (_app, webview) = app(dir.path());
 
     let mapping = invoke(&webview, "get_mapping", json!({})).unwrap();
-    for kind in ["daily", "invoice", "reconcile"] {
+    // 0005 added customer/staff/time to the end-of-day profile (v2).
+    assert_eq!(mapping["daily"]["active"]["version"], 2);
+    for kind in ["invoice", "reconcile", "returns"] {
         assert_eq!(mapping[kind]["active"]["version"], 1, "{kind}");
     }
     assert_eq!(
@@ -386,7 +388,7 @@ fn the_mapping_is_read_checked_and_versioned_through_ipc() {
     );
     assert_eq!(
         mapping["catalog"]["reservedCodes"],
-        json!(["BC01", "DG01", "DG06"])
+        json!(["BC01", "DG01", "DG06", "RT01"])
     );
 
     // A draft is checked against a file before it is saved.

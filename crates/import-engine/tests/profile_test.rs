@@ -317,3 +317,92 @@ fn an_invoice_profile_needs_its_required_fields_and_distinct_labels() {
         .collect();
     assert_eq!(codes, ["PROFILE_FIELD_UNKNOWN"]);
 }
+
+// ---------------------------------------------------------------------------
+// Customer, staff and document time (RT01 needs them)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn the_default_profile_reads_customer_staff_and_document_time() {
+    let profile = DailyProfile::default();
+    let column = |field: DailyField| {
+        profile
+            .columns
+            .iter()
+            .find(|column| column.field == field)
+            .map(|column| {
+                (
+                    column.column.clone(),
+                    column.header.clone().map(|h| h.column),
+                )
+            })
+    };
+    assert_eq!(
+        column(DailyField::Customer),
+        Some(("C".into(), Some("C".into())))
+    );
+    assert_eq!(
+        column(DailyField::Staff),
+        Some(("D".into(), Some("D".into())))
+    );
+    // H holds the time on document rows and the quantity on subtotal rows.
+    assert_eq!(
+        column(DailyField::DocumentTime),
+        Some(("H".into(), Some("G".into())))
+    );
+    assert!(profile.validate().is_ok());
+    assert!(!DailyField::Customer.is_required());
+}
+
+#[test]
+fn document_rows_carry_customer_staff_and_time_subtotals_do_not() {
+    let mut cells = daily_header(0);
+    cells.extend(daily_row(0));
+    cells.push(text(11, 2, "Khách Mẫu"));
+    cells.push(text(11, 3, "ONLINE (Mẫu)"));
+    // 03/12/2026 11:57:00 as an Excel serial.
+    cells.push(Cell::new((11, 7), Data::Float(46_359.497_916_666_67)));
+    cells.push(text(12, 1, "Hóa đơn: 1"));
+    cells.push(int(12, 7, 3));
+    cells.push(text(12, 2, "không phải khách"));
+    let range = Range::from_sparse(cells).unwrap();
+
+    let layout = DailyProfile::default().validate().unwrap();
+    let report = daily_summary::validate_range_with(&range, "S", DAILY_FILE, &layout);
+    assert!(report.issues.is_empty(), "{:?}", report.issues);
+
+    let rows = daily_summary::parse_range_with(&range, "S", &layout).unwrap();
+    assert_eq!(rows[0].customer_name.as_deref(), Some("Khách Mẫu"));
+    assert_eq!(rows[0].staff_name.as_deref(), Some("ONLINE (Mẫu)"));
+    assert_eq!(
+        rows[0].document_time.as_deref(),
+        Some("2026-12-03T11:57:00.000+07:00")
+    );
+    assert_eq!(
+        rows[1].customer_name, None,
+        "subtotal rows have no customer"
+    );
+    assert_eq!(
+        rows[1].document_time, None,
+        "H is a quantity on subtotal rows"
+    );
+    assert_eq!(rows[1].quantity.as_deref(), Some("3"));
+}
+
+#[test]
+fn only_document_time_may_share_its_column_with_the_subtotal_quantity() {
+    let mut profile = DailyProfile::default();
+    for column in &mut profile.columns {
+        if column.field == DailyField::Customer {
+            column.column = "H".to_string();
+        }
+    }
+    let codes: Vec<&str> = profile
+        .validate()
+        .unwrap_err()
+        .iter()
+        .map(|error| error.code)
+        .collect();
+    // Customer on H collides with both the subtotal quantity and the time.
+    assert_eq!(codes, ["PROFILE_COLUMN_CONFLICT"; 2]);
+}

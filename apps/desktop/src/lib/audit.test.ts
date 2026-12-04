@@ -7,6 +7,7 @@ import {
   reviewStatusLabels,
   reviewStatusTone,
   ruleLabel,
+  ruleStep,
   ruleSummary,
   severityTone,
   statusNeedsNote,
@@ -106,5 +107,17 @@ describe("ruleLabel for pairs the user added", () => {
       "Ghi nợ lệch giữa báo cáo cuối ngày và chi tiết hóa đơn",
     );
     expect(ruleLabel("BC05", "bất kỳ")).toBe("Lệch thực thu");
+  });
+});
+
+describe("ruleStep", () => {
+  it("places each rule in its workflow step", () => {
+    expect(ruleStep("DG06")).toBe(1);
+    expect(ruleStep("DG01")).toBe(1);
+    expect(ruleStep("BC01")).toBe(2);
+    expect(ruleStep("NO01")).toBe(2);
+    expect(ruleStep("RT01")).toBe(4);
+    expect(ruleStep("SOURCE_MISSING")).toBe(0);
+    expect(ruleLabel("RT01")).toBe("Đơn trả chưa khớp đơn bán");
   });
 });

@@ -10,6 +10,7 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+chrono.workspace = true
 import-engine.workspace = true
 log.workspace = true
 rusqlite.workspace = true

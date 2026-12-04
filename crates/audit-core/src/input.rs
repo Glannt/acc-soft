@@ -29,6 +29,11 @@ pub struct DailyRow {
 pub struct DailyDocument {
     pub code: String,
     pub kind: DocumentKind,
+    /// `Khách hàng`, `Nhân viên` and time of the document row (RT01).
+    pub customer: Option<String>,
+    pub staff: Option<String>,
+    /// `YYYY-MM-DDTHH:MM:SS.fff+07:00`.
+    pub time: Option<String>,
     pub rows: Vec<DailyRow>,
 }
 

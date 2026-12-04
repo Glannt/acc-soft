@@ -52,12 +52,18 @@ fn moved_right(shift: u32) -> DailyProfile {
 }
 
 #[test]
-fn version_1_of_each_source_profile_is_the_builtin_mapping() {
+fn a_fresh_ledger_uses_the_builtin_source_profiles() {
     let conn = common::database();
     let (version, daily) = active_daily(&conn).unwrap();
-    assert_eq!((version, daily), (1, DailyProfile::default()));
+    // v1 seeded by 0004, v2 = v1 + customer/staff/time columns (0005).
+    assert_eq!((version, daily), (2, DailyProfile::default()));
     let (version, invoice) = active_invoice(&conn).unwrap();
     assert_eq!((version, invoice), (1, InvoiceProfile::default()));
+    let (version, returns) = import_engine::profile_store::active_return(&conn).unwrap();
+    assert_eq!(
+        (version, returns),
+        (1, import_engine::profile::ReturnProfile::default())
+    );
 }
 
 #[test]
@@ -69,22 +75,22 @@ fn saving_creates_a_new_version_and_keeps_the_old_one() {
         .retain(|column| column.field != DailyField::Rounding);
 
     let saved = save_daily(&conn, &profile, Some("Bỏ cột làm tròn")).unwrap();
-    assert_eq!(saved.version, 2);
-    assert_eq!(active_daily(&conn).unwrap(), (2, profile.clone()));
+    assert_eq!(saved.version, 3);
+    assert_eq!(active_daily(&conn).unwrap(), (3, profile.clone()));
 
     let versions: Vec<i64> = history(&conn, ProfileKind::DailySummary)
         .unwrap()
         .iter()
         .map(|stored| stored.version)
         .collect();
-    assert_eq!(versions, [2, 1]);
+    assert_eq!(versions, [3, 2, 1]);
 
     let again = save_daily(&conn, &profile, None).unwrap_err();
     assert_eq!(again.code(), "PROFILE_UNCHANGED");
 
     // Restoring = saving an old definition again.
     let restored = save_daily(&conn, &DailyProfile::default(), Some("Khôi phục v1")).unwrap();
-    assert_eq!(restored.version, 3);
+    assert_eq!(restored.version, 4);
     assert_eq!(active_daily(&conn).unwrap().1, DailyProfile::default());
 }
 
@@ -103,7 +109,7 @@ fn an_invalid_profile_is_not_saved() {
 fn a_stored_profile_that_cannot_be_read_blocks_imports() {
     let conn = common::database();
     conn.execute(
-        "INSERT INTO mapping_profile VALUES ('DAILY_SUMMARY', 2, '{\"x\": 1}', NULL, 'now')",
+        "INSERT INTO mapping_profile VALUES ('DAILY_SUMMARY', 3, '{\"x\": 1}', NULL, 'now')",
         [],
     )
     .unwrap();
@@ -136,6 +142,7 @@ fn imports_use_the_active_profile_and_record_its_version() {
     assert!(report.issues.is_empty(), "{:?}", report.issues);
 
     let result = import_daily_summary(&mut conn, &path).unwrap();
+    let saved_version = active_daily(&conn).unwrap().0;
     let (version, gross, debt): (Option<i64>, i64, i64) = conn
         .query_row(
             "SELECT source_file.profile_version, daily_summary.gross_amount,
@@ -146,7 +153,31 @@ fn imports_use_the_active_profile_and_record_its_version() {
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .unwrap();
-    assert_eq!(version, Some(2));
+    assert_eq!(version, Some(saved_version));
     assert_eq!(gross, 367_000);
     assert_eq!(debt, 392_000);
+}
+
+#[test]
+fn migration_0005_adds_the_new_columns_to_the_active_daily_profile() {
+    let conn = common::database();
+    let versions: Vec<i64> = history(&conn, ProfileKind::DailySummary)
+        .unwrap()
+        .iter()
+        .map(|stored| stored.version)
+        .collect();
+    assert_eq!(versions, [2, 1], "0005 appends a version, v1 is kept");
+    assert_eq!(active_daily(&conn).unwrap(), (2, DailyProfile::default()));
+
+    let v1: DailyProfile = serde_json::from_value(
+        history(&conn, ProfileKind::DailySummary).unwrap()[1]
+            .definition
+            .clone(),
+    )
+    .unwrap();
+    assert!(
+        !v1.columns
+            .iter()
+            .any(|column| column.field == DailyField::Customer)
+    );
 }
