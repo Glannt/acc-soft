@@ -82,8 +82,8 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
 |---|---|---|---|
 | WF-010 | Crate `workflow-engine`: model, parse, validator (DAG, kiểu cổng, tham số) | WF-002 | Test: chu trình, sai kiểu, thiếu tham số, node lạ đều bị từ chối kèm vị trí. **IN_REVIEW**: mục 8 |
-| WF-011 | Executor: thứ tự topo, `SKIPPED` khi đầu vào lỗi, `PARTIAL`/`FAILED` | WF-010 | Test: lỗi ở một nhánh không chặn nhánh độc lập; kết quả xác định |
-| WF-012 | Bọc node có sẵn: source, import.*, rule.*, flow.*, output.store_run | WF-011, WF-003 | Workflow mẫu chạy trên 2 tệp 3.12.26 cho **đúng** các kết quả của `run_audit` hiện tại (0 lỗi, 8 trả hàng) |
+| WF-011 | Executor: thứ tự topo, `SKIPPED` khi đầu vào lỗi, `PARTIAL`/`FAILED` | WF-010 | Test: lỗi ở một nhánh không chặn nhánh độc lập; kết quả xác định. **IN_REVIEW**: mục 9 |
+| WF-012 | Bọc node có sẵn: source, import.*, rule.*, flow.*, output.store_run | WF-011, WF-003 | Workflow mẫu chạy trên 2 tệp 3.12.26 cho **đúng** các kết quả của `run_audit` hiện tại. **IN_REVIEW**: 11 kết quả (8 trả hàng BC01 + 3 RT01, 1 lỗi) trùng `run_audit` — con số đổi so với ban đầu vì đã thêm bước 4 (RT01) |
 | WF-013 | Migration 0004 + lưu `workflow_run`/`workflow_node_run`, append-only | WF-011 | Trigger chặn UPDATE/DELETE nhật ký; liên kết `audit_run_id` |
 | WF-014 | Seed workflow mẫu "Đối soát ngày" `ACTIVE`; tab Đối soát chạy qua workflow | WF-012, WF-013 | Smoke IPC hiện có vẫn xanh; người dùng không thấy khác biệt |
 
@@ -168,3 +168,19 @@ Còn lại cho DATA-003..005: chọn sheet/dòng tiêu đề và xem dòng thô 
 - Kiểm chứng: 20 test; thử phá validator (bỏ kiểm tra kiểu cổng, bỏ kiểm tra bước không nối) thì test tương ứng đỏ.
 
 Tiếp theo: WF-011 (executor: SKIPPED/PARTIAL/FAILED), rồi WF-012 bọc node vào hàm có sẵn và so kết quả với `run_audit` trên tệp 3.12.26.
+
+## 9. WF-011 + WF-012 đã làm (04/12/2026)
+
+**Executor** (`workflow_engine::execute`), không biết nghiệp vụ; mỗi bước do một `NodeHandler` làm:
+
+- Chạy theo thứ tự đã kiểm tra, mỗi bước tối đa một lần.
+- Bước chỉ chạy khi mọi cổng vào đã có dữ liệu; nếu không thì `SKIPPED` và ghi **nguyên nhân gốc**: bước phía trước lỗi (`UPSTREAM_FAILED`), bước phía trước chạy được nhưng không cho dữ liệu ra, vd. tệp có lỗi kiểm tra (`BLOCKED`), hoặc nhánh rẽ không được chọn (`BRANCH_NOT_TAKEN`, không tính là lỗi).
+- `INSUFFICIENT_DATA` là trạng thái riêng (thiếu cột/giá trị), không đoán.
+- **"Gộp kết quả" vẫn chạy với các bước còn sống** và ghi lại bước nào thiếu, để một bước lỗi không làm mất kết quả của các bước độc lập (vd. báo cáo cuối ngày sai ngày → vẫn lưu kết quả bước 1).
+- Lần chạy: `COMPLETED` khi mọi bước chạy; `FAILED` khi không lưu được gì; còn lại `PARTIAL`. Nhật ký bước chỉ có mã, số bản ghi, thời gian.
+
+**Handler đối soát** (`audit_core::workflow::run_workflow`): mỗi bước gọi đúng hàm đang dùng — kiểm tra tệp theo cấu hình cột, chống nhập trùng (SHA-256, mã hóa đơn), đọc cột, ghi sổ, DG06/DG01, phép so bước 2, RT01, lưu lần đối soát. Tham số phiên bản (`profile_version`, `keyword_version`) cho phép chạy lại với cấu hình cũ.
+
+Kiểm chứng: mẫu "Đối soát ngày" trên tệp giả lập và **tệp thật 3.12.26** cho đúng tập kết quả của `run_audit`; tệp báo cáo sai ngày → nhánh báo cáo dừng, bước 1 vẫn được lưu, lần chạy `PARTIAL`; chạy lại cùng cặp tệp → không nhập lại, không lưu, `FAILED` (đúng WF-FR-005). Thử phá handler (DG06 lọc nhầm quy tắc) và executor (bỏ "gộp với bước còn sống") thì test tương ứng đỏ.
+
+Tiếp theo: WF-013 (migration lưu `workflow_run` / `workflow_node_run`, append-only), WF-014 (tab Đối soát chạy qua workflow; người dùng không thấy khác biệt).

@@ -177,7 +177,7 @@ pub fn check_file_date<'a>(
 }
 
 /// First and last Vietnam-local business day of `values`.
-fn business_period<'a>(
+pub fn business_period<'a>(
     values: impl IntoIterator<Item = &'a str>,
 ) -> (Option<String>, Option<String>) {
     let dates: Vec<String> = values

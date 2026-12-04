@@ -697,6 +697,11 @@ fn return_finding(
     }
 }
 
+/// Findings in a stable order: rule, invoice code, rows.
+pub fn sort_findings(findings: &mut [Finding]) {
+    sort(findings);
+}
+
 fn sort(findings: &mut [Finding]) {
     findings.sort_by(|a, b| {
         (

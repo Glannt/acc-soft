@@ -11,5 +11,6 @@ pub mod input;
 pub mod reconcile_profile;
 pub mod repository;
 pub mod rules;
+pub mod workflow;
 
 pub use finding::{Finding, Severity};
