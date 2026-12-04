@@ -238,6 +238,8 @@ export async function listImportBatches(): Promise<ImportBatch[]> {
 
 // The synthetic workbooks below all belong to 4 December 2026.
 const MOCK_BUSINESS_DATE = "2026-12-04";
+// File names imported in this preview session, standing in for content hashes.
+const importedFiles = new Set<string>();
 
 export async function validateWorkbook(
   kind: ImportKind,
@@ -258,6 +260,17 @@ export async function validateWorkbook(
       row: kind === "daily" ? null : 2,
       column: kind === "daily" ? null : "Thời gian",
       message: `Dữ liệu thuộc ngày ${formatDate(MOCK_BUSINESS_DATE)} nhưng tên tệp ghi ngày ${formatDate(fileDate)}.`,
+    });
+  }
+
+  if (importedFiles.has(fileName)) {
+    issues.push({
+      severity: "ERROR",
+      code: "DUPLICATE_FILE",
+      sheet,
+      row: null,
+      column: null,
+      message: `Nội dung tệp này đã được nhập trong phiên xem trước (tệp “${fileName}”). Nhập lại sẽ tạo dữ liệu trùng.`,
     });
   }
 
@@ -291,6 +304,10 @@ export async function importWorkbook(
         `(${formatDate(MOCK_BUSINESS_DATE)}). Hãy kiểm tra lại đã chọn đúng tệp của ngày cần nhập.`,
     );
   }
+  if (importedFiles.has(fileName)) {
+    throw new Error("Không thể nhập tệp: tệp có 1 lỗi cần sửa. Nội dung tệp này đã được nhập.");
+  }
+  importedFiles.add(fileName);
   const dates = { fileDate, periodFrom: MOCK_BUSINESS_DATE, periodTo: MOCK_BUSINESS_DATE };
 
   if (kind === "daily") {

@@ -7,7 +7,6 @@ use import_engine::ImportError;
 use import_engine::persist::{self, ImportResult, PersistError};
 use import_engine::time::now_vietnam_iso;
 use import_engine::validation::{Severity, ValidationReport};
-use import_engine::{daily_summary, invoice_detail};
 use rusqlite::params;
 use tauri::State;
 
@@ -114,16 +113,30 @@ fn report_view(report: ValidationReport) -> ValidationReportView {
     }
 }
 
-/// Checks an end-of-day workbook without writing anything.
+/// Checks an end-of-day workbook and compares it with the ledger, without
+/// writing anything (DATA-010, DATA-011).
 #[tauri::command]
-pub fn validate_daily_summary(path: String) -> ValidationReportView {
-    report_view(daily_summary::validate_file(&PathBuf::from(path)))
+pub fn validate_daily_summary(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<ValidationReportView, String> {
+    let database = lock_database(&state)?;
+    persist::preflight_daily_summary(&database.conn, &PathBuf::from(path))
+        .map(report_view)
+        .map_err(|error| format!("Không kiểm tra được tệp: {error}"))
 }
 
-/// Checks an invoice-detail workbook without writing anything.
+/// Checks an invoice-detail workbook and compares it with the ledger, without
+/// writing anything (DATA-010, DATA-011).
 #[tauri::command]
-pub fn validate_invoice_detail(path: String) -> ValidationReportView {
-    report_view(invoice_detail::validate_file(&PathBuf::from(path)))
+pub fn validate_invoice_detail(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<ValidationReportView, String> {
+    let database = lock_database(&state)?;
+    persist::preflight_invoice_detail(&database.conn, &PathBuf::from(path))
+        .map(report_view)
+        .map_err(|error| format!("Không kiểm tra được tệp: {error}"))
 }
 
 /// `YYYY-MM-DD` → `DD/MM/YYYY` for messages shown to the accountant.

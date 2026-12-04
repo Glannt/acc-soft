@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::daily_summary::{self, DailySummaryRow};
+use crate::duplicates;
 use crate::error::ImportError;
 use crate::invoice_detail::{self, InvoiceRecord};
 use crate::time::{date_to_iso, now_vietnam_iso, parse_file_name_date, vietnam_business_date};
@@ -186,43 +187,88 @@ pub fn describe_file(path: &Path, file_type: FileType) -> Result<SourceFile, Per
     })
 }
 
-/// Validates, then imports an end-of-day workbook from disk.
+/// A workbook that passed every check and is ready to be written.
+struct Checked<T> {
+    source: SourceFile,
+    records: Vec<T>,
+}
+
+/// Validates an end-of-day workbook and compares it with the ledger
+/// (DATA-010, DATA-011) without writing anything.
 ///
 /// # Errors
 ///
-/// Returns [`PersistError::Validation`] when validation finds any error (and
-/// writes nothing), or another [`PersistError`] when the workbook cannot be
-/// read, hashed, or written to the database.
-pub fn import_daily_summary(
-    conn: &mut Connection,
+/// Returns [`PersistError`] only when the file cannot be hashed or the ledger
+/// cannot be queried; every problem with the workbook itself is in the report.
+pub fn preflight_daily_summary(
+    conn: &Connection,
     path: &Path,
-) -> Result<ImportResult, PersistError> {
-    let (sheet, range) = read_first_sheet(path)?;
-    let report = daily_summary::validate_range(&range, &sheet, &file_name_of(path));
+) -> Result<ValidationReport, PersistError> {
+    Ok(check_daily_summary(conn, path)?.0)
+}
+
+/// Validates an invoice-detail workbook and compares it with the ledger
+/// (DATA-010, DATA-011) without writing anything.
+///
+/// # Errors
+///
+/// Returns [`PersistError`] only when the file cannot be hashed or the ledger
+/// cannot be queried; every problem with the workbook itself is in the report.
+pub fn preflight_invoice_detail(
+    conn: &Connection,
+    path: &Path,
+) -> Result<ValidationReport, PersistError> {
+    Ok(check_invoice_detail(conn, path)?.0)
+}
+
+fn check_daily_summary(
+    conn: &Connection,
+    path: &Path,
+) -> Result<(ValidationReport, Option<Checked<DailySummaryRow>>), PersistError> {
+    let file_name = file_name_of(path);
+    let (sheet, range) = match read_first_sheet(path) {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            return Ok((
+                ValidationReport::unreadable(&file_name, &error.to_string()),
+                None,
+            ));
+        }
+    };
+    let mut report = daily_summary::validate_range(&range, &sheet, &file_name);
     if !report.is_importable() {
-        return Err(PersistError::Validation(report));
+        return Ok((report, None));
     }
 
     let rows = daily_summary::parse_range(&range, &sheet)?;
     let source = describe_file(path, FileType::DailySummary)?;
-    persist_daily_summary(conn, &source, &rows)
+    let (from, to) = business_period(rows.iter().map(|row| row.report_date.as_str()));
+    duplicates::check_file(conn, &mut report, &source, (from.as_deref(), to.as_deref()))?;
+
+    let checked = report.is_importable().then_some(Checked {
+        source,
+        records: rows,
+    });
+    Ok((report, checked))
 }
 
-/// Validates, then imports an invoice-detail workbook from disk.
-///
-/// # Errors
-///
-/// Returns [`PersistError::Validation`] when validation finds any error (and
-/// writes nothing), or another [`PersistError`] when the workbook cannot be
-/// read, hashed, or written to the database.
-pub fn import_invoice_detail(
-    conn: &mut Connection,
+fn check_invoice_detail(
+    conn: &Connection,
     path: &Path,
-) -> Result<ImportResult, PersistError> {
-    let (sheet, range) = read_first_sheet(path)?;
-    let report = invoice_detail::validate_range(&range, &sheet, &file_name_of(path));
+) -> Result<(ValidationReport, Option<Checked<InvoiceRecord>>), PersistError> {
+    let file_name = file_name_of(path);
+    let (sheet, range) = match read_first_sheet(path) {
+        Ok(loaded) => loaded,
+        Err(error) => {
+            return Ok((
+                ValidationReport::unreadable(&file_name, &error.to_string()),
+                None,
+            ));
+        }
+    };
+    let mut report = invoice_detail::validate_range(&range, &sheet, &file_name);
     if !report.is_importable() {
-        return Err(PersistError::Validation(report));
+        return Ok((report, None));
     }
 
     let invoices = invoice_detail::parse_range(&range, &sheet)?;
@@ -232,7 +278,54 @@ pub fn import_invoice_detail(
         &source.file_name,
         invoices.iter().map(|invoice| invoice.invoice_date.as_str()),
     )?;
-    persist_invoice_detail(conn, &source, &invoices)
+    let (from, to) = business_period(invoices.iter().map(|invoice| invoice.invoice_date.as_str()));
+    let same_content =
+        duplicates::check_file(conn, &mut report, &source, (from.as_deref(), to.as_deref()))?;
+    if !same_content {
+        duplicates::check_invoice_codes(conn, &mut report, &invoices)?;
+    }
+
+    let checked = report.is_importable().then_some(Checked {
+        source,
+        records: invoices,
+    });
+    Ok((report, checked))
+}
+
+/// Validates, checks for repeated imports, then imports an end-of-day
+/// workbook from disk.
+///
+/// # Errors
+///
+/// Returns [`PersistError::Validation`] when validation or duplicate
+/// detection finds any error (and writes nothing), or another
+/// [`PersistError`] when the workbook cannot be read, hashed, or written.
+pub fn import_daily_summary(
+    conn: &mut Connection,
+    path: &Path,
+) -> Result<ImportResult, PersistError> {
+    match check_daily_summary(conn, path)? {
+        (_, Some(checked)) => persist_daily_summary(conn, &checked.source, &checked.records),
+        (report, None) => Err(PersistError::Validation(report)),
+    }
+}
+
+/// Validates, checks for repeated imports, then imports an invoice-detail
+/// workbook from disk.
+///
+/// # Errors
+///
+/// Returns [`PersistError::Validation`] when validation or duplicate
+/// detection finds any error (and writes nothing), or another
+/// [`PersistError`] when the workbook cannot be read, hashed, or written.
+pub fn import_invoice_detail(
+    conn: &mut Connection,
+    path: &Path,
+) -> Result<ImportResult, PersistError> {
+    match check_invoice_detail(conn, path)? {
+        (_, Some(checked)) => persist_invoice_detail(conn, &checked.source, &checked.records),
+        (report, None) => Err(PersistError::Validation(report)),
+    }
 }
 
 /// Writes already-parsed daily-summary rows.

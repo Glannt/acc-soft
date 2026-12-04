@@ -146,6 +146,8 @@ export function ImportTab({ kind, onImported, onOpenLedger }: ImportTabProps) {
     try {
       const result = await importWorkbook(kind, path);
       setOutcome(result);
+      // The same file cannot be imported twice; choose a new file to continue.
+      setReport(null);
       await onImported(result);
     } catch (cause) {
       setError(errorMessage(cause));

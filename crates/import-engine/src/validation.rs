@@ -38,6 +38,14 @@ pub enum IssueCode {
     FileDateMismatch,
     RowWithoutKey,
     DuplicateKeyConflict,
+    /// Same content (SHA-256) as a completed import (DATA-011).
+    DuplicateFile,
+    /// Same file name as a completed import, but different content.
+    FileNameReused,
+    /// A completed import of the same file type already covers this day.
+    PeriodAlreadyImported,
+    /// Invoice codes that already exist in the ledger from another import.
+    InvoiceCodeAlreadyImported,
 }
 
 impl IssueCode {
@@ -52,6 +60,10 @@ impl IssueCode {
             Self::FileDateMismatch => "FILE_DATE_MISMATCH",
             Self::RowWithoutKey => "ROW_WITHOUT_KEY",
             Self::DuplicateKeyConflict => "DUPLICATE_KEY_CONFLICT",
+            Self::DuplicateFile => "DUPLICATE_FILE",
+            Self::FileNameReused => "FILE_NAME_REUSED",
+            Self::PeriodAlreadyImported => "PERIOD_ALREADY_IMPORTED",
+            Self::InvoiceCodeAlreadyImported => "INVOICE_CODE_ALREADY_IMPORTED",
         }
     }
 }
@@ -179,6 +191,16 @@ pub fn dmy(iso_date: &str) -> String {
     match (parts.next(), parts.next(), parts.next()) {
         (Some(year), Some(month), Some(day)) => format!("{day}/{month}/{year}"),
         _ => iso_date.to_string(),
+    }
+}
+
+/// `dd/mm/yyyy HH:MM` for a stored `YYYY-MM-DDTHH:MM:SS…+07:00` timestamp.
+/// The stored value is already Vietnam time, so no conversion happens here.
+#[must_use]
+pub fn dmy_hm(iso_timestamp: &str) -> String {
+    match (iso_timestamp.get(..10), iso_timestamp.get(11..16)) {
+        (Some(date), Some(time)) => format!("{} {time}", dmy(date)),
+        _ => iso_timestamp.to_string(),
     }
 }
 
