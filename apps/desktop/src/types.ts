@@ -1,4 +1,4 @@
-// UI contract v0.3.0 — mirrors `src-tauri/src/views.rs`.
+// UI contract v0.4.0 — mirrors `src-tauri/src/views.rs`.
 // Update both sides together; never let the shapes drift silently.
 
 export type FileType = "DAILY_SUMMARY" | "INVOICE_DETAIL";
@@ -84,4 +84,42 @@ export interface ValidationReport {
   warningCount: number;
   importable: boolean;
   issues: ValidationIssue[];
+}
+
+/** One business day and the files imported for it (YYYY-MM-DD, UTC+7). */
+export interface BusinessDay {
+  date: string;
+  invoiceFile: string | null;
+  dailyFile: string | null;
+}
+
+export type FindingSeverity = "ERROR" | "WARNING" | "INFO";
+
+/** One audit finding (CR-001). Rows are 1-based Excel rows. Amounts in VND. */
+export interface Finding {
+  ruleCode: string;
+  severity: FindingSeverity;
+  title: string;
+  message: string;
+  invoiceCode: string | null;
+  dailyRows: number[];
+  detailRows: number[];
+  productName: string | null;
+  /** End-of-day report value. */
+  expected: number | null;
+  /** Value from the invoice detail. */
+  actual: number | null;
+  difference: number | null;
+}
+
+export interface AuditRun {
+  id: string;
+  businessDate: string;
+  invoiceFile: string;
+  dailyFile: string | null;
+  startedAt: string;
+  policyVersion: string;
+  errorCount: number;
+  infoCount: number;
+  findings: Finding[];
 }

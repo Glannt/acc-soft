@@ -14,6 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+audit-core.workspace = true
 audit-infrastructure.workspace = true
 import-engine.workspace = true
 log.workspace = true

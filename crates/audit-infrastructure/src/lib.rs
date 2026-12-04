@@ -18,11 +18,18 @@ pub struct Migration {
 }
 
 /// Every migration this build knows about, in ascending version order.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "0001_init",
-    sql: include_str!("../migrations/0001_init.sql"),
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "0001_init",
+        sql: include_str!("../migrations/0001_init.sql"),
+    },
+    Migration {
+        version: 2,
+        name: "0002_audit_run_business_day",
+        sql: include_str!("../migrations/0002_audit_run_business_day.sql"),
+    },
+];
 
 /// Failure while applying a migration.
 #[derive(Debug)]

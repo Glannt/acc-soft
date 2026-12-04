@@ -1,0 +1,14 @@
+//! Audit rules for one business day of `KiotViet` data.
+//!
+//! `rules` holds pure functions over in-memory inputs; they never touch the
+//! database (AGENTS.md §10). `repository` loads those inputs from the ledger
+//! and stores the resulting audit run.
+//!
+//! Active rules and their approval: `docs/change-requests/CR-001-owner-directed-audit-rules.md`.
+
+pub mod finding;
+pub mod input;
+pub mod repository;
+pub mod rules;
+
+pub use finding::{Finding, Severity};

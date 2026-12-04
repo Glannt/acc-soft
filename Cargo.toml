@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "apps/desktop/src-tauri",
+    "crates/audit-core",
     "crates/audit-infrastructure",
     "crates/import-engine",
 ]
@@ -19,6 +20,7 @@ unsafe_code = "forbid"
 pedantic = { level = "warn", priority = -1 }
 
 [workspace.dependencies]
+audit-core = { path = "crates/audit-core" }
 audit-infrastructure = { path = "crates/audit-infrastructure" }
 import-engine = { path = "crates/import-engine" }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
