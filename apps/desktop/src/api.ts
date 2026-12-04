@@ -19,6 +19,7 @@ import type {
   Mapping,
   ProfileKind,
   ValidationReport,
+  WorkflowVersion,
 } from "./types";
 
 export const isDesktop =
@@ -178,4 +179,18 @@ export function checkWithMapping(
   return isDesktop
     ? invoke<ValidationReport>("check_with_mapping", { kind, path, definition })
     : mock.checkWithMapping(kind, path, definition);
+}
+
+/** Runs a logged workflow run again with exactly what it used (WF-021). */
+export function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun> {
+  return isDesktop
+    ? invoke<AuditRun>("rerun_workflow_run", { workflowRunId })
+    : mock.rerunWorkflowRun(workflowRunId);
+}
+
+/** Versions of a workflow with their status (WF-020). */
+export function listWorkflowVersions(key: string): Promise<WorkflowVersion[]> {
+  return isDesktop
+    ? invoke<WorkflowVersion[]>("list_workflow_versions", { key })
+    : mock.listWorkflowVersions(key);
 }

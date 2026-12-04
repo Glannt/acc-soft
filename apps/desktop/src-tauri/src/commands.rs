@@ -367,35 +367,82 @@ pub fn run_audit(date: String, state: State<'_, AppState>) -> Result<AuditRunVie
     // WF-014: the tab runs the "from the ledger" workflow; the result and
     // the error codes are the same as the direct audit.
     audit_core::workflow_store::run_day(&mut database.conn, &date)
-        .map(|day| {
-            let mut view = audit_view(day.run);
-            view.workflow_run_id = Some(day.workflow_run_id);
-            view.workflow_status = Some(day.status.as_str().to_string());
-            view.workflow_version = Some(day.workflow_version);
-            view
+        .map(day_view)
+        .map_err(|error| audit_error(&error))
+}
+
+fn day_view(day: audit_core::workflow_store::DayRun) -> AuditRunView {
+    let mut view = audit_view(day.run);
+    view.workflow_run_id = Some(day.workflow_run_id);
+    view.workflow_status = Some(day.status.as_str().to_string());
+    view.workflow_version = Some(day.workflow_version);
+    view
+}
+
+fn audit_error(error: &repository::AuditError) -> CommandError {
+    let message = match error {
+        repository::AuditError::MissingInvoiceDetail { date } => format!(
+            "Chưa nhập chi tiết hóa đơn cho ngày {}. Hãy nhập tệp “HOA DON NGAY …” của ngày này trước.",
+            dmy(date)
+        ),
+        repository::AuditError::Profile(inner) => format!("Không chạy được đối soát: {inner}"),
+        repository::AuditError::Workflow { code } => {
+            log::error!("command failed: code=WORKFLOW_FAILED node_code={code}");
+            format!("Không chạy được đối soát: một bước của quy trình bị lỗi (mã {code}).")
+        }
+        repository::AuditError::WorkflowRunNotFound => {
+            "Không tìm thấy lần chạy này để chạy lại.".to_string()
+        }
+        repository::AuditError::Sqlite(inner) => {
+            log::error!("command failed: code=DATABASE_ERROR context=\"run_audit\" error={inner}");
+            format!("Không chạy được đối soát: {inner}")
+        }
+    };
+    CommandError {
+        code: error.code(),
+        message,
+    }
+}
+
+/// Runs a logged run again with exactly what it used (WF-021): same
+/// workflow version, keywords, comparison pairs and imported batches.
+#[tauri::command]
+pub fn rerun_workflow_run(
+    workflow_run_id: String,
+    state: State<'_, AppState>,
+) -> Result<AuditRunView, CommandError> {
+    let mut database = lock_database(&state)?;
+    audit_core::workflow_store::rerun(&mut database.conn, &workflow_run_id)
+        .map(day_view)
+        .map_err(|error| audit_error(&error))
+}
+
+/// Versions of a workflow with their status (WF-020).
+#[tauri::command]
+pub fn list_workflow_versions(
+    key: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<crate::views::WorkflowVersionView>, CommandError> {
+    let database = lock_database(&state)?;
+    audit_core::workflow_store::ensure_builtin_workflows(&database.conn)
+        .map_err(|error| CommandError::database("Không đọc được workflow", &error))?;
+    audit_core::workflow_store::versions(&database.conn, &key)
+        .map(|versions| {
+            versions
+                .into_iter()
+                .map(|v| crate::views::WorkflowVersionView {
+                    version: v.version,
+                    status: v.status.as_str(),
+                    origin: v.origin.as_str(),
+                    sha256: v.sha256,
+                    note: v.note,
+                    created_at: v.created_at,
+                })
+                .collect()
         })
-        .map_err(|error| {
-            let message = match &error {
-                repository::AuditError::MissingInvoiceDetail { date } => format!(
-                    "Chưa nhập chi tiết hóa đơn cho ngày {}. Hãy nhập tệp “HOA DON NGAY …” của ngày này trước.",
-                    dmy(date)
-                ),
-                repository::AuditError::Profile(inner) => format!(
-                    "Không chạy được đối soát: {inner}"
-                ),
-                repository::AuditError::Workflow { code } => {
-                    log::error!("command failed: code=WORKFLOW_FAILED node_code={code}");
-                    format!("Không chạy được đối soát: một bước của quy trình bị lỗi (mã {code}).")
-                }
-                repository::AuditError::Sqlite(inner) => {
-                    log::error!("command failed: code=DATABASE_ERROR context=\"run_audit\" error={inner}");
-                    format!("Không chạy được đối soát: {inner}")
-                }
-            };
-            CommandError {
-                code: error.code(),
-                message,
-            }
+        .map_err(|error| CommandError {
+            code: error.code(),
+            message: error.to_string(),
         })
 }
 

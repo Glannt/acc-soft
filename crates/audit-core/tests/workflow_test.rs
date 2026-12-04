@@ -6,7 +6,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use audit_core::repository::{load_run, run_audit};
-use audit_core::workflow::{DayRequest, run_workflow};
+use audit_core::workflow::{DayRequest, Pins, run_workflow};
 use audit_core::{Finding, Severity};
 use common::{DetailLine, ReportRow, database, detail_workbook, report_workbook};
 use workflow_engine::execute::{NodeRunStatus, RunStatus, SkipReason};
@@ -102,6 +102,7 @@ fn request(daily: &Path, invoices: &Path) -> DayRequest {
         date: DAY.to_string(),
         daily_file: Some(daily.to_path_buf()),
         invoice_file: Some(invoices.to_path_buf()),
+        pins: Pins::default(),
     }
 }
 
@@ -236,6 +237,7 @@ fn a_source_file_not_given_fails_its_node_with_a_stable_code() {
             date: DAY.to_string(),
             daily_file: None,
             invoice_file: Some(invoices),
+            pins: Pins::default(),
         },
     );
     let source = run.report.node("daily_file").unwrap();

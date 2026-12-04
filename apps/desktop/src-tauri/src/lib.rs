@@ -55,6 +55,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         mapping::get_mapping,
         mapping::save_mapping,
         mapping::check_with_mapping,
+        commands::rerun_workflow_run,
+        commands::list_workflow_versions,
     ])
 }
 

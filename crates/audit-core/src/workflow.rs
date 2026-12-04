@@ -18,6 +18,7 @@ use import_engine::validation::ValidationReport;
 use import_engine::workbook::read_first_sheet;
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 use workflow_engine::catalog::NodeSpec;
@@ -38,6 +39,22 @@ pub struct DayRequest {
     pub date: String,
     pub daily_file: Option<PathBuf>,
     pub invoice_file: Option<PathBuf>,
+    /// Versions and batches fixed before the run (WF-021).
+    pub pins: Pins,
+}
+
+/// What a run uses, fixed before it starts so it can be repeated exactly
+/// (WF-021). A node parameter still wins over a pin.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pins {
+    pub keyword_version: Option<i64>,
+    pub reconcile_profile_version: Option<i64>,
+    /// When `true`, `source.ledger` reads exactly these batches, and a
+    /// missing one stays missing; when `false` it reads the latest.
+    #[serde(default)]
+    pub batches_pinned: bool,
+    pub daily_batch_id: Option<String>,
+    pub invoice_batch_id: Option<String>,
 }
 
 /// Which export a file or batch is.
@@ -424,12 +441,24 @@ impl AuditHandler<'_> {
             FileKind::Daily => "DAILY_SUMMARY",
             FileKind::Invoice => "INVOICE_DETAIL",
         };
-        let Some(found) = db(repository::latest_batch(
-            self.conn,
-            file_type,
-            &self.request.date,
-        ))?
-        else {
+        let pins = &self.request.pins;
+        let found = if pins.batches_pinned {
+            let pinned = match kind {
+                FileKind::Daily => pins.daily_batch_id.as_deref(),
+                FileKind::Invoice => pins.invoice_batch_id.as_deref(),
+            };
+            match pinned {
+                Some(id) => db(repository::batch_by_id(self.conn, id))?,
+                None => None,
+            }
+        } else {
+            db(repository::latest_batch(
+                self.conn,
+                file_type,
+                &self.request.date,
+            ))?
+        };
+        let Some(found) = found else {
             return Err(Outcome::InsufficientData {
                 code: "LEDGER_DAY_NOT_IMPORTED".to_string(),
             });
@@ -448,7 +477,10 @@ impl AuditHandler<'_> {
         rule: &str,
     ) -> Result<Outcome<Data>> {
         let invoices = batch(inputs, "invoices", FileKind::Invoice)?;
-        let keywords = keywords(self.conn, version_param(node, "keyword_version"))?;
+        let keywords = keywords(
+            self.conn,
+            version_param(node, "keyword_version").or(self.request.pins.keyword_version),
+        )?;
         let loaded = db(repository::load_invoices(self.conn, &invoices.id))?;
         let findings: Vec<Finding> = check_discounts(&loaded, &keywords)
             .into_iter()
@@ -470,8 +502,10 @@ impl AuditHandler<'_> {
     fn reconcile(&self, node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
         let daily = batch(inputs, "daily", FileKind::Daily)?;
         let invoices = batch(inputs, "invoices", FileKind::Invoice)?;
-        let (version, profile) =
-            reconcile_profile(self.conn, version_param(node, "profile_version"))?;
+        let (version, profile) = reconcile_profile(
+            self.conn,
+            version_param(node, "profile_version").or(self.request.pins.reconcile_profile_version),
+        )?;
         let documents = db(repository::load_daily(self.conn, &daily.id))?;
         let loaded = db(repository::load_invoices(self.conn, &invoices.id))?;
         let findings = reconcile_with(&documents, &loaded, &profile);
@@ -491,8 +525,10 @@ impl AuditHandler<'_> {
 
     fn return_pairing(&self, node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
         let daily = batch(inputs, "daily", FileKind::Daily)?;
-        let (version, profile) =
-            reconcile_profile(self.conn, version_param(node, "profile_version"))?;
+        let (version, profile) = reconcile_profile(
+            self.conn,
+            version_param(node, "profile_version").or(self.request.pins.reconcile_profile_version),
+        )?;
         let documents = db(repository::load_daily(self.conn, &daily.id))?;
         let findings = check_returns(&documents, &profile.return_pairing);
         let count = findings.len();
@@ -515,14 +551,16 @@ impl AuditHandler<'_> {
         let Some(invoice_batch) = set.invoice_batch.clone() else {
             return failed("AUDIT_INVOICE_DETAIL_MISSING");
         };
-        let keyword_set_version = match set.keyword_version {
+        let pins = &self.request.pins;
+        let keyword_set_version = match set.keyword_version.or(pins.keyword_version) {
             Some(version) => version,
             None => db(active_keywords(self.conn))?.version,
         };
-        let reconcile_profile_version = match set.reconcile_version {
-            Some(version) => version,
-            None => reconcile_profile(self.conn, None)?.0,
-        };
+        let reconcile_profile_version =
+            match set.reconcile_version.or(pins.reconcile_profile_version) {
+                Some(version) => version,
+                None => reconcile_profile(self.conn, None)?.0,
+            };
         let mut findings = set.findings.clone();
         if set.daily_batch.is_none() {
             // As run_audit: say the reconciliation steps had no report.

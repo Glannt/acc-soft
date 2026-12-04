@@ -318,3 +318,13 @@ export interface Mapping {
   returns: ProfileSet<ReturnProfile>;
   catalog: MappingCatalog;
 }
+
+/** One version of a workflow (WF-020). */
+export interface WorkflowVersion {
+  version: number;
+  status: "DRAFT" | "ACTIVE" | "RETIRED";
+  origin: "BUILTIN" | "USER";
+  sha256: string;
+  note: string | null;
+  createdAt: string;
+}

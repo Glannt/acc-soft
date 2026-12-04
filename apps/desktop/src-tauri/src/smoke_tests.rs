@@ -254,6 +254,35 @@ fn the_audit_runs_for_an_imported_day_through_ipc() {
     assert_eq!(run["workflowStatus"], "PARTIAL");
     assert_eq!(run["workflowVersion"], 1);
     assert!(run["workflowRunId"].is_string());
+
+    // WF-021: re-running the logged run gives the same findings.
+    let again = invoke(
+        &webview,
+        "rerun_workflow_run",
+        json!({ "workflowRunId": run["workflowRunId"] }),
+    )
+    .unwrap();
+    assert_eq!(
+        again["findings"].as_array().unwrap().len(),
+        run["findings"].as_array().unwrap().len()
+    );
+    assert_ne!(again["workflowRunId"], run["workflowRunId"]);
+    let error = invoke(
+        &webview,
+        "rerun_workflow_run",
+        json!({ "workflowRunId": "nope" }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "WORKFLOW_RUN_NOT_FOUND");
+
+    let versions = invoke(
+        &webview,
+        "list_workflow_versions",
+        json!({ "key": "daily-audit-ledger" }),
+    )
+    .unwrap();
+    assert_eq!(versions[0]["status"], "ACTIVE");
+    assert_eq!(versions[0]["origin"], "BUILTIN");
     assert_eq!(run["errorCount"], 1, "{run}");
     let sale = run["findings"]
         .as_array()

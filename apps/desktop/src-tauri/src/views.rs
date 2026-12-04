@@ -1,7 +1,7 @@
 //! Read-only shapes returned to the React UI.
 //!
 //! Field names are camelCase so the TypeScript contract mirrors Rust without a
-//! hand-written translation layer. This is contract version `0.7.0`.
+//! hand-written translation layer. This is contract version `0.8.0`.
 
 use serde::Serialize;
 
@@ -321,4 +321,18 @@ pub struct MappingView {
     pub reconcile: ProfileSetView,
     pub returns: ProfileSetView,
     pub catalog: MappingCatalogView,
+}
+
+/// One version of a workflow (WF-020).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowVersionView {
+    pub version: i64,
+    /// `DRAFT`, `ACTIVE` or `RETIRED`.
+    pub status: &'static str,
+    /// `BUILTIN` or `USER`.
+    pub origin: &'static str,
+    pub sha256: String,
+    pub note: Option<String>,
+    pub created_at: String,
 }

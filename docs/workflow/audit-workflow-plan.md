@@ -91,8 +91,8 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
 |---|---|---|---|
-| WF-020 | Lưu phiên bản, `DRAFT`→`ACTIVE`→`RETIRED`, khôi phục | WF-013 | Một `ACTIVE`/workflow; bản `DRAFT` không chạy production |
-| WF-021 | Lần chạy ghi phiên bản workflow + từ khóa + quy tắc + SHA-256 nguồn | WF-020 | Chạy lại lần cũ với cùng đầu vào cho cùng kết quả |
+| WF-020 | Lưu phiên bản, `DRAFT`→`ACTIVE`→`RETIRED`, khôi phục | WF-013 | Một `ACTIVE`/workflow; bản `DRAFT` không chạy production. **IN_REVIEW**: mục 11 |
+| WF-021 | Lần chạy ghi phiên bản workflow + từ khóa + quy tắc + SHA-256 nguồn | WF-020 | Chạy lại lần cũ với cùng đầu vào cho cùng kết quả. **IN_REVIEW**: mục 11 |
 
 ### W3 — Giao diện xem và quan sát
 
@@ -193,3 +193,15 @@ Tiếp theo: WF-013 (migration lưu `workflow_run` / `workflow_node_run`, append
 - Kiểm chứng: tập kết quả trùng `run_audit` (có/không có báo cáo cuối ngày; tệp thật 3.12.26: 11 kết quả); smoke IPC xanh.
 
 Tiếp theo: W2 (WF-020 vòng đời phiên bản, WF-021 chạy lại lần cũ cho cùng kết quả), W3 (WF-030 canvas chỉ xem, WF-031 xem từng bước của lần chạy).
+
+## 11. WF-020 + WF-021 đã làm (04/12/2026)
+
+- **Migration 0007**: `workflow_version.origin` (`BUILTIN`/`USER`); `workflow_version_event` ghi mỗi lần đổi trạng thái (append-only, sự kiện mới nhất là trạng thái hiện tại); `workflow_run.inputs_json`, `workflow_run.rerun_of`.
+- **Vòng đời** (`audit_core::workflow_store`): `save_draft` (kiểm tra đầy đủ; trùng bản mới nhất → `WORKFLOW_UNCHANGED`), `activate` (bản đang dùng chuyển `RETIRED`, luôn đúng một `ACTIVE`), `restore` (chép bản cũ thành bản mới rồi kích hoạt, không viết lại lịch sử). Chỉ bản `ACTIVE` chạy ở tab Đối soát; bản nháp không chạy.
+- **Mẫu có sẵn của ứng dụng** khi đổi ở bản dựng sau: tự kích hoạt nếu đang dùng mẫu có sẵn; nếu người dùng đang dùng bản tự chỉnh thì mẫu mới chỉ thêm ở dạng nháp, **không đè**.
+- **Ghim đầu vào trước khi chạy**: phiên bản từ khóa SALE, phiên bản quy tắc so sánh, đúng lô báo cáo cuối ngày và lô chi tiết hóa đơn; ghi vào `inputs_json` kèm tên tệp, SHA-256 và phiên bản cấu hình cột của từng nguồn.
+- **Chạy lại** (`rerun`, lệnh `rerun_workflow_run`): dùng đúng phiên bản workflow cũ (kể cả đã `RETIRED`) và đúng các ghim; tạo lần đối soát mới, lần cũ giữ nguyên; ghi `rerun_of`.
+- Kiểm chứng: sau khi đổi từ khóa, tắt BC05 và nhập báo cáo cuối ngày đã sửa, chạy bình thường cho kết quả khác, còn **chạy lại lần cũ cho đúng kết quả cũ**. Thử bỏ phần ghim lô thì test đỏ.
+- Lệnh mới cho W3: `rerun_workflow_run`, `list_workflow_versions` (hợp đồng UI 0.8.0).
+
+Tiếp theo: W3 — WF-030 tab "Workflow" xem sơ đồ (chỉ xem), WF-031 xem từng bước của một lần chạy, nút "Chạy lại".
