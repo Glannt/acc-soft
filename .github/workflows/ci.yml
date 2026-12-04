@@ -1,0 +1,125 @@
+# FOUND-003 — format, lint, test and build artifacts (plan.md §3: CI).
+#
+# The commands here are the same ones listed in README "Lệnh phát triển", so a
+# green run locally means a green run here.
+
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  NODE_VERSION: "22"
+
+jobs:
+  frontend:
+    name: Frontend · typecheck, test, build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
+      - name: Typecheck + production build
+        run: npm run build
+
+  rust:
+    name: Rust · fmt, clippy, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Tauri Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libayatana-appindicator3-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The desktop crate embeds `apps/desktop/dist` at compile time.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Build frontend for the Tauri crate
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run build
+
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked
+
+  windows:
+    name: Windows · test + desktop build artifact
+    # Windows is the primary target (ADR-001), so build the real executable.
+    runs-on: windows-latest
+    needs: [frontend, rust]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: apps/desktop
+        run: npm run build
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      # Unsigned build of the executable only; installers come with release work.
+      - name: Build desktop executable
+        working-directory: apps/desktop
+        run: npm run tauri -- build --no-bundle
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audit-desktop-windows-${{ github.sha }}
+          path: target/release/*.exe
+          if-no-files-found: error
+          retention-days: 14

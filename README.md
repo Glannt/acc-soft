@@ -72,6 +72,8 @@ npm run tauri dev
 npm run dev
 ```
 
+CI (`.github/workflows/ci.yml`) chạy đúng các lệnh trên cho mọi pull request và cho `main`/`dev`, kèm bản build `audit-desktop.exe` cho Windows dưới dạng artifact.
+
 Chế độ trình duyệt được dán nhãn **Bản xem trước** và không ghi vào SQLite. Chỉ bản desktop mới mở cơ sở dữ liệu thật.
 
 ## Quy ước dữ liệu quan trọng
