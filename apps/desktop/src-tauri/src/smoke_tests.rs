@@ -274,3 +274,87 @@ fn the_audit_rejects_a_malformed_date_and_a_day_without_data() {
     let error = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap_err();
     assert_eq!(error["code"], "AUDIT_INVOICE_DETAIL_MISSING", "{error}");
 }
+
+#[test]
+fn findings_are_reviewed_reopened_and_keywords_versioned_through_ipc() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    let path = sale_discount_workbook(files.path());
+    invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
+
+    let run = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap();
+    assert_eq!(run["keywordSetVersion"], 1);
+    let finding = run["findings"][0].clone();
+    assert_eq!(finding["status"], "OPEN");
+    let finding_id = finding["id"].as_str().unwrap().to_string();
+
+    // APP-010: detail with the bill and its lines.
+    let detail = invoke(
+        &webview,
+        "get_finding_detail",
+        json!({ "findingId": finding_id }),
+    )
+    .unwrap();
+    assert_eq!(detail["bill"]["code"], "HD9", "{detail}");
+    assert_eq!(detail["bill"]["lines"][0]["productName"], "Kem dưỡng SALE");
+    assert_eq!(detail["run"]["policyVersion"], "CR-001/1");
+
+    // APP-011/012: closing needs a note; the history is kept.
+    let error = invoke(
+        &webview,
+        "set_finding_status",
+        json!({ "findingId": finding_id, "status": "RESOLVED", "note": "" }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "REVIEW_NOTE_REQUIRED", "{error}");
+    let error = invoke(
+        &webview,
+        "set_finding_status",
+        json!({ "findingId": finding_id, "status": "DONE", "note": "x" }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "INVALID_INPUT", "{error}");
+    let updated = invoke(
+        &webview,
+        "set_finding_status",
+        json!({ "findingId": finding_id, "status": "RESOLVED", "note": "Đã sửa trên KiotViet" }),
+    )
+    .unwrap();
+    assert_eq!(updated["status"], "RESOLVED");
+    let detail = invoke(
+        &webview,
+        "get_finding_detail",
+        json!({ "findingId": finding_id }),
+    )
+    .unwrap();
+    assert_eq!(detail["events"][0]["toStatus"], "RESOLVED");
+    assert_eq!(detail["events"][0]["note"], "Đã sửa trên KiotViet");
+
+    // APP-014: the run is listed and reopened with the new status.
+    let runs = invoke(&webview, "list_audit_runs", json!({ "date": "2026-12-03" })).unwrap();
+    assert_eq!(runs[0]["id"], run["id"]);
+    assert_eq!(runs[0]["openCount"], 0);
+    let reopened = invoke(&webview, "load_audit_run", json!({ "runId": run["id"] })).unwrap();
+    assert_eq!(reopened["findings"][0]["status"], "RESOLVED");
+
+    // AC-DG-001: keywords are versioned; invalid lists are refused.
+    let keywords = invoke(&webview, "get_sale_keywords", json!({})).unwrap();
+    assert_eq!(keywords["active"]["keywords"], json!(["SALE"]));
+    let error = invoke(
+        &webview,
+        "save_sale_keywords",
+        json!({ "keywords": ["SALE", "sale"], "note": null }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "KEYWORD_DUPLICATE", "{error}");
+    let saved = invoke(
+        &webview,
+        "save_sale_keywords",
+        json!({ "keywords": ["SALE", "xả kho"], "note": "Thêm xả kho" }),
+    )
+    .unwrap();
+    assert_eq!(saved["active"]["version"], 2);
+    assert_eq!(saved["active"]["keywords"], json!(["SALE", "XẢ KHO"]));
+    assert_eq!(saved["history"].as_array().unwrap().len(), 2);
+}

@@ -103,7 +103,7 @@ fn the_audit_finds_each_problem_with_its_row_and_invoice_code() {
         .iter()
         .map(|f| {
             (
-                f.rule_code,
+                f.rule_code.as_str(),
                 f.invoice_code.as_deref(),
                 f.daily_rows.clone(),
                 f.detail_rows.clone(),
@@ -208,7 +208,7 @@ fn without_an_end_of_day_report_only_discount_rules_run_and_the_gap_is_noted() {
     let rules: Vec<_> = run
         .findings
         .iter()
-        .map(|f| (f.rule_code, f.severity))
+        .map(|f| (f.rule_code.as_str(), f.severity))
         .collect();
     assert_eq!(
         rules,

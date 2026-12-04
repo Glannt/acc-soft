@@ -3,7 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::MutexGuard;
 
-use audit_core::repository::{self, AuditRun};
+use audit_core::repository::{
+    self, AuditRun, KeywordSaveError, KeywordVersion, ReviewError, ReviewStatus, RunSummary,
+    StoredFinding,
+};
 use audit_core::rules::POLICY_VERSION;
 use import_engine::ImportError;
 use import_engine::persist::{self, ImportResult, PersistError};
@@ -16,8 +19,10 @@ use tauri::State;
 use crate::AppState;
 use crate::db::Database;
 use crate::views::{
-    AppStatus, AuditRunView, BusinessDayView, DailySummaryRowView, FindingView, ImportBatchView,
-    ImportOutcome, InvoiceRowView, ValidationIssueView, ValidationReportView,
+    AppStatus, AuditRunView, BillLineView, BillView, BusinessDayView, DailySummaryRowView,
+    FindingDetailView, FindingView, ImportBatchView, ImportOutcome, InvoiceRowView, KeywordSetView,
+    KeywordVersionView, ReportRowView, ReviewEventView, RunSummaryView, ValidationIssueView,
+    ValidationReportView,
 };
 
 /// Error returned by every command: a stable code for support and a
@@ -210,6 +215,29 @@ fn is_iso_date(value: &str) -> bool {
     (1..=days).contains(&day)
 }
 
+fn finding_view(stored: StoredFinding) -> FindingView {
+    let StoredFinding {
+        id,
+        status,
+        finding,
+    } = stored;
+    FindingView {
+        id,
+        status: status.as_str().to_string(),
+        rule_code: finding.rule_code,
+        severity: finding.severity.as_str().to_string(),
+        title: finding.title,
+        message: finding.message,
+        invoice_code: finding.invoice_code,
+        daily_rows: finding.daily_rows,
+        detail_rows: finding.detail_rows,
+        product_name: finding.product_name,
+        expected: finding.expected,
+        actual: finding.actual,
+        difference: finding.difference,
+    }
+}
+
 fn audit_view(run: AuditRun) -> AuditRunView {
     let count = |severity: audit_core::Severity| {
         let total = run
@@ -221,23 +249,6 @@ fn audit_view(run: AuditRun) -> AuditRunView {
     };
     let error_count = count(audit_core::Severity::Error);
     let info_count = count(audit_core::Severity::Info);
-    let findings = run
-        .findings
-        .into_iter()
-        .map(|finding| FindingView {
-            rule_code: finding.rule_code.to_string(),
-            severity: finding.severity.as_str().to_string(),
-            title: finding.title,
-            message: finding.message,
-            invoice_code: finding.invoice_code,
-            daily_rows: finding.daily_rows,
-            detail_rows: finding.detail_rows,
-            product_name: finding.product_name,
-            expected: finding.expected,
-            actual: finding.actual,
-            difference: finding.difference,
-        })
-        .collect();
 
     AuditRunView {
         id: run.id,
@@ -246,10 +257,79 @@ fn audit_view(run: AuditRun) -> AuditRunView {
         daily_file: run.daily_file,
         started_at: run.started_at,
         policy_version: POLICY_VERSION.to_string(),
+        keyword_set_version: run.keyword_set_version,
         error_count,
         info_count,
-        findings,
+        findings: run.findings.into_iter().map(finding_view).collect(),
     }
+}
+
+fn run_summary_view(run: RunSummary) -> RunSummaryView {
+    RunSummaryView {
+        id: run.id,
+        business_date: run.business_date,
+        started_at: run.started_at,
+        invoice_file: run.invoice_file,
+        daily_file: run.daily_file,
+        policy_version: run.policy_version,
+        keyword_set_version: run.keyword_set_version,
+        error_count: run.error_count,
+        info_count: run.info_count,
+        open_count: run.open_count,
+    }
+}
+
+fn review_error(error: &ReviewError) -> CommandError {
+    let message = match error {
+        ReviewError::RunNotFound => "Không tìm thấy lần đối soát này.".to_string(),
+        ReviewError::FindingNotFound => "Không tìm thấy kết quả đối soát này.".to_string(),
+        ReviewError::NoteRequired => {
+            "Cần ghi chú lý do khi chuyển sang “Đã xử lý” hoặc “Không phải sai lệch”.".to_string()
+        }
+        ReviewError::StatusUnchanged => "Kết quả đã ở trạng thái này.".to_string(),
+        ReviewError::Sqlite(inner) => {
+            return CommandError::database("Không đọc/ghi được kết quả đối soát", inner);
+        }
+    };
+    CommandError {
+        code: error.code(),
+        message,
+    }
+}
+
+fn keyword_view(version: KeywordVersion) -> KeywordVersionView {
+    KeywordVersionView {
+        version: version.version,
+        keywords: version.keywords,
+        note: version.note,
+        created_at: version.created_at,
+    }
+}
+
+fn keyword_set(conn: &rusqlite::Connection) -> Result<KeywordSetView, CommandError> {
+    let mut history: Vec<KeywordVersionView> = repository::keyword_history(conn)
+        .map_err(|error| CommandError::database("Không đọc được từ khóa SALE", &error))?
+        .into_iter()
+        .map(keyword_view)
+        .collect();
+    if history.is_empty() {
+        return Err(CommandError {
+            code: "DATABASE_ERROR",
+            message: "Chưa có bộ từ khóa SALE nào.".to_string(),
+        });
+    }
+    let active = history.remove(0);
+    let mut all = vec![KeywordVersionView {
+        version: active.version,
+        keywords: active.keywords.clone(),
+        note: active.note.clone(),
+        created_at: active.created_at.clone(),
+    }];
+    all.extend(history);
+    Ok(KeywordSetView {
+        active,
+        history: all,
+    })
 }
 
 /// Business days with imported data, newest first.
@@ -276,10 +356,7 @@ pub fn list_business_days(
 pub fn run_audit(date: String, state: State<'_, AppState>) -> Result<AuditRunView, CommandError> {
     let date = date.trim().to_string();
     if !is_iso_date(&date) {
-        return Err(CommandError {
-            code: "INVALID_INPUT",
-            message: format!("Ngày đối soát không hợp lệ: “{date}”. Cần dạng YYYY-MM-DD."),
-        });
+        return Err(invalid_date(&date));
     }
 
     let mut database = lock_database(&state)?;
@@ -301,6 +378,159 @@ pub fn run_audit(date: String, state: State<'_, AppState>) -> Result<AuditRunVie
                 message,
             }
         })
+}
+
+/// Stored runs of one business day, newest first (APP-014).
+#[tauri::command]
+pub fn list_audit_runs(
+    date: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<RunSummaryView>, CommandError> {
+    let date = date.trim().to_string();
+    if !is_iso_date(&date) {
+        return Err(invalid_date(&date));
+    }
+    let database = lock_database(&state)?;
+    repository::list_runs(&database.conn, &date)
+        .map(|runs| runs.into_iter().map(run_summary_view).collect())
+        .map_err(|error| CommandError::database("Không đọc được lịch sử đối soát", &error))
+}
+
+/// Re-opens a stored run without running the rules again (APP-014).
+#[tauri::command]
+pub fn load_audit_run(
+    run_id: String,
+    state: State<'_, AppState>,
+) -> Result<AuditRunView, CommandError> {
+    let database = lock_database(&state)?;
+    repository::load_run(&database.conn, &run_id)
+        .map(audit_view)
+        .map_err(|error| review_error(&error))
+}
+
+/// One finding with its bill, report rows and review history (APP-010).
+#[tauri::command]
+pub fn get_finding_detail(
+    finding_id: String,
+    state: State<'_, AppState>,
+) -> Result<FindingDetailView, CommandError> {
+    let database = lock_database(&state)?;
+    let detail = repository::finding_detail(&database.conn, &finding_id)
+        .map_err(|error| review_error(&error))?;
+    let evidence = detail.finding.evidence.clone();
+    Ok(FindingDetailView {
+        finding: finding_view(detail.finding),
+        evidence,
+        run: run_summary_view(detail.run),
+        events: detail
+            .events
+            .into_iter()
+            .map(|event| ReviewEventView {
+                from_status: event.from_status.as_str().to_string(),
+                to_status: event.to_status.as_str().to_string(),
+                note: event.note,
+                created_at: event.created_at,
+            })
+            .collect(),
+        bill: detail.bill.map(|bill| BillView {
+            code: bill.code,
+            source_row: bill.source_row,
+            status: bill.status,
+            gross: bill.gross,
+            discount: bill.discount,
+            other_income: bill.other_income,
+            payable: bill.payable,
+            paid: bill.paid,
+            lines: bill
+                .lines
+                .into_iter()
+                .map(|line| BillLineView {
+                    source_row: line.source_row,
+                    product_code: line.product_code,
+                    product_name: line.product_name,
+                    quantity: line.quantity,
+                    unit_price: line.unit_price,
+                    discount_percent: line.discount_percent,
+                    unit_discount: line.unit_discount,
+                    net_unit_price: line.net_unit_price,
+                    line_total: line.line_total,
+                })
+                .collect(),
+        }),
+        daily_rows: detail
+            .daily_rows
+            .into_iter()
+            .map(|row| ReportRowView {
+                source_row: row.source_row,
+                gross: row.gross,
+                discount: row.discount,
+                net_revenue: row.net_revenue,
+                other_income: row.other_income,
+                paid: row.paid,
+                debt: row.debt,
+            })
+            .collect(),
+    })
+}
+
+/// Changes the review status of a finding (APP-011, APP-012).
+#[tauri::command]
+pub fn set_finding_status(
+    finding_id: String,
+    status: String,
+    note: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<FindingView, CommandError> {
+    let Some(status) = ReviewStatus::parse(status.trim()) else {
+        return Err(CommandError {
+            code: "INVALID_INPUT",
+            message: format!("Trạng thái không hợp lệ: “{status}”."),
+        });
+    };
+    let mut database = lock_database(&state)?;
+    repository::set_finding_status(&mut database.conn, &finding_id, status, note.as_deref())
+        .map(finding_view)
+        .map_err(|error| review_error(&error))
+}
+
+/// The active SALE keyword list and its history (AC-DG-001).
+#[tauri::command]
+pub fn get_sale_keywords(state: State<'_, AppState>) -> Result<KeywordSetView, CommandError> {
+    let database = lock_database(&state)?;
+    keyword_set(&database.conn)
+}
+
+/// Saves a new SALE keyword version; earlier runs keep theirs.
+#[tauri::command]
+pub fn save_sale_keywords(
+    keywords: Vec<String>,
+    note: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<KeywordSetView, CommandError> {
+    let database = lock_database(&state)?;
+    repository::save_keywords(&database.conn, &keywords, note.as_deref()).map_err(|error| {
+        match &error {
+            KeywordSaveError::Invalid(inner) => CommandError {
+                code: error.code(),
+                message: inner.message(),
+            },
+            KeywordSaveError::Unchanged => CommandError {
+                code: error.code(),
+                message: "Danh sách từ khóa không thay đổi.".to_string(),
+            },
+            KeywordSaveError::Sqlite(inner) => {
+                CommandError::database("Không lưu được từ khóa SALE", inner)
+            }
+        }
+    })?;
+    keyword_set(&database.conn)
+}
+
+fn invalid_date(date: &str) -> CommandError {
+    CommandError {
+        code: "INVALID_INPUT",
+        message: format!("Ngày đối soát không hợp lệ: “{date}”. Cần dạng YYYY-MM-DD."),
+    }
 }
 
 /// `YYYY-MM-DD` → `DD/MM/YYYY` for messages shown to the accountant.

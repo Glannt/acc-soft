@@ -379,11 +379,11 @@ project/
 | APP-007 | P1 | Implement run audit use case | AUDIT-012, APP-001 | IN_PROGRESS |
 | APP-008 | P1 | Implement session summary/dashboard | APP-007, AUDIT-013 | TODO |
 | APP-009 | P1 | Implement findings list/filter | AUDIT-013 | IN_REVIEW |
-| APP-010 | P1 | Implement finding detail/evidence view | AUDIT-011, APP-009 | TODO |
-| APP-011 | P1 | Implement review state transitions | APP-010 | TODO |
-| APP-012 | P1 | Implement review notes and history | APP-011 | TODO |
+| APP-010 | P1 | Implement finding detail/evidence view | AUDIT-011, APP-009 | IN_REVIEW |
+| APP-011 | P1 | Implement review state transitions | APP-010 | IN_REVIEW |
+| APP-012 | P1 | Implement review notes and history | APP-011 | IN_REVIEW |
 | APP-013 | P1 | Implement Excel result export | APP-008..012 | TODO |
-| APP-014 | P1 | Implement session history and rerun flow | APP-001, APP-007 | TODO |
+| APP-014 | P1 | Implement session history and rerun flow | APP-001, APP-007 | IN_PROGRESS |
 | APP-015 | P1 | Implement audit trail for critical actions | FOUND-008, APP-005, APP-011 | TODO |
 | APP-016 | P1 | End-to-end tests for complete review journey | APP-002..015 | TODO |
 
@@ -612,6 +612,9 @@ After approval, implement and verify.
 - Quy ước test và cấu trúc fixture (FOUND-009, `IN_REVIEW`; AGENTS.md §9): `docs/testing.md` mô tả quy trình RED→GREEN, các lớp test và nơi đặt, cách đặt tên, chính sách dữ liệu. `tests/fixtures/` và `tests/golden/` có README; mỗi case cần `manifest.json` ghim SHA-256 và khai báo `personal_data`; golden `APPROVED` cần `owner`, `approval_ref`, `approved_at`. `fixture_policy_test` chặn fixture bị sửa/thiếu/không khai báo. Security test cho workbook rỗng, cắt cụt, byte ngẫu nhiên, tệp không tồn tại và chuỗi giống công thức (lưu nguyên văn, không đánh giá). Chưa có golden case nào (chờ DISC-012); chưa có giới hạn kích thước tệp (spec chưa chốt).
 - Smoke test khởi động/offline (FOUND-010, `IN_REVIEW`; plan.md §9.3, §10, §13 exit criteria Phase 1): app được dựng trên runtime giả lập của Tauri với đúng danh sách command, capabilities và cửa sổ thật, mở SQLite thật trong thư mục tạm, rồi gọi qua IPC: trạng thái → kiểm tra → nhập → xem → nhập trùng bị từ chối; mở lại sổ vẫn còn dữ liệu; command lạ và origin từ Internet bị chặn. Kiểm tra tĩnh: CSP chỉ cho phép chính ứng dụng, không có updater, quyền chỉ `core:default` và `dialog:default`, mã giao diện không chứa URL ngoài. Giới hạn: chưa tự động mở cửa sổ thật trên Windows; CI chỉ build `audit-desktop.exe`.
 - Đối soát theo ngày (CR-001, chỉ thị chủ dự án 04/12/2026; `docs/change-requests/CR-001-owner-directed-audit-rules.md`): crate `audit-core` chạy BC01–BC05 (báo cáo cuối ngày ↔ chi tiết hóa đơn theo mã, cộng các dòng thanh toán nhiều phương thức), DG01 (không giảm cả dòng lẫn hóa đơn) và DG06 (sản phẩm SALE không giảm giá dòng). Mỗi kết quả có mã hóa đơn, dòng Excel ở từng tệp, sản phẩm, giá trị báo cáo/chi tiết/chênh lệch; lưu vào `audit_run`/`audit_finding` (migration 0002). Tab "04 Đối soát" chọn ngày, chạy và lọc theo quy tắc. Tệp thật 3.12.26: 0 lỗi, 8 chứng từ trả hàng ở mức thông tin. AUDIT-007/008 và APP-007 vẫn `IN_PROGRESS` vì mới có tập quy tắc của CR-001 (chưa có BC06–BC09, DG02–DG05, phiên rà soát); AUDIT-013, APP-009 `IN_REVIEW`.
+- Xác minh kết quả đối soát (APP-010/011/012, `IN_REVIEW`; FR-REVIEW-001..004): bấm một kết quả để xem quy tắc + phiên bản, giải thích, giá trị báo cáo/chi tiết/chênh lệch, tệp nguồn, toàn bộ bill (dòng bị gắn cờ được tô) và các dòng báo cáo cuối ngày. Trạng thái dùng 4 giá trị có sẵn: Mới phát hiện / Đang xác minh / Đã xử lý / Không phải sai lệch; hai trạng thái đóng bắt buộc ghi chú. Mỗi lần đổi được ghi vào `audit_finding_event` (migration 0003, chỉ thêm, trigger chặn sửa/xóa). Còn thiếu so với FR-REVIEW-002: "Xác nhận có sai lệch" và "Chờ bổ sung dữ liệu" (cần đổi CHECK của `audit_finding.status`).
+- Lịch sử đối soát (APP-014, `IN_PROGRESS`): danh sách các lần chạy theo ngày, mở lại kết quả đã lưu với trạng thái xác minh hiện tại mà không chạy lại; lần chạy mới không đụng kết quả cũ. Chưa có khái niệm phiên rà soát (APP-001).
+- Từ khóa SALE cấu hình được (AC-DG-001/002, spec §10.2): bảng `sale_keyword_set` có phiên bản, chỉ thêm; kiểm tra hợp lệ trước khi lưu; khôi phục = lưu lại danh sách cũ thành phiên bản mới; mỗi lần đối soát ghi `keyword_set_version` và bằng chứng DG06 ghi từ khóa đã khớp.
 - Câu hỏi mở cho DISC-009: báo cáo cuối ngày 3.12.26 liệt kê một số chứng từ hai lần (ví dụ `HD300293` dòng 127 và 288). Chưa coi là trùng cho đến khi kế toán xác nhận ý nghĩa.
 
 Chưa làm trong slice này: rule engine, audit finding, preview/mapping tổng quát cho workbook lạ, export Excel, CI, logging, UAT. Các task tương ứng vẫn `TODO` hoặc `IN_PROGRESS`.

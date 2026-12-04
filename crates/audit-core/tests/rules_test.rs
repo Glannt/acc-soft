@@ -5,8 +5,16 @@
 //! DG06: a product whose name carries `SALE` must not get a line discount.
 
 use audit_core::input::{DailyDocument, DailyRow, DocumentKind, InvoiceInput, LineInput};
-use audit_core::rules::{POLICY_VERSION, check_discounts, reconcile, sale_keyword};
+use audit_core::rules::{POLICY_VERSION, SaleKeywords, reconcile};
 use audit_core::{Finding, Severity};
+
+fn sale_keyword(name: &str) -> Option<audit_core::rules::SaleMatch> {
+    audit_core::rules::sale_keyword(name, &SaleKeywords::default())
+}
+
+fn check_discounts(invoices: &[InvoiceInput]) -> Vec<Finding> {
+    audit_core::rules::check_discounts(invoices, &SaleKeywords::default())
+}
 
 // ---------------------------------------------------------------------------
 // Builders

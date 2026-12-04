@@ -1,0 +1,206 @@
+# Đặc tả — Audit Workflow (luồng công việc đối soát kiểu node)
+
+| Thuộc tính | Giá trị |
+|---|---|
+| Mã tài liệu | WF-SPEC-001 |
+| Phiên bản | 0.1.0 (Draft) |
+| Ngày | 2026-12-04 |
+| Người yêu cầu | Chủ dự án |
+| Liên quan | `spec.md` §10.1 ("Workflow nghiệp vụ được hệ thống hỗ trợ"), §10.2, §10.3; `plan.md` §2, §4.2, §11, ADR-006, ADR-007; `AGENTS.md` §3, §5, §6, §10; CR-001 |
+| Kế hoạch triển khai | [`audit-workflow-plan.md`](audit-workflow-plan.md) |
+| Quyết định kiến trúc | [`ADR-011`](../adr/ADR-011-audit-workflow-engine.md) (Proposed) |
+
+> Tài liệu này **không** sửa `spec.md`. Khi được duyệt, nội dung sẽ được đưa vào `spec.md` qua change request.
+
+## 1. Mục tiêu
+
+Cho phép người quản trị nghiệp vụ **lắp ráp quy trình đối soát bằng các khối (node) nối với nhau**, giống cách dùng n8n, nhưng **chỉ phục vụ công việc rà soát hóa đơn KiotViet** của ứng dụng này:
+
+- Nhìn thấy toàn bộ quy trình: nguồn nào được nhập, kiểm tra gì, quy tắc nào chạy, kết quả đi đâu.
+- Thêm nguồn mới (ví dụ **tệp trả hàng**) hoặc bật/tắt quy tắc mà không phải viết lại ứng dụng.
+- Chạy lại cùng một quy trình cho nhiều ngày, xem từng bước đã làm gì, mất bao lâu, ra bao nhiêu bản ghi.
+- Giữ nguyên các bảo đảm hiện có: offline, truy vết đến dòng nguồn, không tự sửa dữ liệu, có phiên bản.
+
+### 1.1. Khác n8n ở đâu (cố ý)
+
+| n8n | Audit Workflow |
+|---|---|
+| Hàng trăm node tích hợp dịch vụ ngoài | **Danh mục node khép kín**, chỉ các bước của công việc đối soát |
+| Có node Code (JS/Python), HTTP request | **Không có** node chạy code tùy ý, **không** gọi mạng (`AGENTS.md` §5, `plan.md` §10) |
+| Dữ liệu là JSON tự do giữa các node | Dữ liệu giữa các node có **kiểu cố định** (canonical schema); nối sai kiểu bị chặn khi lưu |
+| Chạy trên server, webhook | Chạy **trên máy kế toán**, kích hoạt thủ công, theo lịch hoặc khi có tệp mới trong thư mục |
+| Cấu hình đổi là chạy ngay | Có **nháp → kiểm tra → kích hoạt**; mỗi lần chạy cố định phiên bản workflow đã dùng |
+
+Mọi khả năng mở rộng bằng code (node tự viết, adapter ngoài) vẫn thuộc **Extensible Audit Platform** (developer, dev/test) theo `plan.md` §4.2 và không nằm trong tài liệu này.
+
+## 2. Phạm vi
+
+### 2.1. Trong phạm vi
+
+- Mô hình workflow: đồ thị có hướng không chu trình (DAG) gồm node và cạnh.
+- Danh mục node dựng sẵn (mục 5).
+- Trình chạy workflow trong lõi Rust, có nhật ký từng node.
+- Lưu workflow theo phiên bản; nháp/kích hoạt/khôi phục.
+- Giao diện canvas: xem, sửa, kiểm tra, chạy, xem lịch sử chạy.
+- Kích hoạt: thủ công; theo lịch cục bộ; khi thư mục được chỉ định có tệp đúng mẫu tên.
+- Workflow mẫu "Đối soát ngày" tương đương luồng hiện tại (CR-001).
+
+### 2.2. Ngoài phạm vi (giai đoạn này)
+
+- Node chạy code, HTTP, email, gửi dữ liệu ra ngoài.
+- Nhiều người dùng sửa đồng thời, phân quyền (ADR-010).
+- Đồng bộ hai chiều với Extensible Platform (`plan.md` §11.2).
+- Logic nghiệp vụ của **tệp trả hàng**: node nguồn được dành chỗ (mục 5.2) nhưng quy tắc đối soát 3 tệp chờ chủ dự án cung cấp tệp mẫu và định nghĩa.
+
+## 3. Khái niệm
+
+| Thuật ngữ | Định nghĩa |
+|---|---|
+| Workflow | Một DAG có tên, phiên bản, trạng thái (`DRAFT`, `ACTIVE`, `RETIRED`) |
+| Node | Một bước có loại (`type`), tham số (`params`), cổng vào/ra có kiểu |
+| Cạnh | Nối một cổng ra với một cổng vào cùng kiểu dữ liệu |
+| Kiểu dữ liệu | Một trong các tập dữ liệu chuẩn ở mục 4 |
+| Lần chạy (Workflow Run) | Một lần thực thi một phiên bản workflow cho một **ngày bán** |
+| Node Run | Kết quả từng node trong lần chạy: trạng thái, thời gian, số bản ghi vào/ra, mã lỗi |
+| Trigger | Cách bắt đầu một lần chạy |
+
+## 4. Kiểu dữ liệu giữa các node
+
+Chỉ những kiểu sau được truyền giữa node. Mỗi kiểu có schema phiên bản hóa (ADR-006) và luôn giữ tham chiếu nguồn (tệp, sheet, dòng).
+
+| Kiểu | Nội dung | Nguồn hiện có |
+|---|---|---|
+| `SourceFile` | Đường dẫn + SHA-256 + loại tệp | `persist::describe_file` |
+| `ValidationReport` | Lỗi/cảnh báo kèm sheet/dòng/cột | DATA-010 |
+| `DailyReport` | Dòng báo cáo cuối ngày đã chuẩn hóa, theo chứng từ | `daily_summary` |
+| `InvoiceDetail` | Hóa đơn + dòng hàng + thanh toán | `invoice`, `invoice_line`, `payment` |
+| `ReturnDetail` | Chứng từ trả hàng + dòng hàng (**dành chỗ**) | — |
+| `Findings` | Danh sách kết quả đối soát có quy tắc, mức, vị trí | `audit_finding` |
+| `Signal` | Tín hiệu điều khiển không mang dữ liệu (dùng cho nhánh) | — |
+
+Quy tắc: nối hai cổng khác kiểu bị từ chối khi lưu; node không nhận dữ liệu không có cột cần thiết thì kết thúc `INSUFFICIENT_DATA`, không đoán.
+
+## 5. Danh mục node
+
+Mỗi node có mã ổn định, phiên bản và tài liệu tham số. Tham số chỉ là giá trị khai báo (số, chuỗi, danh sách, tham chiếu phiên bản cấu hình); **không có biểu thức tự do** ngoài bộ toán tử allowlist của ADR-007.
+
+### 5.1. Kích hoạt (Trigger)
+
+| Mã | Mô tả | Tham số |
+|---|---|---|
+| `trigger.manual` | Người dùng bấm "Chạy" và chọn ngày bán | — |
+| `trigger.schedule` | Chạy theo giờ cục bộ (UTC+7), ví dụ 21:00 mỗi ngày, cho ngày hôm đó | giờ, ngày trong tuần |
+| `trigger.folder` | Khi thư mục được cấp quyền có đủ tệp `BAO CAO CUOI NGAY d.m.yy` và `HOA DON NGAY d.m.yy` cùng ngày | thư mục, mẫu tên |
+
+### 5.2. Nguồn
+
+| Mã | Ra | Ghi chú |
+|---|---|---|
+| `source.daily_report` | `SourceFile` | Chọn/nhận tệp báo cáo cuối ngày |
+| `source.invoice_detail` | `SourceFile` | Chọn/nhận tệp chi tiết hóa đơn |
+| `source.return_detail` | `SourceFile` | **Dành chỗ**, bật khi có tệp mẫu trả hàng |
+| `source.ledger` | `DailyReport` / `InvoiceDetail` | Dùng dữ liệu đã có trong sổ cho ngày bán thay vì nhập lại |
+
+### 5.3. Nhập và kiểm tra
+
+| Mã | Vào → Ra | Hành vi |
+|---|---|---|
+| `import.validate` | `SourceFile` → `ValidationReport` | DATA-010; lỗi chặn các node phía sau |
+| `import.duplicate_check` | `SourceFile` → `ValidationReport` | DATA-011 |
+| `import.map_columns` | `SourceFile` → `DailyReport`/`InvoiceDetail` | Theo **source profile** có phiên bản (DATA-001/006); thay thế việc dò cột cố định hiện tại |
+| `import.persist` | dữ liệu chuẩn → cùng kiểu | Ghi lô nhập, idempotent theo SHA-256 |
+
+### 5.4. Đối soát và quy tắc
+
+| Mã | Vào → Ra | Tương ứng |
+|---|---|---|
+| `rule.bc_reconcile` | `DailyReport` + `InvoiceDetail` → `Findings` | BC01–BC05 (CR-001); tham số: các chỉ tiêu bật/tắt |
+| `rule.dg01_stacked_discount` | `InvoiceDetail` → `Findings` | DG01 |
+| `rule.dg06_sale_line_discount` | `InvoiceDetail` → `Findings` | DG06; tham số: phiên bản bộ từ khóa SALE |
+| `rule.return_reconcile` | `DailyReport` + `ReturnDetail` → `Findings` | **Dành chỗ** cho đối soát trả hàng |
+
+### 5.5. Điều khiển
+
+| Mã | Mô tả |
+|---|---|
+| `flow.filter_day` | Giữ bản ghi của một ngày bán (UTC+7) |
+| `flow.merge_findings` | Gộp nhiều `Findings`, giữ nguyên từng kết quả, không gộp trùng âm thầm |
+| `flow.if_findings` | Rẽ nhánh theo số lỗi (ví dụ có lỗi `ERROR` → nhánh xuất báo cáo) |
+
+### 5.6. Đầu ra
+
+| Mã | Hành vi |
+|---|---|
+| `output.store_run` | Lưu `audit_run` + `audit_finding` (bắt buộc cuối mọi workflow có quy tắc) |
+| `output.export_excel` | Xuất kết quả ra Excel (APP-013), chống formula injection |
+| `output.notify_local` | Thông báo trong ứng dụng (không gửi ra ngoài) |
+
+## 6. Workflow mẫu "Đối soát ngày" (CR-001)
+
+```mermaid
+flowchart LR
+    T[trigger.manual / trigger.folder] --> D[source.daily_report]
+    T --> I[source.invoice_detail]
+    D --> DV[import.validate] --> DD[import.duplicate_check] --> DM[import.map_columns] --> DP[import.persist]
+    I --> IV[import.validate] --> ID[import.duplicate_check] --> IM[import.map_columns] --> IP[import.persist]
+    DP --> BC[rule.bc_reconcile]
+    IP --> BC
+    IP --> DG1[rule.dg01_stacked_discount]
+    IP --> DG6[rule.dg06_sale_line_discount]
+    BC --> M[flow.merge_findings]
+    DG1 --> M
+    DG6 --> M
+    M --> S[output.store_run]
+    S --> X{flow.if_findings: có lỗi?}
+    X -->|có| E[output.export_excel]
+```
+
+Mở rộng dự kiến khi có tệp trả hàng: thêm `source.return_detail → import.* → rule.return_reconcile` và nối vào `flow.merge_findings`.
+
+## 7. Yêu cầu chức năng
+
+### WF-FR-001 — Định nghĩa workflow
+- Tạo, sửa, đổi tên, nhân bản workflow; mỗi lần lưu tạo phiên bản mới.
+- Định dạng JSON có `schema_version` (ADR-006), lưu trong SQLite.
+- **AC:** nối cổng khác kiểu bị từ chối; đồ thị có chu trình bị từ chối; node thiếu tham số bắt buộc bị từ chối, kèm vị trí node.
+
+### WF-FR-002 — Vòng đời
+- `DRAFT` → kiểm tra → `ACTIVE`; chỉ một phiên bản `ACTIVE` cho mỗi workflow; phiên bản cũ chuyển `RETIRED`, không xóa.
+- **AC:** không chạy được bản `DRAFT` ở chế độ production; khôi phục bản cũ = kích hoạt lại thành phiên bản mới (spec §10.2).
+
+### WF-FR-003 — Chạy
+- Thực thi theo thứ tự topo; node chỉ chạy khi mọi đầu vào thành công.
+- Node lỗi → các node phụ thuộc chuyển `SKIPPED`; lần chạy `FAILED` hoặc `PARTIAL`, không bao giờ hiển thị như hoàn tất (`spec.md` §7.2).
+- Kết quả xác định: cùng dữ liệu + cùng phiên bản workflow + cùng phiên bản cấu hình ⇒ cùng kết quả (`AGENTS.md` §4 mục 14).
+- **AC:** mỗi lần chạy lưu phiên bản workflow, phiên bản từ khóa, phiên bản quy tắc, SHA-256 các tệp nguồn.
+
+### WF-FR-004 — Quan sát
+- Xem từng node: trạng thái, bắt đầu/kết thúc, số bản ghi vào/ra, mã lỗi ổn định, tóm tắt kiểm tra.
+- Bấm node quy tắc → mở danh sách kết quả của node đó (dùng lại tab Đối soát/FindingPanel).
+- **AC:** không hiển thị giá trị ô hay dữ liệu cá nhân trong nhật ký node (`AGENTS.md` §6.3).
+
+### WF-FR-005 — Kích hoạt tự động
+- Lịch chạy cục bộ; theo dõi thư mục chỉ khi người dùng cấp quyền thư mục đó.
+- **AC:** cùng một cặp tệp không kích hoạt hai lần (dựa trên SHA-256); ứng dụng tắt thì không chạy và không "chạy bù" âm thầm.
+
+### WF-FR-006 — Canvas
+- Kéo thả node từ danh mục, nối cổng, xem tham số, kiểm tra ngay khi sửa.
+- Chế độ chỉ xem cho lần chạy cũ (đồ thị + trạng thái từng node).
+- **AC:** dùng được bằng bàn phím; giao diện tiếng Việt.
+
+## 8. Yêu cầu phi chức năng
+
+- Offline hoàn toàn; không thêm quyền Tauri nào ngoài `fs` giới hạn thư mục được chọn khi bật `trigger.folder`.
+- Lõi chạy workflow là Rust; UI không tính toán nghiệp vụ.
+- Một lần chạy cho một ngày (≈ 300 hóa đơn, 700 dòng) dưới 5 giây trên máy văn phòng (cần benchmark).
+- Mọi thay đổi workflow và mọi lần chạy có audit event.
+
+## 9. Câu hỏi mở
+
+| ID | Câu hỏi | Ảnh hưởng |
+|---|---|---|
+| WF-Q1 | Cấu trúc tệp trả hàng KiotViet (tên tệp, cột, khóa liên kết với hóa đơn gốc) | `source.return_detail`, `rule.return_reconcile` |
+| WF-Q2 | Quy tắc đối soát 3 tệp: trả hàng trong báo cáo (CHHD/TH) khớp với tệp trả hàng theo chỉ tiêu nào? | `rule.return_reconcile` |
+| WF-Q3 | Lịch chạy tự động có cần không, hay chỉ kích hoạt theo thư mục? | WF-FR-005 |
+| WF-Q4 | Ai được kích hoạt workflow (khi có phân quyền) | ADR-010, PROD-001 |
+| WF-Q5 | Xuất Excel tự động khi có lỗi: lưu vào thư mục nào, đặt tên ra sao | `output.export_excel` |

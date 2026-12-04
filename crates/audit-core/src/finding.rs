@@ -25,7 +25,7 @@ impl Severity {
 /// `difference = actual - expected`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Finding {
-    pub rule_code: &'static str,
+    pub rule_code: String,
     pub severity: Severity,
     pub title: String,
     pub message: String,

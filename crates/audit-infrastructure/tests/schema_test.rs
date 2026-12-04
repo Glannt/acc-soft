@@ -503,5 +503,71 @@ fn audit_run_records_the_business_day_both_batches_and_rule_version() {
             row.get(0)
         })
         .unwrap();
-    assert_eq!(version, 2);
+    assert!(version >= 2);
+}
+
+fn seed_finding(conn: &Connection) -> String {
+    conn.execute_batch(&format!(
+        "INSERT INTO import_batch (id, status, created_at) VALUES ('b1', 'COMPLETED', '{TS}');
+         INSERT INTO audit_run (id, import_batch_id, status, started_at) VALUES ('r1', 'b1', 'COMPLETED', '{TS}');
+         INSERT INTO audit_finding (id, audit_run_id, rule_code, severity, status, title, message, created_at)
+         VALUES ('f1', 'r1', 'DG06', 'ERROR', 'OPEN', 't', 'm', '{TS}');"
+    ))
+    .unwrap();
+    "f1".to_string()
+}
+
+#[test]
+fn review_history_is_append_only() {
+    let conn = migrated();
+    let finding = seed_finding(&conn);
+    conn.execute(
+        "INSERT INTO audit_finding_event (id, audit_finding_id, from_status, to_status, note, created_at)
+         VALUES ('e1', ?1, 'OPEN', 'RESOLVED', 'Đã sửa trên KiotViet', ?2)",
+        params![finding, TS],
+    )
+    .unwrap();
+
+    assert!(
+        conn.execute("UPDATE audit_finding_event SET note = 'khác'", [])
+            .is_err()
+    );
+    assert!(conn.execute("DELETE FROM audit_finding_event", []).is_err());
+    assert!(
+        conn.execute(
+            "INSERT INTO audit_finding_event (id, audit_finding_id, from_status, to_status, created_at)
+             VALUES ('e2', ?1, 'OPEN', 'DONE', ?2)",
+            params![finding, TS],
+        )
+        .is_err(),
+        "unknown status must be rejected"
+    );
+}
+
+#[test]
+fn sale_keywords_are_versioned_append_only_and_seeded() {
+    let conn = migrated();
+    let (version, keywords): (i64, String) = conn
+        .query_row(
+            "SELECT version, keywords_json FROM sale_keyword_set ORDER BY version DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((version, keywords.as_str()), (1, r#"["SALE"]"#));
+
+    assert!(
+        conn.execute("UPDATE sale_keyword_set SET keywords_json = '[]'", [])
+            .is_err()
+    );
+    assert!(conn.execute("DELETE FROM sale_keyword_set", []).is_err());
+    assert!(
+        conn.execute(
+            "INSERT INTO sale_keyword_set (version, keywords_json, created_at) VALUES (2, '\"SALE\"', ?1)",
+            [TS],
+        )
+        .is_err(),
+        "keywords must be a JSON array"
+    );
+    assert!(column_names(&conn, "audit_run").contains(&"keyword_set_version".to_string()));
 }

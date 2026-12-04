@@ -1,9 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { findingLocation, ruleLabel, ruleSummary, severityTone } from "./audit";
+import {
+  findingLocation,
+  nextStatuses,
+  parseKeywords,
+  reviewStatusLabels,
+  reviewStatusTone,
+  ruleLabel,
+  ruleSummary,
+  severityTone,
+  statusNeedsNote,
+} from "./audit";
 import type { Finding } from "../types";
 
 const finding = (overrides: Partial<Finding>): Finding => ({
+  id: "f1",
+  status: "OPEN",
   ruleCode: "DG06",
   severity: "ERROR",
   title: "t",
@@ -53,5 +65,37 @@ describe("audit labels", () => {
       { ruleCode: "DG01", label: "Giảm cả dòng lẫn hóa đơn", errors: 1, total: 1 },
       { ruleCode: "BC01", label: "Thiếu hóa đơn ở một nguồn", errors: 0, total: 1 },
     ]);
+  });
+});
+
+describe("review status", () => {
+  it("uses the spec's Vietnamese names", () => {
+    expect(reviewStatusLabels.OPEN).toBe("Mới phát hiện");
+    expect(reviewStatusLabels.REVIEWED).toBe("Đang xác minh");
+    expect(reviewStatusLabels.RESOLVED).toBe("Đã xử lý");
+    expect(reviewStatusLabels.IGNORED).toBe("Không phải sai lệch");
+  });
+
+  it("offers every other status as the next step", () => {
+    expect(nextStatuses("OPEN")).toEqual(["REVIEWED", "RESOLVED", "IGNORED"]);
+    expect(nextStatuses("RESOLVED")).toEqual(["OPEN", "REVIEWED", "IGNORED"]);
+  });
+
+  it("asks for a note before closing, like the backend", () => {
+    expect(statusNeedsNote("RESOLVED")).toBe(true);
+    expect(statusNeedsNote("IGNORED")).toBe(true);
+    expect(statusNeedsNote("REVIEWED")).toBe(false);
+  });
+
+  it("colours open findings as attention and closed ones as calm", () => {
+    expect(reviewStatusTone("OPEN")).toBe("accent");
+    expect(reviewStatusTone("RESOLVED")).toBe("teal");
+    expect(reviewStatusTone("IGNORED")).toBe("muted");
+  });
+});
+
+describe("parseKeywords", () => {
+  it("splits on commas and new lines and drops empty entries", () => {
+    expect(parseKeywords("SALE, xả kho\n\nKM ,")).toEqual(["SALE", "xả kho", "KM"]);
   });
 });

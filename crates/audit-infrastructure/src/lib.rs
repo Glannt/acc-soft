@@ -29,6 +29,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0002_audit_run_business_day",
         sql: include_str!("../migrations/0002_audit_run_business_day.sql"),
     },
+    Migration {
+        version: 3,
+        name: "0003_review_history_and_sale_keywords",
+        sql: include_str!("../migrations/0003_review_history_and_sale_keywords.sql"),
+    },
 ];
 
 /// Failure while applying a migration.
