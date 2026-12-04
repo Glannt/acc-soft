@@ -1,0 +1,16 @@
+# Normalise line endings so Windows checkouts do not show whole-file diffs
+# (for example LICENSE) and CI on Linux/Windows sees identical sources.
+* text=auto eol=lf
+
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.xls binary
+*.xlsx binary
+*.xlsm binary
+*.db binary
+*.sqlite binary

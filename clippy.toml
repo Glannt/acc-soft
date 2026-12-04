@@ -1,0 +1,3 @@
+# `doc_markdown` (clippy::pedantic): product names that are not code items.
+# ".." keeps clippy's built-in list.
+doc-valid-idents = ["SQLite", ".."]
