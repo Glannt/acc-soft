@@ -4,9 +4,15 @@
 --   * All money is stored as INTEGER minor units.
 --   * Every money amount has an explicit currency reference; no *_vnd suffix.
 --   * Missing data stays NULL; it is never coerced to 0.
---   * Decimal quantities stay TEXT so they are parsed losslessly in Rust.
+--   * Decimal quantities and source percentages stay TEXT so they are parsed
+--     losslessly in Rust.
 --   * No separate finding_evidence table in the MVP; evidence lives in
 --     audit_finding.evidence_json.
+--
+-- The daily_summary and invoice shapes below were refined against real
+-- KiotViet exports:
+--   * "BAO CAO CUOI NGAY"  (sheet EndOfDayDocumentLC)
+--   * "HOA DON NGAY"       (invoice detail workbook)
 
 PRAGMA foreign_keys = ON;
 
@@ -64,31 +70,75 @@ CREATE INDEX idx_source_file_batch ON source_file (import_batch_id);
 CREATE INDEX idx_source_file_hash  ON source_file (file_hash);
 
 -- ---------------------------------------------------------------------------
--- daily_summary — end-of-day report rows, one report date per row
+-- daily_summary — one row of the end-of-day sales report.
+--
+-- The report is not one row per date. It contains subtotal rows by document
+-- type (Hóa đơn / Trả hàng), rows by payment method (TM / CK / bank), "Khác"
+-- rows, and invoice/return detail rows. `record_type` plus `document_code`
+-- keeps those grains distinguishable. Source columns:
+--   B Mã chứng từ        -> document_code
+--   H Thời gian          -> (source time folded into report_date)
+--   K SL                 -> quantity
+--   M Tổng tiền hàng     -> gross_amount
+--   N Giảm giá           -> discount_amount
+--   P Doanh thu          -> net_revenue_amount
+--   Q Thu khác           -> other_income_amount
+--   R VAT                -> vat_amount
+--   S Làm tròn           -> rounding_amount
+--   T Phí trả hàng       -> return_fee_amount
+--   U Thực thu           -> paid_amount
+--   V/W Ghi nợ           -> debt_amount
 -- ---------------------------------------------------------------------------
 CREATE TABLE daily_summary (
-    id                        TEXT PRIMARY KEY,
-    import_batch_id           TEXT NOT NULL
-                                   REFERENCES import_batch (id) ON DELETE CASCADE,
-    source_file_id            TEXT NOT NULL
-                                   REFERENCES source_file (id) ON DELETE CASCADE,
-    report_date               TEXT NOT NULL,
-    invoice_count             INTEGER CHECK (invoice_count IS NULL OR invoice_count >= 0),
-    gross_amount              INTEGER,
-    gross_amount_currency     TEXT REFERENCES currency (code),
-    discount_amount           INTEGER,
-    discount_amount_currency  TEXT REFERENCES currency (code),
-    payable_amount            INTEGER,
-    payable_amount_currency   TEXT REFERENCES currency (code),
-    paid_amount               INTEGER,
-    paid_amount_currency      TEXT REFERENCES currency (code),
-    debt_amount               INTEGER,
-    debt_amount_currency      TEXT REFERENCES currency (code),
-    created_at                TEXT NOT NULL,
+    id                           TEXT PRIMARY KEY,
+    import_batch_id              TEXT NOT NULL
+                                      REFERENCES import_batch (id) ON DELETE CASCADE,
+    source_file_id               TEXT NOT NULL
+                                      REFERENCES source_file (id) ON DELETE CASCADE,
+    report_date                  TEXT NOT NULL,   -- Ngày bán
+    payment_date                 TEXT,            -- Ngày thanh toán
+    generated_at                 TEXT,            -- Ngày lập
+    branch_name                  TEXT,            -- Chi nhánh
+    record_type                  TEXT NOT NULL
+                                      CHECK (record_type IN (
+                                          'INVOICE', 'RETURN', 'OTHER', 'PAYMENT_METHOD'
+                                      )),
+    payment_method               TEXT NOT NULL DEFAULT 'ALL'
+                                      CHECK (payment_method IN (
+                                          'ALL', 'CASH', 'CARD', 'WALLET', 'TRANSFER', 'OTHER'
+                                      )),
+    document_code                TEXT,            -- raw B-column label
+    document_count               INTEGER CHECK (document_count IS NULL OR document_count >= 0),
+    quantity                     TEXT CHECK (quantity IS NULL OR length(trim(quantity)) > 0),
+    gross_amount                 INTEGER,
+    gross_amount_currency        TEXT REFERENCES currency (code),
+    discount_amount              INTEGER,
+    discount_amount_currency     TEXT REFERENCES currency (code),
+    net_revenue_amount           INTEGER,
+    net_revenue_amount_currency  TEXT REFERENCES currency (code),
+    other_income_amount          INTEGER,
+    other_income_amount_currency TEXT REFERENCES currency (code),
+    vat_amount                   INTEGER,
+    vat_amount_currency          TEXT REFERENCES currency (code),
+    rounding_amount              INTEGER,
+    rounding_amount_currency     TEXT REFERENCES currency (code),
+    return_fee_amount            INTEGER,
+    return_fee_amount_currency   TEXT REFERENCES currency (code),
+    paid_amount                  INTEGER,
+    paid_amount_currency         TEXT REFERENCES currency (code),
+    debt_amount                  INTEGER,
+    debt_amount_currency         TEXT REFERENCES currency (code),
+    source_sheet                 TEXT,
+    source_row                   INTEGER,
+    created_at                   TEXT NOT NULL,
 
     CHECK ((gross_amount IS NULL) = (gross_amount_currency IS NULL)),
     CHECK ((discount_amount IS NULL) = (discount_amount_currency IS NULL)),
-    CHECK ((payable_amount IS NULL) = (payable_amount_currency IS NULL)),
+    CHECK ((net_revenue_amount IS NULL) = (net_revenue_amount_currency IS NULL)),
+    CHECK ((other_income_amount IS NULL) = (other_income_amount_currency IS NULL)),
+    CHECK ((vat_amount IS NULL) = (vat_amount_currency IS NULL)),
+    CHECK ((rounding_amount IS NULL) = (rounding_amount_currency IS NULL)),
+    CHECK ((return_fee_amount IS NULL) = (return_fee_amount_currency IS NULL)),
     CHECK ((paid_amount IS NULL) = (paid_amount_currency IS NULL)),
     CHECK ((debt_amount IS NULL) = (debt_amount_currency IS NULL))
 ) STRICT;
@@ -96,34 +146,62 @@ CREATE TABLE daily_summary (
 CREATE INDEX idx_daily_summary_batch       ON daily_summary (import_batch_id);
 CREATE INDEX idx_daily_summary_source_file ON daily_summary (source_file_id);
 CREATE INDEX idx_daily_summary_date        ON daily_summary (report_date);
+CREATE INDEX idx_daily_summary_record_type ON daily_summary (record_type);
 
 -- ---------------------------------------------------------------------------
--- invoice — invoice header
+-- invoice — one invoice header, matching the invoice detail export.
+--
+-- Header fields follow the "HOA DON NGAY" workbook:
+--   Mã hóa đơn    -> invoice_code
+--   Thời gian     -> invoice_date
+--   Mã trả hàng   -> return_code
+--   Mã khách hàng -> customer_code
+--   Tên khách hàng-> customer_name
+--   Bảng giá      -> price_list
+--   Người bán     -> seller_name
+--   Người tạo     -> creator_name
+--   Ghi chú       -> note
+--   Trạng thái    -> status
+-- Payment method totals from the export are imported as `payment` rows.
+-- Phone numbers are deliberately not stored by default.
 -- ---------------------------------------------------------------------------
 CREATE TABLE invoice (
-    id                        TEXT PRIMARY KEY,
-    import_batch_id           TEXT NOT NULL
-                                   REFERENCES import_batch (id) ON DELETE CASCADE,
-    source_file_id            TEXT NOT NULL
-                                   REFERENCES source_file (id) ON DELETE CASCADE,
-    invoice_code              TEXT NOT NULL,
-    invoice_date              TEXT NOT NULL,
-    customer_name             TEXT,
-    status                    TEXT,
-    gross_amount              INTEGER,
-    gross_amount_currency     TEXT REFERENCES currency (code),
-    discount_amount           INTEGER,
-    discount_amount_currency  TEXT REFERENCES currency (code),
-    payable_amount            INTEGER,
-    payable_amount_currency   TEXT REFERENCES currency (code),
-    paid_amount               INTEGER,
-    paid_amount_currency      TEXT REFERENCES currency (code),
-    debt_amount               INTEGER,
-    debt_amount_currency      TEXT REFERENCES currency (code),
-    created_at                TEXT NOT NULL,
+    id                           TEXT PRIMARY KEY,
+    import_batch_id              TEXT NOT NULL
+                                      REFERENCES import_batch (id) ON DELETE CASCADE,
+    source_file_id               TEXT NOT NULL
+                                      REFERENCES source_file (id) ON DELETE CASCADE,
+    invoice_code                 TEXT NOT NULL,
+    invoice_date                 TEXT NOT NULL,
+    source_created_at            TEXT,
+    source_updated_at            TEXT,
+    return_code                  TEXT,
+    customer_code                TEXT,
+    customer_name                TEXT,
+    price_list                   TEXT,
+    seller_name                  TEXT,
+    creator_name                 TEXT,
+    note                         TEXT,
+    status                       TEXT,
+    gross_amount                 INTEGER,
+    gross_amount_currency        TEXT REFERENCES currency (code),
+    discount_amount              INTEGER,
+    discount_amount_currency     TEXT REFERENCES currency (code),
+    other_income_amount          INTEGER,
+    other_income_amount_currency TEXT REFERENCES currency (code),
+    payable_amount               INTEGER,
+    payable_amount_currency      TEXT REFERENCES currency (code),
+    paid_amount                  INTEGER,
+    paid_amount_currency         TEXT REFERENCES currency (code),
+    debt_amount                  INTEGER,
+    debt_amount_currency         TEXT REFERENCES currency (code),
+    source_sheet                 TEXT,
+    source_row                   INTEGER,
+    created_at                   TEXT NOT NULL,
 
     CHECK ((gross_amount IS NULL) = (gross_amount_currency IS NULL)),
     CHECK ((discount_amount IS NULL) = (discount_amount_currency IS NULL)),
+    CHECK ((other_income_amount IS NULL) = (other_income_amount_currency IS NULL)),
     CHECK ((payable_amount IS NULL) = (payable_amount_currency IS NULL)),
     CHECK ((paid_amount IS NULL) = (paid_amount_currency IS NULL)),
     CHECK ((debt_amount IS NULL) = (debt_amount_currency IS NULL))
@@ -131,45 +209,72 @@ CREATE TABLE invoice (
 
 -- Non-unique on purpose: UNIQUE (import_batch_id, invoice_code) is not enabled
 -- until source samples confirm the invoice code is unique inside one import.
-CREATE INDEX idx_invoice_batch_code ON invoice (import_batch_id, invoice_code);
+CREATE INDEX idx_invoice_batch_code  ON invoice (import_batch_id, invoice_code);
 CREATE INDEX idx_invoice_source_file ON invoice (source_file_id);
-CREATE INDEX idx_invoice_date       ON invoice (invoice_date);
+CREATE INDEX idx_invoice_date        ON invoice (invoice_date);
+CREATE INDEX idx_invoice_return_code ON invoice (return_code);
 
 -- ---------------------------------------------------------------------------
--- invoice_line — one product/service line of an invoice
+-- invoice_line — one product/service line of an invoice.
+--
+-- `discount_percent` keeps the source string (e.g. "10") rather than a float.
+-- The absolute per-unit discount lives in `unit_discount`; `net_unit_price`
+-- is the post-discount unit price supplied by the export.
 -- ---------------------------------------------------------------------------
 CREATE TABLE invoice_line (
-    id                  TEXT PRIMARY KEY,
-    invoice_id          TEXT NOT NULL
-                             REFERENCES invoice (id) ON DELETE CASCADE,
-    product_code        TEXT,
-    product_name        TEXT NOT NULL,
-    quantity            TEXT NOT NULL CHECK (length(trim(quantity)) > 0),
-    unit_price          INTEGER,
-    unit_price_currency TEXT REFERENCES currency (code),
-    discount            INTEGER,
-    discount_currency   TEXT REFERENCES currency (code),
-    line_total          INTEGER,
-    line_total_currency TEXT REFERENCES currency (code),
+    id                        TEXT PRIMARY KEY,
+    invoice_id                TEXT NOT NULL
+                                   REFERENCES invoice (id) ON DELETE CASCADE,
+    product_barcode           TEXT,
+    product_code              TEXT,
+    product_name              TEXT NOT NULL,
+    category_name             TEXT,   -- Nhóm hàng
+    brand_name                TEXT,   -- Thương hiệu
+    unit_name                 TEXT,   -- Đơn vị tính
+    line_note                 TEXT,   -- Ghi chú hàng hóa
+    quantity                  TEXT NOT NULL CHECK (length(trim(quantity)) > 0),
+    unit_price                INTEGER,
+    unit_price_currency       TEXT REFERENCES currency (code),
+    discount_percent          TEXT CHECK (discount_percent IS NULL
+                                   OR length(trim(discount_percent)) > 0),
+    unit_discount             INTEGER,
+    unit_discount_currency    TEXT REFERENCES currency (code),
+    net_unit_price            INTEGER,
+    net_unit_price_currency   TEXT REFERENCES currency (code),
+    line_total                INTEGER,
+    line_total_currency       TEXT REFERENCES currency (code),
+    source_sheet              TEXT,
+    source_row                INTEGER,
 
     CHECK ((unit_price IS NULL) = (unit_price_currency IS NULL)),
-    CHECK ((discount IS NULL) = (discount_currency IS NULL)),
+    CHECK ((unit_discount IS NULL) = (unit_discount_currency IS NULL)),
+    CHECK ((net_unit_price IS NULL) = (net_unit_price_currency IS NULL)),
     CHECK ((line_total IS NULL) = (line_total_currency IS NULL))
 ) STRICT;
 
 CREATE INDEX idx_invoice_line_invoice ON invoice_line (invoice_id);
+CREATE INDEX idx_invoice_line_product ON invoice_line (product_code);
 
 -- ---------------------------------------------------------------------------
--- payment — only rows the source actually provides
+-- payment — only rows the source actually provides.
+--
+-- KiotViet's invoice export exposes per-invoice method totals
+-- (Tiền mặt / Thẻ / Ví / Chuyển khoản); each becomes one payment row.
+-- Never infer installments or split a total the source did not split.
 -- ---------------------------------------------------------------------------
 CREATE TABLE payment (
     id              TEXT PRIMARY KEY,
     invoice_id      TEXT NOT NULL
                          REFERENCES invoice (id) ON DELETE CASCADE,
-    payment_method  TEXT NOT NULL,
+    payment_method  TEXT NOT NULL
+                         CHECK (payment_method IN (
+                             'CASH', 'CARD', 'WALLET', 'TRANSFER', 'OTHER'
+                         )),
     amount          INTEGER NOT NULL,
     amount_currency TEXT NOT NULL REFERENCES currency (code),
-    paid_at         TEXT
+    paid_at         TEXT,
+    source_sheet    TEXT,
+    source_row      INTEGER
 ) STRICT;
 
 CREATE INDEX idx_payment_invoice ON payment (invoice_id);

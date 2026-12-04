@@ -49,6 +49,16 @@ fn column_type(conn: &Connection, table: &str, column: &str) -> String {
         )
 }
 
+fn assert_columns(conn: &Connection, table: &str, expected: &[&str]) {
+    let names = column_names(conn, table);
+    for column in expected {
+        assert!(
+            names.iter().any(|name| name == column),
+            "missing {table}.{column}; got {names:?}"
+        );
+    }
+}
+
 fn seed_batch(conn: &Connection) -> (String, String) {
     let batch_id = "batch-1".to_string();
     let file_id = "file-1".to_string();
@@ -136,12 +146,22 @@ fn replaces_vnd_suffix_with_amount_and_currency_pairs() {
     let money_pairs = [
         ("invoice", "gross_amount"),
         ("invoice", "discount_amount"),
+        ("invoice", "other_income_amount"),
         ("invoice", "payable_amount"),
         ("invoice", "paid_amount"),
         ("invoice", "debt_amount"),
         ("daily_summary", "gross_amount"),
+        ("daily_summary", "discount_amount"),
+        ("daily_summary", "net_revenue_amount"),
+        ("daily_summary", "other_income_amount"),
+        ("daily_summary", "vat_amount"),
+        ("daily_summary", "rounding_amount"),
+        ("daily_summary", "return_fee_amount"),
         ("daily_summary", "paid_amount"),
+        ("daily_summary", "debt_amount"),
         ("invoice_line", "unit_price"),
+        ("invoice_line", "unit_discount"),
+        ("invoice_line", "net_unit_price"),
         ("invoice_line", "line_total"),
         ("payment", "amount"),
         ("audit_finding", "expected_amount"),
@@ -180,6 +200,115 @@ fn stores_money_as_integer_minor_units() {
         "TEXT",
         "decimal quantities must stay lossless"
     );
+    assert_eq!(
+        column_type(&conn, "invoice_line", "discount_percent"),
+        "TEXT",
+        "source percentages must not be coerced to floating point"
+    );
+    assert_eq!(
+        column_type(&conn, "daily_summary", "quantity"),
+        "TEXT",
+        "report quantities must stay lossless"
+    );
+}
+
+#[test]
+fn daily_summary_matches_the_end_of_day_report_shape() {
+    let conn = migrated();
+    assert_columns(
+        &conn,
+        "daily_summary",
+        &[
+            "report_date",
+            "payment_date",
+            "generated_at",
+            "branch_name",
+            "record_type",
+            "payment_method",
+            "document_count",
+            "quantity",
+            "gross_amount",
+            "discount_amount",
+            "net_revenue_amount",
+            "other_income_amount",
+            "vat_amount",
+            "rounding_amount",
+            "return_fee_amount",
+            "paid_amount",
+            "debt_amount",
+            "source_sheet",
+            "source_row",
+        ],
+    );
+}
+
+#[test]
+fn invoice_matches_the_invoice_detail_export_shape() {
+    let conn = migrated();
+    assert_columns(
+        &conn,
+        "invoice",
+        &[
+            "invoice_code",
+            "invoice_date",
+            "source_created_at",
+            "source_updated_at",
+            "return_code",
+            "customer_code",
+            "customer_name",
+            "price_list",
+            "seller_name",
+            "creator_name",
+            "note",
+            "status",
+            "gross_amount",
+            "discount_amount",
+            "other_income_amount",
+            "payable_amount",
+            "paid_amount",
+            "debt_amount",
+            "source_sheet",
+            "source_row",
+        ],
+    );
+    assert!(
+        !column_names(&conn, "invoice")
+            .iter()
+            .any(|name| name == "customer_phone"),
+        "phone numbers must not be stored by default"
+    );
+}
+
+#[test]
+fn invoice_line_matches_the_invoice_detail_export_shape() {
+    let conn = migrated();
+    assert_columns(
+        &conn,
+        "invoice_line",
+        &[
+            "product_barcode",
+            "product_code",
+            "product_name",
+            "category_name",
+            "brand_name",
+            "unit_name",
+            "line_note",
+            "quantity",
+            "unit_price",
+            "discount_percent",
+            "unit_discount",
+            "net_unit_price",
+            "line_total",
+            "source_sheet",
+            "source_row",
+        ],
+    );
+    assert!(
+        !column_names(&conn, "invoice_line")
+            .iter()
+            .any(|name| name == "discount"),
+        "ambiguous 'discount' must become unit_discount"
+    );
 }
 
 #[test]
@@ -201,6 +330,37 @@ fn requires_currency_whenever_a_money_amount_is_present() {
         error.to_string().to_lowercase().contains("check"),
         "expected CHECK constraint failure, got: {error}"
     );
+}
+
+#[test]
+fn rejects_unknown_daily_summary_record_type_or_payment_method() {
+    let conn = migrated();
+    let (batch_id, file_id) = seed_batch(&conn);
+
+    let record_type_error = conn
+        .execute(
+            "INSERT INTO daily_summary (
+                id, import_batch_id, source_file_id, report_date,
+                record_type, payment_method, created_at
+             ) VALUES ('ds-bad-1', ?1, ?2, '2026-12-03', 'UNKNOWN', 'ALL', ?3)",
+            params![batch_id, file_id, TS],
+        )
+        .expect_err("unknown record_type must be rejected");
+    assert!(record_type_error
+        .to_string()
+        .to_lowercase()
+        .contains("check"));
+
+    let payment_error = conn
+        .execute(
+            "INSERT INTO daily_summary (
+                id, import_batch_id, source_file_id, report_date,
+                record_type, payment_method, created_at
+             ) VALUES ('ds-bad-2', ?1, ?2, '2026-12-03', 'INVOICE', 'BITCOIN', ?3)",
+            params![batch_id, file_id, TS],
+        )
+        .expect_err("unknown payment_method must be rejected");
+    assert!(payment_error.to_string().to_lowercase().contains("check"));
 }
 
 #[test]
