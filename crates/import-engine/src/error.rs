@@ -19,6 +19,19 @@ pub enum ImportError {
     },
 }
 
+impl ImportError {
+    /// Stable machine-readable code (part of the UI/support contract).
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Spreadsheet(_) => "IMPORT_SPREADSHEET_UNREADABLE",
+            Self::Missing(_) => "IMPORT_REQUIRED_FIELD_MISSING",
+            Self::Invalid { .. } => "IMPORT_INVALID_VALUE",
+            Self::FileDateMismatch { .. } => "IMPORT_FILE_DATE_MISMATCH",
+        }
+    }
+}
+
 impl fmt::Display for ImportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

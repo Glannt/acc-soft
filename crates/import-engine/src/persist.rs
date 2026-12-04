@@ -68,6 +68,20 @@ pub enum PersistError {
     Io(std::io::Error),
 }
 
+impl PersistError {
+    /// Stable machine-readable code (part of the UI/support contract).
+    /// An import error keeps its own, more specific code.
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Validation(_) => "IMPORT_VALIDATION_FAILED",
+            Self::Import(error) => error.code(),
+            Self::Sqlite(_) => "DATABASE_ERROR",
+            Self::Io(_) => "FILE_IO_ERROR",
+        }
+    }
+}
+
 impl fmt::Display for PersistError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -187,6 +201,54 @@ pub fn describe_file(path: &Path, file_type: FileType) -> Result<SourceFile, Per
     })
 }
 
+/// Runs one import and logs its outcome for support (FOUND-008).
+///
+/// Logs carry the file type, the file name (never the full path, which can
+/// contain the Windows user name), batch id, counts, duration and stable
+/// codes. They never carry cell values or issue messages, which may contain
+/// customer data (AGENTS.md §6.3).
+fn logged(
+    file_type: FileType,
+    path: &Path,
+    run: impl FnOnce() -> Result<ImportResult, PersistError>,
+) -> Result<ImportResult, PersistError> {
+    let file = file_name_of(path);
+    let kind = file_type.as_str();
+    let started = std::time::Instant::now();
+    log::info!("import started: type={kind} file={file:?}");
+
+    let outcome = run();
+    let duration_ms = started.elapsed().as_millis();
+    match &outcome {
+        Ok(result) => log::info!(
+            "import completed: type={kind} file={file:?} batch={} records={} duration_ms={duration_ms}",
+            result.import_batch_id,
+            result.row_count
+        ),
+        Err(error @ PersistError::Validation(report)) => {
+            let mut codes: Vec<&str> = report
+                .issues
+                .iter()
+                .map(|issue| issue.code.as_str())
+                .collect();
+            codes.sort_unstable();
+            codes.dedup();
+            log::warn!(
+                "import refused: type={kind} file={file:?} code={} errors={} warnings={} issues={} duration_ms={duration_ms}",
+                error.code(),
+                report.error_count(),
+                report.warning_count(),
+                codes.join(",")
+            );
+        }
+        Err(error) => log::error!(
+            "import failed: type={kind} file={file:?} code={} duration_ms={duration_ms}",
+            error.code()
+        ),
+    }
+    outcome
+}
+
 /// A workbook that passed every check and is ready to be written.
 struct Checked<T> {
     source: SourceFile,
@@ -304,10 +366,14 @@ pub fn import_daily_summary(
     conn: &mut Connection,
     path: &Path,
 ) -> Result<ImportResult, PersistError> {
-    match check_daily_summary(conn, path)? {
-        (_, Some(checked)) => persist_daily_summary(conn, &checked.source, &checked.records),
-        (report, None) => Err(PersistError::Validation(report)),
-    }
+    logged(
+        FileType::DailySummary,
+        path,
+        || match check_daily_summary(conn, path)? {
+            (_, Some(checked)) => persist_daily_summary(conn, &checked.source, &checked.records),
+            (report, None) => Err(PersistError::Validation(report)),
+        },
+    )
 }
 
 /// Validates, checks for repeated imports, then imports an invoice-detail
@@ -322,10 +388,14 @@ pub fn import_invoice_detail(
     conn: &mut Connection,
     path: &Path,
 ) -> Result<ImportResult, PersistError> {
-    match check_invoice_detail(conn, path)? {
-        (_, Some(checked)) => persist_invoice_detail(conn, &checked.source, &checked.records),
-        (report, None) => Err(PersistError::Validation(report)),
-    }
+    logged(
+        FileType::InvoiceDetail,
+        path,
+        || match check_invoice_detail(conn, path)? {
+            (_, Some(checked)) => persist_invoice_detail(conn, &checked.source, &checked.records),
+            (report, None) => Err(PersistError::Validation(report)),
+        },
+    )
 }
 
 /// Writes already-parsed daily-summary rows.

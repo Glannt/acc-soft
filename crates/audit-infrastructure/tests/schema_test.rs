@@ -449,3 +449,38 @@ fn opens_a_file_database_with_safety_pragmas_and_keeps_migrations() {
         .expect("read applied schema version");
     assert_eq!(version, 1);
 }
+
+#[test]
+fn records_migration_time_in_vietnam_time_not_utc() {
+    let conn = migrated();
+    let (applied_at, offset_minutes): (String, f64) = conn
+        .query_row(
+            // Difference between the stored wall-clock time and UTC now, in minutes.
+            "SELECT applied_at,
+                    (julianday(substr(applied_at, 1, 23)) - julianday('now')) * 24 * 60
+             FROM schema_migrations WHERE version = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("read applied_at");
+
+    assert!(
+        applied_at.ends_with("+07:00"),
+        "unexpected format: {applied_at}"
+    );
+    assert_eq!(
+        applied_at.len(),
+        "2026-12-04T16:40:12.345+07:00".len(),
+        "{applied_at}"
+    );
+    assert!(
+        (offset_minutes - 420.0).abs() < 2.0,
+        "wall clock must be UTC+7, got offset {offset_minutes} min ({applied_at})"
+    );
+}
+
+#[test]
+fn migration_errors_have_a_stable_code() {
+    let error = audit_infrastructure::MigrationError::Sqlite(rusqlite::Error::InvalidQuery);
+    assert_eq!(error.code(), "DATABASE_MIGRATION_FAILED");
+}
