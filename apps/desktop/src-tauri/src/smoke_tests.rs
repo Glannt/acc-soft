@@ -1,0 +1,449 @@
+//! FOUND-010 — startup and offline smoke test.
+//!
+//! Builds the app on Tauri's mock runtime with the *same* command list as the
+//! real shell, opens a real SQLite file in a temporary app-data directory, and
+//! drives the commands through the IPC layer the React UI uses:
+//! startup → status → validate → import → list → repeated import refused.
+//! Nothing here needs a network connection.
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+use tauri::ipc::{CallbackFn, InvokeBody};
+use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder};
+use tauri::webview::InvokeRequest;
+use tauri::{App, WebviewWindow, WebviewWindowBuilder};
+
+use crate::db::Database;
+use crate::{AppState, with_commands};
+
+/// The origin the bundled UI is served from; any other origin is remote and
+/// must not reach the commands.
+const APP_ORIGIN: &str = if cfg!(windows) {
+    "http://tauri.localhost"
+} else {
+    "tauri://localhost"
+};
+
+fn app(data_dir: &Path) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
+    let database = Database::open(data_dir.join("audit.sqlite")).expect("open database");
+    let app = with_commands(mock_builder())
+        .manage(AppState::new(database))
+        // The real context: real capabilities (ACL) and the real window label.
+        .build(tauri::generate_context!())
+        .expect("build mock app");
+    let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("build webview");
+    (app, webview)
+}
+
+fn invoke(webview: &WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Result<Value, Value> {
+    invoke_from(webview, APP_ORIGIN, cmd, args)
+}
+
+fn invoke_from(
+    webview: &WebviewWindow<MockRuntime>,
+    origin: &str,
+    cmd: &str,
+    args: Value,
+) -> Result<Value, Value> {
+    get_ipc_response(
+        webview,
+        InvokeRequest {
+            cmd: cmd.into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: origin.parse().unwrap(),
+            body: InvokeBody::Json(args),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        },
+    )
+    .map(|body| body.deserialize::<Value>().expect("json response"))
+}
+
+fn invoice_workbook(dir: &Path, name: &str) -> String {
+    use rust_xlsxwriter::{ExcelDateTime, Format, Workbook};
+
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet();
+    for (col, header) in [
+        "Mã hóa đơn",
+        "Thời gian",
+        "Khách cần trả",
+        "Tên hàng",
+        "Số lượng",
+    ]
+    .iter()
+    .enumerate()
+    {
+        sheet
+            .write_string(0, u16::try_from(col).unwrap(), *header)
+            .unwrap();
+    }
+    let time = ExcelDateTime::parse_from_str("2026-12-03 09:15:00").unwrap();
+    let date_format = Format::new().set_num_format("dd/mm/yyyy hh:mm:ss");
+    for (index, code) in ["HD1", "HD2"].iter().enumerate() {
+        let row = u32::try_from(index).unwrap() + 1;
+        sheet.write_string(row, 0, *code).unwrap();
+        sheet
+            .write_datetime_with_format(row, 1, &time, &date_format)
+            .unwrap();
+        sheet.write_number(row, 2, 228_000.0).unwrap();
+        sheet.write_string(row, 3, "Sản phẩm mẫu").unwrap();
+        sheet.write_number(row, 4, 1.0).unwrap();
+    }
+    let path = dir.join(name);
+    workbook.save(&path).unwrap();
+    path.display().to_string()
+}
+
+#[test]
+fn the_app_starts_offline_and_runs_the_import_journey_through_ipc() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+
+    // Startup: an empty, migrated ledger.
+    let status = invoke(&webview, "app_status", json!({})).unwrap();
+    assert_eq!(status["invoices"], 0);
+    assert_eq!(status["importBatches"], 0);
+
+    // Validate before import.
+    let path = invoice_workbook(files.path(), "HOA DON NGAY 3.12.26.xlsx");
+    let report = invoke(&webview, "validate_invoice_detail", json!({ "path": path })).unwrap();
+    assert_eq!(report["importable"], true, "{report}");
+    assert_eq!(report["dataRows"], 2);
+    assert_eq!(report["fileDate"], "2026-12-03");
+
+    // Import.
+    let outcome = invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
+    assert_eq!(outcome["rowCount"], 2);
+    assert_eq!(outcome["periodFrom"], "2026-12-03");
+    assert!(outcome["completedAt"].as_str().unwrap().ends_with("+07:00"));
+
+    // Read back through the list commands the ledger tab uses.
+    let invoices = invoke(
+        &webview,
+        "list_invoices",
+        json!({ "query": "", "limit": 200, "offset": 0 }),
+    )
+    .unwrap();
+    assert_eq!(invoices.as_array().unwrap().len(), 2);
+    let batches = invoke(&webview, "list_import_batches", json!({})).unwrap();
+    assert_eq!(batches[0]["status"], "COMPLETED");
+    let daily = invoke(
+        &webview,
+        "list_daily_summary",
+        json!({ "query": "", "limit": 200, "offset": 0 }),
+    )
+    .unwrap();
+    assert_eq!(daily.as_array().unwrap().len(), 0);
+
+    // The same file again: refused with a stable code, nothing written.
+    let again = invoke(&webview, "validate_invoice_detail", json!({ "path": path })).unwrap();
+    assert_eq!(again["importable"], false);
+    assert_eq!(again["issues"][0]["code"], "DUPLICATE_FILE");
+    let error = invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap_err();
+    assert_eq!(error["code"], "IMPORT_VALIDATION_FAILED", "{error}");
+    let status = invoke(&webview, "app_status", json!({})).unwrap();
+    assert_eq!(status["importBatches"], 1);
+}
+
+#[test]
+fn reopening_the_ledger_keeps_imported_data() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let path = invoice_workbook(files.path(), "HOA DON NGAY 3.12.26.xlsx");
+    {
+        let (_app, webview) = app(data_dir.path());
+        invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
+    }
+
+    // A second start on the same app-data directory sees the same ledger.
+    let (_app, webview) = app(data_dir.path());
+    let status = invoke(&webview, "app_status", json!({})).unwrap();
+    assert_eq!(status["invoices"], 2);
+    assert_eq!(status["importBatches"], 1);
+}
+
+#[test]
+fn an_unknown_command_is_rejected() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    assert!(invoke(&webview, "delete_everything", json!({})).is_err());
+}
+
+#[test]
+fn a_remote_origin_cannot_call_the_commands() {
+    // Capabilities only grant the bundled UI; a page from the Internet must
+    // not reach the ledger even if it were loaded into the window.
+    let data_dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    for cmd in ["app_status", "list_invoices", "import_invoice_detail"] {
+        let result = invoke_from(&webview, "https://example.com", cmd, json!({ "path": "x" }));
+        assert!(result.is_err(), "{cmd} must be refused for a remote origin");
+    }
+}
+
+fn sale_discount_workbook(dir: &Path) -> String {
+    use rust_xlsxwriter::{ExcelDateTime, Format, Workbook};
+
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet();
+    let headers = [
+        "Mã hóa đơn",
+        "Thời gian",
+        "Tổng tiền hàng",
+        "Giảm giá hóa đơn",
+        "Khách cần trả",
+        "Khách đã trả",
+        "Tên hàng",
+        "Số lượng",
+        "Đơn giá",
+        "Giảm giá %",
+        "Giảm giá",
+        "Thành tiền",
+    ];
+    for (col, header) in headers.iter().enumerate() {
+        sheet
+            .write_string(0, u16::try_from(col).unwrap(), *header)
+            .unwrap();
+    }
+    let time = ExcelDateTime::parse_from_str("2026-12-03 09:15:00").unwrap();
+    let date_format = Format::new().set_num_format("dd/mm/yyyy hh:mm:ss");
+    sheet.write_string(1, 0, "HD9").unwrap();
+    sheet
+        .write_datetime_with_format(1, 1, &time, &date_format)
+        .unwrap();
+    for (col, value) in [(2, 95_000.0), (3, 0.0), (4, 95_000.0), (5, 95_000.0)] {
+        sheet.write_number(1, col, value).unwrap();
+    }
+    sheet.write_string(1, 6, "Kem dưỡng SALE").unwrap();
+    for (col, value) in [
+        (7, 1.0),
+        (8, 100_000.0),
+        (9, 5.0),
+        (10, 5_000.0),
+        (11, 95_000.0),
+    ] {
+        sheet.write_number(1, col, value).unwrap();
+    }
+    let path = dir.join("HOA DON NGAY 3.12.26.xlsx");
+    workbook.save(&path).unwrap();
+    path.display().to_string()
+}
+
+#[test]
+fn the_audit_runs_for_an_imported_day_through_ipc() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    let path = sale_discount_workbook(files.path());
+    invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
+
+    let days = invoke(&webview, "list_business_days", json!({})).unwrap();
+    assert_eq!(days[0]["date"], "2026-12-03", "{days}");
+    assert_eq!(days[0]["invoiceFile"], "HOA DON NGAY 3.12.26.xlsx");
+    assert_eq!(days[0]["dailyFile"], Value::Null);
+
+    let run = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap();
+    assert_eq!(run["businessDate"], "2026-12-03");
+    assert_eq!(run["errorCount"], 1, "{run}");
+    let sale = run["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|finding| finding["ruleCode"] == "DG06")
+        .unwrap_or_else(|| panic!("{run}"));
+    assert_eq!(sale["invoiceCode"], "HD9");
+    assert_eq!(sale["detailRows"], json!([2]));
+    assert_eq!(sale["productName"], "Kem dưỡng SALE");
+    assert_eq!(sale["severity"], "ERROR");
+}
+
+#[test]
+fn the_audit_rejects_a_malformed_date_and_a_day_without_data() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+
+    let error = invoke(&webview, "run_audit", json!({ "date": "03/12/2026" })).unwrap_err();
+    assert_eq!(error["code"], "INVALID_INPUT", "{error}");
+
+    let error = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap_err();
+    assert_eq!(error["code"], "AUDIT_INVOICE_DETAIL_MISSING", "{error}");
+}
+
+#[test]
+fn findings_are_reviewed_reopened_and_keywords_versioned_through_ipc() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    let path = sale_discount_workbook(files.path());
+    invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
+
+    let run = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap();
+    assert_eq!(run["keywordSetVersion"], 1);
+    let finding = run["findings"][0].clone();
+    assert_eq!(finding["status"], "OPEN");
+    let finding_id = finding["id"].as_str().unwrap().to_string();
+
+    // APP-010: detail with the bill and its lines.
+    let detail = invoke(
+        &webview,
+        "get_finding_detail",
+        json!({ "findingId": finding_id }),
+    )
+    .unwrap();
+    assert_eq!(detail["bill"]["code"], "HD9", "{detail}");
+    assert_eq!(detail["bill"]["lines"][0]["productName"], "Kem dưỡng SALE");
+    assert_eq!(detail["run"]["policyVersion"], "CR-001/1");
+
+    // APP-011/012: closing needs a note; the history is kept.
+    let error = invoke(
+        &webview,
+        "set_finding_status",
+        json!({ "findingId": finding_id, "status": "RESOLVED", "note": "" }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "REVIEW_NOTE_REQUIRED", "{error}");
+    let error = invoke(
+        &webview,
+        "set_finding_status",
+        json!({ "findingId": finding_id, "status": "DONE", "note": "x" }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "INVALID_INPUT", "{error}");
+    let updated = invoke(
+        &webview,
+        "set_finding_status",
+        json!({ "findingId": finding_id, "status": "RESOLVED", "note": "Đã sửa trên KiotViet" }),
+    )
+    .unwrap();
+    assert_eq!(updated["status"], "RESOLVED");
+    let detail = invoke(
+        &webview,
+        "get_finding_detail",
+        json!({ "findingId": finding_id }),
+    )
+    .unwrap();
+    assert_eq!(detail["events"][0]["toStatus"], "RESOLVED");
+    assert_eq!(detail["events"][0]["note"], "Đã sửa trên KiotViet");
+
+    // APP-014: the run is listed and reopened with the new status.
+    let runs = invoke(&webview, "list_audit_runs", json!({ "date": "2026-12-03" })).unwrap();
+    assert_eq!(runs[0]["id"], run["id"]);
+    assert_eq!(runs[0]["openCount"], 0);
+    let reopened = invoke(&webview, "load_audit_run", json!({ "runId": run["id"] })).unwrap();
+    assert_eq!(reopened["findings"][0]["status"], "RESOLVED");
+
+    // AC-DG-001: keywords are versioned; invalid lists are refused.
+    let keywords = invoke(&webview, "get_sale_keywords", json!({})).unwrap();
+    assert_eq!(keywords["active"]["keywords"], json!(["SALE"]));
+    let error = invoke(
+        &webview,
+        "save_sale_keywords",
+        json!({ "keywords": ["SALE", "sale"], "note": null }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "KEYWORD_DUPLICATE", "{error}");
+    let saved = invoke(
+        &webview,
+        "save_sale_keywords",
+        json!({ "keywords": ["SALE", "xả kho"], "note": "Thêm xả kho" }),
+    )
+    .unwrap();
+    assert_eq!(saved["active"]["version"], 2);
+    assert_eq!(saved["active"]["keywords"], json!(["SALE", "XẢ KHO"]));
+    assert_eq!(saved["history"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn the_mapping_is_read_checked_and_versioned_through_ipc() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (_app, webview) = app(dir.path());
+
+    let mapping = invoke(&webview, "get_mapping", json!({})).unwrap();
+    for kind in ["daily", "invoice", "reconcile"] {
+        assert_eq!(mapping[kind]["active"]["version"], 1, "{kind}");
+    }
+    assert_eq!(
+        mapping["daily"]["active"]["definition"]["codeColumn"],
+        json!(null)
+    );
+    assert_eq!(mapping["daily"]["active"]["definition"]["code_column"], "B");
+    assert_eq!(
+        mapping["reconcile"]["active"]["definition"]["pairs"][3]["code"],
+        "BC05"
+    );
+    assert!(
+        mapping["catalog"]["invoiceFields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|field| field["key"] == "invoice_code" && field["required"] == true)
+    );
+    assert_eq!(
+        mapping["catalog"]["reservedCodes"],
+        json!(["BC01", "DG01", "DG06"])
+    );
+
+    // A draft is checked against a file before it is saved.
+    let path = invoice_workbook(dir.path(), "HOA DON NGAY 3.12.26.xlsx");
+    let mut draft = mapping["invoice"]["active"]["definition"].clone();
+    draft["fields"]["invoice_code"] = json!("Mã HĐ");
+    let report = invoke(
+        &webview,
+        "check_with_mapping",
+        json!({ "kind": "INVOICE_DETAIL", "path": path, "definition": draft }),
+    )
+    .unwrap();
+    assert_eq!(report["importable"], false);
+    assert_eq!(report["issues"][0]["code"], "HEADER_MISSING");
+
+    // Invalid pairs are refused with each reason.
+    let mut pairs = mapping["reconcile"]["active"]["definition"].clone();
+    pairs["pairs"][0]["code"] = json!("DG01");
+    let error = invoke(
+        &webview,
+        "save_mapping",
+        json!({ "kind": "RECONCILE", "definition": pairs, "note": null }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "PROFILE_INVALID");
+    assert!(error["message"].as_str().unwrap().contains("DG01"));
+
+    // A definition that does not even fit the shape is refused too.
+    let error = invoke(
+        &webview,
+        "save_mapping",
+        json!({ "kind": "RECONCILE", "definition": { "pairs": 3 }, "note": null }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "PROFILE_INVALID");
+
+    let mut pairs = mapping["reconcile"]["active"]["definition"].clone();
+    pairs["pairs"][3]["enabled"] = json!(false);
+    let saved = invoke(
+        &webview,
+        "save_mapping",
+        json!({ "kind": "RECONCILE", "definition": pairs, "note": "Tắt BC05" }),
+    )
+    .unwrap();
+    assert_eq!(saved["reconcile"]["active"]["version"], 2);
+    assert_eq!(saved["reconcile"]["active"]["note"], "Tắt BC05");
+    assert_eq!(saved["reconcile"]["history"].as_array().unwrap().len(), 2);
+
+    invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
+    let run = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap();
+    assert_eq!(run["reconcileProfileVersion"], 2);
+
+    let error = invoke(
+        &webview,
+        "save_mapping",
+        json!({ "kind": "RETURNS", "definition": {}, "note": null }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "INVALID_INPUT");
+}

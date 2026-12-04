@@ -1,0 +1,23 @@
+[package]
+name = "audit-core"
+description = "Audit rules (pure) and their SQLite repository for the KiotViet invoice audit MVP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+import-engine.workspace = true
+log.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json = "1"
+uuid.workspace = true
+
+[dev-dependencies]
+audit-infrastructure.workspace = true
+rust_xlsxwriter = "0.96.0"
+tempfile = "3"

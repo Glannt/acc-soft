@@ -1,0 +1,178 @@
+# FOUND-003 — format, lint, test and build artifacts (plan.md §3: CI).
+#
+# Checkout is done by hand: the repository uses SHA-256 object ids.
+#
+# The commands here are the same ones listed in README "Lệnh phát triển", so a
+# green run locally means a green run here.
+
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  NODE_VERSION: "22"
+
+jobs:
+  frontend:
+    name: Frontend · typecheck, test, build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      # This repository uses SHA-256 object ids, which actions/checkout does not
+      # support (it fetches by 40-character commit id). Fetch by ref instead.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+          REPO_URL: https://github.com/${{ github.repository }}.git
+          REF: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
+        run: |
+          set -euo pipefail
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
+          git fetch --no-tags --prune --depth=1 origin "+$REF:refs/remotes/origin/ci"
+          git checkout --quiet --detach refs/remotes/origin/ci
+          git log --oneline -1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
+      - name: Typecheck + production build
+        run: npm run build
+
+  rust:
+    name: Rust · fmt, clippy, test
+    runs-on: ubuntu-latest
+    steps:
+      # This repository uses SHA-256 object ids, which actions/checkout does not
+      # support (it fetches by 40-character commit id). Fetch by ref instead.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+          REPO_URL: https://github.com/${{ github.repository }}.git
+          REF: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
+        run: |
+          set -euo pipefail
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
+          git fetch --no-tags --prune --depth=1 origin "+$REF:refs/remotes/origin/ci"
+          git checkout --quiet --detach refs/remotes/origin/ci
+          git log --oneline -1
+
+      - name: Install Tauri Linux system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
+            libayatana-appindicator3-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The desktop crate embeds `apps/desktop/dist` at compile time.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Build frontend for the Tauri crate
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run build
+
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Test
+        run: cargo test --workspace --locked
+
+  windows:
+    name: Windows · test + desktop build artifact
+    # Windows is the primary target (ADR-001), so build the real executable.
+    runs-on: windows-latest
+    needs: [frontend, rust]
+    steps:
+      # This repository uses SHA-256 object ids, which actions/checkout does not
+      # support (it fetches by 40-character commit id). Fetch by ref instead.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        working-directory: .
+        env:
+          TOKEN: ${{ github.token }}
+          REPO_URL: https://github.com/${{ github.repository }}.git
+          REF: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
+        run: |
+          set -euo pipefail
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
+          git fetch --no-tags --prune --depth=1 origin "+$REF:refs/remotes/origin/ci"
+          git checkout --quiet --detach refs/remotes/origin/ci
+          git log --oneline -1
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: apps/desktop
+        run: npm run build
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      # Unsigned build of the executable only; installers come with release work.
+      - name: Build desktop executable
+        working-directory: apps/desktop
+        run: npm run tauri -- build --no-bundle
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audit-desktop-windows-${{ github.sha }}
+          path: target/release/*.exe
+          if-no-files-found: error
+          retention-days: 14
