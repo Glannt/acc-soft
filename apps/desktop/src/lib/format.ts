@@ -1,3 +1,5 @@
+import type { ValidationIssue, ValidationReport } from "../types";
+
 const decimal = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 });
 
 const dateTimeParts = new Intl.DateTimeFormat("en-GB", {
@@ -154,4 +156,32 @@ export function invoiceStatusTone(status: string | null): Tone {
     return "teal";
   }
   return "neutral";
+}
+
+/** "Sheet · dòng 12 · cột X" — where a validation issue sits in the workbook. */
+export function issueLocation(issue: ValidationIssue): string {
+  const parts: string[] = [];
+  if (issue.sheet) {
+    parts.push(issue.sheet);
+  }
+  if (issue.row !== null) {
+    parts.push(`dòng ${issue.row}`);
+  }
+  if (issue.column) {
+    parts.push(`cột ${issue.column}`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : "Toàn tệp";
+}
+
+/** One-line verdict for the validation summary. Counts come from the backend. */
+export function validationHeadline(report: ValidationReport): string {
+  const rows = `${formatNumber(report.dataRows)} dòng dữ liệu`;
+  if (!report.importable) {
+    const warnings = report.warningCount > 0 ? ` · ${report.warningCount} cảnh báo` : "";
+    return `Chưa thể nhập · ${report.errorCount} lỗi cần sửa${warnings}`;
+  }
+  if (report.warningCount > 0) {
+    return `Có thể nhập · ${rows} · ${report.warningCount} cảnh báo cần xem lại`;
+  }
+  return `Hợp lệ · ${rows} sẵn sàng nhập`;
 }

@@ -236,7 +236,7 @@ project/
 | DATA-007 | P1 | Implement mapping UI | DATA-005, DATA-006 | TODO |
 | DATA-008 | P1 | Implement type conversion | DATA-006 | DONE |
 | DATA-009 | P1 | Implement normalization pipeline | DATA-008 | DONE |
-| DATA-010 | P1 | Implement import validation report | DATA-008, DATA-009 | TODO |
+| DATA-010 | P1 | Implement import validation report | DATA-008, DATA-009 | IN_REVIEW |
 | DATA-011 | P1 | Implement duplicate file detection | DATA-003 | TODO |
 | DATA-012 | P1 | Define canonical invoice/line/payment model | DISC-004..009 | DONE |
 | DATA-013 | P1 | Implement canonical record builder | DATA-009, DATA-012 | DONE |
@@ -605,5 +605,8 @@ After approval, implement and verify.
 - `crates/import-engine`: hai hàm nhập riêng cho báo cáo cuối ngày và chi tiết hóa đơn; giữ tiền INTEGER, số lượng TEXT, thiếu dữ liệu NULL, timestamp UTC+7; 19 test.
 - `apps/desktop`: Tauri 2 shell với 6 command (`app_status`, hai import, ba danh sách đọc), React 19 ba tab, chọn tệp, tìm kiếm, trạng thái rỗng/lỗi; 3 test Rust + 12 test frontend; build TypeScript/Vite thành công.
 - Chế độ trình duyệt dùng dữ liệu mẫu và được dán nhãn "Bản xem trước"; chỉ desktop ghi SQLite.
+
+- Validation trước khi nhập (DATA-010, `IN_REVIEW`; FR-IMPORT-003, AC-IMPORT-001..005): mỗi loại tệp có hàm `validate_*` riêng, trả báo cáo lỗi/cảnh báo kèm sheet, dòng Excel (1-based) và cột (nhãn header hoặc chữ cột). Lỗi chặn nhập và không ghi gì: tệp không đọc được, thiếu header/cột bắt buộc, thiếu giá trị bắt buộc, ô tiền/số lượng/ngày không chuyển đổi được (trước đây ô tiền sai định dạng bị âm thầm thành `NULL`), lệch ngày tên tệp. Cảnh báo không chặn: dòng có dữ liệu nhưng thiếu mã, cùng mã hóa đơn nhưng khác `Thời gian`. Giao diện tự kiểm tra sau khi chọn tệp và khóa nút nhập khi có lỗi. Hai tệp thật 3.12.26: 0 lỗi, 0 cảnh báo.
+- Câu hỏi mở cho DISC-009: báo cáo cuối ngày 3.12.26 liệt kê một số chứng từ hai lần (ví dụ `HD300293` dòng 127 và 288). Chưa coi là trùng cho đến khi kế toán xác nhận ý nghĩa.
 
 Chưa làm trong slice này: rule engine, audit finding, preview/mapping tổng quát cho workbook lạ, export Excel, CI, logging, UAT. Các task tương ứng vẫn `TODO` hoặc `IN_PROGRESS`.

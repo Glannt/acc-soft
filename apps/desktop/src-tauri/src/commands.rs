@@ -6,6 +6,8 @@ use std::sync::MutexGuard;
 use import_engine::ImportError;
 use import_engine::persist::{self, ImportResult, PersistError};
 use import_engine::time::now_vietnam_iso;
+use import_engine::validation::{Severity, ValidationReport};
+use import_engine::{daily_summary, invoice_detail};
 use rusqlite::params;
 use tauri::State;
 
@@ -13,6 +15,7 @@ use crate::AppState;
 use crate::db::Database;
 use crate::views::{
     AppStatus, DailySummaryRowView, ImportBatchView, ImportOutcome, InvoiceRowView,
+    ValidationIssueView, ValidationReportView,
 };
 
 fn lock_database<'a>(state: &'a State<'_, AppState>) -> Result<MutexGuard<'a, Database>, String> {
@@ -30,6 +33,9 @@ fn file_name(path: &Path) -> String {
 }
 
 fn import_error(error: &PersistError) -> String {
+    if let PersistError::Validation(report) = error {
+        return validation_refusal(report);
+    }
     if let PersistError::Import(ImportError::FileDateMismatch {
         file_date,
         content_date,
@@ -43,6 +49,81 @@ fn import_error(error: &PersistError) -> String {
         );
     }
     format!("Không thể nhập tệp: {error}")
+}
+
+/// How many errors a refusal message spells out before summarising the rest.
+const ERRORS_IN_MESSAGE: usize = 3;
+
+fn validation_refusal(report: &ValidationReport) -> String {
+    let errors: Vec<_> = report
+        .issues
+        .iter()
+        .filter(|issue| issue.severity == Severity::Error)
+        .collect();
+    let mut message = format!("Không thể nhập tệp: tệp có {} lỗi cần sửa.", errors.len());
+    for issue in errors.iter().take(ERRORS_IN_MESSAGE) {
+        message.push(' ');
+        match (issue.row, issue.column.as_deref()) {
+            (Some(row), Some(column)) => message.push_str(&format!("Dòng {row}, cột “{column}”: ")),
+            (Some(row), None) => message.push_str(&format!("Dòng {row}: ")),
+            (None, Some(column)) => message.push_str(&format!("Cột “{column}”: ")),
+            (None, None) => {}
+        }
+        message.push_str(&issue.message);
+    }
+    if errors.len() > ERRORS_IN_MESSAGE {
+        message.push_str(&format!(
+            " … và {} lỗi khác.",
+            errors.len() - ERRORS_IN_MESSAGE
+        ));
+    }
+    message
+}
+
+/// Maps an engine report to the UI contract, errors first.
+fn report_view(report: ValidationReport) -> ValidationReportView {
+    let to_i64 = |value: usize| i64::try_from(value).unwrap_or(i64::MAX);
+    let error_count = to_i64(report.error_count());
+    let warning_count = to_i64(report.warning_count());
+    let importable = report.is_importable();
+
+    let mut issues = report.issues;
+    issues.sort_by_key(|issue| issue.severity);
+    let issues = issues
+        .into_iter()
+        .map(|issue| ValidationIssueView {
+            severity: issue.severity.as_str().to_string(),
+            code: issue.code.as_str().to_string(),
+            sheet: issue.sheet,
+            row: issue.row,
+            column: issue.column,
+            message: issue.message,
+        })
+        .collect();
+
+    ValidationReportView {
+        file_name: report.file_name,
+        sheet: report.sheet,
+        data_rows: to_i64(report.data_rows),
+        blank_rows: to_i64(report.blank_rows),
+        file_date: report.file_date,
+        error_count,
+        warning_count,
+        importable,
+        issues,
+    }
+}
+
+/// Checks an end-of-day workbook without writing anything.
+#[tauri::command]
+pub fn validate_daily_summary(path: String) -> ValidationReportView {
+    report_view(daily_summary::validate_file(&PathBuf::from(path)))
+}
+
+/// Checks an invoice-detail workbook without writing anything.
+#[tauri::command]
+pub fn validate_invoice_detail(path: String) -> ValidationReportView {
+    report_view(invoice_detail::validate_file(&PathBuf::from(path)))
 }
 
 /// `YYYY-MM-DD` → `DD/MM/YYYY` for messages shown to the accountant.
@@ -249,7 +330,71 @@ mod tests {
     use import_engine::ImportError;
     use import_engine::persist::PersistError;
 
-    use super::{import_error, outcome_from};
+    use import_engine::validation::{IssueCode, Severity, ValidationReport};
+
+    use super::{import_error, outcome_from, report_view};
+
+    fn report_with_errors(count: i64) -> ValidationReport {
+        let mut report = ValidationReport::new("HOA DON NGAY 3.12.26.xlsx", Some("Sheet1"));
+        report.data_rows = 5;
+        report.file_date = Some("2026-12-03".to_string());
+        for row in 0..count {
+            report.push(
+                Severity::Error,
+                IssueCode::InvalidValue,
+                Some(row + 2),
+                Some("Khách cần trả"),
+                format!("Giá trị “x{row}” ở cột “Khách cần trả” không phải số tiền nguyên (VND)."),
+            );
+        }
+        report.push(
+            Severity::Warning,
+            IssueCode::RowWithoutKey,
+            Some(40),
+            Some("Mã hóa đơn"),
+            "Dòng có dữ liệu nhưng thiếu “Mã hóa đơn”; dòng này sẽ không được nhập.".to_string(),
+        );
+        report
+    }
+
+    #[test]
+    fn report_view_keeps_location_and_counts_for_the_ui() {
+        let view = report_view(report_with_errors(1));
+
+        assert!(!view.importable);
+        assert_eq!(view.error_count, 1);
+        assert_eq!(view.warning_count, 1);
+        assert_eq!(view.data_rows, 5);
+        assert_eq!(view.file_date.as_deref(), Some("2026-12-03"));
+        let issue = &view.issues[0];
+        assert_eq!(issue.severity, "ERROR");
+        assert_eq!(issue.code, "INVALID_VALUE");
+        assert_eq!(issue.sheet.as_deref(), Some("Sheet1"));
+        assert_eq!(issue.row, Some(2));
+        assert_eq!(issue.column.as_deref(), Some("Khách cần trả"));
+        // Errors are listed before warnings.
+        assert_eq!(view.issues[1].severity, "WARNING");
+    }
+
+    #[test]
+    fn a_refused_import_names_the_first_errors_with_row_and_column() {
+        let message = import_error(&PersistError::Validation(report_with_errors(5)));
+
+        assert!(
+            message.starts_with("Không thể nhập tệp: tệp có 5 lỗi cần sửa."),
+            "{message}"
+        );
+        assert!(
+            message.contains("Dòng 2, cột “Khách cần trả”: Giá trị “x0”"),
+            "{message}"
+        );
+        assert!(message.contains("Dòng 4, cột “Khách cần trả”"), "{message}");
+        assert!(
+            !message.contains("Dòng 5,"),
+            "only the first three errors: {message}"
+        );
+        assert!(message.contains("và 2 lỗi khác"), "{message}");
+    }
 
     #[test]
     fn a_date_mismatch_is_explained_in_vietnamese_with_dd_mm_yyyy_dates() {

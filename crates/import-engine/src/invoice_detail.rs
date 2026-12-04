@@ -11,7 +11,11 @@ use calamine::{Data, Range};
 
 use crate::cell;
 use crate::error::ImportError;
-use crate::time::to_vietnam_iso;
+use crate::time::{date_to_iso, parse_file_name_date, to_vietnam_iso};
+use crate::validation::{
+    IssueCode, Severity, ValidationReport, display, dmy, excel_row, is_plain_decimal, is_present,
+    is_whole_amount,
+};
 use crate::workbook::read_first_sheet;
 
 pub use crate::model::PaymentMethod;
@@ -281,4 +285,263 @@ fn datetime_field(
         .col(name)
         .and_then(|col| range.get_value((row, col)))
         .and_then(cell::datetime)
+}
+
+// ---------------------------------------------------------------------------
+// Validation (DATA-010)
+// ---------------------------------------------------------------------------
+
+/// Columns without which an invoice line cannot be built.
+const REQUIRED_COLUMNS: [&str; 4] = ["Mã hóa đơn", "Thời gian", "Tên hàng", "Số lượng"];
+/// Values each data row must carry (the invoice code is checked separately).
+const REQUIRED_VALUES: [&str; 3] = ["Thời gian", "Tên hàng", "Số lượng"];
+const DATETIME_COLUMNS: [&str; 3] = ["Thời gian", "Thời gian tạo", "Ngày cập nhật"];
+const DECIMAL_COLUMNS: [&str; 2] = ["Số lượng", "Giảm giá %"];
+const AMOUNT_COLUMNS: [&str; 13] = [
+    "Tổng tiền hàng",
+    "Giảm giá hóa đơn",
+    "Thu khác",
+    "Khách cần trả",
+    "Khách đã trả",
+    "Tiền mặt",
+    "Thẻ",
+    "Ví",
+    "Chuyển khoản",
+    "Đơn giá",
+    "Giảm giá",
+    "Giá bán",
+    "Thành tiền",
+];
+
+/// Opens an invoice-detail workbook and validates its first worksheet.
+///
+/// Never fails: an unreadable workbook yields a report with a
+/// `FILE_UNREADABLE` error.
+#[must_use]
+pub fn validate_file(path: &Path) -> ValidationReport {
+    let file_name = crate::persist::file_name_of(path);
+    match read_first_sheet(path) {
+        Ok((sheet, range)) => validate_range(&range, &sheet, &file_name),
+        Err(error) => ValidationReport::unreadable(&file_name, &error.to_string()),
+    }
+}
+
+/// Validates an already-loaded invoice-detail worksheet without importing it.
+///
+/// Reports every problem found, each located by sheet, 1-based row and source
+/// column. Repeated header rows of one invoice are expected; a code whose
+/// `Thời gian` differs between rows is only flagged for review, because no
+/// duplicate-key rule has been approved yet.
+#[must_use]
+pub fn validate_range(range: &Range<Data>, sheet_name: &str, file_name: &str) -> ValidationReport {
+    let mut report = ValidationReport::new(file_name, Some(sheet_name));
+    report.file_date = parse_file_name_date(file_name).map(date_to_iso);
+
+    let (Some((start_row, start_col)), Some((end_row, end_col))) = (range.start(), range.end())
+    else {
+        missing_header(&mut report);
+        return report;
+    };
+
+    let Some(header_row) = (start_row..=end_row)
+        .find(|&row| text_at(range, row, start_col).as_deref() == Some("Mã hóa đơn"))
+    else {
+        missing_header(&mut report);
+        return report;
+    };
+
+    let columns = HeaderIndex::read(range, header_row, start_col, end_col);
+    let missing: Vec<&str> = REQUIRED_COLUMNS
+        .into_iter()
+        .filter(|name| columns.col(name).is_none())
+        .collect();
+    for name in &missing {
+        report.push(
+            Severity::Error,
+            IssueCode::ColumnMissing,
+            Some(excel_row(header_row)),
+            Some(name),
+            format!("Thiếu cột bắt buộc “{name}” trong dòng tiêu đề."),
+        );
+    }
+    if !missing.is_empty() {
+        return report;
+    }
+
+    let mut first_seen: HashMap<String, (i64, Option<chrono::NaiveDateTime>)> = HashMap::new();
+    for row in (header_row + 1)..=end_row {
+        let has_any =
+            (start_col..=end_col).any(|col| range.get_value((row, col)).is_some_and(is_present));
+        if !has_any {
+            report.blank_rows += 1;
+            continue;
+        }
+
+        let Some(code) = text_field(range, &columns, row, "Mã hóa đơn") else {
+            report.push(
+                Severity::Warning,
+                IssueCode::RowWithoutKey,
+                Some(excel_row(row)),
+                Some("Mã hóa đơn"),
+                "Dòng có dữ liệu nhưng thiếu “Mã hóa đơn”; dòng này sẽ không được nhập."
+                    .to_string(),
+            );
+            continue;
+        };
+
+        report.data_rows += 1;
+        validate_row(&mut report, range, &columns, row);
+        check_repeated_code(&mut report, range, &columns, row, &code, &mut first_seen);
+    }
+
+    report
+}
+
+fn missing_header(report: &mut ValidationReport) {
+    report.push(
+        Severity::Error,
+        IssueCode::HeaderMissing,
+        None,
+        None,
+        "Không tìm thấy dòng tiêu đề có cột “Mã hóa đơn”. Tệp có thể không phải \
+         danh sách chi tiết hóa đơn KiotViet."
+            .to_string(),
+    );
+}
+
+fn cell_at<'a>(
+    range: &'a Range<Data>,
+    columns: &HeaderIndex,
+    row: u32,
+    name: &str,
+) -> Option<&'a Data> {
+    columns
+        .col(name)
+        .and_then(|col| range.get_value((row, col)))
+        .filter(|data| is_present(data))
+}
+
+fn validate_row(
+    report: &mut ValidationReport,
+    range: &Range<Data>,
+    columns: &HeaderIndex,
+    row: u32,
+) {
+    let at = Some(excel_row(row));
+
+    for name in REQUIRED_VALUES {
+        if cell_at(range, columns, row, name).is_none() {
+            report.push(
+                Severity::Error,
+                IssueCode::RequiredValueMissing,
+                at,
+                Some(name),
+                format!("Thiếu giá trị bắt buộc ở cột “{name}”."),
+            );
+        }
+    }
+
+    for name in DATETIME_COLUMNS {
+        let Some(data) = cell_at(range, columns, row, name) else {
+            continue;
+        };
+        match cell::datetime(data) {
+            None => report.push(
+                Severity::Error,
+                IssueCode::InvalidValue,
+                at,
+                Some(name),
+                format!(
+                    "Giá trị “{}” ở cột “{name}” không đọc được thành ngày giờ.",
+                    display(data)
+                ),
+            ),
+            Some(dt) if name == "Thời gian" => check_business_date(report, at, dt),
+            Some(_) => {}
+        }
+    }
+
+    for name in DECIMAL_COLUMNS {
+        if let Some(data) = cell_at(range, columns, row, name)
+            && !is_plain_decimal(data)
+        {
+            report.push(
+                Severity::Error,
+                IssueCode::InvalidValue,
+                at,
+                Some(name),
+                format!(
+                    "Giá trị “{}” ở cột “{name}” không phải số thập phân hợp lệ.",
+                    display(data)
+                ),
+            );
+        }
+    }
+
+    for name in AMOUNT_COLUMNS {
+        if let Some(data) = cell_at(range, columns, row, name)
+            && !is_whole_amount(data)
+        {
+            report.push(
+                Severity::Error,
+                IssueCode::InvalidValue,
+                at,
+                Some(name),
+                format!(
+                    "Giá trị “{}” ở cột “{name}” không phải số tiền nguyên (VND).",
+                    display(data)
+                ),
+            );
+        }
+    }
+}
+
+fn check_business_date(report: &mut ValidationReport, at: Option<i64>, dt: chrono::NaiveDateTime) {
+    let Some(file_date) = report.file_date.clone() else {
+        return;
+    };
+    // Source times are Vietnam wall-clock values, so their date is the UTC+7 day.
+    let content_date = date_to_iso(dt.date());
+    if content_date != file_date {
+        report.push(
+            Severity::Error,
+            IssueCode::FileDateMismatch,
+            at,
+            Some("Thời gian"),
+            format!(
+                "Hóa đơn thuộc ngày {} nhưng tên tệp ghi ngày {}.",
+                dmy(&content_date),
+                dmy(&file_date)
+            ),
+        );
+    }
+}
+
+fn check_repeated_code(
+    report: &mut ValidationReport,
+    range: &Range<Data>,
+    columns: &HeaderIndex,
+    row: u32,
+    code: &str,
+    first_seen: &mut HashMap<String, (i64, Option<chrono::NaiveDateTime>)>,
+) {
+    let time = cell_at(range, columns, row, "Thời gian").and_then(cell::datetime);
+    match first_seen.get(code) {
+        None => {
+            first_seen.insert(code.to_string(), (excel_row(row), time));
+        }
+        Some((first_row, first_time)) if *first_time != time => {
+            report.push(
+                Severity::Warning,
+                IssueCode::DuplicateKeyConflict,
+                Some(excel_row(row)),
+                Some("Thời gian"),
+                format!(
+                    "Mã hóa đơn “{code}” đã có ở dòng {first_row} với “Thời gian” khác. \
+                     Cần kế toán xem lại: chưa có quy tắc nhận diện trùng được duyệt."
+                ),
+            );
+        }
+        Some(_) => {}
+    }
 }

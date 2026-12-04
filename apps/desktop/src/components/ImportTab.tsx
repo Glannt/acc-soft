@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { chooseWorkbook, errorMessage, importWorkbook } from "../api";
+import { chooseWorkbook, errorMessage, importWorkbook, validateWorkbook } from "../api";
 import {
   fileName,
   fileNameDate,
@@ -9,7 +9,8 @@ import {
   formatNumber,
   shortId,
 } from "../lib/format";
-import type { ImportKind, ImportOutcome } from "../types";
+import type { ImportKind, ImportOutcome, ValidationReport } from "../types";
+import { ValidationSummary } from "./ValidationSummary";
 
 interface ImportTabProps {
   kind: ImportKind;
@@ -103,6 +104,20 @@ export function ImportTab({ kind, onImported, onOpenLedger }: ImportTabProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
+  const [report, setReport] = useState<ValidationReport | null>(null);
+  const [checking, setChecking] = useState(false);
+
+  const validate = async (selected: string) => {
+    setChecking(true);
+    setReport(null);
+    try {
+      setReport(await validateWorkbook(kind, selected));
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const choose = async () => {
     setError(null);
@@ -111,14 +126,18 @@ export function ImportTab({ kind, onImported, onOpenLedger }: ImportTabProps) {
       if (selected) {
         setPath(selected);
         setOutcome(null);
+        await validate(selected);
       }
     } catch (cause) {
       setError(errorMessage(cause));
     }
   };
 
+  // Import only after the backend reported no blocking error.
+  const canImport = Boolean(path) && !busy && !checking && report?.importable === true;
+
   const run = async () => {
-    if (!path || busy) {
+    if (!path || !canImport) {
       return;
     }
 
@@ -169,18 +188,31 @@ export function ImportTab({ kind, onImported, onOpenLedger }: ImportTabProps) {
                 {fileDateLabel(path)}
               </span>
             </span>
-            <button type="button" className="link-button" onClick={choose} disabled={busy}>
+            <button
+              type="button"
+              className="link-button"
+              onClick={choose}
+              disabled={busy || checking}
+            >
               Đổi tệp
             </button>
           </div>
         )}
+
+        {checking && (
+          <p className="validation-checking" role="status">
+            <span className="spinner" aria-hidden="true" />
+            Đang kiểm tra tệp…
+          </p>
+        )}
+        {report && !outcome && <ValidationSummary report={report} />}
 
         <div className="import-actions">
           <button
             type="button"
             className="button button-primary"
             onClick={run}
-            disabled={!path || busy}
+            disabled={!canImport}
           >
             {busy ? (
               <>

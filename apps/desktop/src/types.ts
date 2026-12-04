@@ -1,4 +1,4 @@
-// UI contract v0.1.0 — mirrors `src-tauri/src/views.rs`.
+// UI contract v0.2.0 — mirrors `src-tauri/src/views.rs`.
 // Update both sides together; never let the shapes drift silently.
 
 export type FileType = "DAILY_SUMMARY" | "INVOICE_DETAIL";
@@ -58,4 +58,30 @@ export interface ImportBatch {
   periodFrom: string | null;
   periodTo: string | null;
   recordCount: number;
+}
+
+export type IssueSeverity = "ERROR" | "WARNING";
+
+/** One located validation issue (DATA-010). `row` is the 1-based Excel row. */
+export interface ValidationIssue {
+  severity: IssueSeverity;
+  code: string;
+  sheet: string | null;
+  row: number | null;
+  /** Source header label, or Excel column letter when the export has none. */
+  column: string | null;
+  message: string;
+}
+
+/** Validation summary shown before an import is confirmed. */
+export interface ValidationReport {
+  fileName: string;
+  sheet: string | null;
+  dataRows: number;
+  blankRows: number;
+  fileDate: string | null;
+  errorCount: number;
+  warningCount: number;
+  importable: boolean;
+  issues: ValidationIssue[];
 }

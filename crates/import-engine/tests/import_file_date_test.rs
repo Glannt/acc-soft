@@ -10,6 +10,8 @@ use import_engine::persist::{
     FileType, PersistError, SourceFile, check_file_date, import_daily_summary,
     import_invoice_detail, persist_invoice_detail,
 };
+use import_engine::validation::IssueCode;
+use import_engine::{daily_summary, invoice_detail};
 
 fn database() -> rusqlite::Connection {
     let mut conn = open_in_memory().unwrap();
@@ -194,12 +196,40 @@ fn a_real_report_renamed_to_another_day_is_rejected_without_writing() {
 
     let mut conn = database();
     let error = import_daily_summary(&mut conn, &renamed).unwrap_err();
+    let PersistError::Validation(report) = error else {
+        panic!("unexpected error: {error:?}");
+    };
     assert!(
-        matches!(
-            error,
-            PersistError::Import(ImportError::FileDateMismatch { .. })
-        ),
-        "unexpected error: {error:?}"
+        report
+            .issues
+            .iter()
+            .any(|issue| issue.code == IssueCode::FileDateMismatch),
+        "{:#?}",
+        report.issues
     );
     assert_eq!(batch_count(&conn), 0);
+}
+
+#[test]
+fn the_real_3_12_26_workbooks_validate_without_errors() {
+    for (name, report) in [
+        (
+            "BAO CAO CUOI NGAY 3.12.26.xls",
+            sample("BAO CAO CUOI NGAY 3.12.26.xls").map(|p| daily_summary::validate_file(&p)),
+        ),
+        (
+            "HOA DON NGAY 3.12.26.xlsx",
+            sample("HOA DON NGAY 3.12.26.xlsx").map(|p| invoice_detail::validate_file(&p)),
+        ),
+    ] {
+        let Some(report) = report else { continue };
+        assert_eq!(report.error_count(), 0, "{name}: {:#?}", report.issues);
+        assert!(report.data_rows > 0, "{name}");
+        eprintln!(
+            "{name}: data_rows={} blank_rows={} warnings={}",
+            report.data_rows,
+            report.blank_rows,
+            report.warning_count()
+        );
+    }
 }

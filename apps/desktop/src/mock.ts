@@ -5,6 +5,7 @@ import type {
   ImportKind,
   ImportOutcome,
   InvoiceRow,
+  ValidationReport,
 } from "./types";
 import { fileNameDate, formatDate } from "./lib/format";
 
@@ -237,6 +238,42 @@ export async function listImportBatches(): Promise<ImportBatch[]> {
 
 // The synthetic workbooks below all belong to 4 December 2026.
 const MOCK_BUSINESS_DATE = "2026-12-04";
+
+export async function validateWorkbook(
+  kind: ImportKind,
+  path: string,
+): Promise<ValidationReport> {
+  await wait(300);
+  const fileName = path.split(/[\\/]/).pop() ?? path;
+  const fileDate = fileNameDate(fileName);
+  const sheet = kind === "daily" ? "EndOfDayDocumentLC" : "DanhSachChiTietHoaDon";
+  const issues: ValidationReport["issues"] = [];
+
+  // Same rule as the engine: the d.m.yy date in the name must be the content day.
+  if (fileDate && fileDate !== MOCK_BUSINESS_DATE) {
+    issues.push({
+      severity: "ERROR",
+      code: "FILE_DATE_MISMATCH",
+      sheet,
+      row: kind === "daily" ? null : 2,
+      column: kind === "daily" ? null : "Thời gian",
+      message: `Dữ liệu thuộc ngày ${formatDate(MOCK_BUSINESS_DATE)} nhưng tên tệp ghi ngày ${formatDate(fileDate)}.`,
+    });
+  }
+
+  const errorCount = issues.filter((issue) => issue.severity === "ERROR").length;
+  return {
+    fileName,
+    sheet,
+    dataRows: kind === "daily" ? 3 : 4,
+    blankRows: 0,
+    fileDate,
+    errorCount,
+    warningCount: issues.length - errorCount,
+    importable: errorCount === 0,
+    issues,
+  };
+}
 
 export async function importWorkbook(
   kind: ImportKind,

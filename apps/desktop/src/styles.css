@@ -821,6 +821,132 @@ main {
    Notices
    -------------------------------------------------------------------------- */
 
+/* Validation summary (DATA-010) ------------------------------------------- */
+
+.validation {
+  margin-top: 16px;
+  border: 1px solid var(--rule);
+  border-left-width: 3px;
+  border-radius: 3px;
+  background: var(--paper-raised);
+}
+
+.validation.is-ok {
+  border-left-color: var(--teal);
+}
+
+.validation.is-warning {
+  border-left-color: var(--amber);
+}
+
+.validation.is-error {
+  border-left-color: var(--danger);
+}
+
+.validation-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+}
+
+.validation-kicker {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.validation-headline {
+  font-size: 14px;
+}
+
+.validation.is-ok .validation-headline {
+  color: var(--teal);
+}
+
+.validation.is-warning .validation-headline {
+  color: var(--amber);
+}
+
+.validation.is-error .validation-headline {
+  color: var(--danger);
+}
+
+.validation-meta {
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+
+.validation-issues {
+  max-height: 260px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border-top: 1px solid var(--rule);
+}
+
+.validation-issue {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--rule);
+  font-size: 12.5px;
+}
+
+.validation-issue:last-child {
+  border-bottom: 0;
+}
+
+.validation-badge {
+  grid-row: span 2;
+  align-self: start;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.validation-issue.is-error .validation-badge {
+  background: var(--danger-wash);
+  color: var(--danger);
+}
+
+.validation-issue.is-warning .validation-badge {
+  background: var(--amber-wash);
+  color: var(--amber);
+}
+
+.validation-where {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.validation-more,
+.validation-hint {
+  margin: 0;
+  padding: 8px 14px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.validation-hint {
+  border-top: 1px solid var(--rule);
+}
+
+.validation-checking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 0;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
 .notice {
   margin-top: 18px;
   padding: 14px 16px;
