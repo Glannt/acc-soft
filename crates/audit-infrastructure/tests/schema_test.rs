@@ -1,5 +1,5 @@
 use audit_infrastructure::{apply_migrations, open_in_memory};
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 
 const TS: &str = "2026-12-04T00:00:00Z";
 
@@ -346,10 +346,12 @@ fn rejects_unknown_daily_summary_record_type_or_payment_method() {
             params![batch_id, file_id, TS],
         )
         .expect_err("unknown record_type must be rejected");
-    assert!(record_type_error
-        .to_string()
-        .to_lowercase()
-        .contains("check"));
+    assert!(
+        record_type_error
+            .to_string()
+            .to_lowercase()
+            .contains("check")
+    );
 
     let payment_error = conn
         .execute(

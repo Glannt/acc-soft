@@ -6,7 +6,7 @@
 use std::error::Error;
 use std::fmt;
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 
 /// One immutable, ordered database migration.
 #[derive(Debug, Clone, Copy)]
