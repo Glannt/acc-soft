@@ -1,4 +1,4 @@
-// UI contract v0.2.0 — mirrors `src-tauri/src/views.rs`.
+// UI contract v0.3.0 — mirrors `src-tauri/src/views.rs`.
 // Update both sides together; never let the shapes drift silently.
 
 export type FileType = "DAILY_SUMMARY" | "INVOICE_DETAIL";

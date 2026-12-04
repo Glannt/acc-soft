@@ -30,6 +30,16 @@ pub enum MigrationError {
     Sqlite(rusqlite::Error),
 }
 
+impl MigrationError {
+    /// Stable machine-readable code (part of the UI/support contract).
+    #[must_use]
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Sqlite(_) => "DATABASE_MIGRATION_FAILED",
+        }
+    }
+}
+
 impl fmt::Display for MigrationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -84,6 +94,10 @@ pub fn open_at(path: &Path) -> rusqlite::Result<Connection> {
 
 /// Applies every pending migration. Safe to call more than once.
 ///
+/// `applied_at` is recorded in Vietnam time (`UTC+7`), like every other
+/// timestamp in the schema. Rows written by older builds keep their original
+/// UTC value; migrations history is never rewritten.
+///
 /// # Errors
 ///
 /// Returns [`MigrationError`] when the migration bookkeeping table cannot be
@@ -113,7 +127,7 @@ pub fn apply_migrations(conn: &mut Connection) -> Result<(), MigrationError> {
         transaction.execute_batch(migration.sql)?;
         transaction.execute(
             "INSERT INTO schema_migrations (version, name, applied_at)
-             VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+             VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%f+07:00', 'now', '+7 hours'))",
             params![migration.version, migration.name],
         )?;
         transaction.commit()?;

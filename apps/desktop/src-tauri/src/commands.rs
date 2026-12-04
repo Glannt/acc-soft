@@ -8,6 +8,7 @@ use import_engine::persist::{self, ImportResult, PersistError};
 use import_engine::time::now_vietnam_iso;
 use import_engine::validation::{Severity, ValidationReport};
 use rusqlite::params;
+use serde::Serialize;
 use tauri::State;
 
 use crate::AppState;
@@ -17,11 +18,37 @@ use crate::views::{
     ValidationIssueView, ValidationReportView,
 };
 
-fn lock_database<'a>(state: &'a State<'_, AppState>) -> Result<MutexGuard<'a, Database>, String> {
-    state
-        .database
-        .lock()
-        .map_err(|_| "Cơ sở dữ liệu đang bận. Vui lòng thử lại.".to_string())
+/// Error returned by every command: a stable code for support and a
+/// Vietnamese message for the accountant (UI contract 0.3.0, FOUND-008).
+#[derive(Debug, Serialize)]
+pub struct CommandError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl CommandError {
+    fn busy() -> Self {
+        Self {
+            code: "DATABASE_BUSY",
+            message: "Cơ sở dữ liệu đang bận. Vui lòng thử lại.".to_string(),
+        }
+    }
+
+    /// A failed read of the local ledger. The SQLite message carries no row
+    /// data, so it is safe to log.
+    fn database(context: &str, error: &rusqlite::Error) -> Self {
+        log::error!("command failed: code=DATABASE_ERROR context={context:?} error={error}");
+        Self {
+            code: "DATABASE_ERROR",
+            message: format!("{context}: {error}"),
+        }
+    }
+}
+
+fn lock_database<'a>(
+    state: &'a State<'_, AppState>,
+) -> Result<MutexGuard<'a, Database>, CommandError> {
+    state.database.lock().map_err(|_| CommandError::busy())
 }
 
 fn file_name(path: &Path) -> String {
@@ -31,7 +58,14 @@ fn file_name(path: &Path) -> String {
     )
 }
 
-fn import_error(error: &PersistError) -> String {
+fn import_error(error: &PersistError) -> CommandError {
+    CommandError {
+        code: error.code(),
+        message: import_message(error),
+    }
+}
+
+fn import_message(error: &PersistError) -> String {
     if let PersistError::Validation(report) = error {
         return validation_refusal(report);
     }
@@ -119,11 +153,14 @@ fn report_view(report: ValidationReport) -> ValidationReportView {
 pub fn validate_daily_summary(
     path: String,
     state: State<'_, AppState>,
-) -> Result<ValidationReportView, String> {
+) -> Result<ValidationReportView, CommandError> {
     let database = lock_database(&state)?;
     persist::preflight_daily_summary(&database.conn, &PathBuf::from(path))
         .map(report_view)
-        .map_err(|error| format!("Không kiểm tra được tệp: {error}"))
+        .map_err(|error| CommandError {
+            code: error.code(),
+            message: format!("Không kiểm tra được tệp: {error}"),
+        })
 }
 
 /// Checks an invoice-detail workbook and compares it with the ledger, without
@@ -132,11 +169,14 @@ pub fn validate_daily_summary(
 pub fn validate_invoice_detail(
     path: String,
     state: State<'_, AppState>,
-) -> Result<ValidationReportView, String> {
+) -> Result<ValidationReportView, CommandError> {
     let database = lock_database(&state)?;
     persist::preflight_invoice_detail(&database.conn, &PathBuf::from(path))
         .map(report_view)
-        .map_err(|error| format!("Không kiểm tra được tệp: {error}"))
+        .map_err(|error| CommandError {
+            code: error.code(),
+            message: format!("Không kiểm tra được tệp: {error}"),
+        })
 }
 
 /// `YYYY-MM-DD` → `DD/MM/YYYY` for messages shown to the accountant.
@@ -164,18 +204,18 @@ fn outcome_from(result: ImportResult, path: &Path, file_type: &str) -> ImportOut
 }
 
 #[tauri::command]
-pub fn app_status(state: State<'_, AppState>) -> Result<AppStatus, String> {
+pub fn app_status(state: State<'_, AppState>) -> Result<AppStatus, CommandError> {
     let database = lock_database(&state)?;
     database
         .status()
-        .map_err(|error| format!("Không đọc được trạng thái cơ sở dữ liệu: {error}"))
+        .map_err(|error| CommandError::database("Không đọc được trạng thái cơ sở dữ liệu", &error))
 }
 
 #[tauri::command]
 pub fn import_daily_summary(
     path: String,
     state: State<'_, AppState>,
-) -> Result<ImportOutcome, String> {
+) -> Result<ImportOutcome, CommandError> {
     let path = PathBuf::from(path);
     let mut database = lock_database(&state)?;
     let result = persist::import_daily_summary(&mut database.conn, &path)
@@ -188,7 +228,7 @@ pub fn import_daily_summary(
 pub fn import_invoice_detail(
     path: String,
     state: State<'_, AppState>,
-) -> Result<ImportOutcome, String> {
+) -> Result<ImportOutcome, CommandError> {
     let path = PathBuf::from(path);
     let mut database = lock_database(&state)?;
     let result = persist::import_invoice_detail(&mut database.conn, &path)
@@ -203,7 +243,7 @@ pub fn list_daily_summary(
     limit: Option<i64>,
     offset: Option<i64>,
     state: State<'_, AppState>,
-) -> Result<Vec<DailySummaryRowView>, String> {
+) -> Result<Vec<DailySummaryRowView>, CommandError> {
     let filter = query.unwrap_or_default().trim().to_string();
     let pattern = format!("%{filter}%");
     let limit = limit.unwrap_or(200).clamp(1, 500);
@@ -220,7 +260,7 @@ pub fn list_daily_summary(
              ORDER BY created_at DESC, source_row ASC
              LIMIT ?3 OFFSET ?4",
         )
-        .map_err(|error| format!("Không đọc được bảng tổng hợp: {error}"))?;
+        .map_err(|error| CommandError::database("Không đọc được bảng tổng hợp", &error))?;
 
     let rows = statement
         .query_map(params![filter, pattern, limit, offset], |row| {
@@ -237,10 +277,10 @@ pub fn list_daily_summary(
                 source_row: row.get(9)?,
             })
         })
-        .map_err(|error| format!("Không đọc được bảng tổng hợp: {error}"))?;
+        .map_err(|error| CommandError::database("Không đọc được bảng tổng hợp", &error))?;
 
     rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|error| format!("Không đọc được bảng tổng hợp: {error}"))
+        .map_err(|error| CommandError::database("Không đọc được bảng tổng hợp", &error))
 }
 
 #[tauri::command]
@@ -249,7 +289,7 @@ pub fn list_invoices(
     limit: Option<i64>,
     offset: Option<i64>,
     state: State<'_, AppState>,
-) -> Result<Vec<InvoiceRowView>, String> {
+) -> Result<Vec<InvoiceRowView>, CommandError> {
     let filter = query.unwrap_or_default().trim().to_string();
     let pattern = format!("%{filter}%");
     let limit = limit.unwrap_or(200).clamp(1, 500);
@@ -268,7 +308,7 @@ pub fn list_invoices(
              ORDER BY i.created_at DESC, i.invoice_date DESC
              LIMIT ?3 OFFSET ?4",
         )
-        .map_err(|error| format!("Không đọc được danh sách hóa đơn: {error}"))?;
+        .map_err(|error| CommandError::database("Không đọc được danh sách hóa đơn", &error))?;
 
     let rows = statement
         .query_map(params![filter, pattern, limit, offset], |row| {
@@ -284,14 +324,16 @@ pub fn list_invoices(
                 line_count: row.get(8)?,
             })
         })
-        .map_err(|error| format!("Không đọc được danh sách hóa đơn: {error}"))?;
+        .map_err(|error| CommandError::database("Không đọc được danh sách hóa đơn", &error))?;
 
     rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|error| format!("Không đọc được danh sách hóa đơn: {error}"))
+        .map_err(|error| CommandError::database("Không đọc được danh sách hóa đơn", &error))
 }
 
 #[tauri::command]
-pub fn list_import_batches(state: State<'_, AppState>) -> Result<Vec<ImportBatchView>, String> {
+pub fn list_import_batches(
+    state: State<'_, AppState>,
+) -> Result<Vec<ImportBatchView>, CommandError> {
     let database = lock_database(&state)?;
     let mut statement = database
         .conn
@@ -313,7 +355,7 @@ pub fn list_import_batches(state: State<'_, AppState>) -> Result<Vec<ImportBatch
              ORDER BY batch.created_at DESC
              LIMIT 20",
         )
-        .map_err(|error| format!("Không đọc được lịch sử nhập: {error}"))?;
+        .map_err(|error| CommandError::database("Không đọc được lịch sử nhập", &error))?;
 
     let rows = statement
         .query_map([], |row| {
@@ -328,10 +370,10 @@ pub fn list_import_batches(state: State<'_, AppState>) -> Result<Vec<ImportBatch
                 record_count: row.get(7)?,
             })
         })
-        .map_err(|error| format!("Không đọc được lịch sử nhập: {error}"))?;
+        .map_err(|error| CommandError::database("Không đọc được lịch sử nhập", &error))?;
 
     rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|error| format!("Không đọc được lịch sử nhập: {error}"))
+        .map_err(|error| CommandError::database("Không đọc được lịch sử nhập", &error))
 }
 
 #[cfg(test)]
@@ -391,7 +433,9 @@ mod tests {
 
     #[test]
     fn a_refused_import_names_the_first_errors_with_row_and_column() {
-        let message = import_error(&PersistError::Validation(report_with_errors(5)));
+        let error = import_error(&PersistError::Validation(report_with_errors(5)));
+        assert_eq!(error.code, "IMPORT_VALIDATION_FAILED");
+        let message = error.message;
 
         assert!(
             message.starts_with("Không thể nhập tệp: tệp có 5 lỗi cần sửa."),
@@ -416,11 +460,33 @@ mod tests {
             content_date: "2026-12-03".to_string(),
         });
 
+        let error = import_error(&error);
+        assert_eq!(error.code, "IMPORT_FILE_DATE_MISMATCH");
         assert_eq!(
-            import_error(&error),
+            error.message,
             "Không thể nhập tệp: ngày trên tên tệp (04/12/2026) không khớp ngày trong tệp \
              (03/12/2026). Hãy kiểm tra lại đã chọn đúng tệp của ngày cần nhập."
         );
+    }
+
+    #[test]
+    fn command_errors_serialize_as_code_and_message_for_the_ui() {
+        let error = import_error(&PersistError::Io(std::io::Error::other("disk full")));
+        let json = serde_json::to_value(&error).unwrap();
+        assert_eq!(json["code"], "FILE_IO_ERROR");
+        assert!(
+            json["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("Không thể nhập tệp")
+        );
+    }
+
+    #[test]
+    fn a_busy_database_has_its_own_code() {
+        let error = super::CommandError::busy();
+        assert_eq!(error.code, "DATABASE_BUSY");
+        assert!(error.message.contains("bận"));
     }
 
     #[test]

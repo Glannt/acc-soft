@@ -25,15 +25,7 @@ const commandFor: Record<ImportKind, string> = {
   invoices: "import_invoice_detail",
 };
 
-export function errorMessage(error: unknown): string {
-  if (typeof error === "string") {
-    return error;
-  }
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return "Đã xảy ra lỗi không xác định.";
-}
+export { errorCode, errorMessage } from "./lib/errors";
 
 export function getStatus(): Promise<AppStatus> {
   return isDesktop ? invoke<AppStatus>("app_status") : mock.getStatus();

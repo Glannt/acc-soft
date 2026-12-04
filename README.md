@@ -85,6 +85,7 @@ Chế độ trình duyệt được dán nhãn **Bản xem trước** và không
 - Thiếu dữ liệu là `NULL`, không tự đổi thành `0`.
 - Timestamp là ISO-8601 theo **giờ Việt Nam UTC+7** (`YYYY-MM-DDTHH:MM:SS.sss+07:00`), không đổi sang UTC.
 - `id` là UUID do application sinh.
+- Lỗi trả về UI có mã ổn định (`code`) kèm thông báo tiếng Việt. Log ghi vào thư mục log của ứng dụng (`acc-soft.log`; trên Windows là `%LOCALAPPDATA%\com.accsoft.kiotviet-audit\logs`), không chứa dữ liệu khách hàng, giá trị ô hay đường dẫn đầy đủ.
 - Không lưu số điện thoại khách hàng; file thật chỉ nằm trong `samples/local/` và không được commit.
 
 Chi tiết: [`docs/domain/mvp-database-schema.md`](docs/domain/mvp-database-schema.md).
