@@ -41,14 +41,15 @@ CI (`.github/workflows/ci.yml`) chạy đúng các lệnh này. Test với file 
 | Security: workbook hỏng, nội dung độc hại | `crates/import-engine/tests/hostile_workbook_test.rs` | Có (chưa có giới hạn kích thước tệp: spec chưa chốt) |
 | Logging không lộ dữ liệu cá nhân | `crates/import-engine/tests/logging_test.rs` | Có |
 | Chính sách fixture/golden | `crates/import-engine/tests/fixture_policy_test.rs` | Có |
-| Smoke khởi động/offline | FOUND-010 | Đang làm |
+| Smoke khởi động qua IPC (runtime giả lập, capabilities thật) | `apps/desktop/src-tauri/src/smoke_tests.rs` | Có |
+| Offline và quyền tối thiểu (CSP, capabilities, không URL ngoài) | `apps/desktop/tests/offline.test.ts` | Có |
 | Money arithmetic, property tests | AUDIT-001 | Chưa (chờ DISC-008) |
 | Golden tests | `tests/golden/` | Chưa (chờ DISC-012) |
 | End-to-end import → audit → review → export | APP-016 | Chưa |
 
 ## 4. Đặt tên
 
-- Tệp test Rust: `<chủ đề>_test.rs` trong `tests/` của crate. Test frontend: `<module>.test.ts` cạnh module.
+- Tệp test Rust: `<chủ đề>_test.rs` trong `tests/` của crate. Test frontend: `<module>.test.ts` cạnh module trong `src/`; test cần Node API (đọc tệp cấu hình) đặt trong `apps/desktop/tests/` để không lẫn kiểu Node vào code chạy trên trình duyệt.
 - Tên test là một câu mô tả hành vi, ví dụ `a_money_cell_that_is_not_a_number_is_an_error_not_a_silent_null`.
 - Mỗi test liên quan yêu cầu nghiệp vụ ghi mã yêu cầu ở đầu tệp (`//! DATA-010 / FR-IMPORT-003 …`).
 

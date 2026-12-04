@@ -1,0 +1,188 @@
+//! FOUND-010 — startup and offline smoke test.
+//!
+//! Builds the app on Tauri's mock runtime with the *same* command list as the
+//! real shell, opens a real SQLite file in a temporary app-data directory, and
+//! drives the commands through the IPC layer the React UI uses:
+//! startup → status → validate → import → list → repeated import refused.
+//! Nothing here needs a network connection.
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+use tauri::ipc::{CallbackFn, InvokeBody};
+use tauri::test::{INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder};
+use tauri::webview::InvokeRequest;
+use tauri::{App, WebviewWindow, WebviewWindowBuilder};
+
+use crate::db::Database;
+use crate::{AppState, with_commands};
+
+/// The origin the bundled UI is served from; any other origin is remote and
+/// must not reach the commands.
+const APP_ORIGIN: &str = if cfg!(windows) {
+    "http://tauri.localhost"
+} else {
+    "tauri://localhost"
+};
+
+fn app(data_dir: &Path) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
+    let database = Database::open(data_dir.join("audit.sqlite")).expect("open database");
+    let app = with_commands(mock_builder())
+        .manage(AppState::new(database))
+        // The real context: real capabilities (ACL) and the real window label.
+        .build(tauri::generate_context!())
+        .expect("build mock app");
+    let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("build webview");
+    (app, webview)
+}
+
+fn invoke(webview: &WebviewWindow<MockRuntime>, cmd: &str, args: Value) -> Result<Value, Value> {
+    invoke_from(webview, APP_ORIGIN, cmd, args)
+}
+
+fn invoke_from(
+    webview: &WebviewWindow<MockRuntime>,
+    origin: &str,
+    cmd: &str,
+    args: Value,
+) -> Result<Value, Value> {
+    get_ipc_response(
+        webview,
+        InvokeRequest {
+            cmd: cmd.into(),
+            callback: CallbackFn(0),
+            error: CallbackFn(1),
+            url: origin.parse().unwrap(),
+            body: InvokeBody::Json(args),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        },
+    )
+    .map(|body| body.deserialize::<Value>().expect("json response"))
+}
+
+fn invoice_workbook(dir: &Path, name: &str) -> String {
+    use rust_xlsxwriter::{ExcelDateTime, Format, Workbook};
+
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet();
+    for (col, header) in [
+        "Mã hóa đơn",
+        "Thời gian",
+        "Khách cần trả",
+        "Tên hàng",
+        "Số lượng",
+    ]
+    .iter()
+    .enumerate()
+    {
+        sheet
+            .write_string(0, u16::try_from(col).unwrap(), *header)
+            .unwrap();
+    }
+    let time = ExcelDateTime::parse_from_str("2026-12-03 09:15:00").unwrap();
+    let date_format = Format::new().set_num_format("dd/mm/yyyy hh:mm:ss");
+    for (index, code) in ["HD1", "HD2"].iter().enumerate() {
+        let row = u32::try_from(index).unwrap() + 1;
+        sheet.write_string(row, 0, *code).unwrap();
+        sheet
+            .write_datetime_with_format(row, 1, &time, &date_format)
+            .unwrap();
+        sheet.write_number(row, 2, 228_000.0).unwrap();
+        sheet.write_string(row, 3, "Sản phẩm mẫu").unwrap();
+        sheet.write_number(row, 4, 1.0).unwrap();
+    }
+    let path = dir.join(name);
+    workbook.save(&path).unwrap();
+    path.display().to_string()
+}
+
+#[test]
+fn the_app_starts_offline_and_runs_the_import_journey_through_ipc() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+
+    // Startup: an empty, migrated ledger.
+    let status = invoke(&webview, "app_status", json!({})).unwrap();
+    assert_eq!(status["invoices"], 0);
+    assert_eq!(status["importBatches"], 0);
+
+    // Validate before import.
+    let path = invoice_workbook(files.path(), "HOA DON NGAY 3.12.26.xlsx");
+    let report = invoke(&webview, "validate_invoice_detail", json!({ "path": path })).unwrap();
+    assert_eq!(report["importable"], true, "{report}");
+    assert_eq!(report["dataRows"], 2);
+    assert_eq!(report["fileDate"], "2026-12-03");
+
+    // Import.
+    let outcome = invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
+    assert_eq!(outcome["rowCount"], 2);
+    assert_eq!(outcome["periodFrom"], "2026-12-03");
+    assert!(outcome["completedAt"].as_str().unwrap().ends_with("+07:00"));
+
+    // Read back through the list commands the ledger tab uses.
+    let invoices = invoke(
+        &webview,
+        "list_invoices",
+        json!({ "query": "", "limit": 200, "offset": 0 }),
+    )
+    .unwrap();
+    assert_eq!(invoices.as_array().unwrap().len(), 2);
+    let batches = invoke(&webview, "list_import_batches", json!({})).unwrap();
+    assert_eq!(batches[0]["status"], "COMPLETED");
+    let daily = invoke(
+        &webview,
+        "list_daily_summary",
+        json!({ "query": "", "limit": 200, "offset": 0 }),
+    )
+    .unwrap();
+    assert_eq!(daily.as_array().unwrap().len(), 0);
+
+    // The same file again: refused with a stable code, nothing written.
+    let again = invoke(&webview, "validate_invoice_detail", json!({ "path": path })).unwrap();
+    assert_eq!(again["importable"], false);
+    assert_eq!(again["issues"][0]["code"], "DUPLICATE_FILE");
+    let error = invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap_err();
+    assert_eq!(error["code"], "IMPORT_VALIDATION_FAILED", "{error}");
+    let status = invoke(&webview, "app_status", json!({})).unwrap();
+    assert_eq!(status["importBatches"], 1);
+}
+
+#[test]
+fn reopening_the_ledger_keeps_imported_data() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let files = tempfile::tempdir().unwrap();
+    let path = invoice_workbook(files.path(), "HOA DON NGAY 3.12.26.xlsx");
+    {
+        let (_app, webview) = app(data_dir.path());
+        invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
+    }
+
+    // A second start on the same app-data directory sees the same ledger.
+    let (_app, webview) = app(data_dir.path());
+    let status = invoke(&webview, "app_status", json!({})).unwrap();
+    assert_eq!(status["invoices"], 2);
+    assert_eq!(status["importBatches"], 1);
+}
+
+#[test]
+fn an_unknown_command_is_rejected() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    assert!(invoke(&webview, "delete_everything", json!({})).is_err());
+}
+
+#[test]
+fn a_remote_origin_cannot_call_the_commands() {
+    // Capabilities only grant the bundled UI; a page from the Internet must
+    // not reach the ledger even if it were loaded into the window.
+    let data_dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    for cmd in ["app_status", "list_invoices", "import_invoice_detail"] {
+        let result = invoke_from(&webview, "https://example.com", cmd, json!({ "path": "x" }));
+        assert!(result.is_err(), "{cmd} must be refused for a remote origin");
+    }
+}

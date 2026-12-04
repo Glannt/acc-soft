@@ -7,6 +7,9 @@ mod commands;
 mod db;
 mod views;
 
+#[cfg(test)]
+mod smoke_tests;
+
 use std::sync::Mutex;
 
 use tauri::Manager;
@@ -17,6 +20,29 @@ use crate::db::Database;
 /// connection is enough for the MVP.
 pub struct AppState {
     database: Mutex<Database>,
+}
+
+impl AppState {
+    fn new(database: Database) -> Self {
+        Self {
+            database: Mutex::new(database),
+        }
+    }
+}
+
+/// Registers every command the UI may call. The real shell and the FOUND-010
+/// smoke test both go through this one list, so they cannot drift apart.
+fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    builder.invoke_handler(tauri::generate_handler![
+        commands::app_status,
+        commands::validate_daily_summary,
+        commands::validate_invoice_detail,
+        commands::import_daily_summary,
+        commands::import_invoice_detail,
+        commands::list_daily_summary,
+        commands::list_invoices,
+        commands::list_import_batches,
+    ])
 }
 
 /// File log for support (FOUND-008): Info and above, written to the app's
@@ -40,7 +66,7 @@ fn logging() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 /// Starts the Tauri application.
 pub fn run() {
-    tauri::Builder::default()
+    with_commands(tauri::Builder::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(logging())
         .setup(|app| {
@@ -52,21 +78,9 @@ pub fn run() {
                 Database::open(data_dir.join("audit.sqlite")).map_err(std::io::Error::other)?;
             // The path holds the Windows user name, so it is not logged.
             log::info!("database ready");
-            app.manage(AppState {
-                database: Mutex::new(database),
-            });
+            app.manage(AppState::new(database));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            commands::app_status,
-            commands::validate_daily_summary,
-            commands::validate_invoice_detail,
-            commands::import_daily_summary,
-            commands::import_invoice_detail,
-            commands::list_daily_summary,
-            commands::list_invoices,
-            commands::list_import_batches,
-        ])
         .run(tauri::generate_context!())
         .expect("failed to run the desktop application");
 }

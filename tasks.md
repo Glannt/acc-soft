@@ -172,7 +172,7 @@ flowchart TD
 | FOUND-007 | P1 | Thiết lập SQLite và migration framework | FOUND-006 | DONE |
 | FOUND-008 | P1 | Thiết lập error model và logging | FOUND-006 | IN_REVIEW |
 | FOUND-009 | P1 | Thiết lập test conventions và fixtures structure | FOUND-003 | IN_REVIEW |
-| FOUND-010 | P1 | Xây dựng app startup/offline smoke test | FOUND-004..009 | IN_PROGRESS |
+| FOUND-010 | P1 | Xây dựng app startup/offline smoke test | FOUND-004..009 | IN_REVIEW |
 
 ### FOUND-002 — Repository structure
 
@@ -610,6 +610,7 @@ After approval, implement and verify.
 - Phát hiện nhập trùng (DATA-011, `IN_REVIEW`; AGENTS.md §3 mục 12, §6): bước kiểm tra trước khi nhập so sánh với sổ, chỉ tính lô `COMPLETED`. Cùng nội dung SHA-256 với lô đã nhập → lỗi, chặn nhập. Cùng tên nhưng khác nội dung, đã có lô cùng loại cho cùng ngày, mã hóa đơn đã có trong sổ → cảnh báo, không gộp hay bỏ bản nào. Phụ thuộc DATA-003 chỉ mang tính hình thức: SHA-256 đã có từ `describe_file`, không cần workbook inspector.
 - Error model và logging (FOUND-008, `IN_REVIEW`; AGENTS.md §6.3, §10): `ImportError`, `PersistError`, `MigrationError` có mã lỗi ổn định (`IMPORT_VALIDATION_FAILED`, `IMPORT_FILE_DATE_MISMATCH`, `DATABASE_ERROR`…). Mọi Tauri command trả `{code, message}` (hợp đồng giao diện 0.3.0); UI hiển thị kèm mã lỗi. Log file qua `tauri-plugin-log` (thư mục log của ứng dụng, Info trở lên, xoay vòng 5 × 5 MB, giờ máy): chỉ ghi loại tệp, tên tệp, mã lô, số đếm, thời lượng và mã lỗi; không ghi đường dẫn đầy đủ, giá trị ô hay nội dung thông báo lỗi. Có test kiểm tra log không chứa dữ liệu cá nhân. `schema_migrations.applied_at` từ nay ghi theo UTC+7 (dòng cũ giữ nguyên).
 - Quy ước test và cấu trúc fixture (FOUND-009, `IN_REVIEW`; AGENTS.md §9): `docs/testing.md` mô tả quy trình RED→GREEN, các lớp test và nơi đặt, cách đặt tên, chính sách dữ liệu. `tests/fixtures/` và `tests/golden/` có README; mỗi case cần `manifest.json` ghim SHA-256 và khai báo `personal_data`; golden `APPROVED` cần `owner`, `approval_ref`, `approved_at`. `fixture_policy_test` chặn fixture bị sửa/thiếu/không khai báo. Security test cho workbook rỗng, cắt cụt, byte ngẫu nhiên, tệp không tồn tại và chuỗi giống công thức (lưu nguyên văn, không đánh giá). Chưa có golden case nào (chờ DISC-012); chưa có giới hạn kích thước tệp (spec chưa chốt).
+- Smoke test khởi động/offline (FOUND-010, `IN_REVIEW`; plan.md §9.3, §10, §13 exit criteria Phase 1): app được dựng trên runtime giả lập của Tauri với đúng danh sách command, capabilities và cửa sổ thật, mở SQLite thật trong thư mục tạm, rồi gọi qua IPC: trạng thái → kiểm tra → nhập → xem → nhập trùng bị từ chối; mở lại sổ vẫn còn dữ liệu; command lạ và origin từ Internet bị chặn. Kiểm tra tĩnh: CSP chỉ cho phép chính ứng dụng, không có updater, quyền chỉ `core:default` và `dialog:default`, mã giao diện không chứa URL ngoài. Giới hạn: chưa tự động mở cửa sổ thật trên Windows; CI chỉ build `audit-desktop.exe`.
 - Câu hỏi mở cho DISC-009: báo cáo cuối ngày 3.12.26 liệt kê một số chứng từ hai lần (ví dụ `HD300293` dòng 127 và 288). Chưa coi là trùng cho đến khi kế toán xác nhận ý nghĩa.
 
 Chưa làm trong slice này: rule engine, audit finding, preview/mapping tổng quát cho workbook lạ, export Excel, CI, logging, UAT. Các task tương ứng vẫn `TODO` hoặc `IN_PROGRESS`.

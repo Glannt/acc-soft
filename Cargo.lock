@@ -123,6 +123,7 @@ dependencies = [
  "import-engine",
  "log",
  "rusqlite",
+ "rust_xlsxwriter",
  "serde",
  "serde_json",
  "tauri",
