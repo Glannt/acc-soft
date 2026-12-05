@@ -10,11 +10,13 @@
 use std::fmt;
 
 use crate::criteria::CriteriaSet;
+use crate::reconcile_tables::ReconcileSet;
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::SourceSchema;
 use import_engine::time::now_vietnam_iso;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -265,43 +267,33 @@ fn sha256(text: &str) -> String {
         })
 }
 
+fn checked<T: DeserializeOwned + Serialize>(
+    definition: &Value,
+    validate: impl Fn(&T) -> Result<(), Vec<ProfileError>>,
+) -> Result<Value, DefinitionError> {
+    let parsed: T = serde_json::from_value(definition.clone()).map_err(|error| {
+        DefinitionError::Invalid(vec![problem(
+            "DEFINITION_SHAPE_INVALID",
+            format!("Định nghĩa không đúng cấu trúc: {error}"),
+        )])
+    })?;
+    validate(&parsed).map_err(DefinitionError::Invalid)?;
+    serde_json::to_value(&parsed).map_err(|error| DefinitionError::Corrupt(error.to_string()))
+}
+
 /// Checks a definition of `kind` and returns its canonical JSON value.
 ///
 /// # Errors
 ///
-/// [`DefinitionError::Invalid`] with every problem found. Kinds whose engine
-/// is not built yet (reconcile sets, WF-076) are refused.
+/// [`DefinitionError::Invalid`] with every problem found.
 pub fn validate_definition(
     kind: DefinitionKind,
     definition: &Value,
 ) -> Result<Value, DefinitionError> {
     match kind {
-        DefinitionKind::SourceSchema => {
-            let schema: SourceSchema =
-                serde_json::from_value(definition.clone()).map_err(|error| {
-                    DefinitionError::Invalid(vec![problem(
-                        "DEFINITION_SHAPE_INVALID",
-                        format!("Định nghĩa không đúng cấu trúc: {error}"),
-                    )])
-                })?;
-            schema.validate().map_err(DefinitionError::Invalid)?;
-            serde_json::to_value(&schema)
-                .map_err(|error| DefinitionError::Corrupt(error.to_string()))
-        }
-        DefinitionKind::CriteriaSet => {
-            let set: CriteriaSet = serde_json::from_value(definition.clone()).map_err(|error| {
-                DefinitionError::Invalid(vec![problem(
-                    "DEFINITION_SHAPE_INVALID",
-                    format!("Định nghĩa không đúng cấu trúc: {error}"),
-                )])
-            })?;
-            set.validate().map_err(DefinitionError::Invalid)?;
-            serde_json::to_value(&set).map_err(|error| DefinitionError::Corrupt(error.to_string()))
-        }
-        DefinitionKind::ReconcileSet => Err(DefinitionError::Invalid(vec![problem(
-            "DEFINITION_KIND_NOT_READY",
-            "Loại định nghĩa này chưa có trong bản hiện tại.",
-        )])),
+        DefinitionKind::SourceSchema => checked(definition, SourceSchema::validate),
+        DefinitionKind::ReconcileSet => checked(definition, ReconcileSet::validate),
+        DefinitionKind::CriteriaSet => checked(definition, CriteriaSet::validate),
     }
 }
 

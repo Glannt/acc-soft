@@ -110,17 +110,22 @@ fn invalid_key_or_definition_is_refused_with_codes() {
 }
 
 #[test]
-fn reconcile_sets_are_not_ready_yet_criteria_sets_are_validated() {
+fn reconcile_and_criteria_sets_are_validated_before_saving() {
     let mut conn = db();
-    let error = save_draft(
-        &mut conn,
-        DefinitionKind::ReconcileSet,
-        "x",
-        &json!({}),
-        None,
-    )
-    .unwrap_err();
-    assert_eq!(error.details()[0].code, "DEFINITION_KIND_NOT_READY");
+    let reconcile = DefinitionKind::ReconcileSet;
+    let error = save_draft(&mut conn, reconcile, "x", &json!({}), None).unwrap_err();
+    assert_eq!(error.details()[0].code, "DEFINITION_SHAPE_INVALID");
+    let set = json!({
+        "name": "HDCT ↔ BC",
+        "keys": [{ "left": "invoice", "right": "document_code", "trim": true, "ignore_case": true }],
+        "left_aggregation": "SUM_BY_KEY",
+        "right_aggregation": "SUM_BY_KEY",
+        "comparisons": []
+    });
+    assert_eq!(
+        save_draft(&mut conn, reconcile, "hdct_bc", &set, None).unwrap(),
+        1
+    );
 
     let criteria = DefinitionKind::CriteriaSet;
     let error = save_draft(&mut conn, criteria, "x", &json!({}), None).unwrap_err();

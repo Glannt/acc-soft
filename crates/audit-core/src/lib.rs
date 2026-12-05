@@ -11,6 +11,7 @@ pub mod definition_store;
 pub mod finding;
 pub mod input;
 pub mod reconcile_profile;
+pub mod reconcile_tables;
 pub mod repository;
 pub mod rules;
 pub mod workflow;

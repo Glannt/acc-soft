@@ -51,7 +51,7 @@ pub enum Truth {
 }
 
 impl Truth {
-    fn from_bool(value: bool) -> Self {
+    pub(crate) fn from_bool(value: bool) -> Self {
         if value { Self::True } else { Self::False }
     }
 
