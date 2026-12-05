@@ -9,6 +9,7 @@
 
 use std::fmt;
 
+use crate::criteria::CriteriaSet;
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::SourceSchema;
 use import_engine::time::now_vietnam_iso;
@@ -269,7 +270,7 @@ fn sha256(text: &str) -> String {
 /// # Errors
 ///
 /// [`DefinitionError::Invalid`] with every problem found. Kinds whose engine
-/// is not built yet (reconcile and criteria sets, WF-074/076) are refused.
+/// is not built yet (reconcile sets, WF-076) are refused.
 pub fn validate_definition(
     kind: DefinitionKind,
     definition: &Value,
@@ -287,12 +288,20 @@ pub fn validate_definition(
             serde_json::to_value(&schema)
                 .map_err(|error| DefinitionError::Corrupt(error.to_string()))
         }
-        DefinitionKind::ReconcileSet | DefinitionKind::CriteriaSet => {
-            Err(DefinitionError::Invalid(vec![problem(
-                "DEFINITION_KIND_NOT_READY",
-                "Loại định nghĩa này chưa có trong bản hiện tại.",
-            )]))
+        DefinitionKind::CriteriaSet => {
+            let set: CriteriaSet = serde_json::from_value(definition.clone()).map_err(|error| {
+                DefinitionError::Invalid(vec![problem(
+                    "DEFINITION_SHAPE_INVALID",
+                    format!("Định nghĩa không đúng cấu trúc: {error}"),
+                )])
+            })?;
+            set.validate().map_err(DefinitionError::Invalid)?;
+            serde_json::to_value(&set).map_err(|error| DefinitionError::Corrupt(error.to_string()))
         }
+        DefinitionKind::ReconcileSet => Err(DefinitionError::Invalid(vec![problem(
+            "DEFINITION_KIND_NOT_READY",
+            "Loại định nghĩa này chưa có trong bản hiện tại.",
+        )])),
     }
 }
 

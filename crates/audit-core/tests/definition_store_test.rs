@@ -110,12 +110,32 @@ fn invalid_key_or_definition_is_refused_with_codes() {
 }
 
 #[test]
-fn reconcile_and_criteria_sets_are_not_ready_yet() {
+fn reconcile_sets_are_not_ready_yet_criteria_sets_are_validated() {
     let mut conn = db();
-    for kind in [DefinitionKind::ReconcileSet, DefinitionKind::CriteriaSet] {
-        let error = save_draft(&mut conn, kind, "x", &json!({}), None).unwrap_err();
-        assert_eq!(error.details()[0].code, "DEFINITION_KIND_NOT_READY");
-    }
+    let error = save_draft(
+        &mut conn,
+        DefinitionKind::ReconcileSet,
+        "x",
+        &json!({}),
+        None,
+    )
+    .unwrap_err();
+    assert_eq!(error.details()[0].code, "DEFINITION_KIND_NOT_READY");
+
+    let criteria = DefinitionKind::CriteriaSet;
+    let error = save_draft(&mut conn, criteria, "x", &json!({}), None).unwrap_err();
+    assert_eq!(error.details()[0].code, "DEFINITION_SHAPE_INVALID");
+    let set = json!({
+        "name": "Giảm giá SALE",
+        "grain": { "kind": "ROW" },
+        "criteria": [{ "id": "c1", "column": "product", "test": { "op": "HAS_VALUE" } }],
+        "combination": { "kind": "CLASSIFY" },
+        "message": "Chênh lệch cần kiểm tra"
+    });
+    assert_eq!(
+        save_draft(&mut conn, criteria, "sale", &set, None).unwrap(),
+        1
+    );
 }
 
 #[test]

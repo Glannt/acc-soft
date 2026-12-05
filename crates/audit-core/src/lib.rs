@@ -6,6 +6,7 @@
 //!
 //! Active rules and their approval: `docs/change-requests/CR-001-owner-directed-audit-rules.md`.
 
+pub mod criteria;
 pub mod definition_store;
 pub mod finding;
 pub mod input;
