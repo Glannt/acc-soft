@@ -283,6 +283,84 @@ fn the_audit_runs_for_an_imported_day_through_ipc() {
     .unwrap();
     assert_eq!(versions[0]["status"], "ACTIVE");
     assert_eq!(versions[0]["origin"], "BUILTIN");
+
+    // WF-030/031: the Workflow tab reads the diagram, the run log and one run.
+    let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
+    assert!(
+        workflows
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["key"] == "daily-audit-ledger" && w["activeVersion"] == 1),
+        "{workflows}"
+    );
+    let graph = invoke(
+        &webview,
+        "get_workflow_graph",
+        json!({ "key": "daily-audit-ledger" }),
+    )
+    .unwrap();
+    assert_eq!(graph["version"]["status"], "ACTIVE");
+    let reconcile = graph["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == "step2_reconcile")
+        .unwrap();
+    assert_eq!(reconcile["isRule"], true);
+    assert!(reconcile["x"].is_number());
+    assert!(graph["edges"][0]["dataLabel"].is_string());
+    let error = invoke(
+        &webview,
+        "get_workflow_graph",
+        json!({ "key": "daily-audit-ledger", "version": 99 }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "WORKFLOW_VERSION_NOT_FOUND");
+
+    let runs = invoke(
+        &webview,
+        "list_workflow_runs",
+        json!({ "key": "daily-audit-ledger" }),
+    )
+    .unwrap();
+    assert_eq!(runs[0]["id"], again["workflowRunId"]);
+    assert_eq!(runs[0]["rerunOf"], run["workflowRunId"]);
+    assert_eq!(runs[0]["rerunnable"], true);
+    let detail = invoke(
+        &webview,
+        "get_workflow_run",
+        json!({ "workflowRunId": run["workflowRunId"] }),
+    )
+    .unwrap();
+    assert_eq!(detail["run"]["status"], "PARTIAL");
+    let sale = detail["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["nodeId"] == "step1_sale")
+        .unwrap();
+    assert_eq!(sale["ruleCodes"], json!(["DG06"]));
+    let skipped = detail["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["nodeId"] == "step2_reconcile")
+        .unwrap();
+    assert_eq!(skipped["status"], "SKIPPED");
+    assert_eq!(skipped["skipKind"], "UPSTREAM_FAILED");
+    assert_eq!(skipped["skipNode"], "daily");
+    assert_eq!(
+        detail["inputs"]["sources"][0]["fileName"],
+        "HOA DON NGAY 3.12.26.xlsx"
+    );
+    let error = invoke(
+        &webview,
+        "get_workflow_run",
+        json!({ "workflowRunId": "nope" }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "WORKFLOW_RUN_NOT_FOUND");
     assert_eq!(run["errorCount"], 1, "{run}");
     let sale = run["findings"]
         .as_array()

@@ -1,7 +1,7 @@
 //! Read-only shapes returned to the React UI.
 //!
 //! Field names are camelCase so the TypeScript contract mirrors Rust without a
-//! hand-written translation layer. This is contract version `0.8.0`.
+//! hand-written translation layer. This is contract version `0.9.0`.
 
 use serde::Serialize;
 
@@ -335,4 +335,120 @@ pub struct WorkflowVersionView {
     pub sha256: String,
     pub note: Option<String>,
     pub created_at: String,
+}
+
+/// A stored workflow (WF-030).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowSummaryView {
+    pub key: String,
+    pub name: String,
+    pub active_version: Option<i64>,
+}
+
+/// One step of the diagram.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowNodeView {
+    pub id: String,
+    pub kind: String,
+    pub label: String,
+    pub description: String,
+    pub is_rule: bool,
+    pub params: serde_json::Map<String, serde_json::Value>,
+    /// Canvas position from the definition; `null` when it has none.
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+}
+
+/// One connection of the diagram.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowEdgeView {
+    pub from_node: String,
+    pub from_port: String,
+    pub to_node: String,
+    pub to_port: String,
+    pub data_label: String,
+}
+
+/// A workflow version drawn as a diagram, read only (WF-030).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowGraphView {
+    pub key: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub version: WorkflowVersionView,
+    pub nodes: Vec<WorkflowNodeView>,
+    pub edges: Vec<WorkflowEdgeView>,
+}
+
+/// One logged workflow run (WF-031).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowRunView {
+    pub id: String,
+    pub key: String,
+    pub version: i64,
+    pub business_date: String,
+    /// `manual` or `rerun`.
+    pub trigger: String,
+    /// `COMPLETED`, `PARTIAL` or `FAILED`.
+    pub status: String,
+    pub started_at: String,
+    pub completed_at: String,
+    pub audit_run_id: Option<String>,
+    pub rerun_of: Option<String>,
+    pub rerunnable: bool,
+}
+
+/// One step of a logged run: codes and counts only.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowNodeRunView {
+    pub seq: i64,
+    pub node_id: String,
+    pub node_kind: String,
+    /// `SUCCEEDED`, `FAILED`, `SKIPPED` or `INSUFFICIENT_DATA`.
+    pub status: String,
+    /// `UPSTREAM_FAILED`, `BLOCKED` or `BRANCH_NOT_TAKEN`.
+    pub skip_kind: Option<String>,
+    /// The step the skip started from.
+    pub skip_node: Option<String>,
+    pub error_code: Option<String>,
+    pub records_in: i64,
+    pub records_out: i64,
+    pub duration_ms: i64,
+    pub missing_inputs: Vec<String>,
+    pub rule_codes: Vec<String>,
+}
+
+/// A source file a run used.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowSourceView {
+    pub file_type: String,
+    pub file_name: String,
+    pub sha256: String,
+    pub profile_version: Option<i64>,
+}
+
+/// What a run was pinned to (WF-021).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowInputsView {
+    pub keyword_version: Option<i64>,
+    pub reconcile_profile_version: Option<i64>,
+    pub sources: Vec<WorkflowSourceView>,
+}
+
+/// A run with each step and the version it ran (WF-031).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowRunDetailView {
+    pub run: WorkflowRunView,
+    pub inputs: Option<WorkflowInputsView>,
+    pub nodes: Vec<WorkflowNodeRunView>,
+    pub graph: WorkflowGraphView,
 }
