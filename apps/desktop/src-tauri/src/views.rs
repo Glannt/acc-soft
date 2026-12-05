@@ -139,6 +139,10 @@ pub struct FindingView {
     /// Value recomputed from the invoice detail (VND).
     pub actual: Option<i64>,
     pub difference: Option<i64>,
+    /// `USER_DEFINED` for a check the user made ("Quy tắc do bạn tạo", Q-4).
+    pub origin: Option<String>,
+    /// The record a user check flagged: its row, group or reconciliation key.
+    pub record: Option<String>,
 }
 
 /// A stored audit run for one business day.
@@ -147,14 +151,16 @@ pub struct FindingView {
 pub struct AuditRunView {
     pub id: String,
     pub business_date: String,
-    pub invoice_file: String,
+    /// `None` for a run of "Tệp Excel" steps only (WF-078).
+    pub invoice_file: Option<String>,
     pub daily_file: Option<String>,
     pub started_at: String,
     pub policy_version: String,
-    /// SALE keyword version used by DG06.
-    pub keyword_set_version: i64,
-    /// Version of the comparison pairs the run used (WF-003).
-    pub reconcile_profile_version: i64,
+    /// SALE keyword version used by DG06; `None` when no built-in rule ran.
+    pub keyword_set_version: Option<i64>,
+    /// Version of the comparison pairs the run used (WF-003); `None` when no
+    /// built-in rule ran.
+    pub reconcile_profile_version: Option<i64>,
     /// Set when the run was just made through a workflow (WF-014).
     pub workflow_run_id: Option<String>,
     /// `COMPLETED`, `PARTIAL` or `FAILED`.
@@ -172,7 +178,7 @@ pub struct RunSummaryView {
     pub id: String,
     pub business_date: Option<String>,
     pub started_at: String,
-    pub invoice_file: String,
+    pub invoice_file: Option<String>,
     pub daily_file: Option<String>,
     pub policy_version: Option<String>,
     pub keyword_set_version: Option<i64>,

@@ -155,3 +155,8 @@ export function parseKeywords(text: string): string[] {
     .map((keyword) => keyword.trim())
     .filter(Boolean);
 }
+
+/** `Finding.origin` of a check the user made (ADR-012 Q-4). */
+export const USER_DEFINED = "USER_DEFINED";
+/** How results of user-made checks are labelled (Q-4): personal settings, not approved rules. */
+export const USER_RULE_LABEL = "Quy tắc do bạn tạo";

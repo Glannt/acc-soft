@@ -6,6 +6,7 @@ import type {
   CatalogNode,
   CatalogPort,
   DefinitionVersion,
+  EditorRun,
   CheckInput,
   CheckPreview,
   CriteriaSetDefinition,
@@ -502,5 +503,43 @@ export async function previewCriteria(input: CheckInput, definition: CriteriaSet
         severity: definition.severity[outcome] ?? null,
       };
     }),
+  };
+}
+
+/**
+ * Browser preview of a run from the editor (WF-078): always a trial with one
+ * sample finding per file. The real run (and what it stores) is Rust's.
+ */
+export async function runWorkflowFromEditor(
+  _key: string,
+  _version: number,
+  _date: string,
+  files: Record<string, string>,
+): Promise<EditorRun> {
+  await wait(200);
+  const entries = Object.entries(files);
+  return {
+    trial: true,
+    trialReasons: ["Bản xem trước trên trình duyệt chỉ chạy thử; kết quả dưới đây là ví dụ."],
+    status: entries.length > 0 ? "COMPLETED" : "FAILED",
+    nodes: entries.map(([nodeId]) => ({
+      nodeId,
+      nodeKind: "source.excel",
+      status: "SUCCEEDED",
+      errorCode: null,
+      recordsIn: 1,
+      recordsOut: 4,
+    })),
+    workflowRunId: null,
+    auditRunId: null,
+    findings: entries.map(([, path]) => ({
+      ruleCode: "vi-du",
+      severity: "WARNING",
+      title: "Ví dụ kiểm tra",
+      message: "Chênh lệch cần kiểm tra",
+      origin: "USER_DEFINED",
+      record: "Dòng 2",
+      sources: [{ fileName: path.split(/[\/]/).pop() ?? path, sheet: "Sheet1", rows: [2] }],
+    })),
   };
 }

@@ -3278,3 +3278,41 @@ tr.is-flagged {
   gap: 8px 12px;
   margin: 6px 0 12px;
 }
+
+/* Sources of a user-made check (WF-078): one file per line. */
+.finding-source {
+  display: block;
+}
+
+/* Run dialog (WF-078): one row per file step. */
+.run-files {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.run-files li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.run-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-stopped {
+  margin: 4px 0 12px;
+}
+
+/* A popup over the whole page, not over the canvas (run dialog, WF-078). */
+.wf-modal-layer.is-page {
+  position: fixed;
+  z-index: 60;
+  border-radius: 0;
+}

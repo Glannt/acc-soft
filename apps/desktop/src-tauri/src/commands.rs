@@ -187,7 +187,7 @@ pub fn validate_invoice_detail(
 }
 
 /// `true` for a real calendar date written as `YYYY-MM-DD`.
-fn is_iso_date(value: &str) -> bool {
+pub(crate) fn is_iso_date(value: &str) -> bool {
     let parts: Vec<&str> = value.split('-').collect();
     let [year, month, day] = parts.as_slice() else {
         return false;
@@ -221,9 +221,20 @@ fn finding_view(stored: StoredFinding) -> FindingView {
         status,
         finding,
     } = stored;
+    let text = |key: &str| {
+        finding
+            .evidence
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    };
+    let origin = text("origin");
+    let record = text("record");
     FindingView {
         id,
         status: status.as_str().to_string(),
+        origin,
+        record,
         rule_code: finding.rule_code,
         severity: finding.severity.as_str().to_string(),
         title: finding.title,
@@ -379,7 +390,7 @@ fn day_view(day: audit_core::workflow_store::DayRun) -> AuditRunView {
     view
 }
 
-fn audit_error(error: &repository::AuditError) -> CommandError {
+pub(crate) fn audit_error(error: &repository::AuditError) -> CommandError {
     let message = match error {
         repository::AuditError::MissingInvoiceDetail { date } => format!(
             "Chưa nhập chi tiết hóa đơn cho ngày {}. Hãy nhập tệp “HOA DON NGAY …” của ngày này trước.",
@@ -592,7 +603,7 @@ pub fn save_sale_keywords(
     keyword_set(&database.conn)
 }
 
-fn invalid_date(date: &str) -> CommandError {
+pub(crate) fn invalid_date(date: &str) -> CommandError {
     CommandError {
         code: "INVALID_INPUT",
         message: format!("Ngày đối soát không hợp lệ: “{date}”. Cần dạng YYYY-MM-DD."),

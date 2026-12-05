@@ -326,3 +326,128 @@ pub fn activate_workflow_version(
     workflow_store::activate(&database.conn, &key, version, note.as_deref())
         .map_err(|error| store_error(&error))
 }
+
+// ---------------------------------------------------------------------------
+// Running from the editor (WF-078)
+// ---------------------------------------------------------------------------
+
+/// One step of a run started from the editor: codes and counts only.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorNodeView {
+    pub node_id: String,
+    pub node_kind: String,
+    pub status: &'static str,
+    pub error_code: Option<String>,
+    pub records_in: usize,
+    pub records_out: usize,
+}
+
+/// Where a user check's finding comes from: a file, its sheet and rows.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorSourceView {
+    pub file_name: String,
+    pub sheet: String,
+    pub rows: Vec<u32>,
+}
+
+/// One finding of a run started from the editor, stored or not.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorFindingView {
+    pub rule_code: String,
+    pub severity: &'static str,
+    pub title: String,
+    pub message: String,
+    /// `USER_DEFINED` for a user check ("Quy tắc do bạn tạo").
+    pub origin: Option<String>,
+    pub record: Option<String>,
+    pub sources: Vec<EditorSourceView>,
+}
+
+/// A run started from the editor: a trial (nothing stored) or a real run.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorRunView {
+    pub trial: bool,
+    pub trial_reasons: Vec<String>,
+    pub status: &'static str,
+    pub nodes: Vec<EditorNodeView>,
+    pub workflow_run_id: Option<String>,
+    pub audit_run_id: Option<String>,
+    pub findings: Vec<EditorFindingView>,
+}
+
+fn editor_finding(finding: audit_core::Finding) -> EditorFindingView {
+    let evidence = &finding.evidence;
+    let text = |key: &str| evidence[key].as_str().map(str::to_string);
+    let sources = evidence["sources"]
+        .as_array()
+        .map(|sources| {
+            sources
+                .iter()
+                .map(|source| EditorSourceView {
+                    file_name: source["file_name"].as_str().unwrap_or_default().to_string(),
+                    sheet: source["sheet"].as_str().unwrap_or_default().to_string(),
+                    rows: serde_json::from_value(source["rows"].clone()).unwrap_or_default(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    EditorFindingView {
+        origin: text("origin"),
+        record: text("record"),
+        sources,
+        rule_code: finding.rule_code,
+        severity: finding.severity.as_str(),
+        title: finding.title,
+        message: finding.message,
+    }
+}
+
+/// Runs a saved version of a workflow for `date` with one file per file
+/// step, keyed by step id. A real run (logged and stored, reviewed in the
+/// Đối soát tab) when the version and every user definition are active;
+/// otherwise a trial run that stores nothing (ADR-012 §5). Logs carry step
+/// ids, codes and counts only, never paths or cell values.
+#[tauri::command]
+pub fn run_workflow_from_editor(
+    key: String,
+    version: i64,
+    date: String,
+    files: std::collections::BTreeMap<String, String>,
+    state: State<'_, AppState>,
+) -> Result<EditorRunView, CommandError> {
+    let date = date.trim().to_string();
+    if !crate::commands::is_iso_date(&date) {
+        return Err(crate::commands::invalid_date(&date));
+    }
+    let files = files
+        .into_iter()
+        .map(|(node, path)| (node, std::path::PathBuf::from(path)))
+        .collect();
+    let mut database = lock_database(&state)?;
+    let run = workflow_store::run_from_editor(&mut database.conn, &key, version, &date, &files)
+        .map_err(|error| crate::commands::audit_error(&error))?;
+    Ok(EditorRunView {
+        trial: run.mode == audit_core::definition_store::RunMode::Trial,
+        trial_reasons: run.trial_reasons,
+        status: run.status.as_str(),
+        nodes: run
+            .nodes
+            .into_iter()
+            .map(|node| EditorNodeView {
+                status: node.status.as_str(),
+                node_id: node.node_id,
+                node_kind: node.node_kind,
+                error_code: node.error_code,
+                records_in: node.records_in,
+                records_out: node.records_out,
+            })
+            .collect(),
+        workflow_run_id: run.workflow_run_id,
+        audit_run_id: run.audit_run_id,
+        findings: run.findings.into_iter().map(editor_finding).collect(),
+    })
+}

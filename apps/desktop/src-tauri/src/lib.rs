@@ -59,6 +59,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         mapping::check_with_mapping,
         mapping::read_workbook_headers,
         commands::rerun_workflow_run,
+        workflows::run_workflow_from_editor,
         commands::list_workflow_versions,
         workflows::list_workflows,
         workflows::get_workflow_graph,

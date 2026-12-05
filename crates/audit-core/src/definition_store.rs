@@ -139,8 +139,9 @@ pub struct StatusEvent {
 }
 
 /// Production or trial (ADR-012 §5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RunMode {
+    #[default]
     Production,
     Trial,
 }

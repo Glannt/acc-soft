@@ -1148,3 +1148,91 @@ fn a_criteria_set_previews_on_a_file_and_on_a_reconciliation_table_through_ipc()
     );
     assert_eq!(on_table["sides"].as_array().map(Vec::len), Some(2));
 }
+
+#[test]
+fn a_workflow_with_excel_steps_runs_from_the_editor_as_a_trial_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let (left_path, _) = reconcile_workbooks(dir.path());
+
+    let schema = json!({
+        "name": "Hóa đơn chi tiết", "code": "HDCT",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [
+            { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
+            { "key": "item", "label": "Tên hàng", "type": "TEXT" }
+        ],
+        "group_key": []
+    });
+    invoke(
+        &webview,
+        "save_source_schema",
+        json!({ "key": "hdct", "definition": schema, "reason": null }),
+    )
+    .unwrap();
+    let criteria = json!({
+        "name": "Có áo",
+        "grain": { "kind": "ROW" },
+        "criteria": [{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["áo"] } }],
+        "combination": { "kind": "EXPRESSION", "expr": { "op": "CRITERION", "id": "c1" } },
+        "severity": { "FULL_MATCH": "WARNING" },
+        "message": "Cần xác minh với chứng từ nguồn"
+    });
+    invoke(
+        &webview,
+        "save_criteria_set",
+        json!({ "key": "ao", "definition": criteria, "reason": null }),
+    )
+    .unwrap();
+    invoke(&webview, "list_workflows", json!({})).unwrap();
+    let workflow = json!({
+        "schema_version": 1,
+        "name": "Kiểm tra tệp",
+        "nodes": [
+            { "id": "start", "type": "trigger.manual", "params": {} },
+            { "id": "lines", "type": "source.excel", "params": { "schema": "hdct", "schema_version": 1 } },
+            { "id": "check", "type": "check.criteria", "params": { "criteria": "ao", "criteria_version": 1 } },
+            { "id": "save", "type": "output.store_run", "params": {} }
+        ],
+        "edges": [
+            { "from": { "node": "start", "port": "start" }, "to": { "node": "lines", "port": "start" } },
+            { "from": { "node": "lines", "port": "table" }, "to": { "node": "check", "port": "table" } },
+            { "from": { "node": "check", "port": "findings" }, "to": { "node": "save", "port": "findings" } }
+        ]
+    });
+    let version = invoke(
+        &webview,
+        "save_workflow_draft",
+        json!({ "key": "daily-audit-files", "definition": workflow }),
+    )
+    .unwrap();
+
+    let run = invoke(
+        &webview,
+        "run_workflow_from_editor",
+        json!({
+            "key": "daily-audit-files", "version": version, "date": "2026-12-03",
+            "files": { "lines": left_path }
+        }),
+    )
+    .unwrap();
+    assert_eq!(run["trial"], true, "{run}");
+    assert_eq!(run["status"], "COMPLETED", "{run}");
+    assert_eq!(run["auditRunId"], Value::Null);
+    let findings = run["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1, "{run}");
+    assert_eq!(findings[0]["origin"], "USER_DEFINED");
+    assert_eq!(findings[0]["severity"], "WARNING");
+    assert_eq!(findings[0]["record"], "Dòng 2");
+    assert_eq!(findings[0]["sources"][0]["fileName"], "hdct.xlsx");
+    assert_eq!(findings[0]["sources"][0]["rows"], json!([2]));
+
+    let bad_date = invoke(
+        &webview,
+        "run_workflow_from_editor",
+        json!({ "key": "daily-audit-files", "version": version, "date": "3/12", "files": {} }),
+    )
+    .unwrap_err();
+    assert_eq!(bad_date["code"], "INVALID_INPUT", "{bad_date}");
+}

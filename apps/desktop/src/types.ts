@@ -114,18 +114,24 @@ export interface Finding {
   /** Value from the invoice detail. */
   actual: number | null;
   difference: number | null;
+  /** `USER_DEFINED` for a check the user made ("Quy tắc do bạn tạo", Q-4). */
+  origin?: string | null;
+  /** The record a user check flagged: its row, group or reconciliation key. */
+  record?: string | null;
 }
 
 export interface AuditRun {
   id: string;
   businessDate: string;
-  invoiceFile: string;
+  /** `null` for a run of "Tệp Excel" steps only (WF-078). */
+  invoiceFile: string | null;
   dailyFile: string | null;
   startedAt: string;
   policyVersion: string;
-  keywordSetVersion: number;
-  /** Version of the comparison pairs the run used (WF-003). */
-  reconcileProfileVersion: number;
+  /** `null` when no built-in rule ran. */
+  keywordSetVersion: number | null;
+  /** Version of the comparison pairs the run used (WF-003); `null` when no built-in rule ran. */
+  reconcileProfileVersion: number | null;
   /** Set when the run was just made through a workflow (WF-014). */
   workflowRunId?: string | null;
   workflowStatus?: "COMPLETED" | "PARTIAL" | "FAILED" | null;
@@ -140,7 +146,7 @@ export interface RunSummary {
   id: string;
   businessDate: string | null;
   startedAt: string;
-  invoiceFile: string;
+  invoiceFile: string | null;
   dailyFile: string | null;
   policyVersion: string | null;
   keywordSetVersion: number | null;
@@ -734,4 +740,35 @@ export interface CheckPreview {
   sides: ReconcilePreviewSide[];
   /** `null` when a file has a blocking issue. */
   results: CheckRow[] | null;
+}
+
+/** One step of a run started from the editor (WF-078): codes and counts only. */
+export interface EditorRunNode {
+  nodeId: string;
+  nodeKind: string;
+  status: "SUCCEEDED" | "FAILED" | "SKIPPED" | "INSUFFICIENT_DATA";
+  errorCode: string | null;
+  recordsIn: number;
+  recordsOut: number;
+}
+
+export interface EditorRunFinding {
+  ruleCode: string;
+  severity: FindingSeverity;
+  title: string;
+  message: string;
+  origin: string | null;
+  record: string | null;
+  sources: { fileName: string; sheet: string; rows: number[] }[];
+}
+
+/** A run started from the editor: a trial (nothing stored) or a real run. */
+export interface EditorRun {
+  trial: boolean;
+  trialReasons: string[];
+  status: "COMPLETED" | "PARTIAL" | "FAILED";
+  nodes: EditorRunNode[];
+  workflowRunId: string | null;
+  auditRunId: string | null;
+  findings: EditorRunFinding[];
 }

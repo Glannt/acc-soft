@@ -898,6 +898,7 @@ export {
   saveCriteriaSet,
   listSourceSchemas,
   previewReconcile,
+  runWorkflowFromEditor,
   saveReconcileSet,
   saveSourceSchema,
   saveWorkflowDraft,

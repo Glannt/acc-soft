@@ -323,7 +323,7 @@ fn a_run_uses_and_records_the_active_comparison_pairs() {
     scenario(dir.path(), &mut conn);
 
     let first = run_audit(&mut conn, DAY).unwrap();
-    assert_eq!(first.reconcile_profile_version, 1);
+    assert_eq!(first.reconcile_profile_version, Some(1));
     assert!(first.findings.iter().any(|f| f.rule_code == "BC05"));
 
     let mut profile = audit_core::reconcile_profile::ReconcileProfile::default();
@@ -337,12 +337,12 @@ fn a_run_uses_and_records_the_active_comparison_pairs() {
     assert_eq!(saved.version, 2);
 
     let second = run_audit(&mut conn, DAY).unwrap();
-    assert_eq!(second.reconcile_profile_version, 2);
+    assert_eq!(second.reconcile_profile_version, Some(2));
     assert!(!second.findings.iter().any(|f| f.rule_code == "BC05"));
 
     // Old runs keep the pairs they used.
     let reopened = audit_core::repository::load_run(&conn, &first.id).unwrap();
-    assert_eq!(reopened.reconcile_profile_version, 1);
+    assert_eq!(reopened.reconcile_profile_version, Some(1));
     assert!(reopened.findings.iter().any(|f| f.rule_code == "BC05"));
 }
 

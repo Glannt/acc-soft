@@ -8,6 +8,7 @@ import type {
   AuditRun,
   BusinessDay,
   DefinitionVersion,
+  EditorRun,
   SourceSchemaDefinition,
   CheckInput,
   CheckPreview,
@@ -74,21 +75,26 @@ export function listImportBatches(): Promise<ImportBatch[]> {
   return isDesktop ? invoke<ImportBatch[]>("list_import_batches") : mock.listImportBatches();
 }
 
-const previewFiles: Record<ImportKind | "returns" | "excel", string> = {
+/** Which file a picker asks for: an import, a sample for a definition, or a file to run. */
+export type WorkbookKind = ImportKind | "returns" | "excel" | "file";
+
+const previewFiles: Record<WorkbookKind, string> = {
   daily: "C:\\KiotViet\\BAO CAO CUOI NGAY 4.12.26.xls",
   invoices: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
   returns: "C:\\KiotViet\\TRA HANG 4.12.26.xlsx",
   excel: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
+  file: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
 };
 
-const dialogTitles: Record<ImportKind | "returns" | "excel", string> = {
+const dialogTitles: Record<WorkbookKind, string> = {
   daily: "Chọn báo cáo cuối ngày",
   invoices: "Chọn chi tiết hóa đơn",
   returns: "Chọn danh sách trả hàng",
   excel: "Chọn tệp Excel mẫu",
+  file: "Chọn tệp Excel",
 };
 
-export async function chooseWorkbook(kind: ImportKind | "returns" | "excel"): Promise<string | null> {
+export async function chooseWorkbook(kind: WorkbookKind): Promise<string | null> {
   if (!isDesktop) {
     return previewFiles[kind];
   }
@@ -372,4 +378,20 @@ export function previewCriteria(input: CheckInput, definition: CriteriaSetDefini
   return isDesktop
     ? invoke<CheckPreview>("preview_criteria", { input, definition })
     : mock.previewCriteria(input, definition);
+}
+
+/**
+ * Runs a saved workflow version with one file per file step (WF-078). A real,
+ * stored run only when the version and every user definition are active;
+ * otherwise a trial run that stores nothing.
+ */
+export function runWorkflowFromEditor(
+  key: string,
+  version: number,
+  date: string,
+  files: Record<string, string>,
+): Promise<EditorRun> {
+  return isDesktop
+    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files })
+    : mock.runWorkflowFromEditor(key, version, date, files);
 }
