@@ -25,6 +25,7 @@ import type { CatalogNode, CatalogParam, WorkflowCatalog, WorkflowProblem } from
 import { ReconcileModal } from "./ReconcileModal";
 import type { ConfigTarget } from "./ReconcileModal";
 import { SourceSchemaModal } from "./SourceSchemaModal";
+import { TableReconcileModal } from "./TableReconcileModal";
 import { MenuIcon, TechnicalToggle } from "./TechnicalToggle";
 import { PALETTE_MIME, WorkflowCanvas } from "./WorkflowCanvas";
 import type { Selection } from "./WorkflowCanvas";
@@ -35,6 +36,19 @@ const RECONCILE_KINDS = [...COMPARE_KINDS, "rule.return_pairing"];
 const EXCEL_KIND = "source.excel";
 /** Parameters set by that modal, shown only in the technical view. */
 const SCHEMA_PARAMS = ["schema", "schema_version"];
+/** The reconcile step between two Excel files (WF-077) and its modal-set parameters. */
+const TABLE_RECONCILE_KIND = "reconcile.tables";
+const SET_PARAMS = ["set", "set_version"];
+
+/** The schema key of the Excel file connected to an input port, if any. */
+function inputSchema(definition: Definition, node: string, port: string): string | null {
+  const edge = definition.edges.find((e) => e.to.node === node && e.to.port === port);
+  const from = edge ? definition.nodes.find((n) => n.id === edge.from.node) : undefined;
+  const schema = from?.type === EXCEL_KIND ? from.params.schema : undefined;
+  return typeof schema === "string" && schema ? schema : null;
+}
+
+const textParam = (value: unknown) => (typeof value === "string" && value ? value : null);
 
 interface WorkflowEditorProps {
   workflowKey: string;
@@ -54,6 +68,7 @@ const familyLabels: Record<string, string> = {
   trigger: "Kích hoạt",
   source: "Nguồn dữ liệu",
   import: "Nhập tệp",
+  reconcile: "Đối soát",
   rule: "Quy tắc",
   flow: "Luồng",
   output: "Kết quả",
@@ -90,6 +105,7 @@ export function WorkflowEditor({
   // WF-048: the step whose configuration is open over the canvas.
   const [configFor, setConfigFor] = useState<{ id: string; target: ConfigTarget } | null>(null);
   const [schemaFor, setSchemaFor] = useState<string | null>(null);
+  const [reconcileFor, setReconcileFor] = useState<string | null>(null);
   const helpButton = useRef<HTMLButtonElement>(null);
   const helpClose = useRef<HTMLButtonElement>(null);
 
@@ -194,6 +210,19 @@ export function WorkflowEditor({
   const connectPorts = (from: PortRef, to: PortRef) => {
     const next = connect(definition, catalog, from, to);
     apply(next);
+    // WF-077: connecting the second Excel file to a reconcile step without a set opens its configuration.
+    const target = next.nodes.find((item) => item.id === to.node);
+    if (
+      next !== definition &&
+      target?.type === TABLE_RECONCILE_KIND &&
+      !textParam(target.params.set) &&
+      inputSchema(next, target.id, "left") &&
+      inputSchema(next, target.id, "right")
+    ) {
+      setSelection({ kind: "node", id: target.id });
+      setReconcileFor(target.id);
+      return;
+    }
     const compare = completedCompare(definition, next, catalog);
     const node = next.nodes.find((item) => item.id === compare);
     if (node) {
@@ -483,6 +512,25 @@ export function WorkflowEditor({
                     </p>
                   </>
                 )}
+                {selectedNode.type === TABLE_RECONCILE_KIND && (
+                  <>
+                    <button
+                      type="button"
+                      className="button button-secondary wf-config-button"
+                      onClick={() => setReconcileFor(selectedNode.id)}
+                    >
+                      Cấu hình đối soát…
+                    </button>
+                    <p className="finding-sub">
+                      {!inputSchema(definition, selectedNode.id, "left") ||
+                      !inputSchema(definition, selectedNode.id, "right")
+                        ? "Nối hai bước Tệp Excel đã khai báo cột vào bước này."
+                        : textParam(selectedNode.params.set)
+                          ? `Dùng cấu hình “${textParam(selectedNode.params.set)}”.`
+                          : "Chưa có cấu hình đối soát."}
+                    </p>
+                  </>
+                )}
                 {technical.on && (
                   <label className="audit-field">
                     <span className="aside-label">Mã bước</span>
@@ -503,7 +551,11 @@ export function WorkflowEditor({
                 {selectedSpec?.params
                   .filter(
                     (param) =>
-                      technical.on || selectedNode.type !== EXCEL_KIND || !SCHEMA_PARAMS.includes(param.name),
+                      technical.on ||
+                      !(
+                        (selectedNode.type === EXCEL_KIND && SCHEMA_PARAMS.includes(param.name)) ||
+                        (selectedNode.type === TABLE_RECONCILE_KIND && SET_PARAMS.includes(param.name))
+                      ),
                   )
                   .map((param) => (
                   <ParamField
@@ -530,7 +582,7 @@ export function WorkflowEditor({
                                 <code>{port.name}</code> ·{" "}
                               </>
                             )}
-                            {dataLabel(portType(port, selectedNode.params))}
+                            {portLabel(selectedNode, port.name, catalog)}
                             {port.required && " · bắt buộc"}
                           </span>
                           {incoming.length === 0 ? (
@@ -630,6 +682,17 @@ export function WorkflowEditor({
             })()}
             onSaved={(saved) => apply(setParam(definition, schemaFor, "schema", saved.key))}
             onClose={() => setSchemaFor(null)}
+          />
+        )}
+
+        {reconcileFor && definition.nodes.some((node) => node.id === reconcileFor) && (
+          <TableReconcileModal
+            stepTitle={nameOf(reconcileFor)}
+            setKey={textParam(definition.nodes.find((node) => node.id === reconcileFor)?.params.set)}
+            leftSchemaKey={inputSchema(definition, reconcileFor, "left")}
+            rightSchemaKey={inputSchema(definition, reconcileFor, "right")}
+            onSaved={(saved) => apply(setParam(definition, reconcileFor, "set", saved.key))}
+            onClose={() => setReconcileFor(null)}
           />
         )}
 

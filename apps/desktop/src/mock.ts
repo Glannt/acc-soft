@@ -891,7 +891,10 @@ export { listWorkflowVersions } from "./mockWorkflow";
 export {
   activateWorkflowVersion,
   checkWorkflow,
+  listReconcileSets,
   listSourceSchemas,
+  previewReconcile,
+  saveReconcileSet,
   saveSourceSchema,
   saveWorkflowDraft,
 } from "./mockWorkflowEdit";

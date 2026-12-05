@@ -460,6 +460,7 @@ export type WorkflowDataType =
   | "INVOICE_DETAIL"
   | "RETURN_DETAIL"
   | "SOURCE_TABLE"
+  | "RECONCILE_TABLE"
   | "FINDINGS"
   | "SIGNAL";
 
@@ -570,4 +571,98 @@ export interface DefinitionVersion<T> {
   sha256: string;
   changeReason: string | null;
   createdAt: string;
+  /** Excel file schemas only: every column the file gives (preset columns included). */
+  columns?: SchemaColumn[];
+}
+
+// --- Reconcile sets (WF-077), stored snake_case format ----------------------
+
+export type Aggregation = "NONE" | "SUM_BY_KEY";
+
+/** `+column` or `−column`. */
+export interface ReconcileTerm {
+  column: string;
+  negate: boolean;
+}
+
+export interface ReconcileKeyPair {
+  left: string;
+  right: string;
+  trim: boolean;
+  ignore_case: boolean;
+}
+
+export interface ReconcileComparison {
+  id: string;
+  left: ReconcileTerm[];
+  right: ReconcileTerm[];
+  /** What a blank counts as; default unknown. */
+  blank_as: "UNKNOWN" | "ZERO";
+}
+
+export interface ReconcileSetDefinition {
+  name: string;
+  keys: ReconcileKeyPair[];
+  left_aggregation: Aggregation;
+  right_aggregation: Aggregation;
+  comparisons: ReconcileComparison[];
+}
+
+/** A typed cell as the Rust engine reports it; money is whole VND. */
+export type CellValue =
+  | { kind: "MISSING" }
+  | { kind: "TEXT"; value: string }
+  | { kind: "MONEY"; value: number }
+  | { kind: "DECIMAL"; value: string }
+  | { kind: "DATE_TIME"; value: string }
+  | { kind: "INVALID"; value: string };
+
+export type Truth = "TRUE" | "FALSE" | "UNKNOWN";
+export type MatchOutcome = "FULL_MATCH" | "PARTIAL_MATCH" | "NO_MATCH" | "INSUFFICIENT_DATA";
+
+export interface ReconcileRow {
+  key: string[];
+  presence: "BOTH" | "LEFT_ONLY" | "RIGHT_ONLY";
+  left_rows: number[];
+  right_rows: number[];
+  left_duplicate: boolean;
+  right_duplicate: boolean;
+  comparisons: {
+    id: string;
+    left: CellValue;
+    right: CellValue;
+    difference: CellValue | null;
+    truth: Truth;
+  }[];
+  outcome: MatchOutcome;
+}
+
+export interface ReconcileTableData {
+  rows: ReconcileRow[];
+  keyless_left: number[];
+  keyless_right: number[];
+}
+
+/** A problem found while reading a file through its schema; no cell values. */
+export interface TableIssue {
+  code: string;
+  blocking: boolean;
+  column: string | null;
+  rows: number[];
+  message: string;
+}
+
+export interface ReconcilePreviewSide {
+  fileName: string;
+  sheet: string;
+  records: number;
+  issues: TableIssue[];
+}
+
+/** A reconciliation table built from two sample files, not stored. */
+export interface ReconcilePreview {
+  left: ReconcilePreviewSide;
+  right: ReconcilePreviewSide;
+  /** `null` when a file has a blocking issue. */
+  table: ReconcileTableData | null;
 }

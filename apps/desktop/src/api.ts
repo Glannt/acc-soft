@@ -9,6 +9,8 @@ import type {
   BusinessDay,
   DefinitionVersion,
   SourceSchemaDefinition,
+  ReconcilePreview,
+  ReconcileSetDefinition,
   Finding,
   FindingDetail,
   KeywordSet,
@@ -296,4 +298,39 @@ export function saveSourceSchema(
   return isDesktop
     ? invoke<DefinitionVersion<SourceSchemaDefinition>>("save_source_schema", { key, definition, reason })
     : mock.saveSourceSchema(key, definition, reason);
+}
+
+/** The newest version of every reconcile set (WF-077). */
+export function listReconcileSets(): Promise<DefinitionVersion<ReconcileSetDefinition>[]> {
+  return isDesktop
+    ? invoke<DefinitionVersion<ReconcileSetDefinition>[]>("list_reconcile_sets")
+    : mock.listReconcileSets();
+}
+
+/** Saves a reconcile set as a new draft version (same content keeps the newest). */
+export function saveReconcileSet(
+  key: string,
+  definition: ReconcileSetDefinition,
+  reason: string | null,
+): Promise<DefinitionVersion<ReconcileSetDefinition>> {
+  return isDesktop
+    ? invoke<DefinitionVersion<ReconcileSetDefinition>>("save_reconcile_set", { key, definition, reason })
+    : mock.saveReconcileSet(key, definition, reason);
+}
+
+/** One side of a preview: a sample file and the schema to read it with. */
+export interface PreviewSource {
+  path: string;
+  schema: SourceSchemaDefinition;
+}
+
+/** Builds the reconciliation table of a set from two sample files; nothing is stored. */
+export function previewReconcile(
+  left: PreviewSource,
+  right: PreviewSource,
+  definition: ReconcileSetDefinition,
+): Promise<ReconcilePreview> {
+  return isDesktop
+    ? invoke<ReconcilePreview>("preview_reconcile", { left, right, definition })
+    : mock.previewReconcile(left, right, definition);
 }

@@ -801,6 +801,7 @@ fn an_excel_file_schema_is_saved_as_versioned_drafts_through_ipc() {
     assert_eq!(list.as_array().map(Vec::len), Some(1));
     assert_eq!(list[0]["version"], 2);
     assert_eq!(list[0]["definition"]["name"], "Hóa đơn chi tiết (sửa)");
+    assert_eq!(list[0]["columns"][0]["key"], "invoice");
 
     let mut broken = schema("Sai");
     broken["code"] = json!("hd ct");
@@ -808,6 +809,168 @@ fn an_excel_file_schema_is_saved_as_versioned_drafts_through_ipc() {
         &webview,
         "save_source_schema",
         json!({ "key": "hdct", "definition": broken, "reason": null }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "DEFINITION_INVALID");
+}
+
+/// Two synthetic files for WF-077: invoice lines (header layout, the invoice
+/// total repeated on every line) and a report read by letter, where one
+/// invoice appears under two payment methods.
+fn reconcile_workbooks(dir: &Path) -> (String, String) {
+    use rust_xlsxwriter::Workbook;
+
+    let mut lines = Workbook::new();
+    let sheet = lines.add_worksheet();
+    for (col, label) in ["Mã hóa đơn", "Tên hàng", "Tổng tiền hàng"]
+        .iter()
+        .enumerate()
+    {
+        sheet
+            .write_string(0, u16::try_from(col).unwrap(), *label)
+            .unwrap();
+    }
+    let rows = [
+        ("HD1", "Áo", 500_000.0),
+        ("HD1", "Quần", 500_000.0),
+        ("HD2", "Mũ", 300_000.0),
+        ("HD3", "Giày", 150_000.0),
+    ];
+    for (index, (code, item, total)) in rows.iter().enumerate() {
+        let row = u32::try_from(index + 1).unwrap();
+        sheet.write_string(row, 0, *code).unwrap();
+        sheet.write_string(row, 1, *item).unwrap();
+        sheet.write_number(row, 2, *total).unwrap();
+    }
+    let left = dir.join("hdct.xlsx");
+    lines.save(&left).unwrap();
+
+    let mut report = Workbook::new();
+    let sheet = report.add_worksheet();
+    sheet.write_string(0, 0, "Báo cáo").unwrap();
+    let rows = [
+        ("HD1", 300_000.0),
+        ("HD1", 200_000.0),
+        ("HD2", 280_000.0),
+        ("CHHD9", 100_000.0),
+    ];
+    for (index, (code, amount)) in rows.iter().enumerate() {
+        let row = u32::try_from(index + 2).unwrap();
+        sheet.write_string(row, 1, *code).unwrap();
+        sheet.write_number(row, 2, *amount).unwrap();
+    }
+    let right = dir.join("bc.xlsx");
+    report.save(&right).unwrap();
+    (
+        left.to_string_lossy().into_owned(),
+        right.to_string_lossy().into_owned(),
+    )
+}
+
+#[test]
+fn a_reconcile_set_previews_the_cr002_table_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let (left_path, right_path) = reconcile_workbooks(dir.path());
+
+    // WF-077: the catalog offers the "Đối soát" node with two table inputs.
+    let catalog = invoke(&webview, "get_workflow_catalog", json!({})).unwrap();
+    let node = catalog["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["kind"] == "reconcile.tables")
+        .unwrap_or_else(|| panic!("{catalog}"));
+    assert_eq!(node["inputs"][0]["data"]["type"], "SOURCE_TABLE");
+    assert_eq!(node["inputs"][1]["data"]["type"], "SOURCE_TABLE");
+    assert_eq!(node["outputs"][0]["data"]["type"], "RECONCILE_TABLE");
+
+    let left_schema = json!({
+        "name": "Hóa đơn chi tiết", "code": "HDCT",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [
+            { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
+            { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY", "group_value": true }
+        ],
+        "group_key": ["invoice"]
+    });
+    let right_schema = json!({
+        "name": "Báo cáo", "code": "BC",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "POSITION", "first_data_row": 3 },
+        "columns": [
+            { "key": "code", "letter": "B", "type": "CODE", "required": true },
+            { "key": "amount", "letter": "C", "type": "MONEY" }
+        ],
+        "group_key": []
+    });
+    let set = json!({
+        "name": "HDCT ↔ BC",
+        "keys": [{ "left": "invoice", "right": "code", "trim": true, "ignore_case": false }],
+        "left_aggregation": "SUM_BY_KEY",
+        "right_aggregation": "SUM_BY_KEY",
+        "comparisons": [{ "id": "total", "left": [{ "column": "total" }], "right": [{ "column": "amount" }] }]
+    });
+    let saved = invoke(
+        &webview,
+        "save_reconcile_set",
+        json!({ "key": "hdct_bc", "definition": set, "reason": null }),
+    )
+    .unwrap();
+    assert_eq!(saved["version"], 1);
+    let listed = invoke(&webview, "list_reconcile_sets", json!({})).unwrap();
+    assert_eq!(listed[0]["key"], "hdct_bc");
+
+    let preview = invoke(
+        &webview,
+        "preview_reconcile",
+        json!({
+            "left": { "path": left_path, "schema": left_schema },
+            "right": { "path": right_path, "schema": right_schema },
+            "definition": set
+        }),
+    )
+    .unwrap();
+    assert_eq!(preview["left"]["records"], 4);
+    assert_eq!(preview["right"]["records"], 4);
+    let rows: Vec<(String, String, String)> = preview["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["key"][0].as_str().unwrap().to_string(),
+                row["presence"].as_str().unwrap().to_string(),
+                row["outcome"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    let expected = [
+        ("HD1", "BOTH", "FULL_MATCH"),
+        ("HD2", "BOTH", "NO_MATCH"),
+        ("HD3", "LEFT_ONLY", "INSUFFICIENT_DATA"),
+        ("CHHD9", "RIGHT_ONLY", "INSUFFICIENT_DATA"),
+    ]
+    .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()));
+    assert_eq!(rows, expected);
+    // HD2: 300 000 − 280 000.
+    assert_eq!(
+        preview["table"]["rows"][1]["comparisons"][0]["difference"],
+        json!({ "kind": "MONEY", "value": 20000 })
+    );
+
+    // A column the schema does not have is refused before reading.
+    let mut wrong = set.clone();
+    wrong["keys"][0]["right"] = json!("missing");
+    let error = invoke(
+        &webview,
+        "preview_reconcile",
+        json!({
+            "left": { "path": left_path, "schema": left_schema },
+            "right": { "path": right_path, "schema": right_schema },
+            "definition": wrong
+        }),
     )
     .unwrap_err();
     assert_eq!(error["code"], "DEFINITION_INVALID");

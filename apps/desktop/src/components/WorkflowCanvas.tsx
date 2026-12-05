@@ -49,6 +49,7 @@ const familyKicker: Record<string, string> = {
   trigger: "Kích hoạt",
   source: "Nguồn dữ liệu",
   import: "Nhập tệp",
+  reconcile: "Đối soát",
   rule: "Quy tắc",
   flow: "Luồng",
   output: "Kết quả",

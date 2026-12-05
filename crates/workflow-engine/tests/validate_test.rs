@@ -376,7 +376,18 @@ fn the_catalog_is_closed_and_has_no_code_or_network_nodes() {
         let kind = spec.kind;
         let group = kind.split('.').next().unwrap();
         assert!(
-            ["trigger", "source", "import", "rule", "flow", "output"].contains(&group),
+            // ADR-012 adds the generic `reconcile` and `check` families.
+            [
+                "trigger",
+                "source",
+                "import",
+                "reconcile",
+                "check",
+                "rule",
+                "flow",
+                "output"
+            ]
+            .contains(&group),
             "{kind}"
         );
         for forbidden in ["code", "script", "http", "shell", "email", "webhook"] {

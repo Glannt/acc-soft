@@ -6,6 +6,9 @@ import type {
   CatalogNode,
   CatalogPort,
   DefinitionVersion,
+  ReconcilePreview,
+  ReconcileSetDefinition,
+  SchemaColumn,
   SourceSchemaDefinition,
   WorkflowCatalog,
   WorkflowDataType,
@@ -55,7 +58,7 @@ export const catalog: WorkflowCatalog = {
     spec("source.daily_report", "Tệp báo cáo cuối ngày ({BC})", "Tệp báo cáo cuối ngày ({BC}) được chọn hoặc tìm thấy trong thư mục.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)]),
     spec("source.invoice_detail", "Tệp hóa đơn chi tiết ({HDCT})", "Tệp hóa đơn chi tiết ({HDCT}) được chọn hoặc tìm thấy trong thư mục.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)]),
     spec("source.return_detail", "Tệp hóa đơn trả hàng ({HDTH})", "Danh sách chi tiết trả hàng ({HDTH}) xuất từ KiotViet, mỗi dòng một sản phẩm trả.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)], [], "RESERVED"),
-    spec("source.excel", "Tệp Excel", "Tệp Excel bạn tự khai báo cột (CR-002). Đọc theo khai báo đã lưu; nối vào bước Đối soát hoặc Kiểm tra khi các bước đó có trong bản này.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false)], [
+    spec("source.excel", "Tệp Excel", "Tệp Excel bạn tự khai báo cột (CR-002). Đọc theo khai báo đã lưu; nối vào bước Đối soát.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false)], [
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
     ]),
@@ -63,6 +66,10 @@ export const catalog: WorkflowCatalog = {
     spec("import.validate", "Kiểm tra tệp", "Kiểm tra tiêu đề, kiểu dữ liệu, ngày.", [fixed("file", "SOURCE_FILE")], [fixed("file", "SOURCE_FILE", false), fixed("report", "VALIDATION_REPORT", false)], [fileParam]),
     spec("import.map_columns", "Đọc cột theo cấu hình", "Đọc tệp theo cấu hình cột.", [fixed("file", "SOURCE_FILE")], [byFile("data", false)], [fileParam, version("profile_version", "Phiên bản cấu hình cột")]),
     spec("import.persist", "Ghi vào sổ", "Ghi dữ liệu đã đọc vào sổ.", [byFile("data", true)], [byFile("data", false)], [fileParam]),
+    spec("reconcile.tables", "Đối soát", "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false)], [
+      { name: "set", label: "Cấu hình đối soát", kind: { kind: "text", max: 64 }, required: true },
+      version("set_version", "Phiên bản cấu hình đối soát"),
+    ]),
     spec("rule.dg06_sale_line_discount", "Bước 1 · SALE không giảm giá", "Sản phẩm có từ khóa SALE thì không được giảm giá thêm trên dòng.", [fixed("invoices", "INVOICE_DETAIL")], findingsOut, [version("keyword_version", "Phiên bản từ khóa SALE")]),
     spec("rule.dg01_stacked_discount", "Bước 1 · Không giảm hai lần", "Mỗi hóa đơn chỉ được giảm ở dòng sản phẩm hoặc ở tổng hóa đơn, không cả hai.", [fixed("invoices", "INVOICE_DETAIL")], findingsOut),
     spec("rule.bc_reconcile", "Bước 2 · {HDCT} ↔ {BC}", "Ghép hóa đơn chi tiết ({HDCT}) với báo cáo cuối ngày ({BC}) theo mã hóa đơn, rồi so các khoản tiền theo cấu hình đối soát.", [fixed("daily", "DAILY_REPORT"), fixed("invoices", "INVOICE_DETAIL")], findingsOut, [version("profile_version", "Phiên bản quy tắc so sánh")]),
@@ -82,6 +89,7 @@ export const catalog: WorkflowCatalog = {
     { type: "INVOICE_DETAIL", label: "Chi tiết hóa đơn" },
     { type: "RETURN_DETAIL", label: "Trả hàng" },
     { type: "SOURCE_TABLE", label: "Bảng từ tệp Excel" },
+    { type: "RECONCILE_TABLE", label: "Bảng đối soát" },
     { type: "FINDINGS", label: "Kết quả đối soát" },
     { type: "SIGNAL", label: "Tín hiệu" },
   ],
@@ -239,7 +247,7 @@ export async function listSourceSchemas(): Promise<DefinitionVersion<SourceSchem
   await wait(80);
   return [...schemas.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([, versions]) => versions[versions.length - 1]);
+    .map(([, versions]) => withColumns(versions[versions.length - 1]));
 }
 
 /** Saves a schema as a new draft; the preview checks only the short code and columns. */
@@ -262,7 +270,7 @@ export async function saveSourceSchema(
   const versions = schemas.get(key) ?? [];
   const newest = versions[versions.length - 1];
   if (newest && JSON.stringify(newest.definition) === JSON.stringify(definition)) {
-    return newest;
+    return withColumns(newest);
   }
   const saved: DefinitionVersion<SourceSchemaDefinition> = {
     key,
@@ -274,5 +282,121 @@ export async function saveSourceSchema(
     createdAt: new Date().toISOString(),
   };
   schemas.set(key, [...versions, saved]);
+  return withColumns(saved);
+}
+
+// shortcut: a few of the 17 preset columns, enough to click through the preview;
+// the desktop app gets the full list from Rust.
+const PRESET_COLUMNS: SchemaColumn[] = [
+  { key: "document_code", label: "Mã chứng từ", type: "CODE", required: false, group_value: false },
+  { key: "payment_method", label: "Phương thức thanh toán", type: "CODE", required: false, group_value: false },
+  { key: "gross_amount", label: "Tổng tiền hàng", type: "MONEY", required: false, group_value: false },
+  { key: "discount_amount", label: "Giảm giá", type: "MONEY", required: false, group_value: false },
+  { key: "paid_amount", label: "Thực thu", type: "MONEY", required: false, group_value: false },
+  { key: "debt_amount", label: "Ghi nợ", type: "MONEY", required: false, group_value: false },
+];
+
+function withColumns(
+  version: DefinitionVersion<SourceSchemaDefinition>,
+): DefinitionVersion<SourceSchemaDefinition> {
+  const columns =
+    version.definition.layout.kind === "KIOTVIET_DAILY_REPORT" ? PRESET_COLUMNS : version.definition.columns;
+  return { ...version, columns };
+}
+
+// --- Reconcile sets (WF-077) ------------------------------------------------
+
+const reconcileSets = new Map<string, DefinitionVersion<ReconcileSetDefinition>[]>();
+
+export async function listReconcileSets(): Promise<DefinitionVersion<ReconcileSetDefinition>[]> {
+  await wait(80);
+  return [...reconcileSets.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, versions]) => versions[versions.length - 1]);
+}
+
+export async function saveReconcileSet(
+  key: string,
+  definition: ReconcileSetDefinition,
+  reason: string | null,
+): Promise<DefinitionVersion<ReconcileSetDefinition>> {
+  await wait(120);
+  if (definition.keys.length === 0) {
+    throw { code: "DEFINITION_INVALID", message: "Cần 1–5 cặp cột khóa." };
+  }
+  const versions = reconcileSets.get(key) ?? [];
+  const newest = versions[versions.length - 1];
+  if (newest && JSON.stringify(newest.definition) === JSON.stringify(definition)) {
+    return newest;
+  }
+  const saved: DefinitionVersion<ReconcileSetDefinition> = {
+    key,
+    version: versions.length + 1,
+    status: "DRAFT",
+    definition,
+    sha256: "preview",
+    changeReason: reason,
+    createdAt: new Date().toISOString(),
+  };
+  reconcileSets.set(key, [...versions, saved]);
   return saved;
+}
+
+/** The preview's stand-in: the CR-002 §4.1 example, whatever the files. */
+export async function previewReconcile(
+  left: { path: string },
+  right: { path: string },
+  definition: ReconcileSetDefinition,
+): Promise<ReconcilePreview> {
+  await wait(150);
+  const money = (value: number) => ({ kind: "MONEY" as const, value });
+  const missing = { kind: "MISSING" as const };
+  const sample: [string, "BOTH" | "LEFT_ONLY" | "RIGHT_ONLY", number | null, number | null][] = [
+    ["HD1", "BOTH", 500_000, 500_000],
+    ["HD2", "BOTH", 300_000, 280_000],
+    ["HD3", "LEFT_ONLY", 150_000, null],
+    ["CHHD9", "RIGHT_ONLY", null, 100_000],
+  ];
+  const side = (path: string) => ({
+    fileName: path.split(/[\\/]/).pop() ?? path,
+    sheet: "Sheet1",
+    records: 4,
+    issues: [],
+  });
+  return {
+    left: side(left.path),
+    right: side(right.path),
+    table: {
+      rows: sample.map(([key, presence, l, r], index) => {
+        const comparisons = definition.comparisons.map((c) => ({
+          id: c.id,
+          left: l === null ? missing : money(l),
+          right: r === null ? missing : money(r),
+          difference: l !== null && r !== null ? money(l - r) : null,
+          truth: (l === null || r === null ? "UNKNOWN" : l === r ? "TRUE" : "FALSE") as "TRUE" | "FALSE" | "UNKNOWN",
+        }));
+        const truths = comparisons.map((c) => c.truth);
+        const outcome =
+          truths.includes("UNKNOWN") || truths.length === 0
+            ? "INSUFFICIENT_DATA"
+            : truths.every((t) => t === "TRUE")
+              ? "FULL_MATCH"
+              : truths.every((t) => t === "FALSE")
+                ? "NO_MATCH"
+                : "PARTIAL_MATCH";
+        return {
+          key: [key],
+          presence,
+          left_rows: l === null ? [] : [index + 2],
+          right_rows: r === null ? [] : [index + 3],
+          left_duplicate: false,
+          right_duplicate: false,
+          comparisons,
+          outcome,
+        };
+      }),
+      keyless_left: [],
+      keyless_right: [],
+    },
+  };
 }

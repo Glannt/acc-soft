@@ -3193,3 +3193,71 @@ tr.is-flagged {
   color: var(--ink-soft, inherit);
   opacity: 0.6;
 }
+
+/* WF-077: reconcile set modal */
+.wf-modal-wide {
+  width: min(1180px, 100%);
+}
+
+.reconcile-heading {
+  margin: 16px 0 6px;
+}
+
+.reconcile-key-row,
+.reconcile-comparison {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.reconcile-comparison {
+  align-items: flex-end;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+
+.reconcile-comparison .audit-field {
+  max-width: 160px;
+}
+
+.reconcile-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.reconcile-term {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.reconcile-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reconcile-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.reconcile-sides .schema-modes {
+  grid-template-columns: 1fr 1fr;
+}
+
+.reconcile-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reconcile-preview .table-frame {
+  max-height: 420px;
+  overflow: auto;
+}

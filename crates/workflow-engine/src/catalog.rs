@@ -20,6 +20,8 @@ pub enum DataType {
     ReturnDetail,
     /// Rows of a user-defined Excel file read through its schema (ADR-012).
     SourceTable,
+    /// One row per key from a reconcile node (ADR-012 §2).
+    ReconcileTable,
     Findings,
     /// Control only, carries no data.
     Signal,
@@ -36,6 +38,7 @@ impl DataType {
             Self::InvoiceDetail => "Chi tiết hóa đơn",
             Self::ReturnDetail => "Trả hàng",
             Self::SourceTable => "Bảng từ tệp Excel",
+            Self::ReconcileTable => "Bảng đối soát",
             Self::Findings => "Kết quả đối soát",
             Self::Signal => "Tín hiệu",
         }
@@ -256,7 +259,7 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "source.excel",
         label: "Tệp Excel",
-        description: "Tệp Excel bạn tự khai báo cột (CR-002). Đọc theo khai báo đã lưu; nối vào bước Đối soát hoặc Kiểm tra khi các bước đó có trong bản này.",
+        description: "Tệp Excel bạn tự khai báo cột (CR-002). Đọc theo khai báo đã lưu; nối vào bước Đối soát.",
         status: NodeStatus::Available,
         inputs: NEEDS_START,
         outputs: &[output("table", DataType::SourceTable)],
@@ -324,6 +327,27 @@ pub const CATALOG: &[NodeSpec] = &[
         inputs: &[by_file("data", true)],
         outputs: &[by_file("data", false)],
         params: &[FILE_PARAM],
+    },
+    // --- Reconcile (CR-002, ADR-012 §2) -------------------------------------
+    NodeSpec {
+        kind: "reconcile.tables",
+        label: "Đối soát",
+        description: "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng.",
+        status: NodeStatus::Available,
+        inputs: &[
+            input("left", DataType::SourceTable),
+            input("right", DataType::SourceTable),
+        ],
+        outputs: &[output("table", DataType::ReconcileTable)],
+        params: &[
+            ParamSpec {
+                name: "set",
+                label: "Cấu hình đối soát",
+                kind: ParamKind::Text { max: 64 },
+                required: true,
+            },
+            version("set_version", "Phiên bản cấu hình đối soát"),
+        ],
     },
     // --- Rules (the four steps) -------------------------------------------
     NodeSpec {

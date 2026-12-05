@@ -248,6 +248,7 @@ pub fn get_workflow_catalog(
         DataType::InvoiceDetail,
         DataType::ReturnDetail,
         DataType::SourceTable,
+        DataType::ReconcileTable,
         DataType::Findings,
         DataType::Signal,
     ]
