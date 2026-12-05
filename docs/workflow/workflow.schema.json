@@ -66,6 +66,7 @@
             "import.map_columns",
             "import.persist",
             "reconcile.tables",
+            "check.criteria",
             "rule.dg06_sale_line_discount",
             "rule.dg01_stacked_discount",
             "rule.bc_reconcile",

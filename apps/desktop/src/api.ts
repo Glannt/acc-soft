@@ -9,8 +9,12 @@ import type {
   BusinessDay,
   DefinitionVersion,
   SourceSchemaDefinition,
+  CheckInput,
+  CheckPreview,
+  CriteriaSetDefinition,
   ReconcilePreview,
   ReconcileSetDefinition,
+  SchemaColumn,
   Finding,
   FindingDetail,
   KeywordSet,
@@ -333,4 +337,39 @@ export function previewReconcile(
   return isDesktop
     ? invoke<ReconcilePreview>("preview_reconcile", { left, right, definition })
     : mock.previewReconcile(left, right, definition);
+}
+
+/** The newest version of every criteria set (WF-075). */
+export function listCriteriaSets(): Promise<DefinitionVersion<CriteriaSetDefinition>[]> {
+  return isDesktop
+    ? invoke<DefinitionVersion<CriteriaSetDefinition>[]>("list_criteria_sets")
+    : mock.listCriteriaSets();
+}
+
+/** Saves a criteria set as a new draft version (same content keeps the newest). */
+export function saveCriteriaSet(
+  key: string,
+  definition: CriteriaSetDefinition,
+  reason: string | null,
+): Promise<DefinitionVersion<CriteriaSetDefinition>> {
+  return isDesktop
+    ? invoke<DefinitionVersion<CriteriaSetDefinition>>("save_criteria_set", { key, definition, reason })
+    : mock.saveCriteriaSet(key, definition, reason);
+}
+
+/** The columns a check can read on a reconcile set's table (Q-3). */
+export function reconcileTableColumns(
+  definition: ReconcileSetDefinition,
+  leftSchema: SourceSchemaDefinition,
+): Promise<SchemaColumn[]> {
+  return isDesktop
+    ? invoke<SchemaColumn[]>("reconcile_table_columns", { definition, leftSchema })
+    : mock.reconcileTableColumns(definition, leftSchema);
+}
+
+/** Runs a criteria set on sample files; nothing is stored. */
+export function previewCriteria(input: CheckInput, definition: CriteriaSetDefinition): Promise<CheckPreview> {
+  return isDesktop
+    ? invoke<CheckPreview>("preview_criteria", { input, definition })
+    : mock.previewCriteria(input, definition);
 }

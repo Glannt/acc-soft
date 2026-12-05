@@ -666,3 +666,72 @@ export interface ReconcilePreview {
   /** `null` when a file has a blocking issue. */
   table: ReconcileTableData | null;
 }
+
+// --- Criteria sets (WF-075), stored snake_case format -----------------------
+
+export type CriteriaTest =
+  | { op: "CONTAINS_KEYWORD"; keywords: string[] }
+  | { op: "EQUALS"; value: string }
+  | { op: "IN_LIST"; values: string[] }
+  | { op: "HAS_VALUE" }
+  | { op: "IS_EMPTY" }
+  | { op: "GT"; value: string }
+  | { op: "LT"; value: string }
+  | { op: "BETWEEN"; min: string; max: string }
+  | { op: "PREFIX_IN"; prefixes: string[] };
+
+export type CriteriaOp = CriteriaTest["op"];
+export type Quantifier = "ANY_LINE" | "ALL_LINES";
+export type OnMissing = "UNKNOWN" | "FALSE" | "TRUE";
+export type Severity = "ERROR" | "WARNING" | "INFO";
+
+export interface CriterionDefinition {
+  id: string;
+  column: string;
+  test: CriteriaTest;
+  quantifier?: Quantifier;
+  on_missing: OnMissing;
+}
+
+export type CriteriaExpr =
+  | { op: "CRITERION"; id: string }
+  | { op: "AND"; items: CriteriaExpr[] }
+  | { op: "OR"; items: CriteriaExpr[] }
+  | { op: "NOT"; item: CriteriaExpr };
+
+export interface CriteriaSetDefinition {
+  name: string;
+  grain: { kind: "ROW" } | { kind: "GROUP"; key: string[] };
+  criteria: CriterionDefinition[];
+  combination: { kind: "EXPRESSION"; expr: CriteriaExpr } | { kind: "CLASSIFY" };
+  /** An outcome left out makes no finding; there is no default. */
+  severity: Partial<Record<MatchOutcome, Severity>>;
+  message: string;
+}
+
+/** What a check reads in a preview. */
+export type CheckInput =
+  | { kind: "FILE"; source: { path: string; schema: SourceSchemaDefinition } }
+  | {
+      kind: "RECONCILE";
+      left: { path: string; schema: SourceSchemaDefinition };
+      right: { path: string; schema: SourceSchemaDefinition };
+      set: ReconcileSetDefinition;
+    };
+
+export interface CheckRow {
+  label: string;
+  rows: number[];
+  group: string[] | null;
+  /** `[criterion id, truth]` in definition order. */
+  criteria: [string, Truth][];
+  outcome: MatchOutcome;
+  severity: Severity | null;
+}
+
+/** A check run on sample files, not stored. */
+export interface CheckPreview {
+  sides: ReconcilePreviewSide[];
+  /** `null` when a file has a blocking issue. */
+  results: CheckRow[] | null;
+}

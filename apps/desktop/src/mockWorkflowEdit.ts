@@ -6,6 +6,9 @@ import type {
   CatalogNode,
   CatalogPort,
   DefinitionVersion,
+  CheckInput,
+  CheckPreview,
+  CriteriaSetDefinition,
   ReconcilePreview,
   ReconcileSetDefinition,
   SchemaColumn,
@@ -69,6 +72,10 @@ export const catalog: WorkflowCatalog = {
     spec("reconcile.tables", "Đối soát", "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false)], [
       { name: "set", label: "Cấu hình đối soát", kind: { kind: "text", max: 64 }, required: true },
       version("set_version", "Phiên bản cấu hình đối soát"),
+    ]),
+    spec("check.criteria", "Kiểm tra", "Kiểm tra từng dòng hoặc từng nhóm của một Tệp Excel, hoặc đọc bảng đối soát (chỉ đọc), theo tiêu chí bạn tạo. Nối đúng một cổng vào.", [fixed("table", "SOURCE_TABLE", false), fixed("reconcile", "RECONCILE_TABLE", false)], findingsOut, [
+      { name: "criteria", label: "Bộ tiêu chí", kind: { kind: "text", max: 64 }, required: true },
+      version("criteria_version", "Phiên bản bộ tiêu chí"),
     ]),
     spec("rule.dg06_sale_line_discount", "Bước 1 · SALE không giảm giá", "Sản phẩm có từ khóa SALE thì không được giảm giá thêm trên dòng.", [fixed("invoices", "INVOICE_DETAIL")], findingsOut, [version("keyword_version", "Phiên bản từ khóa SALE")]),
     spec("rule.dg01_stacked_discount", "Bước 1 · Không giảm hai lần", "Mỗi hóa đơn chỉ được giảm ở dòng sản phẩm hoặc ở tổng hóa đơn, không cả hai.", [fixed("invoices", "INVOICE_DETAIL")], findingsOut),
@@ -187,6 +194,13 @@ export async function checkWorkflow(key: string, definition: WorkflowDefinition)
     for (const input of s?.inputs ?? []) {
       if (input.required && !definition.edges.some((e) => e.to.node === node.id && e.to.port === input.name)) {
         problems.push({ code: "WORKFLOW_INPUT_UNCONNECTED", message: `Cổng “${input.name}” của bước “${node.id}” chưa nối.`, node: node.id, edge: null });
+      }
+    }
+    const inputs = s?.inputs ?? [];
+    if (inputs.length > 1 && inputs.every((input) => !input.required)) {
+      const count = inputs.filter((input) => definition.edges.some((e) => e.to.node === node.id && e.to.port === input.name)).length;
+      if (count !== 1) {
+        problems.push({ code: count === 0 ? "WORKFLOW_INPUT_UNCONNECTED" : "WORKFLOW_INPUT_CHOICE_AMBIGUOUS", message: `Bước “${node.id}” cần nối đúng một cổng vào.`, node: node.id, edge: null });
       }
     }
     if (key === "daily-audit-ledger" && (node.type.startsWith("import.") || (node.type.startsWith("source.") && node.type !== "source.ledger"))) {
@@ -398,5 +412,95 @@ export async function previewReconcile(
       keyless_left: [],
       keyless_right: [],
     },
+  };
+}
+
+// --- Criteria sets (WF-075) -------------------------------------------------
+
+const criteriaSets = new Map<string, DefinitionVersion<CriteriaSetDefinition>[]>();
+
+export async function listCriteriaSets(): Promise<DefinitionVersion<CriteriaSetDefinition>[]> {
+  await wait(80);
+  return [...criteriaSets.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, versions]) => versions[versions.length - 1]);
+}
+
+export async function saveCriteriaSet(
+  key: string,
+  definition: CriteriaSetDefinition,
+  reason: string | null,
+): Promise<DefinitionVersion<CriteriaSetDefinition>> {
+  await wait(120);
+  if (definition.criteria.length === 0) {
+    throw { code: "DEFINITION_INVALID", message: "Cần 1–50 tiêu chí." };
+  }
+  const versions = criteriaSets.get(key) ?? [];
+  const newest = versions[versions.length - 1];
+  if (newest && JSON.stringify(newest.definition) === JSON.stringify(definition)) {
+    return newest;
+  }
+  const saved: DefinitionVersion<CriteriaSetDefinition> = {
+    key,
+    version: versions.length + 1,
+    status: "DRAFT",
+    definition,
+    sha256: "preview",
+    changeReason: reason,
+    createdAt: new Date().toISOString(),
+  };
+  criteriaSets.set(key, [...versions, saved]);
+  return saved;
+}
+
+// shortcut: mirrors ReconcileSet::table_columns for the preview only (money columns);
+// the desktop app asks Rust.
+export async function reconcileTableColumns(
+  definition: ReconcileSetDefinition,
+  _leftSchema: SourceSchemaDefinition,
+): Promise<SchemaColumn[]> {
+  const col = (key: string, label: string, type: SchemaColumn["type"]): SchemaColumn => ({
+    key,
+    label,
+    type,
+    required: false,
+    group_value: false,
+  });
+  return [
+    ...definition.keys.map((pair, i) =>
+      definition.keys.length === 1 ? col("key", "Mã", "CODE") : col(`key_${i + 1}`, `Mã (${pair.left})`, "CODE"),
+    ),
+    col("presence", "Có ở", "CODE"),
+    col("outcome", "Kết quả", "CODE"),
+    ...definition.comparisons.flatMap((c) => [
+      col(`${c.id}_left`, `${c.id} · trái`, "MONEY"),
+      col(`${c.id}_right`, `${c.id} · phải`, "MONEY"),
+      col(`${c.id}_diff`, `${c.id} · chênh lệch`, "MONEY"),
+      col(`${c.id}_result`, `${c.id} · kết quả`, "CODE"),
+    ]),
+  ];
+}
+
+/** The preview's stand-in: four records with a fixed pattern of results. */
+export async function previewCriteria(input: CheckInput, definition: CriteriaSetDefinition): Promise<CheckPreview> {
+  await wait(150);
+  const files = input.kind === "FILE" ? [input.source.path] : [input.left.path, input.right.path];
+  const labels = input.kind === "FILE" ? ["Dòng 2", "Dòng 3", "Dòng 4", "Dòng 5"] : ["HD1", "HD2", "HD3", "CHHD9"];
+  const patterns: ("TRUE" | "FALSE" | "UNKNOWN")[] = ["TRUE", "FALSE", "UNKNOWN", "FALSE"];
+  return {
+    sides: files.map((path) => ({ fileName: path.split(/[\\/]/).pop() ?? path, sheet: "Sheet1", records: 4, issues: [] })),
+    results: labels.map((label, index) => {
+      const truth = patterns[index];
+      const outcome =
+        truth === "UNKNOWN" ? "INSUFFICIENT_DATA" : truth === "TRUE" ? "FULL_MATCH" : "NO_MATCH";
+      return {
+        label,
+        rows: [index + 2],
+        group: null,
+        criteria: definition.criteria.map((c) => [c.id, truth] as [string, typeof truth]),
+        outcome,
+        severity: definition.severity[outcome] ?? null,
+      };
+    }),
   };
 }

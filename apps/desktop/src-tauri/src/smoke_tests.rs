@@ -975,3 +975,176 @@ fn a_reconcile_set_previews_the_cr002_table_through_ipc() {
     .unwrap_err();
     assert_eq!(error["code"], "DEFINITION_INVALID");
 }
+
+#[test]
+fn a_criteria_set_previews_on_a_file_and_on_a_reconciliation_table_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let (left_path, right_path) = reconcile_workbooks(dir.path());
+
+    let catalog = invoke(&webview, "get_workflow_catalog", json!({})).unwrap();
+    let node = catalog["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["kind"] == "check.criteria")
+        .unwrap_or_else(|| panic!("{catalog}"));
+    assert_eq!(node["inputs"][0]["data"]["type"], "SOURCE_TABLE");
+    assert_eq!(node["inputs"][1]["data"]["type"], "RECONCILE_TABLE");
+
+    let lines_schema = json!({
+        "name": "Hóa đơn chi tiết", "code": "HDCT",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [
+            { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
+            { "key": "item", "label": "Tên hàng", "type": "TEXT" },
+            { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY", "group_value": true }
+        ],
+        "group_key": ["invoice"]
+    });
+    let report_schema = json!({
+        "name": "Báo cáo", "code": "BC",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "POSITION", "first_data_row": 3 },
+        "columns": [
+            { "key": "code", "letter": "B", "type": "CODE", "required": true },
+            { "key": "amount", "letter": "C", "type": "MONEY" }
+        ],
+        "group_key": []
+    });
+    let reconcile_set = json!({
+        "name": "HDCT ↔ BC",
+        "keys": [{ "left": "invoice", "right": "code", "trim": true, "ignore_case": false }],
+        "left_aggregation": "SUM_BY_KEY",
+        "right_aggregation": "SUM_BY_KEY",
+        "comparisons": [{ "id": "total", "left": [{ "column": "total" }], "right": [{ "column": "amount" }] }]
+    });
+    let check = |criteria: Value, expr: Value| {
+        json!({
+            "name": "Kiểm tra",
+            "grain": { "kind": "ROW" },
+            "criteria": criteria,
+            "combination": { "kind": "EXPRESSION", "expr": expr },
+            "severity": { "FULL_MATCH": "ERROR", "INSUFFICIENT_DATA": "INFO" },
+            "message": "Chênh lệch cần kiểm tra"
+        })
+    };
+
+    // A row check on the file: the keyword as a whole word.
+    let keyword = check(
+        json!([{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["áo"] } }]),
+        json!({ "op": "CRITERION", "id": "c1" }),
+    );
+    let saved = invoke(
+        &webview,
+        "save_criteria_set",
+        json!({ "key": "ao", "definition": keyword, "reason": null }),
+    )
+    .unwrap();
+    assert_eq!(saved["version"], 1);
+    let on_file = invoke(
+        &webview,
+        "preview_criteria",
+        json!({
+            "input": { "kind": "FILE", "source": { "path": left_path, "schema": lines_schema } },
+            "definition": keyword
+        }),
+    )
+    .unwrap();
+    let rows: Vec<(String, String)> = on_file["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["label"].as_str().unwrap().to_string(),
+                r["outcome"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("Dòng 2", "FULL_MATCH"),
+            ("Dòng 3", "NO_MATCH"),
+            ("Dòng 4", "NO_MATCH"),
+            ("Dòng 5", "NO_MATCH"),
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+    );
+
+    // Q-3: the reconciliation table's columns, then a check on them.
+    let columns = invoke(
+        &webview,
+        "reconcile_table_columns",
+        json!({ "definition": reconcile_set, "leftSchema": lines_schema }),
+    )
+    .unwrap();
+    let keys: Vec<&str> = columns
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "key",
+            "presence",
+            "outcome",
+            "total_left",
+            "total_right",
+            "total_diff",
+            "total_result"
+        ]
+    );
+    let large = check(
+        json!([{ "id": "c1", "column": "total_diff", "test": { "op": "GT", "value": "10000" } }]),
+        json!({ "op": "CRITERION", "id": "c1" }),
+    );
+    let on_table = invoke(
+        &webview,
+        "preview_criteria",
+        json!({
+            "input": {
+                "kind": "RECONCILE",
+                "left": { "path": left_path, "schema": lines_schema },
+                "right": { "path": right_path, "schema": report_schema },
+                "set": reconcile_set
+            },
+            "definition": large
+        }),
+    )
+    .unwrap();
+    let rows: Vec<(String, String, Option<String>)> = on_table["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["label"].as_str().unwrap().to_string(),
+                r["outcome"].as_str().unwrap().to_string(),
+                r["severity"].as_str().map(str::to_string),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("HD1".into(), "NO_MATCH".into(), None),
+            ("HD2".into(), "FULL_MATCH".into(), Some("ERROR".into())),
+            (
+                "HD3".into(),
+                "INSUFFICIENT_DATA".into(),
+                Some("INFO".into())
+            ),
+            (
+                "CHHD9".into(),
+                "INSUFFICIENT_DATA".into(),
+                Some("INFO".into())
+            ),
+        ]
+    );
+    assert_eq!(on_table["sides"].as_array().map(Vec::len), Some(2));
+}

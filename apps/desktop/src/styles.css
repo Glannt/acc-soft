@@ -3261,3 +3261,20 @@ tr.is-flagged {
   max-height: 420px;
   overflow: auto;
 }
+
+/* WF-075: criteria modal */
+.criteria-row .criteria-id {
+  max-width: 80px;
+}
+
+.criteria-row .criteria-operand {
+  min-width: 220px;
+  max-width: none;
+}
+
+.criteria-severity {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px 12px;
+  margin: 6px 0 12px;
+}

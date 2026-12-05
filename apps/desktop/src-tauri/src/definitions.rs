@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 
+use audit_core::criteria::{self, CriteriaSet, RecordResult};
 use audit_core::definition_store::{self, DefinitionError, DefinitionKind, StoredDefinition};
 use audit_core::reconcile_tables::{self, ReconcileSet, ReconcileTable, Side};
 use import_engine::persist::file_name_of;
@@ -209,22 +210,27 @@ fn read_source(
     Ok((schema, side, table))
 }
 
-/// Reads two sample files through their schemas and builds the
-/// reconciliation table of a set being edited. Nothing is written; the
-/// workbooks are not changed. Logs carry counts only.
-#[tauri::command]
-pub fn preview_reconcile(
-    left: PreviewSource,
-    right: PreviewSource,
+fn parse<T: serde::de::DeserializeOwned>(
     definition: serde_json::Value,
-) -> Result<ReconcilePreview, CommandError> {
-    let set: ReconcileSet = serde_json::from_value(definition).map_err(|_| CommandError {
+    what: &str,
+) -> Result<T, CommandError> {
+    serde_json::from_value(definition).map_err(|_| CommandError {
         code: "DEFINITION_INVALID",
-        message: "Cấu hình đối soát không đúng định dạng.".to_string(),
-    })?;
+        message: format!("{what} không đúng định dạng."),
+    })
+}
+
+/// A reconcile set, the left table's columns and the preview built from two
+/// sample files.
+fn build_reconcile(
+    left: &PreviewSource,
+    right: &PreviewSource,
+    definition: serde_json::Value,
+) -> Result<(ReconcileSet, Vec<ColumnSpec>, ReconcilePreview), CommandError> {
+    let set: ReconcileSet = parse(definition, "Cấu hình đối soát")?;
     set.validate().map_err(invalid)?;
-    let (left_schema, left_side, left_table) = read_source(&left)?;
-    let (right_schema, right_side, right_table) = read_source(&right)?;
+    let (left_schema, left_side, left_table) = read_source(left)?;
+    let (right_schema, right_side, right_table) = read_source(right)?;
     let left_columns = left_schema.effective_columns();
     let right_columns = right_schema.effective_columns();
     set.check_columns(&left_columns, &right_columns)
@@ -247,9 +253,164 @@ pub fn preview_reconcile(
     } else {
         None
     };
-    Ok(ReconcilePreview {
+    let preview = ReconcilePreview {
         left: left_side,
         right: right_side,
         table,
-    })
+    };
+    Ok((set, left_columns, preview))
+}
+
+/// Reads two sample files through their schemas and builds the
+/// reconciliation table of a set being edited. Nothing is written; the
+/// workbooks are not changed. Logs carry counts only.
+#[tauri::command]
+pub fn preview_reconcile(
+    left: PreviewSource,
+    right: PreviewSource,
+    definition: serde_json::Value,
+) -> Result<ReconcilePreview, CommandError> {
+    build_reconcile(&left, &right, definition).map(|(_, _, preview)| preview)
+}
+
+/// The newest version of every criteria set (WF-075).
+#[tauri::command]
+pub fn list_criteria_sets(state: State<'_, AppState>) -> Result<Vec<DefinitionView>, CommandError> {
+    list(&state, DefinitionKind::CriteriaSet)
+}
+
+/// Saves a criteria set as a new draft version.
+#[tauri::command]
+pub fn save_criteria_set(
+    key: String,
+    definition: serde_json::Value,
+    reason: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<DefinitionView, CommandError> {
+    save(
+        &state,
+        DefinitionKind::CriteriaSet,
+        &key,
+        &definition,
+        reason.as_deref(),
+    )
+}
+
+/// The columns a check can read on a reconcile set's table (Q-3), so the
+/// editor offers them before any file is chosen.
+#[tauri::command]
+pub fn reconcile_table_columns(
+    definition: serde_json::Value,
+    left_schema: serde_json::Value,
+) -> Result<Vec<ColumnSpec>, CommandError> {
+    let set: ReconcileSet = parse(definition, "Cấu hình đối soát")?;
+    let schema: SourceSchema = parse(left_schema, "Khai báo cột")?;
+    Ok(set.table_columns(&schema.effective_columns()))
+}
+
+/// What a check reads in a preview: a file, or the reconciliation table of
+/// two files (read-only, Q-3).
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CheckInput {
+    File {
+        source: PreviewSource,
+    },
+    Reconcile {
+        left: PreviewSource,
+        right: PreviewSource,
+        set: serde_json::Value,
+    },
+}
+
+/// One checked record with a label to show: its row, its group or its key.
+#[derive(Debug, Serialize)]
+pub struct CheckRow {
+    pub label: String,
+    #[serde(flatten)]
+    pub result: RecordResult,
+}
+
+/// A check run on sample files, not stored (WF-075). `results` is `None`
+/// when a file has a blocking issue.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckPreview {
+    pub sides: Vec<PreviewSide>,
+    pub results: Option<Vec<CheckRow>>,
+}
+
+fn file_label(result: &RecordResult) -> String {
+    result.group.as_ref().map_or_else(
+        || format!("Dòng {}", result.rows.first().copied().unwrap_or(0)),
+        |group| group.join(" · "),
+    )
+}
+
+/// Runs a criteria set being edited on sample files. Nothing is written;
+/// the workbooks are not changed. Logs carry counts only.
+#[tauri::command]
+pub fn preview_criteria(
+    input: CheckInput,
+    definition: serde_json::Value,
+) -> Result<CheckPreview, CommandError> {
+    let set: CriteriaSet = parse(definition, "Bộ tiêu chí")?;
+    set.validate().map_err(invalid)?;
+    let (sides, results) = match input {
+        CheckInput::File { source } => {
+            let (schema, side, table) = read_source(&source)?;
+            let columns = schema.effective_columns();
+            set.check_columns(&columns).map_err(invalid)?;
+            let results = if table.is_usable() {
+                let rows: Vec<CheckRow> = criteria::evaluate(&set, &columns, &table.records)
+                    .map_err(invalid)?
+                    .into_iter()
+                    .map(|result| CheckRow {
+                        label: file_label(&result),
+                        result,
+                    })
+                    .collect();
+                Some(rows)
+            } else {
+                None
+            };
+            (vec![side], results)
+        }
+        CheckInput::Reconcile {
+            left,
+            right,
+            set: reconcile_set,
+        } => {
+            let (reconcile_set, left_columns, preview) =
+                build_reconcile(&left, &right, reconcile_set)?;
+            let columns = reconcile_set.table_columns(&left_columns);
+            set.check_columns(&columns).map_err(invalid)?;
+            let results = match &preview.table {
+                Some(table) => {
+                    let records = table.as_records(&reconcile_set);
+                    let rows: Vec<CheckRow> = criteria::evaluate(&set, &columns, &records)
+                        .map_err(invalid)?
+                        .into_iter()
+                        .map(|result| {
+                            // A record's row is its position in the reconciliation table.
+                            let label = result
+                                .rows
+                                .first()
+                                .and_then(|row| table.rows.get((*row as usize).saturating_sub(1)))
+                                .map(|row| row.key.join(" · "))
+                                .unwrap_or_default();
+                            CheckRow { label, result }
+                        })
+                        .collect();
+                    Some(rows)
+                }
+                None => None,
+            };
+            (vec![preview.left, preview.right], results)
+        }
+    };
+    if let Some(rows) = &results {
+        log::info!("criteria preview: records={}", rows.len());
+    }
+    Ok(CheckPreview { sides, results })
 }

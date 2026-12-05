@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::{ColumnSpec, ColumnType};
-use import_engine::source_table::{CellValue, TableRecord};
+use import_engine::source_table::{CellValue, TableCell, TableRecord};
 use serde::{Deserialize, Serialize};
 
 use crate::criteria::{Outcome, Truth};
@@ -584,4 +584,145 @@ pub fn reconcile(
         keyless_left,
         keyless_right,
     })
+}
+
+// --- The reconciliation table as a check input (Q-3, WF-075) ---------------
+
+fn spec(key: String, label: String, data_type: ColumnType) -> ColumnSpec {
+    ColumnSpec {
+        key,
+        label: Some(label),
+        letter: None,
+        data_type,
+        required: false,
+        group_value: false,
+    }
+}
+
+fn key_column(set: &ReconcileSet, index: usize) -> String {
+    if set.keys.len() == 1 {
+        "key".to_string()
+    } else {
+        format!("key_{}", index + 1)
+    }
+}
+
+impl ReconcileSet {
+    /// The columns a check reads on this set's reconciliation table: the key
+    /// columns, `presence`, `outcome`, and per comparison `{id}_left`,
+    /// `{id}_right`, `{id}_diff` (money or quantity, as the left columns)
+    /// and `{id}_result` (`TRUE` / `FALSE` / `UNKNOWN`). Read-only (Q-3).
+    #[must_use]
+    pub fn table_columns(&self, left: &[ColumnSpec]) -> Vec<ColumnSpec> {
+        let mut columns: Vec<ColumnSpec> = self
+            .keys
+            .iter()
+            .enumerate()
+            .map(|(index, pair)| {
+                let label = if self.keys.len() == 1 {
+                    "Mã".to_string()
+                } else {
+                    format!("Mã ({})", pair.left)
+                };
+                spec(key_column(self, index), label, ColumnType::Code)
+            })
+            .collect();
+        columns.push(spec("presence".into(), "Có ở".into(), ColumnType::Code));
+        columns.push(spec("outcome".into(), "Kết quả".into(), ColumnType::Code));
+        for comparison in &self.comparisons {
+            let quantity = comparison.left.iter().any(|term| {
+                left.iter()
+                    .any(|c| c.key == term.column && c.data_type == ColumnType::Quantity)
+            });
+            let amount = if quantity {
+                ColumnType::Quantity
+            } else {
+                ColumnType::Money
+            };
+            let id = &comparison.id;
+            columns.push(spec(format!("{id}_left"), format!("{id} · trái"), amount));
+            columns.push(spec(format!("{id}_right"), format!("{id} · phải"), amount));
+            columns.push(spec(
+                format!("{id}_diff"),
+                format!("{id} · chênh lệch"),
+                amount,
+            ));
+            columns.push(spec(
+                format!("{id}_result"),
+                format!("{id} · kết quả"),
+                ColumnType::Code,
+            ));
+        }
+        columns
+    }
+}
+
+fn code_cell(text: &str) -> TableCell {
+    TableCell {
+        raw: None,
+        value: CellValue::Text(text.to_string()),
+        column: String::new(),
+        row: None,
+    }
+}
+
+fn value_cell(value: CellValue) -> TableCell {
+    TableCell {
+        raw: None,
+        value,
+        column: String::new(),
+        row: None,
+    }
+}
+
+const fn truth_code(truth: Truth) -> &'static str {
+    match truth {
+        Truth::True => "TRUE",
+        Truth::False => "FALSE",
+        Truth::Unknown => "UNKNOWN",
+    }
+}
+
+impl ReconcileTable {
+    /// The table's rows as records of [`ReconcileSet::table_columns`]. A
+    /// record's `row` is its 1-based position in the reconciliation table;
+    /// the source rows stay in [`ReconcileRow::left_rows`] / `right_rows`.
+    #[must_use]
+    pub fn as_records(&self, set: &ReconcileSet) -> Vec<TableRecord> {
+        self.rows
+            .iter()
+            .zip(1u32..)
+            .map(|(row, position)| {
+                let mut cells = BTreeMap::new();
+                for (index, value) in row.key.iter().enumerate() {
+                    cells.insert(key_column(set, index), code_cell(value));
+                }
+                let presence = match row.presence {
+                    Presence::Both => "BOTH",
+                    Presence::LeftOnly => "LEFT_ONLY",
+                    Presence::RightOnly => "RIGHT_ONLY",
+                };
+                cells.insert("presence".into(), code_cell(presence));
+                let outcome = match row.outcome {
+                    Outcome::FullMatch => "FULL_MATCH",
+                    Outcome::PartialMatch => "PARTIAL_MATCH",
+                    Outcome::NoMatch => "NO_MATCH",
+                    Outcome::InsufficientData => "INSUFFICIENT_DATA",
+                };
+                cells.insert("outcome".into(), code_cell(outcome));
+                for c in &row.comparisons {
+                    let id = &c.id;
+                    cells.insert(format!("{id}_left"), value_cell(c.left.clone()));
+                    cells.insert(format!("{id}_right"), value_cell(c.right.clone()));
+                    let difference = c.difference.clone().unwrap_or(CellValue::Missing);
+                    cells.insert(format!("{id}_diff"), value_cell(difference));
+                    cells.insert(format!("{id}_result"), code_cell(truth_code(c.truth)));
+                }
+                TableRecord {
+                    row: position,
+                    cells,
+                }
+            })
+            .collect()
+    }
 }

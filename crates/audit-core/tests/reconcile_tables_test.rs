@@ -550,3 +550,148 @@ fn definitions_are_checked_against_both_tables() {
     );
     assert!(codes.contains(&"COMPARISON_TERMS_INVALID"), "{codes:?}");
 }
+
+/// Q-3 (CR-002 §4.1): a check reads the reconciliation table, read-only.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_check_reads_the_reconciliation_table_columns() {
+    use audit_core::criteria::{
+        Combination, CriteriaSet, Criterion, Expr, Grain, OnMissing, Test, evaluate,
+    };
+    use audit_core::finding::Severity;
+
+    let hdct = vec![
+        record(2, &[("invoice", code("HD1")), ("gross", money(500_000))]),
+        record(3, &[("invoice", code("HD2")), ("gross", money(300_000))]),
+        record(4, &[("invoice", code("HD3")), ("gross", money(150_000))]),
+        record(5, &[("invoice", code("HD4")), ("gross", money(180_000))]),
+    ];
+    let bc = vec![
+        record(
+            20,
+            &[
+                ("document_code", code("HD1")),
+                ("gross_amount", money(500_000)),
+            ],
+        ),
+        record(
+            21,
+            &[
+                ("document_code", code("HD2")),
+                ("gross_amount", money(280_000)),
+            ],
+        ),
+        record(
+            22,
+            &[
+                ("document_code", code("HD4")),
+                ("gross_amount", money(100_000)),
+            ],
+        ),
+        record(
+            23,
+            &[
+                ("document_code", code("CHHD9")),
+                ("gross_amount", money(90_000)),
+            ],
+        ),
+    ];
+    let reconcile_set = gross_set(Aggregation::SumByKey);
+    let table = run(&reconcile_set, &hdct, &bc);
+    let columns = reconcile_set.table_columns(&hdct_columns());
+    let keys: Vec<(&str, ColumnType)> = columns
+        .iter()
+        .map(|c| (c.key.as_str(), c.data_type))
+        .collect();
+    assert_eq!(
+        keys,
+        vec![
+            ("key", ColumnType::Code),
+            ("presence", ColumnType::Code),
+            ("outcome", ColumnType::Code),
+            ("gross_left", ColumnType::Money),
+            ("gross_right", ColumnType::Money),
+            ("gross_diff", ColumnType::Money),
+            ("gross_result", ColumnType::Code),
+        ]
+    );
+    let records = table.as_records(&reconcile_set);
+    let criterion = |id: &str, column: &str, test: Test| Criterion {
+        id: id.into(),
+        column: column.into(),
+        test,
+        quantifier: None,
+        on_missing: OnMissing::Unknown,
+    };
+    let check = |criteria: Vec<Criterion>, expr: Expr| CriteriaSet {
+        name: "Trên bảng đối soát".into(),
+        grain: Grain::Row,
+        criteria,
+        combination: Combination::Expression { expr },
+        severity: BTreeMap::from([(Outcome::FullMatch, Severity::Error)]),
+        message: "Chênh lệch cần kiểm tra".into(),
+    };
+    let id = |id: &str| Expr::Criterion { id: id.into() };
+    let outcomes = |set: &CriteriaSet| -> Vec<(String, Outcome)> {
+        evaluate(set, &columns, &records)
+            .unwrap()
+            .into_iter()
+            .map(|r| (table.rows[r.rows[0] as usize - 1].key[0].clone(), r.outcome))
+            .collect()
+    };
+
+    // "Chênh lệch lớn hơn 50.000".
+    let large = check(
+        vec![criterion(
+            "c1",
+            "gross_diff",
+            Test::Gt {
+                value: "50000".into(),
+            },
+        )],
+        id("c1"),
+    );
+    assert_eq!(
+        outcomes(&large),
+        vec![
+            ("HD1".into(), Outcome::NoMatch),
+            ("HD2".into(), Outcome::NoMatch),
+            ("HD3".into(), Outcome::InsufficientData),
+            ("HD4".into(), Outcome::FullMatch),
+            ("CHHD9".into(), Outcome::InsufficientData),
+        ]
+    );
+
+    // "Chỉ có ở một bên" và "Mã bắt đầu bằng HD".
+    let one_side = check(
+        vec![
+            criterion(
+                "c1",
+                "presence",
+                Test::InList {
+                    values: vec!["LEFT_ONLY".into(), "RIGHT_ONLY".into()],
+                },
+            ),
+            criterion(
+                "c2",
+                "key",
+                Test::PrefixIn {
+                    prefixes: vec!["HD".into()],
+                },
+            ),
+        ],
+        Expr::And {
+            items: vec![id("c1"), id("c2")],
+        },
+    );
+    assert_eq!(
+        outcomes(&one_side),
+        vec![
+            ("HD1".into(), Outcome::NoMatch),
+            ("HD2".into(), Outcome::NoMatch),
+            ("HD3".into(), Outcome::FullMatch),
+            ("HD4".into(), Outcome::NoMatch),
+            ("CHHD9".into(), Outcome::NoMatch),
+        ]
+    );
+}

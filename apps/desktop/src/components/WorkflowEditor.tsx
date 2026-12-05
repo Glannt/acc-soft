@@ -26,6 +26,8 @@ import { ReconcileModal } from "./ReconcileModal";
 import type { ConfigTarget } from "./ReconcileModal";
 import { SourceSchemaModal } from "./SourceSchemaModal";
 import { TableReconcileModal } from "./TableReconcileModal";
+import { CriteriaModal } from "./CriteriaModal";
+import type { CheckSource } from "./CriteriaModal";
 import { MenuIcon, TechnicalToggle } from "./TechnicalToggle";
 import { PALETTE_MIME, WorkflowCanvas } from "./WorkflowCanvas";
 import type { Selection } from "./WorkflowCanvas";
@@ -50,6 +52,33 @@ function inputSchema(definition: Definition, node: string, port: string): string
 
 const textParam = (value: unknown) => (typeof value === "string" && value ? value : null);
 
+/** The check step (WF-075) and its modal-set parameters. */
+const CHECK_KIND = "check.criteria";
+const CRITERIA_PARAMS = ["criteria", "criteria_version"];
+
+/** What a check step reads: one Excel file, or one reconcile step with its set and two files. */
+function checkSource(definition: Definition, node: string): CheckSource | null {
+  const fromPort = (port: string) => {
+    const edge = definition.edges.find((e) => e.to.node === node && e.to.port === port);
+    return edge ? definition.nodes.find((n) => n.id === edge.from.node) : undefined;
+  };
+  const file = fromPort("table");
+  const reconcile = fromPort("reconcile");
+  if (file && !reconcile) {
+    const schemaKey = inputSchema(definition, node, "table");
+    return schemaKey ? { kind: "FILE", schemaKey } : null;
+  }
+  if (reconcile && !file && reconcile.type === TABLE_RECONCILE_KIND) {
+    const setKey = textParam(reconcile.params.set);
+    const leftSchemaKey = inputSchema(definition, reconcile.id, "left");
+    const rightSchemaKey = inputSchema(definition, reconcile.id, "right");
+    return setKey && leftSchemaKey && rightSchemaKey
+      ? { kind: "RECONCILE", setKey, leftSchemaKey, rightSchemaKey }
+      : null;
+  }
+  return null;
+}
+
 interface WorkflowEditorProps {
   workflowKey: string;
   catalog: WorkflowCatalog;
@@ -69,6 +98,7 @@ const familyLabels: Record<string, string> = {
   source: "Nguồn dữ liệu",
   import: "Nhập tệp",
   reconcile: "Đối soát",
+  check: "Kiểm tra",
   rule: "Quy tắc",
   flow: "Luồng",
   output: "Kết quả",
@@ -106,6 +136,7 @@ export function WorkflowEditor({
   const [configFor, setConfigFor] = useState<{ id: string; target: ConfigTarget } | null>(null);
   const [schemaFor, setSchemaFor] = useState<string | null>(null);
   const [reconcileFor, setReconcileFor] = useState<string | null>(null);
+  const [criteriaFor, setCriteriaFor] = useState<string | null>(null);
   const helpButton = useRef<HTMLButtonElement>(null);
   const helpClose = useRef<HTMLButtonElement>(null);
 
@@ -221,6 +252,17 @@ export function WorkflowEditor({
     ) {
       setSelection({ kind: "node", id: target.id });
       setReconcileFor(target.id);
+      return;
+    }
+    // WF-075: giving a check step its input without a criteria set opens its configuration.
+    if (
+      next !== definition &&
+      target?.type === CHECK_KIND &&
+      !textParam(target.params.criteria) &&
+      checkSource(next, target.id)
+    ) {
+      setSelection({ kind: "node", id: target.id });
+      setCriteriaFor(target.id);
       return;
     }
     const compare = completedCompare(definition, next, catalog);
@@ -531,6 +573,24 @@ export function WorkflowEditor({
                     </p>
                   </>
                 )}
+                {selectedNode.type === CHECK_KIND && (
+                  <>
+                    <button
+                      type="button"
+                      className="button button-secondary wf-config-button"
+                      onClick={() => setCriteriaFor(selectedNode.id)}
+                    >
+                      Bộ tiêu chí…
+                    </button>
+                    <p className="finding-sub">
+                      {!checkSource(definition, selectedNode.id)
+                        ? "Nối đúng một: Tệp Excel đã khai báo cột, hoặc bước Đối soát đã có cấu hình."
+                        : textParam(selectedNode.params.criteria)
+                          ? `Dùng bộ tiêu chí “${textParam(selectedNode.params.criteria)}”.`
+                          : "Chưa có bộ tiêu chí."}
+                    </p>
+                  </>
+                )}
                 {technical.on && (
                   <label className="audit-field">
                     <span className="aside-label">Mã bước</span>
@@ -554,7 +614,8 @@ export function WorkflowEditor({
                       technical.on ||
                       !(
                         (selectedNode.type === EXCEL_KIND && SCHEMA_PARAMS.includes(param.name)) ||
-                        (selectedNode.type === TABLE_RECONCILE_KIND && SET_PARAMS.includes(param.name))
+                        (selectedNode.type === TABLE_RECONCILE_KIND && SET_PARAMS.includes(param.name)) ||
+                        (selectedNode.type === CHECK_KIND && CRITERIA_PARAMS.includes(param.name))
                       ),
                   )
                   .map((param) => (
@@ -693,6 +754,16 @@ export function WorkflowEditor({
             rightSchemaKey={inputSchema(definition, reconcileFor, "right")}
             onSaved={(saved) => apply(setParam(definition, reconcileFor, "set", saved.key))}
             onClose={() => setReconcileFor(null)}
+          />
+        )}
+
+        {criteriaFor && definition.nodes.some((node) => node.id === criteriaFor) && (
+          <CriteriaModal
+            stepTitle={nameOf(criteriaFor)}
+            criteriaKey={textParam(definition.nodes.find((node) => node.id === criteriaFor)?.params.criteria)}
+            source={checkSource(definition, criteriaFor)}
+            onSaved={(saved) => apply(setParam(definition, criteriaFor, "criteria", saved.key))}
+            onClose={() => setCriteriaFor(null)}
           />
         )}
 

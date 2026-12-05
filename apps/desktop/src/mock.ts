@@ -891,7 +891,11 @@ export { listWorkflowVersions } from "./mockWorkflow";
 export {
   activateWorkflowVersion,
   checkWorkflow,
+  listCriteriaSets,
   listReconcileSets,
+  previewCriteria,
+  reconcileTableColumns,
+  saveCriteriaSet,
   listSourceSchemas,
   previewReconcile,
   saveReconcileSet,

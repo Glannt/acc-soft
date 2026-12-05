@@ -160,6 +160,16 @@ const fn input(name: &'static str, data: DataType) -> PortSpec {
     }
 }
 
+/// An input a node may leave unconnected (see the one-of rule in `validate`).
+const fn optional_input(name: &'static str, data: DataType) -> PortSpec {
+    PortSpec {
+        name,
+        data: PortType::Fixed(data),
+        required: false,
+        many: false,
+    }
+}
+
 const fn output(name: &'static str, data: DataType) -> PortSpec {
     PortSpec {
         name,
@@ -347,6 +357,27 @@ pub const CATALOG: &[NodeSpec] = &[
                 required: true,
             },
             version("set_version", "Phiên bản cấu hình đối soát"),
+        ],
+    },
+    // --- Check (CR-002, ADR-012 §3) -----------------------------------------
+    NodeSpec {
+        kind: "check.criteria",
+        label: "Kiểm tra",
+        description: "Kiểm tra từng dòng hoặc từng nhóm của một Tệp Excel, hoặc đọc bảng đối soát (chỉ đọc), theo tiêu chí bạn tạo. Nối đúng một cổng vào.",
+        status: NodeStatus::Available,
+        inputs: &[
+            optional_input("table", DataType::SourceTable),
+            optional_input("reconcile", DataType::ReconcileTable),
+        ],
+        outputs: FINDINGS_OUT,
+        params: &[
+            ParamSpec {
+                name: "criteria",
+                label: "Bộ tiêu chí",
+                kind: ParamKind::Text { max: 64 },
+                required: true,
+            },
+            version("criteria_version", "Phiên bản bộ tiêu chí"),
         ],
     },
     // --- Rules (the four steps) -------------------------------------------

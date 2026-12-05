@@ -1,0 +1,363 @@
+// WF-075: editing a criteria set ("Kiểm tra", CR-002, ADR-012 §3, §4).
+// Pure helpers; the Rust validator is the authority when saving or previewing.
+
+import type {
+  ColumnType,
+  CriteriaExpr,
+  CriteriaOp,
+  CriteriaSetDefinition,
+  CriteriaTest,
+  MatchOutcome,
+  OnMissing,
+  Quantifier,
+  SchemaColumn,
+  Severity,
+} from "../types";
+
+type Operand = "none" | "list" | "value" | "range";
+
+const TEXTUAL: ColumnType[] = ["TEXT", "CODE"];
+const NUMERIC: ColumnType[] = ["MONEY", "QUANTITY", "PERCENT"];
+const ANY: ColumnType[] = ["TEXT", "CODE", "MONEY", "QUANTITY", "PERCENT", "DATE_TIME"];
+
+/** Allowlisted tests in plain words, with the column types each accepts (ADR-012 §3). */
+export const TESTS: { op: CriteriaOp; label: string; types: ColumnType[]; operand: Operand; hint?: string }[] = [
+  { op: "CONTAINS_KEYWORD", label: "có từ khóa", types: TEXTUAL, operand: "list", hint: "Cả từ, không phân biệt hoa thường; cách nhau bằng dấu phẩy." },
+  { op: "HAS_VALUE", label: "có giá trị", types: ANY, operand: "none", hint: "Số: khác 0." },
+  { op: "IS_EMPTY", label: "để trống", types: ANY, operand: "none" },
+  { op: "EQUALS", label: "bằng", types: TEXTUAL, operand: "value" },
+  { op: "IN_LIST", label: "là một trong", types: TEXTUAL, operand: "list", hint: "Cách nhau bằng dấu phẩy." },
+  { op: "PREFIX_IN", label: "bắt đầu bằng", types: ["CODE"], operand: "list", hint: "Ví dụ: HD, CHHD, TH." },
+  { op: "GT", label: "lớn hơn", types: NUMERIC, operand: "value" },
+  { op: "LT", label: "nhỏ hơn", types: NUMERIC, operand: "value" },
+  { op: "BETWEEN", label: "trong khoảng (gồm hai đầu)", types: NUMERIC, operand: "range" },
+];
+
+export const testsFor = (type: ColumnType | undefined) => (type ? TESTS.filter((t) => t.types.includes(type)) : []);
+export const operandOf = (op: CriteriaOp): Operand => TESTS.find((t) => t.op === op)?.operand ?? "none";
+
+/** Outcome names per combination; `EXPRESSION` reads true / false / unknown. */
+export function outcomesFor(combination: "EXPRESSION" | "CLASSIFY"): { outcome: MatchOutcome; label: string }[] {
+  return combination === "EXPRESSION"
+    ? [
+        { outcome: "FULL_MATCH", label: "Biểu thức đúng" },
+        { outcome: "NO_MATCH", label: "Biểu thức sai" },
+        { outcome: "INSUFFICIENT_DATA", label: "Không đủ dữ liệu" },
+      ]
+    : [
+        { outcome: "FULL_MATCH", label: "Full Match · mọi tiêu chí thỏa" },
+        { outcome: "PARTIAL_MATCH", label: "Partial Match · có thỏa, có không" },
+        { outcome: "NO_MATCH", label: "No Match · không tiêu chí nào thỏa" },
+        { outcome: "INSUFFICIENT_DATA", label: "Không đủ dữ liệu" },
+      ];
+}
+
+/** The "Gợi ý mức độ" suggestions (ADR-012 Q-5); only applied when the switch is on. */
+export function suggestedSeverity(combination: "EXPRESSION" | "CLASSIFY"): Partial<Record<MatchOutcome, Severity>> {
+  return combination === "EXPRESSION"
+    ? { FULL_MATCH: "ERROR", INSUFFICIENT_DATA: "INFO" }
+    : { PARTIAL_MATCH: "WARNING", NO_MATCH: "ERROR", INSUFFICIENT_DATA: "INFO" };
+}
+
+export interface CriterionDraft {
+  id: string;
+  column: string;
+  op: CriteriaOp;
+  /** Keywords, values or prefixes separated by commas; or the single value. */
+  text: string;
+  min: string;
+  max: string;
+  quantifier: Quantifier;
+  onMissing: OnMissing;
+}
+
+export interface CriteriaDraft {
+  key: string;
+  name: string;
+  grain: "ROW" | "GROUP";
+  groupKey: string[];
+  criteria: CriterionDraft[];
+  combination: "EXPRESSION" | "CLASSIFY";
+  /** `c1 VÀ (c2 HOẶC c3)`. */
+  expression: string;
+  severity: Partial<Record<MatchOutcome, Severity>>;
+  message: string;
+}
+
+export const emptyCriteriaDraft = (groupKey: string[] = []): CriteriaDraft => ({
+  key: "",
+  name: "",
+  grain: "ROW",
+  groupKey,
+  criteria: [],
+  combination: "EXPRESSION",
+  expression: "",
+  severity: suggestedSeverity("EXPRESSION"),
+  message: "",
+});
+
+export function newCriterion(draft: CriteriaDraft): CriterionDraft {
+  const taken = new Set(draft.criteria.map((c) => c.id));
+  let n = draft.criteria.length + 1;
+  while (taken.has(`c${n}`)) {
+    n += 1;
+  }
+  return { id: `c${n}`, column: "", op: "HAS_VALUE", text: "", min: "", max: "", quantifier: "ANY_LINE", onMissing: "UNKNOWN" };
+}
+
+export const splitList = (text: string) =>
+  text
+    .split(/[,\n]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+function testOf(c: CriterionDraft): CriteriaTest {
+  switch (c.op) {
+    case "CONTAINS_KEYWORD":
+      return { op: c.op, keywords: splitList(c.text) };
+    case "IN_LIST":
+      return { op: c.op, values: splitList(c.text) };
+    case "PREFIX_IN":
+      return { op: c.op, prefixes: splitList(c.text) };
+    case "EQUALS":
+    case "GT":
+    case "LT":
+      return { op: c.op, value: c.text.trim() };
+    case "BETWEEN":
+      return { op: c.op, min: c.min.trim(), max: c.max.trim() };
+    case "HAS_VALUE":
+    case "IS_EMPTY":
+      return { op: c.op };
+  }
+}
+
+// --- Expressions ------------------------------------------------------------
+
+// Unaccented forms too: many users type without Vietnamese accents.
+const AND = ["VÀ", "VA", "AND"];
+const OR = ["HOẶC", "HOAC", "OR"];
+const NOT = ["KHÔNG", "KHONG", "NOT"];
+
+/** Parses `c1 VÀ (c2 HOẶC KHÔNG c3)`; VÀ binds tighter than HOẶC. */
+export function parseExpression(text: string): { expr: CriteriaExpr } | { error: string } {
+  const tokens = text.match(/[()]|[^\s()]+/g) ?? [];
+  let at = 0;
+  const peek = () => tokens[at]?.toUpperCase();
+  const fail = (error: string): never => {
+    throw new Error(error);
+  };
+  const flat = (op: "AND" | "OR", items: CriteriaExpr[]): CriteriaExpr =>
+    items.length === 1 ? items[0] : { op, items: items.flatMap((i) => (i.op === op ? i.items : [i])) };
+  const atom = (): CriteriaExpr => {
+    const token = tokens[at];
+    if (token === undefined) {
+      return fail("Biểu thức chưa xong.");
+    }
+    at += 1;
+    if (token === "(") {
+      const inner = or();
+      if (tokens[at] !== ")") {
+        fail("Thiếu dấu đóng ngoặc “)”.");
+      }
+      at += 1;
+      return inner;
+    }
+    if (!/^[a-z][a-z0-9_]*$/.test(token)) {
+      return fail(`Không hiểu “${token}”: dùng mã tiêu chí (c1, c2…), VÀ, HOẶC, KHÔNG và dấu ngoặc.`);
+    }
+    return { op: "CRITERION", id: token };
+  };
+  const not = (): CriteriaExpr => {
+    if (NOT.includes(peek() ?? "")) {
+      at += 1;
+      return { op: "NOT", item: not() };
+    }
+    return atom();
+  };
+  const and = (): CriteriaExpr => {
+    const items = [not()];
+    while (AND.includes(peek() ?? "")) {
+      at += 1;
+      items.push(not());
+    }
+    return flat("AND", items);
+  };
+  const or = (): CriteriaExpr => {
+    const items = [and()];
+    while (OR.includes(peek() ?? "")) {
+      at += 1;
+      items.push(and());
+    }
+    return flat("OR", items);
+  };
+  try {
+    if (tokens.length === 0) {
+      return { error: "Chưa nhập biểu thức." };
+    }
+    const expr = or();
+    if (at < tokens.length) {
+      fail(`Thừa “${tokens[at]}” ở cuối biểu thức.`);
+    }
+    return { expr };
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
+}
+
+/** The text of an expression, with only the brackets it needs. */
+export function expressionText(expr: CriteriaExpr): string {
+  const wrap = (child: CriteriaExpr, parent: "AND" | "OR" | "NOT") => {
+    const text = expressionText(child);
+    const needs = (child.op === "OR" && parent !== "OR") || (child.op === "AND" && parent === "NOT");
+    return needs ? `(${text})` : text;
+  };
+  switch (expr.op) {
+    case "CRITERION":
+      return expr.id;
+    case "AND":
+      return expr.items.map((i) => wrap(i, "AND")).join(" VÀ ");
+    case "OR":
+      return expr.items.map((i) => wrap(i, "OR")).join(" HOẶC ");
+    case "NOT":
+      return `KHÔNG ${wrap(expr.item, "NOT")}`;
+  }
+}
+
+function idsOf(expr: CriteriaExpr): string[] {
+  switch (expr.op) {
+    case "CRITERION":
+      return [expr.id];
+    case "AND":
+    case "OR":
+      return expr.items.flatMap(idsOf);
+    case "NOT":
+      return idsOf(expr.item);
+  }
+}
+
+// --- Draft ↔ definition -----------------------------------------------------
+
+/** The stored definition of a draft whose problems are all fixed. */
+export function toCriteriaDefinition(draft: CriteriaDraft, columns: SchemaColumn[]): CriteriaSetDefinition {
+  const groupValue = new Set(columns.filter((c) => c.group_value).map((c) => c.key));
+  const parsed = draft.combination === "EXPRESSION" ? parseExpression(draft.expression) : null;
+  return {
+    name: draft.name.trim(),
+    grain: draft.grain === "GROUP" ? { kind: "GROUP", key: draft.groupKey } : { kind: "ROW" },
+    criteria: draft.criteria.map((c) => ({
+      id: c.id.trim(),
+      column: c.column,
+      test: testOf(c),
+      ...(draft.grain === "GROUP" && !groupValue.has(c.column) ? { quantifier: c.quantifier } : {}),
+      on_missing: c.onMissing,
+    })),
+    combination:
+      parsed && "expr" in parsed ? { kind: "EXPRESSION", expr: parsed.expr } : { kind: "CLASSIFY" },
+    severity: draft.severity,
+    message: draft.message.trim(),
+  };
+}
+
+/** A draft from a stored version, to edit it into the next version. */
+export function fromCriteriaDefinition(key: string, definition: CriteriaSetDefinition): CriteriaDraft {
+  return {
+    key,
+    name: definition.name,
+    grain: definition.grain.kind,
+    groupKey: definition.grain.kind === "GROUP" ? definition.grain.key : [],
+    criteria: definition.criteria.map((c) => {
+      const t = c.test;
+      const text =
+        t.op === "CONTAINS_KEYWORD"
+          ? t.keywords.join(", ")
+          : t.op === "IN_LIST"
+            ? t.values.join(", ")
+            : t.op === "PREFIX_IN"
+              ? t.prefixes.join(", ")
+              : t.op === "EQUALS" || t.op === "GT" || t.op === "LT"
+                ? t.value
+                : "";
+      return {
+        id: c.id,
+        column: c.column,
+        op: t.op,
+        text,
+        min: t.op === "BETWEEN" ? t.min : "",
+        max: t.op === "BETWEEN" ? t.max : "",
+        quantifier: c.quantifier ?? "ANY_LINE",
+        onMissing: c.on_missing,
+      };
+    }),
+    combination: definition.combination.kind,
+    expression: definition.combination.kind === "EXPRESSION" ? expressionText(definition.combination.expr) : "",
+    severity: definition.severity,
+    message: definition.message,
+  };
+}
+
+/** Wording a finding must not use (AGENTS.md §8); Rust refuses it too. */
+const FORBIDDEN = ["gian lận", "chiếm dụng", "khai khống", "vi phạm pháp luật", "kế toán làm sai"];
+
+/** What still blocks saving, in plain words (the full check runs in Rust). */
+export function criteriaProblems(draft: CriteriaDraft, columns: SchemaColumn[]): string[] {
+  const problems: string[] = [];
+  if (!draft.name.trim()) {
+    problems.push("Chưa đặt tên bộ tiêu chí.");
+  }
+  if (draft.grain === "GROUP" && draft.groupKey.length === 0) {
+    problems.push("Chọn cột nhóm, ví dụ Mã hóa đơn.");
+  }
+  if (draft.criteria.length === 0) {
+    problems.push("Chưa có tiêu chí nào.");
+  }
+  const ids = draft.criteria.map((c) => c.id.trim());
+  if (ids.some((id) => !/^[a-z][a-z0-9_]{0,19}$/.test(id))) {
+    problems.push("Mã tiêu chí gồm a–z, 0–9 và _, bắt đầu bằng chữ, tối đa 20 ký tự.");
+  }
+  if (new Set(ids).size !== ids.length) {
+    problems.push("Có hai tiêu chí trùng mã.");
+  }
+  for (const c of draft.criteria) {
+    const column = columns.find((col) => col.key === c.column);
+    if (!column) {
+      problems.push(`Tiêu chí ${c.id}: chọn cột.`);
+      continue;
+    }
+    if (!testsFor(column.type).some((t) => t.op === c.op)) {
+      problems.push(`Tiêu chí ${c.id}: phép thử không dùng được cho cột này.`);
+      continue;
+    }
+    const operand = operandOf(c.op);
+    const number = column.type === "MONEY" ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/;
+    if (operand === "list" && splitList(c.text).length === 0) {
+      problems.push(`Tiêu chí ${c.id}: nhập ít nhất một giá trị.`);
+    } else if (operand === "value" && !c.text.trim()) {
+      problems.push(`Tiêu chí ${c.id}: nhập giá trị so.`);
+    } else if (
+      ((c.op === "GT" || c.op === "LT") && !number.test(c.text.trim())) ||
+      (c.op === "BETWEEN" && !(number.test(c.min.trim()) && number.test(c.max.trim())))
+    ) {
+      problems.push(
+        `Tiêu chí ${c.id}: ${column.type === "MONEY" ? "số tiền là số nguyên đồng, ví dụ 50000" : "số viết dạng 12.5"}.`,
+      );
+    }
+  }
+  if (draft.combination === "EXPRESSION") {
+    const parsed = parseExpression(draft.expression);
+    if ("error" in parsed) {
+      problems.push(parsed.error);
+    } else {
+      const unknown = idsOf(parsed.expr).filter((id) => !ids.includes(id));
+      if (unknown.length > 0) {
+        problems.push(`Biểu thức dùng tiêu chí chưa có: ${[...new Set(unknown)].join(", ")}.`);
+      }
+    }
+  }
+  const message = draft.message.trim().toLowerCase();
+  if (!message) {
+    problems.push("Chưa nhập câu thông báo.");
+  } else if (FORBIDDEN.some((word) => message.includes(word))) {
+    problems.push("Câu thông báo cần trung tính, ví dụ “Chênh lệch cần kiểm tra”.");
+  }
+  return problems;
+}
