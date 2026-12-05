@@ -59,7 +59,7 @@ fn the_active_version_reads_as_a_diagram() {
         .iter()
         .find(|n| n.id == "step2_reconcile")
         .unwrap();
-    assert_eq!(reconcile.label, "Bước 2 · Hóa đơn ↔ báo cáo");
+    assert_eq!(reconcile.label, "Bước 2 · {HDCT} ↔ {BC}");
     assert!(reconcile.is_rule);
     assert_eq!(reconcile.position, Some((480.0, 200.0)));
     assert!(

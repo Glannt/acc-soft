@@ -1,9 +1,10 @@
 //! `KiotViet` returns list export (`TRẢ HÀNG`), WF-060 first part.
 //!
-//! Until a real sample file is available (WF-Q1) only the workbook is
-//! checked: header labels per the profile, required values, money cells and
-//! times. Import and the comparison with the end-of-day report follow once
-//! the sample confirms signs and formats.
+//! Standard export: the owner's `DanhSachChiTietTraHang` file of 05/12/2026,
+//! one row per returned product (return-level values repeat on each line).
+//! Only the workbook is checked here: header labels per the profile, required
+//! values, money cells and times. Import into the ledger and the comparison
+//! with the end-of-day report are separate tasks (WF-060, WF-062).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -11,22 +12,29 @@ use std::path::Path;
 use calamine::{Data, Range};
 
 use crate::cell;
-use crate::profile::{InvoiceLayout, RETURN_FIELDS};
+use crate::profile::{InvoiceLayout, return_field_catalog};
 use crate::time::{date_to_iso, parse_file_name_date};
 use crate::validation::{
     IssueCode, Severity, ValidationReport, display, dmy, excel_row, is_present, is_whole_amount,
 };
 use crate::workbook::read_first_sheet;
 
-const AMOUNTS: [&str; 8] = [
-    "Tổng tiền hàng",
-    "Giảm giá",
+const AMOUNTS: [&str; 15] = [
+    "Tổng tiền hàng trả",
+    "Giảm giá phiếu trả",
     "Tổng sau giảm giá",
-    "Giảm thuế hoàn lại",
-    "Phí trả hàng",
     "Thu khác hoàn lại",
+    "Phí trả hàng",
     "Cần trả khách",
     "Đã trả khách",
+    "Tiền mặt",
+    "Thẻ",
+    "Chuyển khoản",
+    "Ví",
+    "Giá bán",
+    "Giảm giá",
+    "Giá nhập lại",
+    "Giảm thuế hoàn lại",
 ];
 const TIMES: [&str; 2] = ["Thời gian", "Thời gian tạo"];
 
@@ -80,7 +88,7 @@ pub fn validate_range_with(
     }
     let mut columns: HashMap<&'static str, u32> = HashMap::new();
     let mut required_missing = false;
-    for spec in &RETURN_FIELDS {
+    for spec in return_field_catalog() {
         let Some(label) = layout.source_label(spec.label) else {
             continue;
         };

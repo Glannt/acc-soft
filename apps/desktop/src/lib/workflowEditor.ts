@@ -306,3 +306,47 @@ export function isEmptyDiff(diff: DefinitionDiff): boolean {
 export function sameDefinition(a: Definition, b: Definition): boolean {
   return canonical(a) === canonical(b);
 }
+
+/** Steps that compare two files and have a reconcile configuration. */
+export const COMPARE_KINDS = ["rule.bc_reconcile", "rule.return_reconcile"];
+
+/** Steps whose file columns are configured in the mapping settings. */
+export const COLUMN_FILES: Record<string, string> = {
+  "source.daily_report": "daily_report",
+  "source.invoice_detail": "invoice_detail",
+  "source.return_detail": "return_detail",
+};
+
+/** The file a step reads, when its columns can be configured; else null. */
+export function columnFileOf(node: { type: string; params: Record<string, unknown> }): string | null {
+  if (COLUMN_FILES[node.type]) {
+    return COLUMN_FILES[node.type];
+  }
+  if (node.type === "import.map_columns" && typeof node.params.file === "string") {
+    return node.params.file;
+  }
+  return null;
+}
+
+function inputsComplete(definition: Definition, catalog: WorkflowCatalog, id: string): boolean {
+  const node = definition.nodes.find((item) => item.id === id);
+  const spec = node ? specOf(catalog, node.type) : undefined;
+  if (!spec || spec.inputs.length === 0) {
+    return false;
+  }
+  return spec.inputs.every((port) => definition.edges.some((edge) => edge.to.node === id && edge.to.port === port.name));
+}
+
+/**
+ * The compare step whose inputs a change has just completed (every input
+ * connected now, not before), so the editor can open its configuration.
+ */
+export function completedCompare(before: Definition, after: Definition, catalog: WorkflowCatalog): string | null {
+  const found = after.nodes.find(
+    (node) =>
+      COMPARE_KINDS.includes(node.type) &&
+      inputsComplete(after, catalog, node.id) &&
+      !inputsComplete(before, catalog, node.id),
+  );
+  return found?.id ?? null;
+}

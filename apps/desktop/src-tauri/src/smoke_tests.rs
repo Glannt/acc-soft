@@ -478,9 +478,23 @@ fn the_mapping_is_read_checked_and_versioned_through_ipc() {
     let mapping = invoke(&webview, "get_mapping", json!({})).unwrap();
     // 0005 added customer/staff/time to the end-of-day profile (v2).
     assert_eq!(mapping["daily"]["active"]["version"], 2);
-    for kind in ["invoice", "reconcile", "returns"] {
+    for kind in ["invoice", "reconcile", "sourceCodes"] {
         assert_eq!(mapping[kind]["active"]["version"], 1, "{kind}");
     }
+    // 0008: the standard returns export (40 columns) and the file codes.
+    assert_eq!(mapping["returns"]["active"]["version"], 2);
+    assert_eq!(
+        mapping["returns"]["active"]["definition"]["fields"]["discount_amount"],
+        "Giảm giá phiếu trả"
+    );
+    assert_eq!(
+        mapping["sourceCodes"]["active"]["definition"]["codes"]["RETURN_DETAIL"],
+        "HDTH"
+    );
+    assert_eq!(
+        mapping["catalog"]["sourceKinds"].as_array().map(Vec::len),
+        Some(3)
+    );
     assert_eq!(
         mapping["daily"]["active"]["definition"]["codeColumn"],
         json!(null)
@@ -615,6 +629,7 @@ fn a_workflow_is_edited_saved_as_draft_and_activated_through_ipc() {
             .as_array()
             .is_some_and(|t| !t.is_empty())
     );
+    assert_eq!(catalog["sourceCodes"]["INVOICE_DETAIL"], "HDCT");
 
     let graph = invoke(&webview, "get_workflow_graph", json!({ "key": key })).unwrap();
     let mut definition = definition_of(&graph);
@@ -694,4 +709,36 @@ fn a_workflow_is_edited_saved_as_draft_and_activated_through_ipc() {
     )
     .unwrap_err();
     assert_eq!(error["code"], "WORKFLOW_VERSION_NOT_FOUND");
+}
+
+#[test]
+fn the_header_row_of_a_workbook_is_read_without_data_values() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (_app, webview) = app(dir.path());
+    let files = tempfile::tempdir().expect("files dir");
+    let path = invoice_workbook(files.path(), "HOA DON NGAY 3.12.26.xlsx");
+
+    let headers = invoke(&webview, "read_workbook_headers", json!({ "path": path })).unwrap();
+    assert_eq!(headers["fileName"], "HOA DON NGAY 3.12.26.xlsx");
+    assert_eq!(headers["headerRow"], 1);
+    assert_eq!(
+        headers["columns"][0],
+        json!({ "column": "A", "label": "Mã hóa đơn" })
+    );
+    assert_eq!(headers["columns"].as_array().map(Vec::len), Some(5));
+    assert!(
+        !headers.to_string().contains("HD1"),
+        "no data value: {headers}"
+    );
+
+    let missing = invoke(
+        &webview,
+        "read_workbook_headers",
+        json!({ "path": files.path().join("none.xlsx") }),
+    )
+    .unwrap_err();
+    assert!(
+        missing.to_string().contains("Không đọc được tệp"),
+        "{missing}"
+    );
 }

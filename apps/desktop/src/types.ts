@@ -219,7 +219,7 @@ export interface KeywordSet {
 // them and sends them back unchanged; the Rust core validates.
 // ---------------------------------------------------------------------------
 
-export type ProfileKind = "DAILY_SUMMARY" | "INVOICE_DETAIL" | "RECONCILE" | "RETURN_DETAIL";
+export type ProfileKind = "DAILY_SUMMARY" | "INVOICE_DETAIL" | "RECONCILE" | "RETURN_DETAIL" | "SOURCE_CODES";
 
 export interface HeaderAnchor {
   label: string;
@@ -277,6 +277,27 @@ export interface ReturnProfile {
   fields: Record<string, string>;
 }
 
+/** Short code of each kind of source file, e.g. INVOICE_DETAIL → HDCT. */
+export interface SourceCodes {
+  codes: Record<string, string>;
+}
+
+/** A kind of source file with its built-in short code. */
+export interface SourceKind {
+  kind: string;
+  defaultCode: string;
+  name: string;
+}
+
+/** The header row of a workbook: labels and column letters, never data. */
+export interface WorkbookHeaders {
+  fileName: string;
+  sheet: string;
+  /** 1-based. */
+  headerRow: number;
+  columns: { column: string; label: string }[];
+}
+
 export interface ProfileVersion<T> {
   version: number;
   definition: T;
@@ -305,6 +326,7 @@ export interface MappingCatalog {
   dailyFields: MappingField[];
   invoiceFields: MappingField[];
   returnFields: MappingField[];
+  sourceKinds: SourceKind[];
   reportFields: MappingField[];
   detailFields: MappingField[];
   reservedCodes: string[];
@@ -316,6 +338,7 @@ export interface Mapping {
   invoice: ProfileSet<InvoiceProfile>;
   reconcile: ProfileSet<ReconcileProfile>;
   returns: ProfileSet<ReturnProfile>;
+  sourceCodes: ProfileSet<SourceCodes>;
   catalog: MappingCatalog;
 }
 
@@ -473,6 +496,8 @@ export interface WorkflowCatalog {
   schemaVersion: number;
   nodes: CatalogNode[];
   dataTypes: { type: WorkflowDataType; label: string }[];
+  /** Short code of each kind of source file; fills {BC}, {HDCT}, {HDTH}. */
+  sourceCodes: Record<string, string>;
 }
 
 /** A workflow definition as stored (docs/workflow/workflow.schema.json). */

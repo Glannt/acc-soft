@@ -1,9 +1,9 @@
-//! WF-060 (first part): mapping of the `KiotViet` returns export. Only the
-//! header row is checked until a real sample file is available (WF-Q1).
+//! WF-060 (first part): mapping of the `KiotViet` returns export. Standard
+//! columns: the owner's `DanhSachChiTietTraHang` export of 05/12/2026.
 
 use calamine::{Cell, Data, Range};
 
-use import_engine::profile::{RETURN_FIELDS, ReturnProfile};
+use import_engine::profile::{RETURN_FIELDS, RETURN_FIELDS_LEGACY, ReturnProfile};
 use import_engine::return_detail::validate_range_with;
 use import_engine::validation::{IssueCode, Severity};
 
@@ -13,7 +13,7 @@ fn text(row: u32, col: u32, value: &str) -> Cell<Data> {
     Cell::new((row, col), Data::String(value.to_string()))
 }
 
-/// Every column the owner exports (04/12/2026), one return.
+/// Every column of the standard export, one return.
 fn range(skip: &[&str]) -> Range<Data> {
     let labels: Vec<&str> = RETURN_FIELDS
         .iter()
@@ -30,7 +30,9 @@ fn range(skip: &[&str]) -> Range<Data> {
         let value = match *label {
             "Mã trả hàng" => text(1, col, "CHHD900001"),
             "Thời gian" => text(1, col, "03/12/2026 11:54:00"),
-            "Tổng tiền hàng" | "Cần trả khách" => Cell::new((1, col), Data::Int(367_000)),
+            "Tổng tiền hàng trả" | "Cần trả khách" => {
+                Cell::new((1, col), Data::Int(367_000))
+            }
             _ => continue,
         };
         cells.push(value);
@@ -41,11 +43,16 @@ fn range(skip: &[&str]) -> Range<Data> {
 #[test]
 fn the_default_profile_lists_every_exported_column() {
     let profile = ReturnProfile::default();
-    assert_eq!(profile.fields.len(), 24);
+    assert_eq!(profile.fields.len(), 40);
     assert_eq!(profile.fields["return_code"], "Mã trả hàng");
     assert_eq!(profile.fields["invoice_code"], "Mã hóa đơn");
     assert_eq!(profile.fields["payable_to_customer"], "Cần trả khách");
-    assert_eq!(profile.fields["delivery_status"], "Trạng thái giao hàng");
+    // The return-level discount and the per-line discount are two columns.
+    assert_eq!(profile.fields["discount_amount"], "Giảm giá phiếu trả");
+    assert_eq!(profile.fields["unit_discount"], "Giảm giá");
+    assert_eq!(profile.fields["gross_amount"], "Tổng tiền hàng trả");
+    // Not in the standard export: known, not read by default.
+    assert!(!profile.fields.contains_key("delivery_status"));
     let required: Vec<&str> = RETURN_FIELDS
         .iter()
         .filter(|spec| spec.required)
@@ -115,4 +122,43 @@ fn a_renamed_column_is_mapped_by_the_user() {
         .retain(|key, _| key == "return_code" || key == "return_time");
     let report = validate_range_with(&range, "S", FILE, &only_required.validate().unwrap());
     assert!(report.issues.is_empty(), "{:?}", report.issues);
+}
+
+#[test]
+fn a_saved_mapping_that_names_a_legacy_column_still_loads() {
+    let mut profile = ReturnProfile::default();
+    for spec in &RETURN_FIELDS_LEGACY {
+        profile.set(spec.key, spec.label);
+    }
+    let layout = profile.validate().unwrap();
+    let report = validate_range_with(&range(&[]), "S", FILE, &layout);
+    let missing: Vec<String> = report
+        .issues
+        .iter()
+        .filter(|issue| issue.code == IssueCode::ColumnMissing)
+        .filter_map(|issue| issue.column.clone())
+        .collect();
+    assert_eq!(missing, ["Giảm thuế hoàn lại", "Trạng thái giao hàng"]);
+    assert!(report.is_importable(), "only warnings");
+}
+
+#[test]
+fn a_fractional_line_price_is_reported() {
+    let layout = ReturnProfile::default().validate().unwrap();
+    let mut range = range(&[]);
+    let col = RETURN_FIELDS
+        .iter()
+        .position(|spec| spec.label == "Giá bán")
+        .unwrap();
+    range.set_value((1, u32::try_from(col).unwrap()), Data::Float(1_000.5));
+    let report = validate_range_with(&range, "S", FILE, &layout);
+    assert!(
+        report
+            .issues
+            .iter()
+            .any(|issue| issue.code == IssueCode::InvalidValue
+                && issue.column.as_deref() == Some("Giá bán")),
+        "{:?}",
+        report.issues
+    );
 }

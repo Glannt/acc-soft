@@ -17,9 +17,12 @@ import type {
   ProfileKind,
   ProfileSet,
   ValidationReport,
+  WorkbookHeaders,
+  WorkflowCatalog,
 } from "./types";
 import { fileNameDate, formatDate } from "./lib/format";
 import { recordWorkflowRun } from "./mockWorkflow";
+import { getWorkflowCatalog as editCatalog } from "./mockWorkflowEdit";
 export { getWorkflowGraph, getWorkflowRun, listWorkflowRuns, listWorkflows } from "./mockWorkflow";
 import {
   defaultDaily,
@@ -736,7 +739,12 @@ const mappingSets: Omit<Mapping, "catalog"> = {
   daily: seedSet("DAILY_SUMMARY", defaultDaily, "Mặc định: bố cục đã kiểm chứng trên tệp 3.12.26"),
   invoice: seedSet("INVOICE_DETAIL", defaultInvoice, "Mặc định: tiêu đề cột chuẩn của KiotViet"),
   reconcile: seedSet("RECONCILE", defaultReconcile, "Mặc định: CR-001 BC02–BC05"),
-  returns: seedSet("RETURN_DETAIL", defaultReturns, "Mặc định: mọi cột của danh sách trả hàng KiotViet"),
+  returns: seedSet("RETURN_DETAIL", defaultReturns, "Theo tệp trả hàng chuẩn (05/12/2026): 40 cột"),
+  sourceCodes: seedSet(
+    "SOURCE_CODES",
+    { codes: { DAILY_SUMMARY: "BC", INVOICE_DETAIL: "HDCT", RETURN_DETAIL: "HDTH" } },
+    "Mặc định: BC báo cáo cuối ngày, HDCT hóa đơn chi tiết, HDTH hóa đơn trả hàng",
+  ),
 };
 
 const setKey: Record<ProfileKind, keyof typeof mappingSets> = {
@@ -744,6 +752,7 @@ const setKey: Record<ProfileKind, keyof typeof mappingSets> = {
   INVOICE_DETAIL: "invoice",
   RECONCILE: "reconcile",
   RETURN_DETAIL: "returns",
+  SOURCE_CODES: "sourceCodes",
 };
 
 export async function getMapping(): Promise<Mapping> {
@@ -783,6 +792,19 @@ function previewProblems(kind: ProfileKind, definition: unknown): string[] {
         problems.push(`${at}: chưa chọn trường nào của báo cáo cuối ngày.`);
       }
     });
+  }
+  if (kind === "SOURCE_CODES") {
+    const { codes } = definition as { codes: Record<string, string> };
+    const seen = new Set<string>();
+    for (const { kind: fileKind, name } of mappingCatalog.sourceKinds) {
+      const code = codes[fileKind] ?? "";
+      if (!/^[A-Z0-9]{1,10}$/.test(code)) {
+        problems.push(`Mã “${code}” của “${name}” chỉ gồm chữ in hoa A–Z và số, tối đa 10 ký tự.`);
+      } else if (seen.has(code)) {
+        problems.push(`Mã “${code}” dùng cho hai loại tệp.`);
+      }
+      seen.add(code);
+    }
   }
   if (kind === "INVOICE_DETAIL" || kind === "RETURN_DETAIL") {
     const { fields } = definition as typeof defaultInvoice;
@@ -866,9 +888,25 @@ export async function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun>
 }
 
 export { listWorkflowVersions } from "./mockWorkflow";
-export {
-  activateWorkflowVersion,
-  checkWorkflow,
-  getWorkflowCatalog,
-  saveWorkflowDraft,
-} from "./mockWorkflowEdit";
+export { activateWorkflowVersion, checkWorkflow, saveWorkflowDraft } from "./mockWorkflowEdit";
+
+/** The catalog with the short codes saved in the preview mapping. */
+export async function getWorkflowCatalog(): Promise<WorkflowCatalog> {
+  const catalog = await editCatalog();
+  return { ...catalog, sourceCodes: { ...mappingSets.sourceCodes.active.definition.codes } };
+}
+
+/** Header row of a workbook in the preview: the standard columns of each export. */
+export async function readWorkbookHeaders(path: string): Promise<WorkbookHeaders> {
+  await wait(120);
+  const returns = /TRA ?HANG/i.test(path);
+  const fields = returns ? mappingCatalog.returnFields.slice(0, 40) : mappingCatalog.invoiceFields;
+  const letter = (index: number) =>
+    (index >= 26 ? String.fromCharCode(64 + Math.floor(index / 26)) : "") + String.fromCharCode(65 + (index % 26));
+  return {
+    fileName: path.split(/[\\/]/).pop() ?? path,
+    sheet: "Sheet1",
+    headerRow: 1,
+    columns: fields.map((field, index) => ({ column: letter(index), label: field.label })),
+  };
+}

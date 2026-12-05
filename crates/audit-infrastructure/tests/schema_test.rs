@@ -589,6 +589,7 @@ fn mapping_profiles_are_versioned_append_only_and_seeded() {
             ("INVOICE_DETAIL".to_string(), 1),
             ("RECONCILE".to_string(), 1),
             ("RETURN_DETAIL".to_string(), 1),
+            ("SOURCE_CODES".to_string(), 1),
         ]
     );
 
@@ -759,4 +760,49 @@ fn version_status_changes_are_append_only_events() {
     for column in ["inputs_json", "rerun_of"] {
         assert!(column_names(&conn, "workflow_run").contains(&column.to_string()));
     }
+}
+
+#[test]
+fn the_standard_returns_mapping_never_replaces_one_the_user_saved() {
+    let conn = open_in_memory().unwrap();
+    for migration in audit_infrastructure::MIGRATIONS
+        .iter()
+        .filter(|m| m.version < 8)
+    {
+        conn.execute_batch(migration.sql).unwrap();
+    }
+    conn.execute(
+        "INSERT INTO mapping_profile (kind, version, definition_json, note, created_at)
+         VALUES ('RETURN_DETAIL', 2, '{\"fields\":{\"return_code\":\"Mã phiếu\"}}', 'user',
+                 '2026-12-05T08:00:00.000+07:00')",
+        [],
+    )
+    .unwrap();
+    let last = audit_infrastructure::MIGRATIONS
+        .iter()
+        .find(|m| m.version == 8)
+        .unwrap();
+    conn.execute_batch(last.sql).unwrap();
+    let rows: Vec<(i64, Option<String>)> = conn
+        .prepare("SELECT version, note FROM mapping_profile WHERE kind = 'RETURN_DETAIL' ORDER BY version")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1], (2, Some("user".to_string())));
+    let codes: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM mapping_profile WHERE kind = 'SOURCE_CODES'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(codes, 1);
+    let blocked = conn.execute(
+        "DELETE FROM mapping_profile WHERE kind = 'SOURCE_CODES'",
+        [],
+    );
+    assert!(blocked.is_err(), "still append-only");
 }

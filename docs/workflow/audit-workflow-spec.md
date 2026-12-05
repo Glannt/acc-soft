@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | WF-SPEC-001 |
-| Phiên bản | 0.4.0 (Draft) |
+| Phiên bản | 0.5.0 (Draft) |
 | Ngày | 2026-12-04 |
 | Người yêu cầu | Chủ dự án |
 | Liên quan | `spec.md` §10.1 ("Workflow nghiệp vụ được hệ thống hỗ trợ"), §10.2, §10.3; `plan.md` §2, §4.2, §11, ADR-006, ADR-007; `AGENTS.md` §3, §5, §6, §10; CR-001 |
@@ -198,7 +198,7 @@ Tab "Quy trình" dành cho người làm kế toán/kinh doanh, không phải l�
   - phần thuộc tính chỉ hiện khi đã chọn một bước hoặc một đường nối, không chiếm cột cố định cạnh sơ đồ;
   - hướng dẫn thao tác (bàn phím, nối bằng bàn phím) nằm sau nút **"Giải thích"**: bấm mở popover nằm đè lên sơ đồ (lớp trên cùng, **không làm mờ** sơ đồ), có nút đóng ở góc trên bên phải, Esc cũng đóng.
 - **Chữ thường thay ký hiệu** ở chế độ mặc định:
-  - bước gọi bằng **tên bước** (vd. "Bước 2 · Hóa đơn ↔ báo cáo"), không gọi bằng mã (`step2_reconcile`);
+  - bước gọi bằng **tên bước** (vd. "Bước 2 · HDCT ↔ BC", mã tệp theo WF-FR-009), không gọi bằng mã (`step2_reconcile`);
   - cổng gọi bằng **loại dữ liệu** đi qua (vd. "Chi tiết hóa đơn"), không gọi bằng tên cổng (`invoices`);
   - so sánh phiên bản viết thành câu, vd. "Bỏ bước Không giảm hai lần", "Nối Gộp kết quả tới Lưu lần đối soát", "Đổi chỗ trên sơ đồ: Lưu lần đối soát";
   - lỗi kiểm tra dùng tên bước và loại dữ liệu; không hiện mã lỗi;
@@ -219,6 +219,36 @@ Tab "Quy trình" dành cho người làm kế toán/kinh doanh, không phải l�
   - quyền thấy nút "Kỹ thuật" đi qua một điểm kiểm tra duy nhất trong giao diện, để sau này gắn với vai trò/giấy phép mà không phải sửa từng màn hình.
   - chế độ xem: không còn cột bên phải; chi tiết bước chỉ hiện khi bấm một bước; badge lần chạy ở giữa phía trên sơ đồ; thông báo thành công biến mất sau 3 giây.
 
+### WF-FR-008 — Cấu hình cột theo tiêu đề thật của tệp (chủ dự án, 05/12/2026)
+
+Người dùng tự cấu hình cột thay vì gõ tên cột.
+
+- Ở phần cấu hình cột của tệp có một dòng tiêu đề (hóa đơn chi tiết, trả hàng), nút **"Đọc tiêu đề từ tệp…"** đọc dòng tiêu đề của một tệp mẫu: trong 20 dòng đầu, dòng có nhiều ô chữ nhất. App chỉ trả về **tên cột và chữ cột** (A, B, …), không đọc hay trả về số liệu, không sửa tệp.
+- Mỗi trường chọn cột từ danh sách tiêu đề của tệp (hoặc "không đọc"). Trường đang trỏ tới một cột tệp không có thì vẫn giữ giá trị và ghi rõ "không có trong tệp".
+- **"Tự gán theo tên"**: trường nào trùng tên cột (không phân biệt hoa/thường, khoảng trắng thừa) thì gán cột đó; trường không tìm thấy cột thì **giữ nguyên**, không tự xóa.
+- Hiện danh sách **cột trong tệp chưa dùng**. Muốn đọc thêm một cột chưa có trường thì cần change request (đổi hợp đồng dữ liệu nguồn), app không tự thêm.
+- Lưu vẫn qua kiểm tra của lõi Rust; mỗi lần lưu là một phiên bản mới; lần nhập/lần chạy cũ giữ phiên bản đã dùng.
+- **AC:** chọn tệp trả hàng chuẩn → đủ 40 cột, tự gán xong không còn trường thiếu; tên tệp/cột không được ghi vào log ứng dụng.
+
+### WF-FR-009 — Mã các loại tệp (chủ dự án, 05/12/2026)
+
+Quy ước chung: **BC** = báo cáo cuối ngày, **HDCT** = hóa đơn chi tiết, **HDTH** = hóa đơn trả hàng.
+
+- Lưu trong một bảng có phiên bản (`mapping_profile`, loại `SOURCE_CODES`, migration 0008); người dùng tự đổi mã ở tab "Cấu hình đối soát" → "Mã các loại tệp".
+- Mã: 1–10 ký tự, chữ in hoa A–Z hoặc số, mỗi loại tệp một mã, không trùng nhau. Gõ chữ thường/có dấu thì app đổi về chữ in hoa không dấu.
+- Tên và mô tả bước trong danh mục lõi **không còn mã quy tắc** (DG06, BC01, RT01, DATA-010, WF-Q…); viết bằng chữ thường, và dùng dấu chỗ `{BC}`, `{HDCT}`, `{HDTH}` để giao diện điền mã người dùng đã chọn.
+- Mã chỉ đổi **cách hiển thị**; không đổi cách đọc tệp, cách so sánh hay kết quả đã lưu. Mã quy tắc vẫn xem được trong mục "Kỹ thuật".
+- **AC:** đổi HDCT thành HD rồi lưu → sơ đồ, danh mục bước và mô tả bước hiện "HD"; workflow đã lưu không đổi mã SHA-256.
+
+### WF-FR-010 — Cấu hình đối soát ngay trên canvas (chủ dự án, 05/12/2026)
+
+- Trong trình sửa, khi một thao tác nối làm **đủ mọi đầu vào** của bước so sánh (`rule.bc_reconcile`, `rule.return_reconcile`), app mở **modal "Cấu hình đối soát"** nằm trên sơ đồ. Thanh bên của bước so sánh (và bước ghép đơn trả) có nút "Cấu hình đối soát…" để mở lại.
+- Modal dùng chung trình sửa với tab "Cấu hình đối soát" (cùng profile có phiên bản). Ở đầu modal chọn bước dùng **bản đang dùng** hay **giữ cố định** một phiên bản (`profile_version` của bước); lựa chọn này là một thay đổi của bản nháp, hoàn tác được.
+- Bước nguồn tệp (`source.*`, `import.map_columns` có loại tệp) có nút "Cột của tệp…" mở modal cấu hình cột của tệp đó (WF-FR-008).
+- Bước 3 (HDTH ↔ BC) chưa có quy tắc so sánh đã duyệt: modal ghi rõ điều đó và chỉ cho cấu hình trước cột của tệp trả hàng; **không** tạo quy tắc so sánh đoán trước.
+- Đóng bằng nút × góc trên phải, nút "Đóng" hoặc Esc; phím gõ trong modal không tác động tới sơ đồ.
+- Ba khu "Báo cáo cuối ngày", "Chi tiết hóa đơn", "Cấu hình đối soát" **vẫn giữ** trong giai đoạn này; kế hoạch sau tập trung vào canvas (chưa bỏ, chờ chủ dự án quyết định).
+
 ## 8. Yêu cầu phi chức năng
 
 - Offline hoàn toàn; không thêm quyền Tauri nào ngoài `fs` giới hạn thư mục được chọn khi bật `trigger.folder`.
@@ -232,7 +262,7 @@ Trả lời của chủ dự án ngày 04/12/2026.
 
 | ID | Câu hỏi | Trả lời | Ảnh hưởng |
 |---|---|---|---|
-| WF-Q1 | Cấu trúc tệp trả hàng KiotViet | **Một phần**: danh sách 24 cột chủ dự án xuất (§9.2). Còn chờ **tệp mẫu thật** để biết dấu số tiền, dạng ngày, có dòng sản phẩm hay không. | `source.return_detail` |
+| WF-Q1 | Cấu trúc tệp trả hàng KiotViet | **Đã có tệp mẫu** (05/12/2026): tệp `DanhSachChiTietTraHang` chủ dự án gửi là **bản chuẩn**, 40 cột, mỗi dòng một sản phẩm trả (§9.2). | `source.return_detail` |
 | WF-Q2 | Quy tắc đối soát trả hàng | Xem §9.1 (bước 4, đã làm) và §9.3 (bước 3, chờ tệp mẫu). | `rule.return_reconcile` |
 | WF-Q3 | Lịch chạy tự động có cần không? | **Chỉ theo thư mục**: chạy khi thư mục đã chọn có đủ cặp tệp cùng ngày `d.m.yy`; vẫn bấm tay được. Không có lịch giờ cố định → WF-051 bỏ. | WF-FR-005, WF-050 |
 | WF-Q4 | Ai được chạy và sửa workflow / mapping | **Hoãn**: hiện một người dùng, ai mở app cũng chạy và sửa được; phân quyền làm cùng ADR-010. | ADR-010, PROD-001 |
@@ -269,15 +299,23 @@ Dữ liệu: cột C (Khách hàng), D (Nhân viên), H (giờ chứng từ) c�
 
 Kết quả trên tệp thật 3.12.26: 5/8 đơn trả ghép được. `TH008608` (−139.000) gặp đơn bán `HD300308` 278.000 cùng khách và nhân viên → **Lỗi lệch 139.000**; `TH008607`, `TH008609` **không có đơn bán** cùng khách và nhân viên → **Cảnh báo**. Cần chủ dự án xem: đổi một phần hàng (đơn bán lớn hơn đơn trả) có được coi là đúng không?
 
-### 9.2. Cột của tệp trả hàng (WF-Q1, một phần)
+### 9.2. Cột của tệp trả hàng (WF-Q1, đã có tệp chuẩn 05/12/2026)
 
-Chủ dự án xuất **mọi cột** (04/12/2026), lược bớt sau: Mã trả hàng, Mã hóa đơn, Mã vận đơn bán, Mã vận đơn trả, Người bán, Thời gian, Thời gian tạo, Mã KH, Khách hàng, Chi nhánh, Người nhận trả, Người tạo, Kênh bán, Ghi chú, Tổng tiền hàng, Giảm giá, Tổng sau giảm giá, Giảm thuế hoàn lại, Phí trả hàng, Thu khác hoàn lại, Cần trả khách, Đã trả khách, Trạng thái, Trạng thái giao hàng.
+Chủ dự án gửi `DanhSachChiTietTraHang_KV05122026-103832-145.xlsx` và xác nhận đây là **bản chuẩn** của tệp trả hàng. Đọc trên máy (chỉ tiêu đề, kiểu dữ liệu và số lượng; không in giá trị):
 
-Đã có: profile `RETURN_DETAIL` (bắt buộc: Mã trả hàng, Thời gian), kiểm tra tiêu đề/giá trị khi bấm "Thử với một file". Chưa có: nhập vào sổ và bước 3.
+- 40 cột theo thứ tự: Chi nhánh, Mã trả hàng, Thời gian, Thời gian tạo, Mã hóa đơn, Mã vận đơn bán, Mã vận đơn trả, Người bán, Mã khách hàng, Tên khách hàng, Người nhận trả, Kênh bán, Người tạo, Ghi chú, Tổng tiền hàng trả, Giảm giá phiếu trả, Tổng sau giảm giá, Thu khác hoàn lại, Phí trả hàng, Cần trả khách, Đã trả khách, Tiền mặt, Thẻ, Chuyển khoản, Ví, Điểm, Trạng thái, Mã hàng, Mã vạch, Tên hàng, Thương hiệu, ĐVT, Ghi chú hàng hóa, Số lượng, Giá bán, Giảm giá, Giảm giá %, Giá nhập lại, Trạng thái HĐDC, Mã số HĐDC.
+- **Mỗi dòng một sản phẩm trả**; các cột của cả phiếu (mã, thời gian, tiền…) lặp lại trên mọi dòng cùng phiếu. Tệp mẫu: 32 dòng, 15 phiếu, tối đa 4 dòng một phiếu.
+- Số tiền ghi **số dương**; mọi dòng đều có "Mã hóa đơn"; mã phiếu bắt đầu bằng `TH` hoặc `CHHD`.
+- **"Giảm giá phiếu trả"** là giảm giá của cả phiếu; **"Giảm giá"** là giảm giá của từng sản phẩm. Danh sách 24 cột ngày 04/12/2026 gán nhầm "Giảm giá" cho cả phiếu; profile mới tách hai trường.
+- Tên tệp không có ngày dạng `d.m.yy`.
+
+Đã có: profile `RETURN_DETAIL` phiên bản 2 theo 40 cột (migration 0008, chỉ thêm khi sổ còn bản mặc định v1 nên không ghi đè cấu hình người dùng đã lưu), tệp mẫu kiểm tra 0 lỗi. Hai trường cũ không có trong tệp chuẩn ("Giảm thuế hoàn lại", "Trạng thái giao hàng") vẫn được nhận nếu một cấu hình đã lưu có dùng, nhưng mặc định không đọc. Chưa có: nhập vào sổ và bước 3.
+
+**Change request (CR-WF-005, 05/12/2026):** đổi giả định cột của nguồn trả hàng theo `AGENTS.md` §12. Lý do và bằng chứng: tệp chuẩn của chủ dự án. Ảnh hưởng: profile `RETURN_DETAIL` v2, kiểm tra tiêu đề/giá trị; không đổi công thức tiền, không đổi quy tắc đã duyệt. Tương thích: profile cũ vẫn đọc được. Người duyệt: chủ dự án (chờ xác nhận).
 
 ### 9.3. Bước 3 — tệp trả hàng ↔ báo cáo cuối ngày (chờ tệp mẫu)
 
-So theo **mã đơn trả** (Mã trả hàng ↔ cột B của báo cáo): **tên khách** (Khách hàng ↔ cột C), **tổng tiền hàng**, **ghi nợ** (trả lời 04/12/2026: "thu nợ" = cột Ghi nợ của báo cáo). Dự kiến: báo cáo ghi đơn trả là số âm; nếu tệp trả hàng ghi số dương thì Ghi nợ báo cáo = −(Cần trả khách − Đã trả khách) — **phải kiểm chứng trên tệp mẫu** trước khi cài.
+So theo **mã đơn trả** (Mã trả hàng ↔ cột B của báo cáo): **tên khách** (Khách hàng ↔ cột C), **tổng tiền hàng**, **ghi nợ** (trả lời 04/12/2026: "thu nợ" = cột Ghi nợ của báo cáo). Tệp chuẩn ghi số tiền **dương** (§9.2). Dự kiến: báo cáo ghi đơn trả là số âm, nên Ghi nợ báo cáo = −(Cần trả khách − Đã trả khách) — **phải kiểm chứng trên tệp mẫu** trước khi cài.
 
 ### 9.4. Đang chờ chủ dự án (ghi ngày 04/12/2026)
 
@@ -285,7 +323,7 @@ Chủ dự án sẽ gửi cùng tệp trả hàng; cho tới lúc đó giữ ngu
 
 | # | Việc | Hiện tại | Ảnh hưởng |
 |---|---|---|---|
-| P-1 | Gửi một tệp trả hàng thật (vd. `TRA HANG 3.12.26.xlsx`, xuất đủ 24 cột) | Chưa có | WF-060 (nhập), WF-062 (bước 3) |
+| P-1 | Gửi một tệp trả hàng thật | **Đã gửi** 05/12/2026 (tệp chuẩn 40 cột, §9.2) | WF-060 (nhập), WF-062 (bước 3) |
 | P-2 | Đơn trả **không có đơn bán đi kèm**: Cảnh báo hay Lỗi? | **Cảnh báo** (tạm) | RT01 mức độ |
 | P-3 | **Đổi một phần** (đơn bán lớn hơn đơn trả, vd. `TH008608` −139.000 / `HD300308` 278.000): đúng hay sai? | Báo **Lỗi** lệch tiền | RT01: nếu đúng thì cần quy tắc "đơn bán ≥ đơn trả" hoặc ghép một đơn bán với nhiều dòng |
 
@@ -300,3 +338,6 @@ Ghi lại nguyên ý góp ý sau khi xem W4; chuyển thành WF-FR-007 và task 
 3. Phần so sánh phiên bản ghi bình thường theo tên, không dùng ký hiệu như `merge.findings → save.findings`. Có nút "Kỹ thuật" để xem các ký hiệu. Giao diện phải trực quan cho người không chuyên; phần kỹ thuật về sau hiện theo vai trò/giấy phép của tài khoản.
 4. (Lần 2) Ở chế độ xem, "Lần chạy (0)" và "Chi tiết bước" chưa nên nằm ở cột bên phải. Bấm một bước thì mở thanh bên trên sơ đồ (kiểu draw.io) để sơ đồ rộng hết khung. Số lần chạy làm thành badge popover ngay trong sơ đồ, ở giữa phía trên.
 5. (Lần 2) Thông báo "Đã nhân bản v1 thành bản nháp v4…" phải tự tắt sau 3 giây.
+6. (Lần 3) Tệp `DanhSachChiTietTraHang_KV05122026-103832-145.xlsx` là bản chuẩn của trả hàng; thiết kế lại phần cấu hình cột để người dùng tự cấu hình (→ WF-FR-008, §9.2).
+7. (Lần 3) Trên canvas, khi đã thêm các bước và tệp Excel rồi nối các bước so sánh với nhau thì mở modal trên canvas để cấu hình đối soát trực quan ngay tại đó. Về sau sẽ bỏ ba khu trước đó và chỉ tập trung vào canvas, nhưng hiện chưa bỏ (→ WF-FR-010).
+8. (Lần 3) Mô tả bước lấy từ danh mục lõi vẫn nhắc mã quy tắc (vd. "BC01–BC05"): viết lại bằng chữ thường. Quy ước chung BC = báo cáo, HDCT = hóa đơn chi tiết, HDTH = hóa đơn trả hàng, lưu trong một bảng và cho người dùng tự đổi (→ WF-FR-009).

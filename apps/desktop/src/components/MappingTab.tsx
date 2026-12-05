@@ -1,18 +1,22 @@
 import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { checkWithMapping, chooseWorkbook, getMapping, saveMapping } from "../api";
-import { formatDateTime } from "../lib/format";
+import { checkWithMapping, chooseWorkbook, getMapping, readWorkbookHeaders, saveMapping } from "../api";
+import { formatDateTime, formatNumber } from "../lib/format";
 import {
+  autoMatch,
   fieldDescription,
+  inFile,
   isColumnLetter,
   messageLines,
   newPair,
   pairFormula,
   pairingSentence,
   sameDefinition,
+  unusedColumns,
   versionLabel,
 } from "../lib/mapping";
+import { cleanCode, withCodes } from "../lib/sourceCodes";
 import type {
   ComparisonPair,
   DailyColumn,
@@ -27,7 +31,9 @@ import type {
   ReportTerm,
   ReturnPairing,
   ReturnProfile,
+  SourceCodes,
   ValidationReport,
+  WorkbookHeaders,
 } from "../types";
 import { ValidationSummary } from "./ValidationSummary";
 
@@ -50,6 +56,8 @@ export function MappingTab() {
   if (!mapping) {
     return error ? <ErrorList lines={error} /> : <p className="muted">Đang tải cấu hình…</p>;
   }
+  const codes = mapping.sourceCodes.active.definition.codes;
+  const codeList = mapping.catalog.sourceKinds.map((source) => codes[source.kind] ?? source.defaultCode).join(", ");
 
   return (
     <div className="mapping">
@@ -77,8 +85,8 @@ export function MappingTab() {
         <DailyEditor set={mapping.daily} catalog={mapping.catalog} onSaved={setMapping} />
         <HeaderEditor
           kind="INVOICE_DETAIL"
-          title="File Chi tiết hóa đơn (HOA DON NGAY …)"
-          lede="File này có một dòng tiêu đề nên app tìm cột theo tên, thứ tự cột không quan trọng. Khi KiotViet đổi tên một cột, sửa tên ở đây cho khớp."
+          title={withCodes("File hóa đơn chi tiết ({HDCT})", codes)}
+          lede="File này có một dòng tiêu đề nên app tìm cột theo tên, thứ tự cột không quan trọng. Bấm “Đọc tiêu đề từ tệp…” để chọn cột từ chính tệp của bạn."
           fields={mapping.catalog.invoiceFields}
           set={mapping.invoice}
           catalog={mapping.catalog}
@@ -86,13 +94,21 @@ export function MappingTab() {
         />
         <HeaderEditor
           kind="RETURN_DETAIL"
-          title="File Trả hàng (danh sách trả hàng KiotViet)"
-          lede="Đủ mọi cột KiotViet cho xuất; cột nào không dùng có thể xóa tên sau. Hiện app chỉ kiểm tra tiêu đề và dữ liệu của file này; bước 3 (so với báo cáo cuối ngày) sẽ chạy khi có file mẫu."
+          title={withCodes("File hóa đơn trả hàng ({HDTH})", codes)}
+          lede="Mặc định theo tệp trả hàng chuẩn (40 cột, mỗi dòng một sản phẩm trả). Hai cột giảm giá là khác nhau: “Giảm giá phiếu trả” cho cả phiếu, “Giảm giá” cho từng sản phẩm. Hiện app chỉ kiểm tra tiêu đề và dữ liệu của file này; bước so với báo cáo cuối ngày chờ quy tắc được duyệt."
           fields={mapping.catalog.returnFields}
           set={mapping.returns}
           catalog={mapping.catalog}
           onSaved={setMapping}
         />
+      </details>
+
+      <details className="mapping-files panel">
+        <summary>
+          <span className="mapping-files-title">Mã các loại tệp ({codeList})</span>
+          <span className="finding-sub">Mã viết tắt dùng trong tên và mô tả các bước của quy trình.</span>
+        </summary>
+        <SourceCodesEditor set={mapping.sourceCodes} catalog={mapping.catalog} onSaved={setMapping} />
       </details>
     </div>
   );
@@ -473,7 +489,7 @@ function TermList({
 // Steps 2 and 4: comparison rules
 // ---------------------------------------------------------------------------
 
-function RulesEditor({ set, catalog, onSaved }: EditorProps<ReconcileProfile>) {
+export function RulesEditor({ set, catalog, onSaved }: EditorProps<ReconcileProfile>) {
   const draft = useDraft(set, "RECONCILE", onSaved);
   const { pairs, return_pairing: pairing } = draft.draft;
   const setPairs = (next: ComparisonPair[]) => draft.setDraft({ ...draft.draft, pairs: next });
@@ -735,7 +751,7 @@ function ColumnInput({
   );
 }
 
-function DailyEditor({ set, catalog, onSaved }: EditorProps<DailyProfile>) {
+export function DailyEditor({ set, catalog, onSaved }: EditorProps<DailyProfile>) {
   const draft = useDraft(set, "DAILY_SUMMARY", onSaved);
   const profile = draft.draft;
   const label = (key: string) => catalog.dailyFields.find((field) => field.key === key)?.label ?? key;
@@ -892,7 +908,13 @@ function DailyEditor({ set, catalog, onSaved }: EditorProps<DailyProfile>) {
   );
 }
 
-function HeaderEditor<P extends InvoiceProfile | ReturnProfile>({
+/**
+ * Columns of an export with one header row (invoice detail, returns). The
+ * user reads the header row of a real file and picks, for each field, one
+ * of the file's columns; "Tự gán theo tên" fills the ones with the same name.
+ * Only labels and column letters are read from the file, never data values.
+ */
+export function HeaderEditor<P extends InvoiceProfile | ReturnProfile>({
   kind,
   title,
   lede,
@@ -902,6 +924,46 @@ function HeaderEditor<P extends InvoiceProfile | ReturnProfile>({
 }: EditorProps<P> & { kind: ProfileKind; title: string; lede: string; fields: MappingField[] }) {
   const draft = useDraft(set, kind, onSaved);
   const fields = draft.draft.fields;
+  const [headers, setHeaders] = useState<WorkbookHeaders | null>(null);
+  const [reading, setReading] = useState(false);
+  const [readError, setReadError] = useState<string[] | null>(null);
+  const [matched, setMatched] = useState<string | null>(null);
+  const labels = headers?.columns.map((column) => column.label) ?? [];
+  const fileKind = kind === "RETURN_DETAIL" ? "returns" : "invoices";
+
+  const setField = (key: string, value: string) =>
+    draft.setDraft({ ...draft.draft, fields: { ...fields, [key]: value } });
+
+  const readHeaders = async () => {
+    const path = await chooseWorkbook(fileKind);
+    if (!path) {
+      return;
+    }
+    setReading(true);
+    try {
+      setHeaders(await readWorkbookHeaders(path));
+      setReadError(null);
+      setMatched(null);
+    } catch (cause) {
+      setReadError(messageLines(cause));
+    } finally {
+      setReading(false);
+    }
+  };
+
+  const match = () => {
+    const result = autoMatch(catalogFields, fields, labels);
+    draft.setDraft({ ...draft.draft, fields: result.fields });
+    setMatched(
+      result.changed.length === 0
+        ? "Không có trường nào cần đổi."
+        : `Đã gán ${formatNumber(result.changed.length)} trường theo tên cột trong tệp.`,
+    );
+  };
+
+  const unused = headers ? unusedColumns(headers.columns, fields) : [];
+  /** The file's spelling of a mapped header, when the file has it. */
+  const fileLabel = (value: string) => headers?.columns.find((column) => inFile(value, [column.label]))?.label;
 
   return (
     <Section
@@ -911,19 +973,49 @@ function HeaderEditor<P extends InvoiceProfile | ReturnProfile>({
       draft={draft}
       actions={<TryWithFile kind={kind} definition={draft.draft} />}
     >
+      <div className="mapping-file-bar">
+        <button type="button" className="button button-secondary" onClick={readHeaders} disabled={reading}>
+          {reading ? "Đang đọc tiêu đề…" : headers ? "Đọc tệp khác…" : "Đọc tiêu đề từ tệp…"}
+        </button>
+        {headers ? (
+          <>
+            <span className="finding-sub">
+              {headers.fileName} · dòng tiêu đề {formatNumber(headers.headerRow)} ·{" "}
+              {formatNumber(headers.columns.length)} cột
+            </span>
+            <button type="button" className="button button-secondary" onClick={match}>
+              Tự gán theo tên
+            </button>
+          </>
+        ) : (
+          <span className="finding-sub">
+            Chọn một tệp mẫu để chọn cột từ danh sách tiêu đề thật của tệp. App chỉ đọc dòng tiêu đề, không đọc số
+            liệu.
+          </span>
+        )}
+      </div>
+      {readError && <ErrorList lines={readError} />}
+      {matched && (
+        <p className="mapping-matched" role="status">
+          {matched}
+        </p>
+      )}
+
       <div className="table-frame mapping-table">
         <table>
           <thead>
             <tr>
               <th>Thông tin</th>
               <th>Thuộc về</th>
-              <th title="Tên cột đúng như dòng tiêu đề trong file Excel">Tên cột trong file</th>
+              <th title="Tên cột đúng như dòng tiêu đề trong file Excel">Cột trong file</th>
+              {headers && <th>Trong tệp đã đọc</th>}
             </tr>
           </thead>
           <tbody>
             {catalogFields.map((field) => {
               const value = fields[field.key] ?? "";
               const missing = field.required && !value.trim();
+              const found = value.trim() ? fileLabel(value) : undefined;
               return (
                 <tr key={field.key}>
                   <td>
@@ -932,23 +1024,112 @@ function HeaderEditor<P extends InvoiceProfile | ReturnProfile>({
                   </td>
                   <td className="muted">{field.level === "line" ? "Từng sản phẩm" : "Cả đơn"}</td>
                   <td>
-                    <input
-                      className={missing ? "is-invalid" : undefined}
-                      aria-invalid={missing}
-                      aria-label={`Tên cột của ${field.label}`}
-                      placeholder="(để trống = không đọc)"
-                      value={value}
-                      onChange={(event) =>
-                        draft.setDraft({
-                          ...draft.draft,
-                          fields: { ...fields, [field.key]: event.target.value },
-                        })
-                      }
-                    />
+                    {headers ? (
+                      <select
+                        className={missing ? "is-invalid" : undefined}
+                        aria-invalid={missing}
+                        aria-label={`Cột của ${field.label}`}
+                        value={found ?? value}
+                        onChange={(event) => setField(field.key, event.target.value)}
+                      >
+                        <option value="">(không đọc)</option>
+                        {value.trim() !== "" && !found && <option value={value}>{value} (không có trong tệp)</option>}
+                        {headers.columns.map((column) => (
+                          <option key={column.column} value={column.label}>
+                            {column.column} · {column.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        className={missing ? "is-invalid" : undefined}
+                        aria-invalid={missing}
+                        aria-label={`Tên cột của ${field.label}`}
+                        placeholder="(để trống = không đọc)"
+                        value={value}
+                        onChange={(event) => setField(field.key, event.target.value)}
+                      />
+                    )}
                   </td>
+                  {headers && (
+                    <td>
+                      {!value.trim() ? (
+                        <span className="muted">Không đọc</span>
+                      ) : found ? (
+                        <span className="badge badge-teal">Có</span>
+                      ) : (
+                        <span className="badge badge-amber">Không thấy</span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               );
             })}
+          </tbody>
+        </table>
+      </div>
+
+      {headers && unused.length > 0 && (
+        <details className="mapping-unused">
+          <summary className="aside-label">Cột trong tệp chưa dùng · {formatNumber(unused.length)}</summary>
+          <p className="finding-sub">
+            App chưa có trường nào cho các cột này nên không đọc chúng. Muốn đọc thêm cột mới cần một yêu cầu thay đổi
+            được duyệt.
+          </p>
+          <ul className="mapping-unused-list">
+            {unused.map((column) => (
+              <li key={column.column}>
+                <span className="mono">{column.column}</span> {column.label}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </Section>
+  );
+}
+
+/**
+ * Short codes of the source files (owner, 05/12/2026). Written in step names
+ * and descriptions; they never change how a file is read or compared.
+ */
+function SourceCodesEditor({ set, catalog, onSaved }: EditorProps<SourceCodes>) {
+  const draft = useDraft(set, "SOURCE_CODES", onSaved);
+  const codes = draft.draft.codes;
+  return (
+    <Section
+      title="Mã các loại tệp"
+      lede="Mã viết tắt app dùng khi gọi tên từng loại tệp trong quy trình và mô tả bước. Chỉ đổi cách hiển thị, không đổi cách đọc hay so số liệu."
+      set={set}
+      draft={draft}
+    >
+      <div className="table-frame mapping-table">
+        <table>
+          <thead>
+            <tr>
+              <th>Loại tệp</th>
+              <th>Mã mặc định</th>
+              <th title="Chữ in hoa A–Z và số, tối đa 10 ký tự, không trùng nhau">Mã đang dùng</th>
+            </tr>
+          </thead>
+          <tbody>
+            {catalog.sourceKinds.map((source) => (
+              <tr key={source.kind}>
+                <td>{source.name}</td>
+                <td className="mono muted">{source.defaultCode}</td>
+                <td>
+                  <input
+                    className="mono"
+                    aria-label={`Mã của ${source.name}`}
+                    value={codes[source.kind] ?? ""}
+                    maxLength={10}
+                    onChange={(event) =>
+                      draft.setDraft({ codes: { ...codes, [source.kind]: cleanCode(event.target.value) } })
+                    }
+                  />
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </div>

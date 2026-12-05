@@ -635,36 +635,74 @@ impl InvoiceProfile {
 
 // ---------------------------------------------------------------------------
 // Returns export (WF-060): mapped by header label like the invoice detail.
-// Columns as exported by the owner on 04/12/2026 ("lấy hết", trimmed later).
+// Standard columns: the owner's "DanhSachChiTietTraHang" export of 05/12/2026
+// (40 columns, one row per returned product; return-level values repeat on
+// every line of the same return).
 // ---------------------------------------------------------------------------
 
-/// Every column of the `KiotViet` returns list export.
-pub const RETURN_FIELDS: [InvoiceFieldSpec; 24] = [
+/// Every column of the standard returns export, in file order.
+pub const RETURN_FIELDS: [InvoiceFieldSpec; 40] = [
+    invoice_field("branch_name", "Chi nhánh", false),
     invoice_field("return_code", "Mã trả hàng", true),
+    invoice_field("return_time", "Thời gian", true),
+    invoice_field("created_at", "Thời gian tạo", false),
     invoice_field("invoice_code", "Mã hóa đơn", false),
     invoice_field("sale_waybill", "Mã vận đơn bán", false),
     invoice_field("return_waybill", "Mã vận đơn trả", false),
     invoice_field("seller_name", "Người bán", false),
-    invoice_field("return_time", "Thời gian", true),
-    invoice_field("created_at", "Thời gian tạo", false),
-    invoice_field("customer_code", "Mã KH", false),
-    invoice_field("customer_name", "Khách hàng", false),
-    invoice_field("branch_name", "Chi nhánh", false),
+    invoice_field("customer_code", "Mã khách hàng", false),
+    invoice_field("customer_name", "Tên khách hàng", false),
     invoice_field("receiver_name", "Người nhận trả", false),
-    invoice_field("creator_name", "Người tạo", false),
     invoice_field("sales_channel", "Kênh bán", false),
+    invoice_field("creator_name", "Người tạo", false),
     invoice_field("note", "Ghi chú", false),
-    invoice_field("gross_amount", "Tổng tiền hàng", false),
-    invoice_field("discount_amount", "Giảm giá", false),
+    invoice_field("gross_amount", "Tổng tiền hàng trả", false),
+    invoice_field("discount_amount", "Giảm giá phiếu trả", false),
     invoice_field("net_amount", "Tổng sau giảm giá", false),
-    invoice_field("tax_refund", "Giảm thuế hoàn lại", false),
-    invoice_field("return_fee", "Phí trả hàng", false),
     invoice_field("other_income_refund", "Thu khác hoàn lại", false),
+    invoice_field("return_fee", "Phí trả hàng", false),
     invoice_field("payable_to_customer", "Cần trả khách", false),
     invoice_field("paid_to_customer", "Đã trả khách", false),
+    invoice_field("cash", "Tiền mặt", false),
+    invoice_field("card", "Thẻ", false),
+    invoice_field("transfer", "Chuyển khoản", false),
+    invoice_field("wallet", "Ví", false),
+    invoice_field("points", "Điểm", false),
     invoice_field("status", "Trạng thái", false),
+    line_field("product_code", "Mã hàng", false),
+    line_field("product_barcode", "Mã vạch", false),
+    line_field("product_name", "Tên hàng", false),
+    line_field("brand_name", "Thương hiệu", false),
+    line_field("unit_name", "ĐVT", false),
+    line_field("line_note", "Ghi chú hàng hóa", false),
+    line_field("quantity", "Số lượng", false),
+    line_field("sale_price", "Giá bán", false),
+    line_field("unit_discount", "Giảm giá", false),
+    line_field("discount_percent", "Giảm giá %", false),
+    line_field("restock_price", "Giá nhập lại", false),
+    invoice_field("adjustment_status", "Trạng thái HĐDC", false),
+    invoice_field("adjustment_number", "Mã số HĐDC", false),
+];
+
+/// Fields of the 04/12/2026 column list that the standard export does not
+/// have. Known (a saved mapping may name them) but not read by default.
+pub const RETURN_FIELDS_LEGACY: [InvoiceFieldSpec; 2] = [
+    invoice_field("tax_refund", "Giảm thuế hoàn lại", false),
     invoice_field("delivery_status", "Trạng thái giao hàng", false),
 ];
+
+/// Every known return field: the standard ones, then the legacy ones.
+#[must_use]
+pub fn return_field_catalog() -> &'static [InvoiceFieldSpec] {
+    static ALL: std::sync::OnceLock<Vec<InvoiceFieldSpec>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| {
+        RETURN_FIELDS
+            .iter()
+            .chain(&RETURN_FIELDS_LEGACY)
+            .copied()
+            .collect()
+    })
+}
 
 /// Mapping of the returns export: field key → header label in the file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -694,7 +732,96 @@ impl ReturnProfile {
     ///
     /// Every problem found, each with a stable code.
     pub fn validate(&self) -> Result<InvoiceLayout, Vec<ProfileError>> {
-        validate_fields(&self.fields, &RETURN_FIELDS, "trả hàng")
+        validate_fields(&self.fields, return_field_catalog(), "trả hàng")
             .map(|labels| InvoiceLayout { labels })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Short codes of the source files (owner, 05/12/2026): what the app writes
+// for each kind of file in step descriptions and labels. Presentation only;
+// the codes never change how a file is read or compared.
+// ---------------------------------------------------------------------------
+
+/// File kinds that have a short code: kind, built-in code, name.
+pub const SOURCE_CODE_DEFAULTS: [(&str, &str, &str); 3] = [
+    ("DAILY_SUMMARY", "BC", "Báo cáo cuối ngày"),
+    ("INVOICE_DETAIL", "HDCT", "Hóa đơn chi tiết"),
+    ("RETURN_DETAIL", "HDTH", "Hóa đơn trả hàng"),
+];
+
+const MAX_SOURCE_CODE_CHARS: usize = 10;
+
+/// Short code of each kind of source file, e.g. `INVOICE_DETAIL` → `HDCT`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceCodes {
+    pub codes: BTreeMap<String, String>,
+}
+
+impl Default for SourceCodes {
+    fn default() -> Self {
+        Self {
+            codes: SOURCE_CODE_DEFAULTS
+                .iter()
+                .map(|(kind, code, _)| ((*kind).to_string(), (*code).to_string()))
+                .collect(),
+        }
+    }
+}
+
+impl SourceCodes {
+    /// Checks the codes: one per file kind, 1–10 capital letters A–Z or
+    /// digits, no two alike.
+    ///
+    /// # Errors
+    ///
+    /// Every problem found, each with a stable code.
+    pub fn validate(&self) -> Result<(), Vec<ProfileError>> {
+        let mut errors = Vec::new();
+        let mut seen: HashSet<&str> = HashSet::new();
+        for kind in self.codes.keys() {
+            if !SOURCE_CODE_DEFAULTS
+                .iter()
+                .any(|(known, _, _)| known == kind)
+            {
+                errors.push(ProfileError::new(
+                    "SOURCE_CODE_KIND_UNKNOWN",
+                    format!("Loại tệp “{kind}” không có trong danh mục."),
+                ));
+            }
+        }
+        for (kind, _, name) in SOURCE_CODE_DEFAULTS {
+            let Some(code) = self.codes.get(kind) else {
+                errors.push(ProfileError::new(
+                    "SOURCE_CODE_MISSING",
+                    format!("Chưa có mã cho “{name}”."),
+                ));
+                continue;
+            };
+            let valid = !code.is_empty()
+                && code.chars().count() <= MAX_SOURCE_CODE_CHARS
+                && code
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+            if !valid {
+                errors.push(ProfileError::new(
+                    "SOURCE_CODE_INVALID",
+                    format!(
+                        "Mã “{code}” của “{name}” chỉ gồm chữ in hoa A–Z và số, tối đa \
+                         {MAX_SOURCE_CODE_CHARS} ký tự."
+                    ),
+                ));
+            } else if !seen.insert(code.as_str()) {
+                errors.push(ProfileError::new(
+                    "SOURCE_CODE_DUPLICATE",
+                    format!("Mã “{code}” dùng cho hai loại tệp."),
+                ));
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
     }
 }
