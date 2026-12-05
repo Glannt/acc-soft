@@ -359,14 +359,6 @@ fn a_group_value_that_differs_inside_a_group_is_reported() {
 }
 
 #[test]
-fn the_preset_is_not_wired_into_the_generic_table_yet() {
-    let range = sheet(&[&[s("x")]]);
-    let table = read_table(&range, "S", &schema(Layout::KiotvietDailyReport, vec![]));
-    assert_eq!(table.issues[0].code, "LAYOUT_NOT_READY");
-    assert!(!table.is_usable());
-}
-
-#[test]
 fn a_named_sheet_is_read() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("two-sheets.xlsx");

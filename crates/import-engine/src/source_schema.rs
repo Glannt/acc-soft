@@ -17,6 +17,27 @@ const MAX_NAME_CHARS: usize = 80;
 const MAX_LABEL_CHARS: usize = 120;
 const MAX_KEY_CHARS: usize = 40;
 const MAX_CODE_CHARS: usize = 10;
+/// Fixed columns of the `KIOTVIET_DAILY_REPORT` preset (ADR-012 Q-2): key,
+/// label shown to the user, type. Amount keys follow the end-of-day parser.
+pub const DAILY_REPORT_COLUMNS: [(&str, &str, ColumnType); 17] = [
+    ("record_type", "Loại dòng", ColumnType::Code),
+    ("payment_method", "Phương thức thanh toán", ColumnType::Code),
+    ("document_code", "Mã chứng từ", ColumnType::Code),
+    ("document_count", "Số chứng từ", ColumnType::Quantity),
+    ("quantity", "Số lượng", ColumnType::Quantity),
+    ("gross_amount", "Tổng tiền hàng", ColumnType::Money),
+    ("discount_amount", "Giảm giá", ColumnType::Money),
+    ("net_revenue_amount", "Doanh thu", ColumnType::Money),
+    ("other_income_amount", "Thu khác", ColumnType::Money),
+    ("vat_amount", "VAT", ColumnType::Money),
+    ("rounding_amount", "Làm tròn", ColumnType::Money),
+    ("return_fee_amount", "Phí trả hàng", ColumnType::Money),
+    ("paid_amount", "Thực thu", ColumnType::Money),
+    ("debt_amount", "Ghi nợ", ColumnType::Money),
+    ("customer_name", "Khách hàng", ColumnType::Text),
+    ("staff_name", "Nhân viên", ColumnType::Text),
+    ("document_time", "Thời gian", ColumnType::DateTime),
+];
 /// Last row searched for a header row when none is given.
 pub const HEADER_SEARCH_ROWS: u32 = 20;
 
@@ -224,6 +245,9 @@ impl SourceSchema {
 
     fn validate_columns(&self, errors: &mut Vec<ProfileError>) {
         let mut keys: HashSet<&str> = HashSet::new();
+        if matches!(self.layout, Layout::KiotvietDailyReport) {
+            keys.extend(DAILY_REPORT_COLUMNS.iter().map(|(key, _, _)| *key));
+        }
         let mut places: HashSet<String> = HashSet::new();
         for column in &self.columns {
             if !valid_key(&column.key) {
@@ -315,6 +339,26 @@ impl SourceSchema {
                 }
             }
         }
+    }
+
+    /// The columns a table read through this schema has: the declared ones,
+    /// or the fixed ones of the preset.
+    #[must_use]
+    pub fn effective_columns(&self) -> Vec<ColumnSpec> {
+        if !matches!(self.layout, Layout::KiotvietDailyReport) {
+            return self.columns.clone();
+        }
+        DAILY_REPORT_COLUMNS
+            .iter()
+            .map(|(key, label, data_type)| ColumnSpec {
+                key: (*key).to_string(),
+                label: Some((*label).to_string()),
+                letter: None,
+                data_type: *data_type,
+                required: false,
+                group_value: false,
+            })
+            .collect()
     }
 
     /// The declared column with `key`.

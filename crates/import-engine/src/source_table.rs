@@ -38,6 +38,10 @@ pub struct TableCell {
     pub raw: Option<String>,
     pub value: CellValue,
     pub column: String,
+    /// 1-based row of the cell when it is not the record's row (a value the
+    /// end-of-day report wraps onto the next line).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<u32>,
 }
 
 /// One kept row of the sheet.
@@ -251,13 +255,27 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
     };
     let (first_data_row, places): (u32, Places) = match &schema.layout {
         Layout::KiotvietDailyReport => {
-            table.issues.push(issue(
-                "LAYOUT_NOT_READY",
-                true,
-                None,
-                "Cách đọc “Báo cáo cuối ngày KiotViet” chưa nối vào bảng chung (WF-072, phần còn lại)."
-                    .to_string(),
-            ));
+            match crate::daily_preset::read_records(range, sheet) {
+                Ok((header_row, records)) => {
+                    table.header_row = header_row;
+                    for record in records {
+                        if keep(schema.row_filter.as_ref(), &record.cells) {
+                            table.records.push(record);
+                        } else {
+                            table.filtered_rows += 1;
+                        }
+                    }
+                }
+                Err(message) => {
+                    table
+                        .issues
+                        .push(issue("PRESET_NOT_RECOGNIZED", true, None, message));
+                    return table;
+                }
+            }
+            let columns = schema.effective_columns();
+            report_cells(&mut table, &columns);
+            check_groups(&mut table, schema, &columns);
             return table;
         }
         Layout::Position { first_data_row } => (
@@ -320,6 +338,7 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
                     raw: cell::string(data),
                     value,
                     column: col.map(excel_column).unwrap_or_default(),
+                    row: None,
                 },
             );
         }
@@ -334,14 +353,14 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
             table.filtered_rows += 1;
         }
     }
-    report_cells(&mut table, schema);
-    check_groups(&mut table, schema);
+    report_cells(&mut table, &schema.columns);
+    check_groups(&mut table, schema, &schema.columns);
     table
 }
 
 /// Invalid cells and missing required values, one issue per column and code.
-fn report_cells(table: &mut SourceTable, schema: &SourceSchema) {
-    for column in &schema.columns {
+fn report_cells(table: &mut SourceTable, columns: &[ColumnSpec]) {
+    for column in columns {
         let mut invalid: BTreeMap<&'static str, Vec<u32>> = BTreeMap::new();
         let mut missing = Vec::new();
         for record in &table.records {
@@ -390,7 +409,7 @@ pub fn group_of(record: &TableRecord, group_key: &[String]) -> Option<Vec<String
 }
 
 /// `GROUP_VALUE` columns must hold the same value on every row of a group.
-fn check_groups(table: &mut SourceTable, schema: &SourceSchema) {
+fn check_groups(table: &mut SourceTable, schema: &SourceSchema, columns: &[ColumnSpec]) {
     if schema.group_key.is_empty() {
         return;
     }
@@ -412,7 +431,7 @@ fn check_groups(table: &mut SourceTable, schema: &SourceSchema) {
         found.rows = keyless;
         table.issues.push(found);
     }
-    for column in schema.columns.iter().filter(|c| c.group_value) {
+    for column in columns.iter().filter(|c| c.group_value) {
         for members in groups.values() {
             let mut values = members
                 .iter()
