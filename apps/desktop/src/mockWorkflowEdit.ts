@@ -5,6 +5,8 @@
 import type {
   CatalogNode,
   CatalogPort,
+  DefinitionVersion,
+  SourceSchemaDefinition,
   WorkflowCatalog,
   WorkflowDataType,
   WorkflowDefinition,
@@ -53,6 +55,10 @@ export const catalog: WorkflowCatalog = {
     spec("source.daily_report", "Tệp báo cáo cuối ngày ({BC})", "Tệp báo cáo cuối ngày ({BC}) được chọn hoặc tìm thấy trong thư mục.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)]),
     spec("source.invoice_detail", "Tệp hóa đơn chi tiết ({HDCT})", "Tệp hóa đơn chi tiết ({HDCT}) được chọn hoặc tìm thấy trong thư mục.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)]),
     spec("source.return_detail", "Tệp hóa đơn trả hàng ({HDTH})", "Danh sách chi tiết trả hàng ({HDTH}) xuất từ KiotViet, mỗi dòng một sản phẩm trả.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)], [], "RESERVED"),
+    spec("source.excel", "Tệp Excel", "Tệp Excel bạn tự khai báo cột (CR-002). Đọc theo khai báo đã lưu; nối vào bước Đối soát hoặc Kiểm tra khi các bước đó có trong bản này.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false)], [
+      { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
+      version("schema_version", "Phiên bản khai báo cột"),
+    ]),
     spec("source.ledger", "Dữ liệu đã nhập", "Dữ liệu đã có trong sổ cho ngày bán.", [fixed("start", "SIGNAL")], [byFile("data", false)], [fileParam]),
     spec("import.validate", "Kiểm tra tệp", "Kiểm tra tiêu đề, kiểu dữ liệu, ngày.", [fixed("file", "SOURCE_FILE")], [fixed("file", "SOURCE_FILE", false), fixed("report", "VALIDATION_REPORT", false)], [fileParam]),
     spec("import.map_columns", "Đọc cột theo cấu hình", "Đọc tệp theo cấu hình cột.", [fixed("file", "SOURCE_FILE")], [byFile("data", false)], [fileParam, version("profile_version", "Phiên bản cấu hình cột")]),
@@ -75,6 +81,7 @@ export const catalog: WorkflowCatalog = {
     { type: "DAILY_REPORT", label: "Báo cáo cuối ngày" },
     { type: "INVOICE_DETAIL", label: "Chi tiết hóa đơn" },
     { type: "RETURN_DETAIL", label: "Trả hàng" },
+    { type: "SOURCE_TABLE", label: "Bảng từ tệp Excel" },
     { type: "FINDINGS", label: "Kết quả đối soát" },
     { type: "SIGNAL", label: "Tín hiệu" },
   ],
@@ -221,4 +228,51 @@ export async function activateWorkflowVersion(_key: string, version: number, not
   if (note) {
     target.info.note = note;
   }
+}
+
+// --- Excel file schemas (WF-073) --------------------------------------------
+
+const schemas = new Map<string, DefinitionVersion<SourceSchemaDefinition>[]>();
+
+/** The newest version of every Excel file schema in the preview. */
+export async function listSourceSchemas(): Promise<DefinitionVersion<SourceSchemaDefinition>[]> {
+  await wait(80);
+  return [...schemas.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, versions]) => versions[versions.length - 1]);
+}
+
+/** Saves a schema as a new draft; the preview checks only the short code and columns. */
+export async function saveSourceSchema(
+  key: string,
+  definition: SourceSchemaDefinition,
+  reason: string | null,
+): Promise<DefinitionVersion<SourceSchemaDefinition>> {
+  await wait(120);
+  const problems: string[] = [];
+  if (!/^[A-Z0-9]{1,10}$/.test(definition.code)) {
+    problems.push(`Mã “${definition.code}” chỉ gồm chữ in hoa A–Z và số, tối đa 10 ký tự.`);
+  }
+  if (definition.layout.kind !== "KIOTVIET_DAILY_REPORT" && definition.columns.length === 0) {
+    problems.push("Chưa khai báo cột nào.");
+  }
+  if (problems.length > 0) {
+    throw { code: "DEFINITION_INVALID", message: problems.join("\n") };
+  }
+  const versions = schemas.get(key) ?? [];
+  const newest = versions[versions.length - 1];
+  if (newest && JSON.stringify(newest.definition) === JSON.stringify(definition)) {
+    return newest;
+  }
+  const saved: DefinitionVersion<SourceSchemaDefinition> = {
+    key,
+    version: versions.length + 1,
+    status: "DRAFT",
+    definition,
+    sha256: "preview",
+    changeReason: reason,
+    createdAt: new Date().toISOString(),
+  };
+  schemas.set(key, [...versions, saved]);
+  return saved;
 }

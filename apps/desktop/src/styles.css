@@ -3147,3 +3147,49 @@ tr.is-flagged {
   list-style: none;
   font-size: 13px;
 }
+
+/* WF-073: declaring the columns of an Excel file */
+.schema-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 12px;
+}
+
+.schema-modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 4px 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.schema-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.schema-mode:has(input:checked) {
+  border-color: var(--rule-strong);
+  background: var(--paper);
+}
+
+.schema-mode > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.schema-row-field {
+  max-width: 220px;
+}
+
+.mapping-table tr.is-muted td {
+  color: var(--ink-soft, inherit);
+  opacity: 0.6;
+}

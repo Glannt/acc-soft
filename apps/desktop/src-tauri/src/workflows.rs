@@ -247,6 +247,7 @@ pub fn get_workflow_catalog(
         DataType::DailyReport,
         DataType::InvoiceDetail,
         DataType::ReturnDetail,
+        DataType::SourceTable,
         DataType::Findings,
         DataType::Signal,
     ]

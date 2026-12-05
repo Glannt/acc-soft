@@ -742,3 +742,73 @@ fn the_header_row_of_a_workbook_is_read_without_data_values() {
         "{missing}"
     );
 }
+
+#[test]
+fn an_excel_file_schema_is_saved_as_versioned_drafts_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+
+    // WF-073: the catalog offers the "Tệp Excel" node.
+    let catalog = invoke(&webview, "get_workflow_catalog", json!({})).unwrap();
+    let excel = catalog["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["kind"] == "source.excel")
+        .unwrap_or_else(|| panic!("{catalog}"));
+    assert_eq!(excel["status"], "AVAILABLE");
+    assert_eq!(excel["outputs"][0]["data"]["type"], "SOURCE_TABLE");
+
+    let schema = |name: &str| {
+        json!({
+            "name": name,
+            "code": "HDCT",
+            "sheet": { "kind": "FIRST" },
+            "layout": { "kind": "HEADER", "header_row": null },
+            "columns": [
+                { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true }
+            ],
+            "group_key": ["invoice"]
+        })
+    };
+    let first = invoke(
+        &webview,
+        "save_source_schema",
+        json!({ "key": "hdct", "definition": schema("Hóa đơn chi tiết"), "reason": null }),
+    )
+    .unwrap();
+    assert_eq!(
+        (first["version"].as_i64(), first["status"].as_str()),
+        (Some(1), Some("DRAFT"))
+    );
+    // Saving the same content again keeps version 1.
+    let again = invoke(
+        &webview,
+        "save_source_schema",
+        json!({ "key": "hdct", "definition": schema("Hóa đơn chi tiết"), "reason": null }),
+    )
+    .unwrap();
+    assert_eq!(again["version"], 1);
+    let second = invoke(
+        &webview,
+        "save_source_schema",
+        json!({ "key": "hdct", "definition": schema("Hóa đơn chi tiết (sửa)"), "reason": "Đổi tên" }),
+    )
+    .unwrap();
+    assert_eq!(second["version"], 2);
+
+    let list = invoke(&webview, "list_source_schemas", json!({})).unwrap();
+    assert_eq!(list.as_array().map(Vec::len), Some(1));
+    assert_eq!(list[0]["version"], 2);
+    assert_eq!(list[0]["definition"]["name"], "Hóa đơn chi tiết (sửa)");
+
+    let mut broken = schema("Sai");
+    broken["code"] = json!("hd ct");
+    let error = invoke(
+        &webview,
+        "save_source_schema",
+        json!({ "key": "hdct", "definition": broken, "reason": null }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "DEFINITION_INVALID");
+}

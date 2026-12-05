@@ -563,6 +563,27 @@ pub fn versions(
         .collect()
 }
 
+/// The newest version of every key of `kind`, by key.
+///
+/// # Errors
+///
+/// Corrupt rows, database errors.
+pub fn latest(
+    conn: &Connection,
+    kind: DefinitionKind,
+) -> Result<Vec<StoredDefinition>, DefinitionError> {
+    let rows: Vec<(String, i64)> = conn
+        .prepare(
+            "SELECT def_key, MAX(version) FROM config_definition WHERE kind = ?1
+             GROUP BY def_key ORDER BY def_key",
+        )?
+        .query_map(params![kind.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    rows.into_iter()
+        .map(|(key, version)| load(conn, kind, &key, version))
+        .collect()
+}
+
 /// Lifecycle events of a key, oldest first.
 ///
 /// # Errors

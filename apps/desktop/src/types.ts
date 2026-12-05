@@ -459,6 +459,7 @@ export type WorkflowDataType =
   | "DAILY_REPORT"
   | "INVOICE_DETAIL"
   | "RETURN_DETAIL"
+  | "SOURCE_TABLE"
   | "FINDINGS"
   | "SIGNAL";
 
@@ -521,4 +522,52 @@ export interface WorkflowProblem {
   node: string | null;
   /** Index in `edges`. */
   edge: number | null;
+}
+
+// --- User-defined Excel files (CR-002, ADR-012 §1, WF-073) -----------------
+
+export type ColumnType = "TEXT" | "CODE" | "MONEY" | "QUANTITY" | "PERCENT" | "DATE_TIME";
+
+/** One declared column, in the stored (snake_case) format. */
+export interface SchemaColumn {
+  key: string;
+  label?: string;
+  letter?: string;
+  type: ColumnType;
+  required: boolean;
+  group_value: boolean;
+}
+
+/** A source schema as stored in the definition store. */
+export interface SourceSchemaDefinition {
+  name: string;
+  code: string;
+  sheet: { kind: "FIRST" } | { kind: "NAMED"; name: string };
+  layout:
+    | { kind: "HEADER"; header_row: number | null }
+    | { kind: "POSITION"; first_data_row: number }
+    | { kind: "KIOTVIET_DAILY_REPORT" };
+  row_filter?: { kind: "PREFIX_IN"; column: string; prefixes: string[] } | { kind: "HAS_VALUE"; column: string };
+  columns: SchemaColumn[];
+  group_key: string[];
+}
+
+export type DefinitionStatus =
+  | "DRAFT"
+  | "VALIDATED"
+  | "APPROVED"
+  | "ACTIVE"
+  | "DEPRECATED"
+  | "ARCHIVED"
+  | "REJECTED";
+
+/** One stored version of a user definition. */
+export interface DefinitionVersion<T> {
+  key: string;
+  version: number;
+  status: DefinitionStatus;
+  definition: T;
+  sha256: string;
+  changeReason: string | null;
+  createdAt: string;
 }

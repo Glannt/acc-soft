@@ -18,6 +18,8 @@ pub enum DataType {
     DailyReport,
     InvoiceDetail,
     ReturnDetail,
+    /// Rows of a user-defined Excel file read through its schema (ADR-012).
+    SourceTable,
     Findings,
     /// Control only, carries no data.
     Signal,
@@ -33,6 +35,7 @@ impl DataType {
             Self::DailyReport => "Báo cáo cuối ngày",
             Self::InvoiceDetail => "Chi tiết hóa đơn",
             Self::ReturnDetail => "Trả hàng",
+            Self::SourceTable => "Bảng từ tệp Excel",
             Self::Findings => "Kết quả đối soát",
             Self::Signal => "Tín hiệu",
         }
@@ -249,6 +252,23 @@ pub const CATALOG: &[NodeSpec] = &[
         inputs: NEEDS_START,
         outputs: FILE_OUT,
         params: &[],
+    },
+    NodeSpec {
+        kind: "source.excel",
+        label: "Tệp Excel",
+        description: "Tệp Excel bạn tự khai báo cột (CR-002). Đọc theo khai báo đã lưu; nối vào bước Đối soát hoặc Kiểm tra khi các bước đó có trong bản này.",
+        status: NodeStatus::Available,
+        inputs: NEEDS_START,
+        outputs: &[output("table", DataType::SourceTable)],
+        params: &[
+            ParamSpec {
+                name: "schema",
+                label: "Khai báo cột",
+                kind: ParamKind::Text { max: 64 },
+                required: true,
+            },
+            version("schema_version", "Phiên bản khai báo cột"),
+        ],
     },
     NodeSpec {
         kind: "source.ledger",

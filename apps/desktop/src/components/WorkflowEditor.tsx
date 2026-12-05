@@ -24,12 +24,17 @@ import type { Definition, PortRef } from "../lib/workflowEditor";
 import type { CatalogNode, CatalogParam, WorkflowCatalog, WorkflowProblem } from "../types";
 import { ReconcileModal } from "./ReconcileModal";
 import type { ConfigTarget } from "./ReconcileModal";
+import { SourceSchemaModal } from "./SourceSchemaModal";
 import { MenuIcon, TechnicalToggle } from "./TechnicalToggle";
 import { PALETTE_MIME, WorkflowCanvas } from "./WorkflowCanvas";
 import type { Selection } from "./WorkflowCanvas";
 
 /** Steps whose drawer offers the reconcile configuration (WF-048). */
 const RECONCILE_KINDS = [...COMPARE_KINDS, "rule.return_pairing"];
+/** The step whose columns the user declares in a modal (WF-073). */
+const EXCEL_KIND = "source.excel";
+/** Parameters set by that modal, shown only in the technical view. */
+const SCHEMA_PARAMS = ["schema", "schema_version"];
 
 interface WorkflowEditorProps {
   workflowKey: string;
@@ -84,6 +89,7 @@ export function WorkflowEditor({
   const [helpOpen, setHelpOpen] = useState(false);
   // WF-048: the step whose configuration is open over the canvas.
   const [configFor, setConfigFor] = useState<{ id: string; target: ConfigTarget } | null>(null);
+  const [schemaFor, setSchemaFor] = useState<string | null>(null);
   const helpButton = useRef<HTMLButtonElement>(null);
   const helpClose = useRef<HTMLButtonElement>(null);
 
@@ -179,6 +185,9 @@ export function WorkflowEditor({
     const result = addNode(definition, spec, { x: x ?? right, y: y ?? 40 });
     apply(result.definition);
     setSelection({ kind: "node", id: result.id });
+    if (spec.kind === EXCEL_KIND) {
+      setSchemaFor(result.id);
+    }
   };
 
   /** Connects two ports; completing a compare step's inputs opens its configuration. */
@@ -458,6 +467,22 @@ export function WorkflowEditor({
                     {columnFileOf(selectedNode) ? "Cột của tệp…" : "Cấu hình đối soát…"}
                   </button>
                 )}
+                {selectedNode.type === EXCEL_KIND && (
+                  <>
+                    <button
+                      type="button"
+                      className="button button-secondary wf-config-button"
+                      onClick={() => setSchemaFor(selectedNode.id)}
+                    >
+                      Khai báo cột…
+                    </button>
+                    <p className="finding-sub">
+                      {typeof selectedNode.params.schema === "string" && selectedNode.params.schema
+                        ? `Dùng khai báo “${selectedNode.params.schema}”.`
+                        : "Chưa khai báo cột cho tệp này."}
+                    </p>
+                  </>
+                )}
                 {technical.on && (
                   <label className="audit-field">
                     <span className="aside-label">Mã bước</span>
@@ -475,7 +500,12 @@ export function WorkflowEditor({
                     />
                   </label>
                 )}
-                {selectedSpec?.params.map((param) => (
+                {selectedSpec?.params
+                  .filter(
+                    (param) =>
+                      technical.on || selectedNode.type !== EXCEL_KIND || !SCHEMA_PARAMS.includes(param.name),
+                  )
+                  .map((param) => (
                   <ParamField
                     key={param.name}
                     param={param}
@@ -588,6 +618,18 @@ export function WorkflowEditor({
             pinned={configNode.params.profile_version}
             onPin={(version) => apply(setParam(definition, configNode.id, "profile_version", version))}
             onClose={() => setConfigFor(null)}
+          />
+        )}
+
+        {schemaFor && definition.nodes.some((node) => node.id === schemaFor) && (
+          <SourceSchemaModal
+            stepTitle={nameOf(schemaFor)}
+            schemaKey={(() => {
+              const value = definition.nodes.find((node) => node.id === schemaFor)?.params.schema;
+              return typeof value === "string" && value ? value : null;
+            })()}
+            onSaved={(saved) => apply(setParam(definition, schemaFor, "schema", saved.key))}
+            onClose={() => setSchemaFor(null)}
           />
         )}
 

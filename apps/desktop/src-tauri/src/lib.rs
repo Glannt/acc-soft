@@ -5,6 +5,7 @@
 
 mod commands;
 mod db;
+mod definitions;
 mod mapping;
 mod views;
 mod window;
@@ -67,6 +68,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         workflows::check_workflow,
         workflows::save_workflow_draft,
         workflows::activate_workflow_version,
+        definitions::list_source_schemas,
+        definitions::save_source_schema,
     ])
 }
 

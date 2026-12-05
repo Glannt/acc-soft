@@ -7,6 +7,8 @@ import type {
   AppStatus,
   AuditRun,
   BusinessDay,
+  DefinitionVersion,
+  SourceSchemaDefinition,
   Finding,
   FindingDetail,
   KeywordSet,
@@ -66,19 +68,21 @@ export function listImportBatches(): Promise<ImportBatch[]> {
   return isDesktop ? invoke<ImportBatch[]>("list_import_batches") : mock.listImportBatches();
 }
 
-const previewFiles: Record<ImportKind | "returns", string> = {
+const previewFiles: Record<ImportKind | "returns" | "excel", string> = {
   daily: "C:\\KiotViet\\BAO CAO CUOI NGAY 4.12.26.xls",
   invoices: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
   returns: "C:\\KiotViet\\TRA HANG 4.12.26.xlsx",
+  excel: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
 };
 
-const dialogTitles: Record<ImportKind | "returns", string> = {
+const dialogTitles: Record<ImportKind | "returns" | "excel", string> = {
   daily: "Chọn báo cáo cuối ngày",
   invoices: "Chọn chi tiết hóa đơn",
   returns: "Chọn danh sách trả hàng",
+  excel: "Chọn tệp Excel mẫu",
 };
 
-export async function chooseWorkbook(kind: ImportKind | "returns"): Promise<string | null> {
+export async function chooseWorkbook(kind: ImportKind | "returns" | "excel"): Promise<string | null> {
   if (!isDesktop) {
     return previewFiles[kind];
   }
@@ -274,4 +278,22 @@ export function activateWorkflowVersion(key: string, version: number, note: stri
   return isDesktop
     ? invoke<void>("activate_workflow_version", { key, version, note })
     : mock.activateWorkflowVersion(key, version, note);
+}
+
+/** The newest version of every Excel file schema (WF-073). */
+export function listSourceSchemas(): Promise<DefinitionVersion<SourceSchemaDefinition>[]> {
+  return isDesktop
+    ? invoke<DefinitionVersion<SourceSchemaDefinition>[]>("list_source_schemas")
+    : mock.listSourceSchemas();
+}
+
+/** Saves an Excel file schema as a new draft version (same content keeps the newest). */
+export function saveSourceSchema(
+  key: string,
+  definition: SourceSchemaDefinition,
+  reason: string | null,
+): Promise<DefinitionVersion<SourceSchemaDefinition>> {
+  return isDesktop
+    ? invoke<DefinitionVersion<SourceSchemaDefinition>>("save_source_schema", { key, definition, reason })
+    : mock.saveSourceSchema(key, definition, reason);
 }

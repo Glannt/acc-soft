@@ -59,6 +59,7 @@
             "source.daily_report",
             "source.invoice_detail",
             "source.return_detail",
+            "source.excel",
             "source.ledger",
             "import.validate",
             "import.duplicate_check",
