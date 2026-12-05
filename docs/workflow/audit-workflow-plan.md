@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | WF-PLAN-001 |
-| Phiên bản | 0.4.0 (Draft) |
+| Phiên bản | 0.6.0 (Draft) |
 | Ngày | 2026-12-04 |
 | Đặc tả | [`audit-workflow-spec.md`](audit-workflow-spec.md) |
 | Quyết định | [`ADR-011`](../adr/ADR-011-audit-workflow-engine.md) (Proposed) |
@@ -107,6 +107,15 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 |---|---|---|---|
 | WF-040 | Kéo thả node, nối cổng, sửa tham số, kiểm tra trực tiếp | WF-030, WF-020 | Lỗi kiểm tra hiện ngay trên node; bàn phím dùng được. **IN_REVIEW**: mục 13 — vẫn SVG tự vẽ, không thêm thư viện |
 | WF-041 | Nhân bản / đổi tên / so sánh hai phiên bản | WF-040 | Diff hiển thị node/cạnh/tham số thay đổi. **IN_REVIEW**: mục 13 |
+
+### W4.1 — Giao diện cho người không chuyên (WF-FR-007, góp ý 05/12/2026)
+
+| ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
+|---|---|---|---|
+| WF-042 | Bố cục trình sửa: sơ đồ rộng hết khung; danh mục bước là thanh bên đóng/mở (hamburger / fries); thuộc tính chỉ hiện khi chọn; nút "Giải thích" mở popover không làm mờ sơ đồ; "Thôi" → "Hủy" | WF-040 | Kéo từ thanh bên vào sơ đồ vẫn được; popover đóng bằng nút góc phải hoặc Esc; dùng được bằng bàn phím; màn hình hẹp vẫn dùng được. **IN_REVIEW**: mục 14 |
+| WF-043 | Chữ thường thay ký hiệu: so sánh, lỗi kiểm tra, thuộc tính, sơ đồ đang sửa và chi tiết lần chạy gọi bước bằng tên, cổng bằng loại dữ liệu; nút "Kỹ thuật" hiện lại mã | WF-041, WF-042 | Chế độ mặc định không có mã bước / tên cổng / mã lỗi; test hàm tạo câu so sánh và câu lỗi. **IN_REVIEW**: mục 14 |
+| WF-044 | Quyền thấy nút "Kỹ thuật" theo vai trò / giấy phép | ADR-010, WF-Q4, Q-017 | **BLOCKED**: chưa có tài khoản/giấy phép. Hiện một điểm kiểm tra duy nhất (`canUseTechnicalView`) trả "được" cho mọi người dùng |
+| WF-045 | Chế độ xem kiểu draw.io: sơ đồ rộng hết khung, chi tiết bước là thanh bên mở khi bấm bước, badge "Lần chạy" ở giữa phía trên mở popover; thông báo thành công tự tắt sau 3 giây | WF-042 | Không còn cột bên phải; đóng bằng × hoặc Esc; "Chạy lại" vẫn dùng được từ popover. **IN_REVIEW**: mục 15 |
 
 ### W5 — Kích hoạt tự động
 
@@ -244,4 +253,33 @@ Tiếp theo: W4 — WF-040 sửa workflow (cần chốt thư viện canvas), WF-
 - **Giới hạn**: người dùng trong ứng dụng tự kích hoạt (chưa có phân quyền/người duyệt); trình sửa chưa thu phóng sơ đồ; danh sách nối bằng bàn phím chỉ liệt kê cổng cùng loại.
 - **Kiểm chứng**: `workflow_edit_test` (6 test: điều kiện quy trình Đối soát, lỗi gắn bước/đường, không lưu bản không hợp lệ hoặc trùng nội dung, đổi mã bước + đổi tên vẫn chạy — thử khôi phục cách nhận biết theo mã bước thì test đỏ); smoke IPC cho 4 lệnh; `lib/workflowEditor.test.ts` (8 test, đã bắt được lỗi so sánh bỏ qua thứ tự khóa trong mảng); xem thử trên bản trình duyệt: kéo dời, kéo nối, thả từ bảng bước, phím mũi tên + hoàn tác, lưu nháp v2, so sánh v2↔v1, kích hoạt v2.
 
-Tiếp theo: W5 — WF-050 kích hoạt theo thư mục, WF-052 xuất Excel + rẽ nhánh khi có kết quả.
+Tiếp theo: W4.1 (mục 14), rồi W5 — WF-050 kích hoạt theo thư mục, WF-052 xuất Excel + rẽ nhánh khi có kết quả.
+
+## 14. WF-042 + WF-043 đã làm (05/12/2026)
+
+- **Bố cục trình sửa** (WF-042):
+  - sơ đồ rộng hết khung, vẫn có lề;
+  - nút "Danh mục bước" (hamburger khi đóng, fries khi mở) mở thanh bên trái nằm trên sơ đồ; kéo bước từ thanh bên vào sơ đồ vẫn được;
+  - khung thuộc tính nằm bên phải, chỉ hiện khi chọn một bước hoặc đường nối, có nút đóng ×;
+  - nút "Giải thích" mở popover đè lên sơ đồ (lớp trên cùng, không làm mờ, vẫn thao tác được sơ đồ), nút × góc trên phải, Esc cũng đóng; khi mở, con trỏ bàn phím vào nút ×, khi đóng trả về nút "Giải thích";
+  - màn hình hẹp: thanh bên và khung thuộc tính chiếm hết chiều ngang khung sơ đồ;
+  - hộp xác nhận "Dùng bản này": "Thôi" → "Hủy".
+- **Chữ thường thay ký hiệu** (WF-043), mặc định:
+  - sơ đồ đang sửa: dòng nhỏ trên tên bước là tệp đọc ("Chi tiết hóa đơn") hoặc nhóm bước ("Quy tắc"); cổng vào ghi loại dữ liệu; cổng ra không ghi chữ (di chuột để xem);
+  - khung thuộc tính: "Nhận dữ liệu" / "Gửi dữ liệu" theo loại dữ liệu, nối "từ/tới" theo tên bước, lựa chọn tham số bằng chữ ("Chi tiết hóa đơn" thay `invoice_detail`); ô "Mã bước" chỉ hiện ở chế độ Kỹ thuật;
+  - lỗi kiểm tra: thay mã bước và tên cổng trong câu của lõi Rust bằng tên bước và loại dữ liệu; "cạnh" → "đường nối"; không hiện mã lỗi;
+  - so sánh phiên bản: câu theo tên, vd. "Bỏ bước Không giảm hai lần", "Nối Gộp kết quả tới Lưu lần đối soát (Kết quả đối soát)";
+  - chi tiết lần chạy: ẩn mã bước, loại bước, mã định nghĩa SHA-256, SHA-256 tệp nguồn, mã quy tắc; tham số và lý do lỗi bằng chữ.
+- **Nút "Kỹ thuật"** ở thanh công cụ tab và trình sửa: bật thì hiện lại các mã (mã bước, loại bước, tên cổng, mã lỗi, mã quy tắc, SHA-256, mã thay đổi trong so sánh) và cho đổi mã bước. Ghi nhớ trên máy (localStorage), mặc định tắt. Chỉ đổi cách hiển thị.
+- **Quyền thấy nút** đi qua một hàm duy nhất `canUseTechnicalView()` (`lib/plainWorkflow.ts`), hiện trả "được" cho mọi người dùng. WF-044 gắn hàm này với vai trò/giấy phép khi có tài khoản (BLOCKED).
+- Sửa kèm: thông báo xanh có tiêu đề đúng việc vừa làm ("Đã lưu bản nháp", "Đã nhân bản", "Đã đổi bản đang dùng", "Đã chạy lại"); trước đây luôn ghi "Đã chạy lại".
+- **Kiểm chứng**: `lib/plainWorkflow.test.ts` (8 test: tên bước, loại dữ liệu, tham số bằng chữ, câu so sánh không chứa mã, câu lỗi — gồm trường hợp mã bước trùng tên cổng như `invoices`, và "Cổng" ở đầu câu; hai trường hợp này test đã bắt lỗi thật khi viết); xem thử trên bản trình duyệt ở 1280 px và 375 px: thanh bên, popover, Esc, khung thuộc tính, bật/tắt Kỹ thuật, lỗi kiểm tra bằng chữ, lưu nháp v2, so sánh v1→v2, nút "Hủy".
+
+## 15. WF-045 đã làm (05/12/2026)
+
+- **Chế độ xem rộng hết khung**: bỏ cột bên phải ("Lần chạy", "Lần chạy đang xem", "Chi tiết bước"). Sơ đồ nằm trong khung cao 620 px (520 px trên màn hình hẹp).
+- **Chi tiết bước**: bấm một bước (hoặc tên bước trong bảng các bước) → thanh bên phải nằm trên sơ đồ, rộng 340 px, nút × hoặc Esc để đóng. Nội dung giữ nguyên như trước (tham số bằng chữ, trạng thái, lý do bỏ qua, kết quả của bước, mã chỉ hiện khi bật "Kỹ thuật").
+- **Badge "Lần chạy"** ở giữa phía trên sơ đồ: số lần chạy, và khi đang xem một lần thì ghi ngày bán + trạng thái. Bấm → popover chứa danh sách lần chạy và khung "Lần chạy đang xem" (ghim từ khóa / cặp đối soát / tệp, "Chạy lại", "Mở trong tab Đối soát"). Không làm mờ sơ đồ; đóng bằng ×, Esc hoặc bấm lại badge; con trỏ bàn phím chuyển vào nút × khi mở và trả về badge khi đóng.
+- **Thông báo thành công tự tắt sau 3 giây** (`NOTICE_MS`), áp dụng cho cả 4 loại: đã lưu bản nháp, đã nhân bản, đã đổi bản đang dùng, đã chạy lại. Thông báo lỗi không tự tắt.
+- **Kiểm chứng**: 74 test giao diện, `npm run build`; xem thử trên bản trình duyệt: badge khi chưa có lần chạy ("Chưa có lần chạy"), chạy đối soát rồi chọn lần chạy (badge ghi ngày + trạng thái, sơ đồ tô theo trạng thái), "Chạy lại" từ popover (badge lên 2), thông báo biến mất (đo khoảng 4 giây vì khung xem trước chạy nền làm chậm bộ hẹn giờ; ở tiền cảnh là 3 giây), Esc đóng popover, bấm bước mở thanh bên, nút × đóng.
+- **Còn lại**: mô tả bước lấy từ danh mục nút của lõi; một số mô tả có thể còn nhắc mã quy tắc (vd. "BC01–BC05") — cần viết lại mô tả bằng chữ trong danh mục nếu muốn ẩn hẳn.

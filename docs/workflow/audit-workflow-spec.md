@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | WF-SPEC-001 |
-| Phiên bản | 0.3.0 (Draft) |
+| Phiên bản | 0.4.0 (Draft) |
 | Ngày | 2026-12-04 |
 | Người yêu cầu | Chủ dự án |
 | Liên quan | `spec.md` §10.1 ("Workflow nghiệp vụ được hệ thống hỗ trợ"), §10.2, §10.3; `plan.md` §2, §4.2, §11, ADR-006, ADR-007; `AGENTS.md` §3, §5, §6, §10; CR-001 |
@@ -188,6 +188,37 @@ Mở rộng dự kiến khi có tệp trả hàng: thêm `source.return_detail �
 - Chế độ chỉ xem cho lần chạy cũ (đồ thị + trạng thái từng node).
 - **AC:** dùng được bằng bàn phím; giao diện tiếng Việt.
 
+### WF-FR-007 — Giao diện cho người dùng không chuyên kỹ thuật (chủ dự án, 05/12/2026)
+
+Tab "Quy trình" dành cho người làm kế toán/kinh doanh, không phải lập trình viên. Mặc định chỉ hiện chữ thường; ký hiệu kỹ thuật nằm sau một nút riêng.
+
+- **Bố cục trình sửa:**
+  - sơ đồ chiếm hết chiều ngang khung (vẫn có lề trái/phải);
+  - danh mục bước là **thanh bên** đóng/mở bằng nút menu: biểu tượng hamburger khi đóng, biểu tượng "fries" khi mở;
+  - phần thuộc tính chỉ hiện khi đã chọn một bước hoặc một đường nối, không chiếm cột cố định cạnh sơ đồ;
+  - hướng dẫn thao tác (bàn phím, nối bằng bàn phím) nằm sau nút **"Giải thích"**: bấm mở popover nằm đè lên sơ đồ (lớp trên cùng, **không làm mờ** sơ đồ), có nút đóng ở góc trên bên phải, Esc cũng đóng.
+- **Chữ thường thay ký hiệu** ở chế độ mặc định:
+  - bước gọi bằng **tên bước** (vd. "Bước 2 · Hóa đơn ↔ báo cáo"), không gọi bằng mã (`step2_reconcile`);
+  - cổng gọi bằng **loại dữ liệu** đi qua (vd. "Chi tiết hóa đơn"), không gọi bằng tên cổng (`invoices`);
+  - so sánh phiên bản viết thành câu, vd. "Bỏ bước Không giảm hai lần", "Nối Gộp kết quả tới Lưu lần đối soát", "Đổi chỗ trên sơ đồ: Lưu lần đối soát";
+  - lỗi kiểm tra dùng tên bước và loại dữ liệu; không hiện mã lỗi;
+  - tham số hiện bằng nhãn và giá trị dễ đọc (vd. "Loại tệp: Chi tiết hóa đơn").
+- **Mục kỹ thuật** (nút "Kỹ thuật"): khi bật thì hiện thêm mã bước, loại bước, tên cổng, mã lỗi, mã quy tắc, mã định nghĩa SHA-256, giá trị tham số gốc, và cho đổi mã bước. Tắt/bật **không đổi dữ liệu**, chỉ đổi cách hiển thị.
+- **Ai thấy nút "Kỹ thuật":** về sau theo **vai trò / giấy phép (license)** của tài khoản. Giấy phép nào cấp quyền thì mới hiện nút. Khi **chưa có tài khoản/giấy phép** (hiện tại), nút hiện cho mọi người dùng và mặc định tắt. Việc gắn quyền làm cùng ADR-010 / WF-Q4 / Q-017.
+- Chữ trên nút: hủy một thao tác ghi là **"Hủy"** (không dùng "Thôi").
+- **Chế độ xem** (góp ý 05/12/2026, lần 2), giống draw.io:
+  - sơ đồ rộng hết khung, không có cột cố định bên phải;
+  - bấm một bước thì **thanh bên chi tiết bước** mở bên phải, nằm trên sơ đồ, có nút đóng × (Esc cũng đóng);
+  - **số lần chạy** là một badge nằm trong sơ đồ, ở **giữa phía trên**; bấm badge mở popover danh sách lần chạy và lần đang xem (kèm "Chạy lại", "Mở trong tab Đối soát");
+  - thông báo thành công (đã lưu, đã nhân bản, đã đổi bản, đã chạy lại) **tự tắt sau 3 giây**; thông báo lỗi giữ nguyên tới khi xử lý.
+- **AC:**
+  - ở chế độ mặc định, phần so sánh, lỗi kiểm tra, khung thuộc tính và sơ đồ đang sửa không hiện mã bước, tên cổng hay mã lỗi;
+  - bật "Kỹ thuật" thì thấy lại các mã đó;
+  - popover "Giải thích" không chặn thao tác trên sơ đồ và đóng được bằng nút góc trên phải hoặc Esc;
+  - thanh bên danh mục đóng/mở được bằng chuột và bàn phím; vẫn kéo bước từ thanh bên vào sơ đồ được;
+  - quyền thấy nút "Kỹ thuật" đi qua một điểm kiểm tra duy nhất trong giao diện, để sau này gắn với vai trò/giấy phép mà không phải sửa từng màn hình.
+  - chế độ xem: không còn cột bên phải; chi tiết bước chỉ hiện khi bấm một bước; badge lần chạy ở giữa phía trên sơ đồ; thông báo thành công biến mất sau 3 giây.
+
 ## 8. Yêu cầu phi chức năng
 
 - Offline hoàn toàn; không thêm quyền Tauri nào ngoài `fs` giới hạn thư mục được chọn khi bật `trigger.folder`.
@@ -259,3 +290,13 @@ Chủ dự án sẽ gửi cùng tệp trả hàng; cho tới lúc đó giữ ngu
 | P-3 | **Đổi một phần** (đơn bán lớn hơn đơn trả, vd. `TH008608` −139.000 / `HD300308` 278.000): đúng hay sai? | Báo **Lỗi** lệch tiền | RT01: nếu đúng thì cần quy tắc "đơn bán ≥ đơn trả" hoặc ghép một đơn bán với nhiều dòng |
 
 Ghi chú khác: `TH…` dùng chung quy tắc với `CHHD…`.
+
+### 9.5. Góp ý giao diện tab Quy trình (chủ dự án, 05/12/2026)
+
+Ghi lại nguyên ý góp ý sau khi xem W4; chuyển thành WF-FR-007 và task WF-042 … WF-045.
+
+1. Sơ đồ trình sửa để rộng hết khung, vẫn có lề trái/phải. Danh mục "Kéo một bước vào sơ đồ, hoặc bấm Thêm" thành thanh bên đóng/mở (hamburger khi đóng, fries khi mở). Đoạn hướng dẫn ở khung "Thuộc tính" (bàn phím, nối ở mục "Cổng ra") thành nút "Giải thích" mở popover đè lên sơ đồ, không làm mờ sơ đồ, có nút đóng góc trên phải.
+2. Hộp "Xác nhận dùng bản này": chữ "Thôi" đổi thành "Hủy".
+3. Phần so sánh phiên bản ghi bình thường theo tên, không dùng ký hiệu như `merge.findings → save.findings`. Có nút "Kỹ thuật" để xem các ký hiệu. Giao diện phải trực quan cho người không chuyên; phần kỹ thuật về sau hiện theo vai trò/giấy phép của tài khoản.
+4. (Lần 2) Ở chế độ xem, "Lần chạy (0)" và "Chi tiết bước" chưa nên nằm ở cột bên phải. Bấm một bước thì mở thanh bên trên sơ đồ (kiểu draw.io) để sơ đồ rộng hết khung. Số lần chạy làm thành badge popover ngay trong sơ đồ, ở giữa phía trên.
+5. (Lần 2) Thông báo "Đã nhân bản v1 thành bản nháp v4…" phải tự tắt sau 3 giây.

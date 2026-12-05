@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 
 import { checkWorkflow, errorMessage, saveWorkflowDraft } from "../api";
+import { paramValueText, portLabel, problemText, stepName } from "../lib/plainWorkflow";
 import {
   addNode,
   compatibleTargets,
@@ -18,6 +19,7 @@ import {
 } from "../lib/workflowEditor";
 import type { Definition, PortRef } from "../lib/workflowEditor";
 import type { CatalogNode, CatalogParam, WorkflowCatalog, WorkflowProblem } from "../types";
+import { MenuIcon, TechnicalToggle } from "./TechnicalToggle";
 import { PALETTE_MIME, WorkflowCanvas } from "./WorkflowCanvas";
 import type { Selection } from "./WorkflowCanvas";
 
@@ -27,6 +29,8 @@ interface WorkflowEditorProps {
   /** The version the draft starts from. */
   initial: Definition;
   baseVersion: number;
+  /** The "Kỹ thuật" view (WF-FR-007). */
+  technical: { allowed: boolean; on: boolean; setOn: (on: boolean) => void };
   onSaved: (version: number) => void;
   onCancel: () => void;
 }
@@ -43,16 +47,18 @@ const familyLabels: Record<string, string> = {
 };
 
 /**
- * Edits a workflow as a new draft (WF-040). Only steps from the closed
- * catalog can be placed; every change is checked by the Rust validator, and
- * only a draft without problems can be saved. Saving never changes what the
- * Đối soát tab runs: the draft has to be activated separately.
+ * Edits a workflow as a new draft (WF-040, WF-042). Only steps from the
+ * closed catalog can be placed; every change is checked by the Rust
+ * validator, and only a draft without problems can be saved. Saving never
+ * changes what the Đối soát tab runs: the draft has to be activated
+ * separately. Steps are named in words; codes show in the "Kỹ thuật" view.
  */
 export function WorkflowEditor({
   workflowKey,
   catalog,
   initial,
   baseVersion,
+  technical,
   onSaved,
   onCancel,
 }: WorkflowEditorProps) {
@@ -66,6 +72,16 @@ export function WorkflowEditor({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [idDraft, setIdDraft] = useState("");
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpButton = useRef<HTMLButtonElement>(null);
+  const helpClose = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (helpOpen) {
+      helpClose.current?.focus();
+    }
+  }, [helpOpen]);
 
   /** Applies a change as one undo step. */
   const apply = useCallback((next: Definition) => {
@@ -220,6 +236,9 @@ export function WorkflowEditor({
     }
   };
 
+  const dataLabel = (type: string | null) =>
+    type ? (catalog.dataTypes.find((item) => item.type === type)?.label ?? type) : "Dữ liệu theo loại tệp";
+
   const families = useMemo(() => {
     const groups = new Map<string, CatalogNode[]>();
     for (const spec of catalog.nodes) {
@@ -229,11 +248,34 @@ export function WorkflowEditor({
     return [...groups.entries()];
   }, [catalog]);
 
-  const dataLabel = (type: string | null) =>
-    type ? (catalog.dataTypes.find((item) => item.type === type)?.label ?? type) : "theo loại tệp";
+  const nameOf = (id: string) => {
+    const found = definition.nodes.find((n) => n.id === id);
+    return found ? stepName(found, catalog) : id;
+  };
+  const portOf = (ref: PortRef) => {
+    const found = definition.nodes.find((n) => n.id === ref.node);
+    return found ? portLabel(found, ref.port, catalog) : ref.port;
+  };
+  /** One end of a connection, in words or in codes. */
+  const endText = (ref: PortRef) => (technical.on ? `${ref.node}.${ref.port}` : nameOf(ref.node));
+
+  const closeHelp = () => {
+    setHelpOpen(false);
+    helpButton.current?.focus();
+  };
 
   return (
-    <div className="wf-editor" onKeyDown={handleKeys}>
+    <div
+      className="wf-editor"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && helpOpen) {
+          event.preventDefault();
+          closeHelp();
+          return;
+        }
+        handleKeys(event);
+      }}
+    >
       <div className="wf-editor-bar">
         <label className="audit-field wf-grow">
           <span className="aside-label">Tên quy trình</span>
@@ -256,177 +298,148 @@ export function WorkflowEditor({
             }}
           />
         </label>
-        <div className="wf-actions">
-          <button type="button" className="button button-secondary" onClick={undo} disabled={past.length === 0}>
-            Hoàn tác
-          </button>
-          <button type="button" className="button button-secondary" onClick={redo} disabled={future.length === 0}>
-            Làm lại
-          </button>
-        </div>
       </div>
 
-      <div className="wf-editor-grid">
-        <aside className="wf-palette" aria-label="Danh mục bước">
-          <p className="wf-hint muted">Kéo một bước vào sơ đồ, hoặc bấm “Thêm”.</p>
-          {families.map(([family, specs]) => (
-            <section key={family}>
-              <h4>{familyLabels[family] ?? family}</h4>
-              <ul>
-                {specs.map((spec) => {
-                  const available = spec.status === "AVAILABLE";
-                  return (
-                    <li
-                      key={spec.kind}
-                      className={`wf-palette-item${available ? "" : " is-reserved"}`}
-                      draggable={available}
-                      onDragStart={(event) => {
-                        event.dataTransfer.setData(PALETTE_MIME, spec.kind);
-                        event.dataTransfer.effectAllowed = "copy";
-                      }}
-                      title={spec.description}
-                    >
-                      <span>
-                        {spec.label}
-                        {!available && <small> · chưa dùng được</small>}
-                      </span>
-                      <button
-                        type="button"
-                        className="link-button"
-                        disabled={!available}
-                        onClick={() => place(spec)}
-                        aria-label={`Thêm bước ${spec.label}`}
+      <div className="wf-editor-tools" role="toolbar" aria-label="Công cụ sơ đồ">
+        <button
+          type="button"
+          className={`button button-secondary wf-menu-button${paletteOpen ? " is-open" : ""}`}
+          aria-expanded={paletteOpen}
+          aria-controls="wf-palette"
+          onClick={() => setPaletteOpen((open) => !open)}
+        >
+          <MenuIcon open={paletteOpen} />
+          {paletteOpen ? "Đóng danh mục bước" : "Danh mục bước"}
+        </button>
+        <span className="wf-tools-gap" />
+        <button type="button" className="button button-secondary" onClick={undo} disabled={past.length === 0}>
+          Hoàn tác
+        </button>
+        <button type="button" className="button button-secondary" onClick={redo} disabled={future.length === 0}>
+          Làm lại
+        </button>
+        <button
+          ref={helpButton}
+          type="button"
+          className="button button-secondary"
+          aria-expanded={helpOpen}
+          aria-controls="wf-help"
+          onClick={() => (helpOpen ? closeHelp() : setHelpOpen(true))}
+        >
+          Giải thích
+        </button>
+        <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
+      </div>
+
+      <div className="wf-stage">
+        {paletteOpen && (
+          <aside id="wf-palette" className="wf-drawer wf-drawer-left wf-palette" aria-label="Danh mục bước">
+            <p className="wf-hint muted">Kéo một bước vào sơ đồ, hoặc bấm “Thêm”.</p>
+            {families.map(([family, specs]) => (
+              <section key={family}>
+                <h4>{familyLabels[family] ?? family}</h4>
+                <ul>
+                  {specs.map((spec) => {
+                    const available = spec.status === "AVAILABLE";
+                    return (
+                      <li
+                        key={spec.kind}
+                        className={`wf-palette-item${available ? "" : " is-reserved"}`}
+                        draggable={available}
+                        onDragStart={(event) => {
+                          event.dataTransfer.setData(PALETTE_MIME, spec.kind);
+                          event.dataTransfer.effectAllowed = "copy";
+                        }}
+                        title={spec.description}
                       >
-                        Thêm
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          ))}
-        </aside>
+                        <span>
+                          {spec.label}
+                          {!available && <small> · chưa dùng được</small>}
+                          {technical.on && <code className="wf-palette-kind">{spec.kind}</code>}
+                        </span>
+                        <button
+                          type="button"
+                          className="link-button"
+                          disabled={!available}
+                          onClick={() => place(spec)}
+                          aria-label={`Thêm bước ${spec.label}`}
+                        >
+                          Thêm
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </aside>
+        )}
 
-        <div className="wf-main">
-          <WorkflowCanvas
-            definition={definition}
-            catalog={catalog}
-            selection={selection}
-            problemNodes={problemNodes}
-            problemEdges={problemEdges}
-            onSelect={setSelection}
-            // One undo entry per drag (or per arrow-key nudge), taken at its start.
-            onMoveStart={() => {
-              setPast((items) => [...items.slice(-HISTORY_LIMIT + 1), definition]);
-              setFuture([]);
-            }}
-            onMove={(id, x, y) => setDefinition((current) => moveNode(current, id, x, y))}
-            onConnect={(from: PortRef, to: PortRef) => apply(connect(definition, catalog, from, to))}
-            onDropKind={(kind, x, y) => {
-              const spec = specOf(catalog, kind);
-              if (spec && spec.status === "AVAILABLE") {
-                place(spec, x, y);
-              }
-            }}
-            onDelete={deleteSelection}
-          />
+        <WorkflowCanvas
+          definition={definition}
+          catalog={catalog}
+          selection={selection}
+          problemNodes={problemNodes}
+          problemEdges={problemEdges}
+          technical={technical.on}
+          onSelect={setSelection}
+          // One undo entry per drag (or per arrow-key nudge), taken at its start.
+          onMoveStart={() => {
+            setPast((items) => [...items.slice(-HISTORY_LIMIT + 1), definition]);
+            setFuture([]);
+          }}
+          onMove={(id, x, y) => setDefinition((current) => moveNode(current, id, x, y))}
+          onConnect={(from: PortRef, to: PortRef) => apply(connect(definition, catalog, from, to))}
+          onDropKind={(kind, x, y) => {
+            const spec = specOf(catalog, kind);
+            if (spec && spec.status === "AVAILABLE") {
+              place(spec, x, y);
+            }
+          }}
+          onDelete={deleteSelection}
+        />
 
-          <section className="wf-card wf-problems" aria-live="polite" aria-labelledby="wf-problems-title">
-            <h3 id="wf-problems-title">
-              Kiểm tra{" "}
-              {checking || problems === null
-                ? "…"
-                : problems.length === 0
-                  ? "· hợp lệ"
-                  : `· ${problems.length} vấn đề`}
-            </h3>
-            {problems && problems.length > 0 ? (
-              <ul>
-                {problems.map((problem, index) => (
-                  <li key={`${problem.code}-${index}`}>
-                    <code>{problem.code}</code>{" "}
-                    {problem.node || problem.edge !== null ? (
-                      <button
-                        type="button"
-                        className="link-button"
-                        onClick={() =>
-                          setSelection(
-                            problem.node
-                              ? { kind: "node", id: problem.node }
-                              : { kind: "edge", index: problem.edge ?? 0 },
-                          )
-                        }
-                      >
-                        {problem.message}
-                      </button>
-                    ) : (
-                      problem.message
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              problems && <p className="muted">Không có vấn đề. {unchanged ? "Chưa có thay đổi nào." : "Có thể lưu thành bản nháp."}</p>
-            )}
-          </section>
-
-          <div className="wf-save">
-            <label className="audit-field wf-grow">
-              <span className="aside-label">Ghi chú cho bản nháp</span>
-              <input
-                type="text"
-                value={note}
-                maxLength={300}
-                placeholder="Ví dụ: bỏ bước 4 trong lúc chờ quy định trả hàng"
-                onChange={(event) => setNote(event.target.value)}
-              />
-            </label>
-            <button type="button" className="button button-primary" disabled={!canSave} onClick={() => void save()}>
-              {saving ? "Đang lưu…" : "Lưu bản nháp"}
+        {(selectedNode || selectedEdge) && (
+          <aside className="wf-drawer wf-drawer-right" aria-label="Thuộc tính">
+            <button
+              type="button"
+              className="wf-close"
+              aria-label="Đóng thuộc tính"
+              onClick={() => setSelection(null)}
+            >
+              ×
             </button>
-            <button type="button" className="button button-secondary" onClick={onCancel}>
-              Bỏ, không lưu
-            </button>
-          </div>
-          <p className="muted wf-hint">
-            Bắt đầu từ v{baseVersion}. Bản nháp không chạy; tab Đối soát chỉ đổi sau khi bạn bấm “Dùng bản này”.
-          </p>
-          {error && (
-            <div className="notice notice-error" role="alert">
-              <span className="notice-kicker">Chưa lưu được</span>
-              <span className="notice-body">{error}</span>
-            </div>
-          )}
-        </div>
-
-        <aside className="wf-side" aria-label="Thuộc tính">
-          <section className="wf-card">
             {selectedNode ? (
               <>
-                <h3>{selectedSpec?.label ?? selectedNode.type}</h3>
-                <p className="wf-node-kind">
-                  <code>{selectedNode.type}</code>
-                </p>
+                <h3>{stepName(selectedNode, catalog)}</h3>
+                {technical.on && (
+                  <p className="wf-node-kind">
+                    <code>{selectedNode.type}</code>
+                  </p>
+                )}
                 {selectedSpec?.description && <p>{selectedSpec.description}</p>}
-                <label className="audit-field">
-                  <span className="aside-label">Mã bước</span>
-                  <input
-                    type="text"
-                    value={idDraft}
-                    maxLength={40}
-                    onChange={(event) => setIdDraft(event.target.value)}
-                    onBlur={commitId}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        commitId();
-                      }
-                    }}
-                  />
-                </label>
+                {technical.on && (
+                  <label className="audit-field">
+                    <span className="aside-label">Mã bước</span>
+                    <input
+                      type="text"
+                      value={idDraft}
+                      maxLength={40}
+                      onChange={(event) => setIdDraft(event.target.value)}
+                      onBlur={commitId}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          commitId();
+                        }
+                      }}
+                    />
+                  </label>
+                )}
                 {selectedSpec?.params.map((param) => (
                   <ParamField
                     key={param.name}
                     param={param}
+                    technical={technical.on}
                     value={selectedNode.params[param.name]}
                     onChange={(value) => apply(setParam(definition, selectedNode.id, param.name, value))}
                   />
@@ -434,7 +447,7 @@ export function WorkflowEditor({
 
                 {selectedSpec && selectedSpec.inputs.length > 0 && (
                   <div className="wf-ports">
-                    <h4>Cổng vào</h4>
+                    <h4>Nhận dữ liệu</h4>
                     {selectedSpec.inputs.map((port) => {
                       const incoming = definition.edges
                         .map((edge, index) => ({ edge, index }))
@@ -442,7 +455,12 @@ export function WorkflowEditor({
                       return (
                         <div key={port.name} className="wf-port-row">
                           <span>
-                            <code>{port.name}</code> · {dataLabel(portType(port, selectedNode.params))}
+                            {technical.on && (
+                              <>
+                                <code>{port.name}</code> ·{" "}
+                              </>
+                            )}
+                            {dataLabel(portType(port, selectedNode.params))}
                             {port.required && " · bắt buộc"}
                           </span>
                           {incoming.length === 0 ? (
@@ -450,8 +468,12 @@ export function WorkflowEditor({
                           ) : (
                             incoming.map(({ edge, index }) => (
                               <span key={index} className="wf-link">
-                                từ {edge.from.node}.{edge.from.port}{" "}
-                                <button type="button" className="link-button" onClick={() => apply(removeEdge(definition, index))}>
+                                từ {endText(edge.from)}{" "}
+                                <button
+                                  type="button"
+                                  className="link-button"
+                                  onClick={() => apply(removeEdge(definition, index))}
+                                >
                                   Gỡ
                                 </button>
                               </span>
@@ -465,16 +487,29 @@ export function WorkflowEditor({
 
                 {selectedSpec && selectedSpec.outputs.length > 0 && (
                   <div className="wf-ports">
-                    <h4>Cổng ra</h4>
+                    <h4>Gửi dữ liệu</h4>
                     {selectedSpec.outputs.map((port) => (
                       <OutputRow
                         key={port.name}
-                        label={`${port.name} · ${dataLabel(portType(port, selectedNode.params))}`}
-                        targets={compatibleTargets(definition, catalog, { node: selectedNode.id, port: port.name })}
-                        connected={definition.edges.filter(
-                          (edge) => edge.from.node === selectedNode.id && edge.from.port === port.name,
+                        label={
+                          technical.on
+                            ? `${port.name} · ${dataLabel(portType(port, selectedNode.params))}`
+                            : dataLabel(portType(port, selectedNode.params))
+                        }
+                        targets={compatibleTargets(definition, catalog, { node: selectedNode.id, port: port.name }).map(
+                          (target) => ({
+                            ...target,
+                            label: technical.on
+                              ? `${target.node}.${target.port}`
+                              : `${nameOf(target.node)} · ${portOf(target)}`,
+                          }),
                         )}
-                        onConnect={(to) => apply(connect(definition, catalog, { node: selectedNode.id, port: port.name }, to))}
+                        connected={definition.edges
+                          .filter((edge) => edge.from.node === selectedNode.id && edge.from.port === port.name)
+                          .map((edge) => ({ key: `${edge.to.node}.${edge.to.port}`, text: endText(edge.to) }))}
+                        onConnect={(to) =>
+                          apply(connect(definition, catalog, { node: selectedNode.id, port: port.name }, to))
+                        }
                       />
                     ))}
                   </div>
@@ -488,30 +523,136 @@ export function WorkflowEditor({
               <>
                 <h3>Đường nối</h3>
                 <p>
-                  <code>
-                    {selectedEdge.from.node}.{selectedEdge.from.port}
-                  </code>{" "}
-                  →{" "}
-                  <code>
-                    {selectedEdge.to.node}.{selectedEdge.to.port}
-                  </code>
+                  Từ <strong>{nameOf(selectedEdge.from.node)}</strong> tới{" "}
+                  <strong>{nameOf(selectedEdge.to.node)}</strong>, mang dữ liệu “{portOf(selectedEdge.from)}”.
                 </p>
+                {technical.on && (
+                  <p>
+                    <code>
+                      {selectedEdge.from.node}.{selectedEdge.from.port} → {selectedEdge.to.node}.
+                      {selectedEdge.to.port}
+                    </code>
+                  </p>
+                )}
                 <button type="button" className="button button-secondary wf-danger" onClick={deleteSelection}>
                   Gỡ đường nối
                 </button>
               </>
-            ) : (
-              <>
-                <h3>Thuộc tính</h3>
-                <p className="muted">
-                  Chọn một bước hoặc một đường nối. Bàn phím: Tab tới bước, mũi tên để dời (Shift: xa hơn),
-                  Delete để xóa, Ctrl+Z / Ctrl+Y để hoàn tác / làm lại. Nối bằng bàn phím ở mục “Cổng ra”.
-                </p>
-              </>
-            )}
-          </section>
-        </aside>
+            ) : null}
+          </aside>
+        )}
+
+        {helpOpen && (
+          <div id="wf-help" className="wf-popover" role="dialog" aria-modal="false" aria-labelledby="wf-help-title">
+            <button ref={helpClose} type="button" className="wf-close" aria-label="Đóng giải thích" onClick={closeHelp}>
+              ×
+            </button>
+            <h3 id="wf-help-title">Cách sửa sơ đồ</h3>
+            <ul>
+              <li>
+                <strong>Thêm bước:</strong> mở “Danh mục bước”, kéo một bước vào sơ đồ hoặc bấm “Thêm”.
+              </li>
+              <li>
+                <strong>Nối hai bước:</strong> kéo từ chấm bên phải của một bước tới chấm bên trái của bước
+                khác. Chỉ nối được khi cùng loại dữ liệu.
+              </li>
+              <li>
+                <strong>Xem và sửa một bước:</strong> bấm vào bước; khung thuộc tính hiện bên phải.
+              </li>
+              <li>
+                <strong>Bàn phím:</strong> Tab để tới từng bước, phím mũi tên để dời (giữ Shift để dời xa
+                hơn), Delete để xóa, Ctrl+Z / Ctrl+Y để hoàn tác / làm lại.
+              </li>
+              <li>
+                <strong>Nối bằng bàn phím:</strong> chọn bước, ở mục “Gửi dữ liệu” chọn bước nhận trong danh
+                sách “Nối tới…” rồi bấm “Nối”.
+              </li>
+              <li>
+                <strong>Lưu:</strong> chỉ lưu được khi phần “Kiểm tra” không còn vấn đề. Bản nháp chưa chạy cho
+                tới khi bấm “Dùng bản này”.
+              </li>
+            </ul>
+          </div>
+        )}
       </div>
+
+      <section className="wf-card wf-problems" aria-live="polite" aria-labelledby="wf-problems-title">
+        <h3 id="wf-problems-title">
+          Kiểm tra{" "}
+          {checking || problems === null
+            ? "…"
+            : problems.length === 0
+              ? "· hợp lệ"
+              : `· ${problems.length} vấn đề`}
+        </h3>
+        {problems && problems.length > 0 ? (
+          <ul>
+            {problems.map((problem, index) => {
+              const text = technical.on ? problem.message : problemText(problem, definition.nodes, catalog);
+              return (
+                <li key={`${problem.code}-${index}`}>
+                  {technical.on && (
+                    <>
+                      <code>{problem.code}</code>{" "}
+                    </>
+                  )}
+                  {problem.node || problem.edge !== null ? (
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() =>
+                        setSelection(
+                          problem.node
+                            ? { kind: "node", id: problem.node }
+                            : { kind: "edge", index: problem.edge ?? 0 },
+                        )
+                      }
+                    >
+                      {text}
+                    </button>
+                  ) : (
+                    text
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          problems && (
+            <p className="muted">
+              Không có vấn đề. {unchanged ? "Chưa có thay đổi nào." : "Có thể lưu thành bản nháp."}
+            </p>
+          )
+        )}
+      </section>
+
+      <div className="wf-save">
+        <label className="audit-field wf-grow">
+          <span className="aside-label">Ghi chú cho bản nháp</span>
+          <input
+            type="text"
+            value={note}
+            maxLength={300}
+            placeholder="Ví dụ: bỏ bước 4 trong lúc chờ quy định trả hàng"
+            onChange={(event) => setNote(event.target.value)}
+          />
+        </label>
+        <button type="button" className="button button-primary" disabled={!canSave} onClick={() => void save()}>
+          {saving ? "Đang lưu…" : "Lưu bản nháp"}
+        </button>
+        <button type="button" className="button button-secondary" onClick={onCancel}>
+          Bỏ, không lưu
+        </button>
+      </div>
+      <p className="muted wf-hint">
+        Bắt đầu từ v{baseVersion}. Bản nháp không chạy; tab Đối soát chỉ đổi sau khi bạn bấm “Dùng bản này”.
+      </p>
+      {error && (
+        <div className="notice notice-error" role="alert">
+          <span className="notice-kicker">Chưa lưu được</span>
+          <span className="notice-body">{error}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -519,10 +660,12 @@ export function WorkflowEditor({
 function ParamField({
   param,
   value,
+  technical,
   onChange,
 }: {
   param: CatalogParam;
   value: unknown;
+  technical: boolean;
   onChange: (value: unknown) => void;
 }) {
   const label = `${param.label}${param.required ? " *" : ""}`;
@@ -534,7 +677,7 @@ function ParamField({
           {!param.required && <option value="">(mặc định)</option>}
           {param.kind.options.map((option) => (
             <option key={option} value={option}>
-              {option}
+              {technical ? option : paramValueText(param.name, option)}
             </option>
           ))}
         </select>
@@ -580,18 +723,16 @@ function OutputRow({
 }: {
   label: string;
   targets: { node: string; port: string; label: string }[];
-  connected: { to: PortRef }[];
+  connected: { key: string; text: string }[];
   onConnect: (to: PortRef) => void;
 }) {
   const [choice, setChoice] = useState("");
   return (
     <div className="wf-port-row">
-      <span>
-        <code>{label}</code>
-      </span>
-      {connected.map(({ to }) => (
-        <span key={`${to.node}.${to.port}`} className="wf-link">
-          tới {to.node}.{to.port}
+      <span>{label}</span>
+      {connected.map((item) => (
+        <span key={item.key} className="wf-link">
+          tới {item.text}
         </span>
       ))}
       <span className="wf-connect">
