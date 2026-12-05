@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | WF-PLAN-001 |
-| Phiên bản | 0.7.0 (Draft) |
+| Phiên bản | 0.9.0 (Draft) |
 | Ngày | 2026-12-04 |
 | Đặc tả | [`audit-workflow-spec.md`](audit-workflow-spec.md) |
 | Quyết định | [`ADR-011`](../adr/ADR-011-audit-workflow-engine.md) (Proposed) |
@@ -142,9 +142,30 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 | WF-061 | Bước 4 `RT01`: báo cáo tự ghép đơn trả ↔ đơn bán (spec §9.1) | WF-Q2 | **IN_REVIEW**: cùng khách + NV, tiền cộng = 0, cột tiền tùy chỉnh; tệp thật: 5/8 ghép, 1 lỗi, 2 cảnh báo |
 | WF-062 | Bước 3: tệp trả hàng ↔ báo cáo cuối ngày (spec §9.3) | WF-060 | Mã, tên khách, tổng tiền hàng, ghi nợ; chờ tệp mẫu |
 
+### W7 — Tệp Excel do người dùng khai báo (CR-002, ADR-012; đã duyệt 05/12/2026)
+
+Chủ dự án duyệt CR-002 / ADR-012 ngày 05/12/2026. Đã trả lời (05/12/2026): Q-1 người dùng tự duyệt; Q-2 làm sẵn cách đọc báo cáo cuối ngày KiotViet; Q-4 chưa cần tệp mẫu (ghi lại: xem trước kết quả về sau); Q-5 có công tắc "Gợi ý mức độ"; Q-3 thành phần Kiểm tra đọc được bảng đối soát, chỉ đọc.
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí xong |
+|---|---|---|---|
+| WF-070 | Duyệt CR-002, ADR-012; trả lời Q-1 … Q-5; đưa WF-FR-011 … 014 vào spec | — | **DONE** 05/12/2026: duyệt, Q-1 … Q-5 đã trả lời, WF-FR-011 … 014 trong spec |
+| WF-071 | Kho định nghĩa chung `config_definition` + sự kiện trạng thái (migration), SHA-256, chỉ thêm không sửa; cổng chạy chỉ nhận bản Đang dùng, bản nháp chỉ chạy thử | WF-070 | Không UPDATE/DELETE được; chuyển trạng thái sai bị từ chối với mã lỗi; lần chạy ghi phiên bản + SHA-256 |
+| WF-072 | Lược đồ tệp: cách đọc theo tên cột / theo vị trí, cách đọc sẵn "Báo cáo cuối ngày KiotViet" (Q-2, dùng lại trình đọc hiện có), lọc dòng, kiểu cột, cột nhóm và giá trị nhóm; đọc tệp thành bảng chung giữ giá trị gốc + đã chuẩn hóa + vị trí nguồn | WF-071, WF-046 | Ô sai kiểu là "không hợp lệ", không thành 0; giá trị nhóm không đồng nhất → không đủ dữ liệu; test thù địch (công thức, ô lớn, tệp hỏng) |
+| WF-073 | Thành phần **Tệp Excel** trên canvas: bỏ tệp, đọc tiêu đề, khai báo cột trong modal, lưu lược đồ có phiên bản | WF-072, WF-048 | Tạo lược đồ cho cả tệp có tiêu đề và tệp đọc theo chữ cột; không ghi giá trị ô vào log |
+| WF-074 | Bộ máy tiêu chí: phép thử trong danh sách cho phép, biểu thức VÀ/HOẶC/KHÔNG (sâu ≤ 5), phân loại Full/Partial/No/Không đủ dữ liệu, cấp độ dòng / nhóm (có dòng nào, mọi dòng, giá trị nhóm) | WF-072 | Property test: ô trống luôn "chưa biết", phân loại đúng bảng ADR-012 §4; fixture cho từng phép thử; giới hạn ADR-012 §6 |
+| WF-075 | Thành phần **Kiểm tra** trên canvas: chọn cột từ lược đồ (danh sách theo kiểu cột), phép thử, cách kết hợp, mức độ (công tắc "Gợi ý mức độ", Q-5), câu thông báo trung tính; xem trước trên tệp mẫu | WF-074, WF-073, WF-077 | Dựng lại được hai ví dụ CR-002 §2.3 (SALE; giảm giá hai lần theo hóa đơn) bằng cấu hình; đọc được cả bảng đối soát (Q-3, chỉ đọc): dựng lại ví dụ CR-002 §4.1 |
+| WF-076 | Bộ máy đối soát hai bảng: khóa ghép, cộng theo mã hay không (bắt buộc chọn), cặp cột ± nhiều cột, bảng đối soát (có ở hai bên / một bên, từng phép so, chênh lệch, dòng nguồn) | WF-072 | Khóa lặp khi không cộng → báo trùng, không gộp ngầm; tiền số nguyên; property test cộng theo nhóm |
+| WF-077 | Thành phần **Đối soát** trên canvas: nối hai Tệp Excel → modal cấu hình → **xem bảng đối soát** | WF-076, WF-073 | Dựng lại được ví dụ hóa đơn ↔ báo cáo CR-002 §2.3 bằng cấu hình |
+| WF-078 | Lưu kết quả theo tiêu chí / theo dòng; nối vào xác minh, xuất Excel, lần chạy | WF-075, WF-077 | Mỗi kết quả truy tới tệp/trang/dòng và phiên bản định nghĩa; chạy lại cho cùng kết quả |
+| WF-079 | Giao diện duyệt: Nháp → Đã kiểm tra → Đã duyệt → Đang dùng; người dùng tự duyệt (Q-1), lý do không bắt buộc; quay về bản đã duyệt trước; kết quả ghi "Quy tắc do bạn tạo" (Q-4) | WF-071, WF-070 | Bản chưa duyệt không chạy thật; lịch sử trạng thái đầy đủ |
+| WF-080 | Song song cũ / mới: ghi rõ kết quả do quy tắc cũ (CR-001, RT01) hay quy tắc người dùng tạo; quyết định bỏ phần cũ và ba tab (WF-049) | WF-078 | **BLOCKED**: quyết định của chủ dự án |
+| WF-081 | Xem trước kết quả của một quy tắc trên tệp mẫu trước khi duyệt (ghi lại từ Q-4) | WF-079 | Chưa lên lịch: chủ dự án "hiện chưa cần" |
+
 ## 4. Thứ tự đề xuất
 
-`WF-001 → WF-002 → WF-003 → W1 → W2 → W3 → W4 → W5 → W6`
+`WF-001 → WF-002 → WF-003 → W1 → W2 → W3 → W4 → W5 → W6 → W7`
+
+W7 (CR-002): `WF-070 → WF-071 → WF-072 → (WF-073, WF-074, WF-076) → WF-077 → WF-075 → WF-078 → WF-079 → WF-080`.
 
 W1–W2 có giá trị ngay cả khi chưa có canvas: tab Đối soát chạy qua engine có nhật ký từng bước và phiên bản. Canvas (W3–W4) là phần tốn công nhất nên làm sau khi lõi ổn định.
 
@@ -157,6 +178,8 @@ W1–W2 có giá trị ngay cả khi chưa có canvas: tab Đối soát chạy q
 | Mapping cố định vỡ khi KiotViet đổi mẫu xuất | WF-003 trước W1; validation hiện có chặn nhiều trường hợp nhưng không chặn được cột số bị đổi chỗ (mục 6) |
 | Theo dõi thư mục cần thêm quyền hệ thống tệp | Quyền giới hạn đúng thư mục người dùng chọn; kiểm tra tĩnh capabilities cập nhật theo |
 | Phạm vi canvas phình to | Chỉ những gì WF-FR-006 yêu cầu; không marketplace (`plan.md` §4.2) |
+| Người dùng cấu hình sai kiểu cột / cấp độ so → sai tiền (W7) | Kiểu cột và cấp độ bắt buộc khai báo; xem trước + chạy thử; duyệt trước khi chạy thật; kết quả ghi "Quy tắc do bạn tạo"; xem trước kết quả về sau (WF-081) |
+| Hai cách làm cùng một kiểm tra (cũ và mới) gây nhầm (W7) | Ghi nguồn quy tắc trên mỗi kết quả; bỏ phần cũ bằng quyết định riêng (WF-080) |
 
 ## 6. Ghi chú: mapping hiện tại hoạt động thế nào
 
