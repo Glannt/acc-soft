@@ -10,6 +10,8 @@ pub mod persist;
 pub mod profile;
 pub mod profile_store;
 pub mod return_detail;
+pub mod source_schema;
+pub mod source_table;
 pub mod time;
 pub mod validation;
 pub mod workbook;

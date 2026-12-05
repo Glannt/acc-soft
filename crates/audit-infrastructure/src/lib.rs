@@ -59,6 +59,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0008_return_standard_and_source_codes",
         sql: include_str!("../migrations/0008_return_standard_and_source_codes.sql"),
     },
+    Migration {
+        version: 9,
+        name: "0009_config_definition",
+        sql: include_str!("../migrations/0009_config_definition.sql"),
+    },
 ];
 
 /// Failure while applying a migration.

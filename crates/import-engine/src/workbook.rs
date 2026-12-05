@@ -23,6 +23,28 @@ pub fn read_first_sheet(path: &Path) -> Result<(String, Range<Data>), ImportErro
     Ok((name, range))
 }
 
+/// Opens `path` and returns the worksheet chosen by a source schema (WF-072).
+///
+/// # Errors
+///
+/// Returns [`ImportError`] when the workbook cannot be opened or has no such
+/// worksheet.
+pub fn read_sheet(
+    path: &Path,
+    selector: &crate::source_schema::SheetSelector,
+) -> Result<(String, Range<Data>), ImportError> {
+    use crate::source_schema::SheetSelector;
+    let mut workbook = open_workbook_auto(path)?;
+    let names = workbook.sheet_names();
+    let name = match selector {
+        SheetSelector::First => names.first().cloned(),
+        SheetSelector::Named { name } => names.iter().find(|n| n.trim() == name.trim()).cloned(),
+    }
+    .ok_or(ImportError::Missing("worksheet"))?;
+    let range = workbook.worksheet_range(&name)?;
+    Ok((name, range))
+}
+
 /// Rows searched for the header row.
 pub const HEADER_SCAN_ROWS: u32 = 20;
 
