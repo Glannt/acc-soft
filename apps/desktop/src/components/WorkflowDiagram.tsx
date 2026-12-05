@@ -17,6 +17,8 @@ interface WorkflowDiagramProps {
   steps: Map<string, WorkflowNodeRun> | null;
   selected: string | null;
   onSelect: (nodeId: string) => void;
+  /** Steps added or changed against a compared version (WF-041). */
+  marks?: Map<string, "added" | "changed"> | null;
 }
 
 const fileLabels: Record<string, string> = {
@@ -60,7 +62,7 @@ function detailLine(node: WorkflowNode, step: WorkflowNodeRun | undefined): stri
  * positions, connections labelled on hover with what travels on them.
  * With a run selected, each step shows its status, counts and duration.
  */
-export function WorkflowDiagram({ graph, steps, selected, onSelect }: WorkflowDiagramProps) {
+export function WorkflowDiagram({ graph, steps, selected, onSelect, marks = null }: WorkflowDiagramProps) {
   const { boxes, viewBox } = layout(graph);
   const statusOf = (id: string) => steps?.get(id)?.status ?? null;
 
@@ -132,6 +134,7 @@ export function WorkflowDiagram({ graph, steps, selected, onSelect }: WorkflowDi
             status ? `is-${status.toLowerCase().replace("_", "-")}` : "",
             steps && !step ? "is-absent" : "",
             selected === node.id ? "is-selected" : "",
+            marks?.get(node.id) ? `is-${marks.get(node.id)}` : "",
           ]
             .filter(Boolean)
             .join(" ");

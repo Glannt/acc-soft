@@ -17,7 +17,6 @@ import type {
   ProfileKind,
   ProfileSet,
   ValidationReport,
-  WorkflowVersion,
 } from "./types";
 import { fileNameDate, formatDate } from "./lib/format";
 import { recordWorkflowRun } from "./mockWorkflow";
@@ -866,16 +865,10 @@ export async function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun>
   return structuredClone(again);
 }
 
-export async function listWorkflowVersions(_key: string): Promise<WorkflowVersion[]> {
-  await wait(60);
-  return [
-    {
-      version: 1,
-      status: "ACTIVE",
-      origin: "BUILTIN",
-      sha256: "0".repeat(64),
-      note: "Mẫu có sẵn",
-      createdAt: seededAt,
-    },
-  ];
-}
+export { listWorkflowVersions } from "./mockWorkflow";
+export {
+  activateWorkflowVersion,
+  checkWorkflow,
+  getWorkflowCatalog,
+  saveWorkflowDraft,
+} from "./mockWorkflowEdit";

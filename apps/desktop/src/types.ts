@@ -427,3 +427,73 @@ export interface WorkflowRunDetail {
   nodes: WorkflowNodeRun[];
   graph: WorkflowGraph;
 }
+
+// --- Workflow editing (WF-040, WF-041) ------------------------------------
+
+export type WorkflowDataType =
+  | "SOURCE_FILE"
+  | "VALIDATION_REPORT"
+  | "DAILY_REPORT"
+  | "INVOICE_DETAIL"
+  | "RETURN_DETAIL"
+  | "FINDINGS"
+  | "SIGNAL";
+
+export interface CatalogPort {
+  name: string;
+  /** Fixed type, or chosen by the step's `file` parameter. */
+  data: { kind: "fixed"; type: WorkflowDataType } | { kind: "by_file" };
+  required: boolean;
+  /** Accepts several connections (collecting findings). */
+  many: boolean;
+}
+
+export interface CatalogParam {
+  name: string;
+  label: string;
+  kind:
+    | { kind: "choice"; options: string[] }
+    | { kind: "version" }
+    | { kind: "text"; max: number };
+  required: boolean;
+}
+
+export interface CatalogNode {
+  kind: string;
+  label: string;
+  description: string;
+  status: "AVAILABLE" | "RESERVED";
+  inputs: CatalogPort[];
+  outputs: CatalogPort[];
+  params: CatalogParam[];
+}
+
+/** The closed node catalog (ADR-011). */
+export interface WorkflowCatalog {
+  schemaVersion: number;
+  nodes: CatalogNode[];
+  dataTypes: { type: WorkflowDataType; label: string }[];
+}
+
+/** A workflow definition as stored (docs/workflow/workflow.schema.json). */
+export interface WorkflowDefinition {
+  schema_version: number;
+  name: string;
+  description?: string;
+  nodes: {
+    id: string;
+    type: string;
+    params: Record<string, unknown>;
+    position?: { x: number; y: number };
+  }[];
+  edges: { from: { node: string; port: string }; to: { node: string; port: string } }[];
+}
+
+/** One problem found by the Rust validator, at a step or a connection. */
+export interface WorkflowProblem {
+  code: string;
+  message: string;
+  node: string | null;
+  /** Index in `edges`. */
+  edge: number | null;
+}

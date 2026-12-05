@@ -1,7 +1,7 @@
 //! Read-only shapes returned to the React UI.
 //!
 //! Field names are camelCase so the TypeScript contract mirrors Rust without a
-//! hand-written translation layer. This is contract version `0.9.0`.
+//! hand-written translation layer. This is contract version `0.10.0`.
 
 use serde::Serialize;
 
