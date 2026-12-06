@@ -560,3 +560,138 @@ fn the_mapping_is_read_checked_and_versioned_through_ipc() {
     .unwrap_err();
     assert_eq!(error["code"], "INVALID_INPUT");
 }
+
+/// Turns the diagram the Workflow tab reads back into a stored definition.
+fn definition_of(graph: &Value) -> Value {
+    let nodes: Vec<Value> = graph["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| {
+            json!({
+                "id": n["id"],
+                "type": n["kind"],
+                "params": n["params"],
+                "position": { "x": n["x"], "y": n["y"] },
+            })
+        })
+        .collect();
+    let edges: Vec<Value> = graph["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            json!({
+                "from": { "node": e["fromNode"], "port": e["fromPort"] },
+                "to": { "node": e["toNode"], "port": e["toPort"] },
+            })
+        })
+        .collect();
+    let mut definition =
+        json!({ "schema_version": 1, "name": graph["name"], "nodes": nodes, "edges": edges });
+    if graph["description"].is_string() {
+        definition["description"] = graph["description"].clone();
+    }
+    definition
+}
+
+#[test]
+fn a_workflow_is_edited_saved_as_draft_and_activated_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let key = "daily-audit-ledger";
+
+    // WF-040: the editor reads the closed catalog with typed ports.
+    let catalog = invoke(&webview, "get_workflow_catalog", json!({})).unwrap();
+    let reconcile = catalog["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["kind"] == "rule.bc_reconcile")
+        .unwrap_or_else(|| panic!("{catalog}"));
+    assert!(reconcile["inputs"].as_array().is_some_and(|p| p.len() == 2));
+    assert!(
+        catalog["dataTypes"]
+            .as_array()
+            .is_some_and(|t| !t.is_empty())
+    );
+
+    let graph = invoke(&webview, "get_workflow_graph", json!({ "key": key })).unwrap();
+    let mut definition = definition_of(&graph);
+    let problems = invoke(
+        &webview,
+        "check_workflow",
+        json!({ "key": key, "definition": definition }),
+    )
+    .unwrap();
+    assert_eq!(problems, json!([]));
+
+    // Unchanged → refused; a moved step and a new name → a new draft.
+    let error = invoke(
+        &webview,
+        "save_workflow_draft",
+        json!({ "key": key, "definition": definition }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "WORKFLOW_UNCHANGED");
+    definition["name"] = json!("Đối soát ngày (sửa)");
+    definition["nodes"][0]["position"] = json!({ "x": 40, "y": 40 });
+    let version = invoke(
+        &webview,
+        "save_workflow_draft",
+        json!({ "key": key, "definition": definition, "note": "  Dời bước  " }),
+    )
+    .unwrap();
+    assert_eq!(version, 2);
+    let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
+    assert_eq!(workflows[0]["activeVersion"], 1, "a draft does not run");
+
+    // A ledger workflow may not read files: refused with a located problem.
+    let mut broken = definition.clone();
+    broken["nodes"][0]["type"] = json!("trigger.folder");
+    let problems = invoke(
+        &webview,
+        "check_workflow",
+        json!({ "key": key, "definition": broken }),
+    )
+    .unwrap();
+    assert!(
+        problems
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["code"] == "WORKFLOW_LEDGER_TRIGGER" && p["node"].is_string()),
+        "{problems}"
+    );
+    let error = invoke(
+        &webview,
+        "save_workflow_draft",
+        json!({ "key": key, "definition": broken }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "WORKFLOW_INVALID");
+
+    // WF-020/041: activating the draft retires v1 and renames the workflow.
+    invoke(
+        &webview,
+        "activate_workflow_version",
+        json!({ "key": key, "version": 2, "note": "Dùng bản sửa" }),
+    )
+    .unwrap();
+    let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
+    let ledger = workflows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["key"] == key)
+        .unwrap();
+    assert_eq!(ledger["activeVersion"], 2);
+    assert_eq!(ledger["name"], "Đối soát ngày (sửa)");
+    let error = invoke(
+        &webview,
+        "activate_workflow_version",
+        json!({ "key": key, "version": 9 }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "WORKFLOW_VERSION_NOT_FOUND");
+}

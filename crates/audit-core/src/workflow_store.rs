@@ -268,6 +268,79 @@ fn insert_version(
     Ok(version)
 }
 
+fn definition_json(conn: &Connection, id: &str, version: i64) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT definition_json FROM workflow_version WHERE workflow_id = ?1 AND version = ?2",
+        params![id, version],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+fn problem(code: &'static str, message: &str, node: Option<&str>) -> WorkflowError {
+    WorkflowError {
+        code,
+        message: message.to_string(),
+        node: node.map(str::to_string),
+        edge: None,
+    }
+}
+
+/// What the Đối soát tab needs from its workflow, beyond a valid graph: it
+/// is started by the "Chạy đối soát" button for a day already imported, so
+/// it reads the ledger (no file sources or import steps) and must read the
+/// invoice detail (a run without it can never store anything).
+fn ledger_problems(workflow: &workflow_engine::Workflow) -> Vec<WorkflowError> {
+    let mut problems = Vec::new();
+    for node in &workflow.nodes {
+        let kind = node.kind.as_str();
+        if kind.starts_with("trigger.") && kind != "trigger.manual" {
+            problems.push(problem(
+                "WORKFLOW_LEDGER_TRIGGER",
+                "Quy trình của tab Đối soát chỉ chạy khi bấm nút: dùng bước “Bấm chạy”.",
+                Some(&node.id),
+            ));
+        }
+        if (kind.starts_with("source.") && kind != "source.ledger") || kind.starts_with("import.") {
+            problems.push(problem(
+                "WORKFLOW_LEDGER_FILES",
+                "Quy trình của tab Đối soát đọc dữ liệu đã nhập; nhập tệp làm ở tab 01/02. Dùng bước “Dữ liệu đã nhập”.",
+                Some(&node.id),
+            ));
+        }
+    }
+    let reads_invoices = workflow.nodes.iter().any(|node| {
+        node.kind == "source.ledger"
+            && node.params.get("file").and_then(Value::as_str) == Some("invoice_detail")
+    });
+    if !reads_invoices {
+        problems.push(problem(
+            "WORKFLOW_LEDGER_NO_INVOICES",
+            "Cần một bước “Dữ liệu đã nhập” đọc chi tiết hóa đơn; thiếu nó thì không lưu được lần đối soát nào.",
+            None,
+        ));
+    }
+    problems
+}
+
+/// Every problem that keeps `definition` from being saved as a version of
+/// `key`: the validator's (WF-010) plus what the workflow's place in the app
+/// requires. Empty when it can be saved and activated.
+#[must_use]
+pub fn check(key: &str, definition: &str) -> Vec<WorkflowError> {
+    let parsed: Result<workflow_engine::Workflow, _> = serde_json::from_str(definition);
+    let mut problems = match validate_json(definition) {
+        Ok(_) => Vec::new(),
+        Err(errors) => errors,
+    };
+    if key == BUILTIN_LEDGER {
+        if let Ok(workflow) = parsed {
+            problems.extend(ledger_problems(&workflow));
+        }
+    }
+    problems
+}
+
 /// Saves `definition` as a new DRAFT version of `key`; it does not run until
 /// activated.
 ///
@@ -281,13 +354,23 @@ pub fn save_draft(
     definition: &str,
     note: Option<&str>,
 ) -> Result<i64, WorkflowStoreError> {
+    let problems = check(key, definition);
+    if !problems.is_empty() {
+        return Err(WorkflowStoreError::Invalid(problems));
+    }
     let validated = validate_json(definition).map_err(WorkflowStoreError::Invalid)?;
     let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
-    if versions_of(conn, &id)?
-        .first()
-        .is_some_and(|newest| newest.sha256 == sha256(definition))
-    {
-        return Err(WorkflowStoreError::Unchanged);
+    // Same content, whatever the formatting or key order: not a new version.
+    if let Some(newest) = versions_of(conn, &id)?.first() {
+        let stored = definition_json(conn, &id, newest.version)?;
+        let same = newest.sha256 == sha256(definition)
+            || stored.is_some_and(|text| {
+                serde_json::from_str::<workflow_engine::model::Workflow>(&text)
+                    .is_ok_and(|old| old == validated.workflow)
+            });
+        if same {
+            return Err(WorkflowStoreError::Unchanged);
+        }
     }
     let tx = conn.unchecked_transaction()?;
     let version = insert_version(
@@ -316,6 +399,12 @@ pub fn activate(
     note: Option<&str>,
 ) -> Result<(), WorkflowStoreError> {
     let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    if let Some(definition) = definition_json(conn, &id, version)? {
+        let problems = check(key, &definition);
+        if !problems.is_empty() {
+            return Err(WorkflowStoreError::Invalid(problems));
+        }
+    }
     let tx = conn.unchecked_transaction()?;
     activate_in(&tx, &id, version, note)?;
     tx.commit()?;
@@ -344,6 +433,10 @@ pub fn restore(
         )
         .optional()?
         .ok_or(WorkflowStoreError::VersionNotFound)?;
+    let problems = check(key, &definition);
+    if !problems.is_empty() {
+        return Err(WorkflowStoreError::Invalid(problems));
+    }
     let validated = validate_json(&definition).map_err(WorkflowStoreError::Invalid)?;
     let tx = conn.unchecked_transaction()?;
     let new = insert_version(
@@ -623,10 +716,17 @@ fn finish(
     workflow_run_id: String,
 ) -> Result<DayRun, AuditError> {
     let Some(audit_run_id) = run.audit_run_id.clone() else {
+        // By the step's `file` parameter, not its id: users may rename steps.
+        let reads_invoices = |id: &str| {
+            workflow.validated.workflow.nodes.iter().any(|node| {
+                node.id == id
+                    && node.params.get("file").and_then(Value::as_str) == Some("invoice_detail")
+            })
+        };
         let invoices_missing = run.report.nodes.iter().any(|node| {
             node.node_kind == "source.ledger"
                 && node.status == NodeRunStatus::InsufficientData
-                && node.node_id == "invoices"
+                && reads_invoices(&node.node_id)
         });
         if invoices_missing {
             return Err(AuditError::MissingInvoiceDetail {
@@ -773,6 +873,13 @@ pub fn list_workflows(conn: &Connection) -> rusqlite::Result<Vec<WorkflowInfo>> 
                 .into_iter()
                 .find(|v| v.status == VersionStatus::Active)
                 .map(|v| v.version);
+            // A rename is a new version: show the name of the version that runs.
+            let name = match active_version {
+                Some(version) => definition_json(conn, &id, version)?
+                    .and_then(|json| parse_definition(&json).ok())
+                    .map_or(name, |workflow| workflow.name),
+                None => name,
+            };
             Ok(WorkflowInfo {
                 key,
                 name,

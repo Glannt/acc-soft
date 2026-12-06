@@ -197,3 +197,117 @@ pub fn get_workflow_run(
         })
         .map_err(|error| store_error(&error))
 }
+
+// ---------------------------------------------------------------------------
+// Editing (WF-040, WF-041): drafts are checked by the Rust validator; only
+// a valid draft is saved, and only a saved version can be activated.
+// ---------------------------------------------------------------------------
+
+/// What a data type is called in the editor.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataTypeView {
+    #[serde(rename = "type")]
+    pub data: workflow_engine::catalog::DataType,
+    pub label: &'static str,
+}
+
+/// The closed node catalog the editor may place (ADR-011).
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowCatalogView {
+    pub schema_version: u32,
+    pub nodes: &'static [workflow_engine::catalog::NodeSpec],
+    pub data_types: Vec<DataTypeView>,
+}
+
+/// One problem of a definition, located at a step or a connection.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowProblemView {
+    pub code: &'static str,
+    pub message: String,
+    pub node: Option<String>,
+    /// Index in `edges`.
+    pub edge: Option<usize>,
+}
+
+/// The node catalog with port types and parameters.
+#[tauri::command]
+#[must_use]
+pub fn get_workflow_catalog() -> WorkflowCatalogView {
+    use workflow_engine::catalog::{CATALOG, DataType};
+    let data_types = [
+        DataType::SourceFile,
+        DataType::ValidationReport,
+        DataType::DailyReport,
+        DataType::InvoiceDetail,
+        DataType::ReturnDetail,
+        DataType::Findings,
+        DataType::Signal,
+    ]
+    .into_iter()
+    .map(|data| DataTypeView {
+        data,
+        label: data.label(),
+    })
+    .collect();
+    WorkflowCatalogView {
+        schema_version: workflow_engine::model::SCHEMA_VERSION,
+        nodes: CATALOG,
+        data_types,
+    }
+}
+
+fn problems_view(problems: Vec<workflow_engine::WorkflowError>) -> Vec<WorkflowProblemView> {
+    problems
+        .into_iter()
+        .map(|problem| WorkflowProblemView {
+            code: problem.code,
+            message: problem.message,
+            node: problem.node,
+            edge: problem.edge,
+        })
+        .collect()
+}
+
+/// Checks a definition being edited without saving it. Empty = can be saved.
+#[tauri::command]
+pub fn check_workflow(key: String, definition: serde_json::Value) -> Vec<WorkflowProblemView> {
+    problems_view(workflow_store::check(&key, &definition.to_string()))
+}
+
+/// Saves a checked definition as a new DRAFT version; it does not run until
+/// activated (WF-020).
+#[tauri::command]
+pub fn save_workflow_draft(
+    key: String,
+    definition: serde_json::Value,
+    note: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<i64, CommandError> {
+    let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    let database = lock_database(&state)?;
+    workflow_store::save_draft(
+        &database.conn,
+        &key,
+        &definition.to_string(),
+        note.as_deref(),
+    )
+    .map_err(|error| store_error(&error))
+}
+
+/// Makes a saved version the one the Đối soát tab runs; the previous one
+/// retires. History is kept.
+#[tauri::command]
+pub fn activate_workflow_version(
+    key: String,
+    version: i64,
+    note: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    let database = lock_database(&state)?;
+    workflow_store::activate(&database.conn, &key, version, note.as_deref())
+        .map_err(|error| store_error(&error))
+}

@@ -1,0 +1,344 @@
+import { useRef, useState } from "react";
+import type { DragEvent, KeyboardEvent, PointerEvent } from "react";
+
+import { NODE_WIDTH } from "../lib/workflow";
+import { specOf } from "../lib/workflowEditor";
+import type { Definition, PortRef } from "../lib/workflowEditor";
+import type { WorkflowCatalog } from "../types";
+
+export type Selection = { kind: "node"; id: string } | { kind: "edge"; index: number } | null;
+
+/** MIME type of a catalog item dragged from the palette. */
+export const PALETTE_MIME = "application/x-acc-workflow-node";
+
+const HEADER = 46;
+const PORT_GAP = 20;
+const MARGIN = 40;
+/** Room to drop new steps beyond the current ones. */
+const ROOM = 260;
+
+interface WorkflowCanvasProps {
+  definition: Definition;
+  catalog: WorkflowCatalog;
+  selection: Selection;
+  /** Steps and connections the validator reported. */
+  problemNodes: Set<string>;
+  problemEdges: Set<number>;
+  onSelect: (selection: Selection) => void;
+  /** A drag of a step starts (one undo entry per drag). */
+  onMoveStart: () => void;
+  onMove: (id: string, x: number, y: number) => void;
+  onConnect: (from: PortRef, to: PortRef) => void;
+  onDropKind: (kind: string, x: number, y: number) => void;
+  onDelete: () => void;
+}
+
+type Drag =
+  | { kind: "move"; id: string; dx: number; dy: number; moved: boolean }
+  | { kind: "connect"; from: PortRef; x1: number; y1: number; x: number; y: number };
+
+const height = (inputs: number, outputs: number) =>
+  HEADER + Math.max(inputs, outputs, 1) * PORT_GAP + 4;
+
+const portY = (index: number) => HEADER + index * PORT_GAP + PORT_GAP / 2 - 2;
+
+function curve(x1: number, y1: number, x2: number, y2: number): string {
+  const bend = Math.max(40, Math.abs(x2 - x1) / 2);
+  return `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`;
+}
+
+/**
+ * Editable diagram (WF-040). Mouse: drag a step to move it, drag from an
+ * output port (right) to an input port (left) to connect, drop a step from
+ * the palette. Keyboard: Tab to a step, arrows move it (Shift = further),
+ * Delete removes the selected step or connection. Connecting by keyboard is
+ * in the step panel.
+ */
+export function WorkflowCanvas(props: WorkflowCanvasProps) {
+  const { definition, catalog, selection, problemNodes, problemEdges } = props;
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+
+  const geometry = new Map(
+    definition.nodes.map((node, index) => {
+      const spec = specOf(catalog, node.type);
+      const x = node.position?.x ?? (index % 5) * 240;
+      const y = node.position?.y ?? Math.floor(index / 5) * 140;
+      return [
+        node.id,
+        {
+          x,
+          y,
+          h: height(spec?.inputs.length ?? 0, spec?.outputs.length ?? 0),
+          inputs: spec?.inputs.map((p) => p.name) ?? [],
+          outputs: spec?.outputs.map((p) => p.name) ?? [],
+        },
+      ];
+    }),
+  );
+  const boxes = [...geometry.values()];
+  const width = Math.max(900, ...boxes.map((b) => b.x + NODE_WIDTH)) + ROOM;
+  const tall = Math.max(560, ...boxes.map((b) => b.y + b.h)) + ROOM / 2;
+  const minX = Math.min(0, ...boxes.map((b) => b.x)) - MARGIN;
+  const minY = Math.min(0, ...boxes.map((b) => b.y)) - MARGIN;
+
+  // Keeps the drag when the pointer leaves the step; not every pointer can be captured.
+  const capture = (pointerId: number) => {
+    try {
+      svgRef.current?.setPointerCapture(pointerId);
+    } catch {
+      // The drag still works while the pointer stays over the canvas.
+    }
+  };
+
+  const toSvg = (clientX: number, clientY: number) => {
+    const svg = svgRef.current;
+    const matrix = svg?.getScreenCTM();
+    if (!svg || !matrix) {
+      return { x: clientX, y: clientY };
+    }
+    const point = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
+    return { x: point.x, y: point.y };
+  };
+
+  const startMove = (event: PointerEvent<SVGGElement>, id: string) => {
+    if (event.button !== 0) {
+      return;
+    }
+    const box = geometry.get(id);
+    if (!box) {
+      return;
+    }
+    const point = toSvg(event.clientX, event.clientY);
+    capture(event.pointerId);
+    props.onSelect({ kind: "node", id });
+    setDrag({ kind: "move", id, dx: point.x - box.x, dy: point.y - box.y, moved: false });
+  };
+
+  const startConnect = (event: PointerEvent<SVGCircleElement>, node: string, port: string, index: number) => {
+    event.stopPropagation();
+    const box = geometry.get(node);
+    if (!box || event.button !== 0) {
+      return;
+    }
+    const point = toSvg(event.clientX, event.clientY);
+    capture(event.pointerId);
+    setDrag({
+      kind: "connect",
+      from: { node, port },
+      x1: box.x + NODE_WIDTH,
+      y1: box.y + portY(index),
+      x: point.x,
+      y: point.y,
+    });
+  };
+
+  const handleMove = (event: PointerEvent<SVGSVGElement>) => {
+    if (!drag) {
+      return;
+    }
+    const point = toSvg(event.clientX, event.clientY);
+    if (drag.kind === "move") {
+      if (!drag.moved) {
+        props.onMoveStart();
+        setDrag({ ...drag, moved: true });
+      }
+      props.onMove(drag.id, point.x - drag.dx, point.y - drag.dy);
+    } else {
+      setDrag({ ...drag, x: point.x, y: point.y });
+    }
+  };
+
+  const handleUp = (event: PointerEvent<SVGSVGElement>) => {
+    if (drag?.kind === "connect") {
+      // Pointer capture sends the event to the svg: find the port under it.
+      const target = document
+        .elementFromPoint(event.clientX, event.clientY)
+        ?.closest("[data-in-port]") as SVGElement | null;
+      const node = target?.getAttribute("data-node");
+      const port = target?.getAttribute("data-in-port");
+      if (node && port && node !== drag.from.node) {
+        props.onConnect(drag.from, { node, port });
+      }
+    }
+    setDrag(null);
+  };
+
+  const handleNodeKey = (event: KeyboardEvent<SVGGElement>, id: string) => {
+    const box = geometry.get(id);
+    if (!box) {
+      return;
+    }
+    const step = event.shiftKey ? 50 : 10;
+    const moves: Record<string, [number, number]> = {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
+    };
+    const move = moves[event.key];
+    if (move) {
+      event.preventDefault();
+      props.onMoveStart();
+      props.onMove(id, box.x + move[0], box.y + move[1]);
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      props.onSelect({ kind: "node", id });
+    } else if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      props.onSelect({ kind: "node", id });
+      props.onDelete();
+    }
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    const kind = event.dataTransfer.getData(PALETTE_MIME);
+    if (!kind) {
+      return;
+    }
+    event.preventDefault();
+    const point = toSvg(event.clientX, event.clientY);
+    props.onDropKind(kind, point.x - NODE_WIDTH / 2, point.y - HEADER / 2);
+  };
+
+  return (
+    <div
+      className="wf-canvas wf-canvas-edit"
+      onDragOver={(event) => {
+        if (event.dataTransfer.types.includes(PALETTE_MIME)) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }
+      }}
+      onDrop={handleDrop}
+    >
+      <svg
+        ref={svgRef}
+        className="wf-svg"
+        viewBox={`${minX} ${minY} ${width - minX} ${tall - minY}`}
+        width={width - minX}
+        height={tall - minY}
+        role="group"
+        aria-label="Sơ đồ đang sửa"
+        onPointerMove={handleMove}
+        onPointerUp={handleUp}
+        onPointerCancel={() => setDrag(null)}
+        onPointerDown={(event) => {
+          if (event.target === svgRef.current) {
+            props.onSelect(null);
+          }
+        }}
+      >
+        <defs>
+          <marker id="wf-edit-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 0 0 L 10 5 L 0 10 z" className="wf-arrow" />
+          </marker>
+        </defs>
+
+        {definition.edges.map((edge, index) => {
+          const from = geometry.get(edge.from.node);
+          const to = geometry.get(edge.to.node);
+          if (!from || !to) {
+            return null;
+          }
+          const out = Math.max(0, from.outputs.indexOf(edge.from.port));
+          const into = Math.max(0, to.inputs.indexOf(edge.to.port));
+          const d = curve(from.x + NODE_WIDTH, from.y + portY(out), to.x, to.y + portY(into));
+          const selected = selection?.kind === "edge" && selection.index === index;
+          return (
+            <g key={`${index}-${edge.from.node}-${edge.to.node}`}>
+              <path
+                d={d}
+                className={`wf-edge${selected ? " is-focus" : ""}${problemEdges.has(index) ? " is-problem" : ""}`}
+                markerEnd="url(#wf-edit-arrow)"
+              />
+              <path
+                d={d}
+                className="wf-edge-hit"
+                onPointerDown={(event) => {
+                  event.stopPropagation();
+                  props.onSelect({ kind: "edge", index });
+                }}
+              >
+                <title>
+                  {edge.from.node}.{edge.from.port} → {edge.to.node}.{edge.to.port}
+                </title>
+              </path>
+            </g>
+          );
+        })}
+
+        {definition.nodes.map((node) => {
+          const box = geometry.get(node.id);
+          const spec = specOf(catalog, node.type);
+          if (!box) {
+            return null;
+          }
+          const selected = selection?.kind === "node" && selection.id === node.id;
+          const classes = [
+            "wf-node",
+            "is-editable",
+            node.type.startsWith("rule.") ? "is-rule" : "",
+            selected ? "is-selected" : "",
+            problemNodes.has(node.id) ? "is-problem" : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
+          return (
+            <g
+              key={node.id}
+              className={classes}
+              transform={`translate(${box.x} ${box.y})`}
+              role="button"
+              tabIndex={0}
+              aria-pressed={selected}
+              aria-label={`${spec?.label ?? node.type} (${node.id})${problemNodes.has(node.id) ? ", có lỗi" : ""}`}
+              onPointerDown={(event) => startMove(event, node.id)}
+              onKeyDown={(event) => handleNodeKey(event, node.id)}
+              onFocus={() => props.onSelect({ kind: "node", id: node.id })}
+            >
+              <rect width={NODE_WIDTH} height={box.h} rx="6" className="wf-node-box" />
+              <rect width="5" height={box.h} rx="2" className="wf-node-band" />
+              <text x="16" y="18" className="wf-node-kicker">
+                {node.id}
+              </text>
+              <text x="16" y="36" className="wf-node-title">
+                {(spec?.label ?? node.type).replace(/^Bước \d · /, "")}
+              </text>
+              {box.inputs.map((port, index) => (
+                <g key={`in-${port}`} data-in-port={port} data-node={node.id} className="wf-port wf-port-in">
+                  <circle cx="0" cy={portY(index)} r="9" className="wf-port-hit" />
+                  <circle cx="0" cy={portY(index)} r="5" className="wf-port-dot" />
+                  <text x="10" y={portY(index) + 3} className="wf-port-label">
+                    {port}
+                  </text>
+                </g>
+              ))}
+              {box.outputs.map((port, index) => (
+                <g key={`out-${port}`} className="wf-port wf-port-out">
+                  <text x={NODE_WIDTH - 10} y={portY(index) + 3} className="wf-port-label" textAnchor="end">
+                    {port}
+                  </text>
+                  <circle
+                    cx={NODE_WIDTH}
+                    cy={portY(index)}
+                    r="9"
+                    className="wf-port-hit"
+                    onPointerDown={(event) => startConnect(event, node.id, port, index)}
+                  >
+                    <title>Kéo tới cổng vào của bước khác để nối</title>
+                  </circle>
+                  <circle cx={NODE_WIDTH} cy={portY(index)} r="5" className="wf-port-dot" />
+                </g>
+              ))}
+            </g>
+          );
+        })}
+
+        {drag?.kind === "connect" && (
+          <path d={curve(drag.x1, drag.y1, drag.x, drag.y)} className="wf-edge wf-edge-draft" />
+        )}
+      </svg>
+    </div>
+  );
+}

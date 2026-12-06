@@ -19,7 +19,10 @@ import type {
   Mapping,
   ProfileKind,
   ValidationReport,
+  WorkflowCatalog,
+  WorkflowDefinition,
   WorkflowGraph,
+  WorkflowProblem,
   WorkflowRun,
   WorkflowRunDetail,
   WorkflowSummary,
@@ -223,4 +226,34 @@ export function getWorkflowRun(workflowRunId: string): Promise<WorkflowRunDetail
   return isDesktop
     ? invoke<WorkflowRunDetail>("get_workflow_run", { workflowRunId })
     : mock.getWorkflowRun(workflowRunId);
+}
+
+/** The node catalog with port types and parameters (WF-040). */
+export function getWorkflowCatalog(): Promise<WorkflowCatalog> {
+  return isDesktop ? invoke<WorkflowCatalog>("get_workflow_catalog") : mock.getWorkflowCatalog();
+}
+
+/** Checks a definition being edited without saving it; empty = can be saved. */
+export function checkWorkflow(key: string, definition: WorkflowDefinition): Promise<WorkflowProblem[]> {
+  return isDesktop
+    ? invoke<WorkflowProblem[]>("check_workflow", { key, definition })
+    : mock.checkWorkflow(key, definition);
+}
+
+/** Saves a checked definition as a new draft version; returns its number. */
+export function saveWorkflowDraft(
+  key: string,
+  definition: WorkflowDefinition,
+  note: string | null,
+): Promise<number> {
+  return isDesktop
+    ? invoke<number>("save_workflow_draft", { key, definition, note })
+    : mock.saveWorkflowDraft(key, definition, note);
+}
+
+/** Makes a saved version the one that runs; the previous one retires. */
+export function activateWorkflowVersion(key: string, version: number, note: string | null): Promise<void> {
+  return isDesktop
+    ? invoke<void>("activate_workflow_version", { key, version, note })
+    : mock.activateWorkflowVersion(key, version, note);
 }

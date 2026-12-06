@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
+  activateWorkflowVersion,
   errorMessage,
+  getWorkflowCatalog,
   getWorkflowGraph,
   getWorkflowRun,
   listWorkflowRuns,
@@ -9,7 +11,10 @@ import {
   listWorkflows,
   loadAuditRun,
   rerunWorkflowRun,
+  saveWorkflowDraft,
 } from "../api";
+import { definitionFromGraph, diffDefinitions, isEmptyDiff } from "../lib/workflowEditor";
+import type { Definition } from "../lib/workflowEditor";
 import { ruleLabel, severityLabels, severityTone } from "../lib/audit";
 import { formatDate, formatDateTime, formatNumber } from "../lib/format";
 import {
@@ -31,11 +36,13 @@ import type {
   WorkflowGraph,
   WorkflowRun,
   WorkflowRunDetail,
+  WorkflowCatalog,
   WorkflowSummary,
   WorkflowVersion,
 } from "../types";
 import { Badge } from "./Badge";
 import { WorkflowDiagram } from "./WorkflowDiagram";
+import { WorkflowEditor } from "./WorkflowEditor";
 
 interface WorkflowTabProps {
   /** Opens a stored audit run in the Đối soát tab. */
@@ -69,6 +76,15 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
   const [rerunning, setRerunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Editing (WF-040) and comparing versions (WF-041).
+  const [reloadToken, setReloadToken] = useState(0);
+  const [catalog, setCatalog] = useState<WorkflowCatalog | null>(null);
+  const [editing, setEditing] = useState<{ definition: Definition; version: number } | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [activationNote, setActivationNote] = useState("");
+  const [acting, setActing] = useState(false);
+  const [compareWith, setCompareWith] = useState<number | null>(null);
+  const [compareGraph, setCompareGraph] = useState<WorkflowGraph | null>(null);
 
   const loadRuns = useCallback(async (workflowKey: string) => {
     const next = await listWorkflowRuns(workflowKey);
@@ -104,7 +120,7 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
     return () => {
       cancelled = true;
     };
-  }, [key, loadRuns]);
+  }, [key, loadRuns, reloadToken]);
 
   // The diagram of the chosen version (the active one by default).
   useEffect(() => {
@@ -123,7 +139,36 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
     return () => {
       cancelled = true;
     };
-  }, [key, version]);
+  }, [key, version, reloadToken]);
+
+  // The version to compare with (WF-041).
+  useEffect(() => {
+    setCompareGraph(null);
+    if (compareWith === null) {
+      return;
+    }
+    let cancelled = false;
+    getWorkflowGraph(key, compareWith)
+      .then((next) => {
+        if (!cancelled) {
+          setCompareGraph(next);
+        }
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setError(errorMessage(cause));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [key, compareWith, reloadToken]);
+
+  useEffect(() => {
+    getWorkflowCatalog()
+      .then(setCatalog)
+      .catch((cause) => setError(errorMessage(cause)));
+  }, []);
 
   // One run with its steps, and the audit run it stored.
   useEffect(() => {
@@ -195,6 +240,113 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
   };
 
   const currentVersion = shown?.version ?? null;
+  const schemaVersion = catalog?.schemaVersion ?? 1;
+  const newestVersion = versions[0]?.version ?? null;
+  // Version actions apply to the version on screen, not to a run's version.
+  const viewed = !detail ? graph : null;
+
+  const diff = useMemo(
+    () =>
+      compareGraph && graph
+        ? diffDefinitions(definitionFromGraph(compareGraph, 1), definitionFromGraph(graph, 1))
+        : null,
+    [compareGraph, graph],
+  );
+  const marks = useMemo(() => {
+    if (!diff) {
+      return null;
+    }
+    const next = new Map<string, "added" | "changed">();
+    diff.added.forEach((id) => next.set(id, "added"));
+    diff.changed.forEach((change) => next.set(change.id, "changed"));
+    return next;
+  }, [diff]);
+
+  const reload = () => setReloadToken((token) => token + 1);
+
+  const startEdit = () => {
+    if (!viewed) {
+      return;
+    }
+    setEditing({ definition: definitionFromGraph(viewed, schemaVersion), version: viewed.version.version });
+    setNodeId(null);
+    setCompareWith(null);
+    setNotice(null);
+    setError(null);
+  };
+
+  const duplicate = async () => {
+    if (!viewed || acting) {
+      return;
+    }
+    setActing(true);
+    setError(null);
+    try {
+      const saved = await saveWorkflowDraft(
+        key,
+        definitionFromGraph(viewed, schemaVersion),
+        `Nhân bản từ v${viewed.version.version}`,
+      );
+      setVersion(saved);
+      reload();
+      setNotice(`Đã nhân bản v${viewed.version.version} thành bản nháp v${saved}. Bản nháp chưa chạy.`);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setActing(false);
+    }
+  };
+
+  const activate = async () => {
+    if (!viewed || acting) {
+      return;
+    }
+    setActing(true);
+    setError(null);
+    try {
+      await activateWorkflowVersion(key, viewed.version.version, activationNote.trim() || null);
+      setConfirming(false);
+      setActivationNote("");
+      setVersion(null);
+      reload();
+      setNotice(
+        `Tab Đối soát dùng v${viewed.version.version} từ lần chạy tiếp theo. Các lần đã chạy giữ nguyên và vẫn chạy lại được với phiên bản cũ.`,
+      );
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setActing(false);
+    }
+  };
+
+  if (editing && catalog) {
+    return (
+      <section className="panel wf-panel" aria-labelledby="wf-edit-title">
+        <div className="panel-heading">
+          <h2 id="wf-edit-title">Sửa quy trình · bản nháp mới</h2>
+          <p className="panel-lede">
+            Chỉ đặt được các bước có trong danh mục; mọi thay đổi được lõi kiểm tra ngay. Lưu tạo một
+            phiên bản nháp, không đổi bản đang dùng.
+          </p>
+        </div>
+        <WorkflowEditor
+          workflowKey={key}
+          catalog={catalog}
+          initial={editing.definition}
+          baseVersion={editing.version}
+          onCancel={() => setEditing(null)}
+          onSaved={(saved) => {
+            setEditing(null);
+            setVersion(saved);
+            reload();
+            setNotice(
+              `Đã lưu bản nháp v${saved}. Bản nháp chưa chạy; bấm “Dùng bản này” khi muốn tab Đối soát dùng nó.`,
+            );
+          }}
+        />
+      </section>
+    );
+  }
 
   return (
     <section className="panel wf-panel" aria-labelledby="wf-title">
@@ -269,6 +421,136 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
         )}
       </div>
 
+      {viewed && (
+        <div className="wf-version-actions">
+          <button type="button" className="button button-primary" onClick={startEdit} disabled={!catalog}>
+            Sửa thành bản nháp mới
+          </button>
+          {viewed.version.version !== newestVersion && (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => void duplicate()}
+              disabled={acting}
+            >
+              Nhân bản thành bản nháp
+            </button>
+          )}
+          {viewed.version.status !== "ACTIVE" && (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => setConfirming(true)}
+              disabled={acting || confirming}
+            >
+              Dùng bản này
+            </button>
+          )}
+          <label className="audit-field wf-compare">
+            <span className="aside-label">So sánh với</span>
+            <select
+              value={compareWith ?? ""}
+              onChange={(event) => setCompareWith(event.target.value ? Number(event.target.value) : null)}
+            >
+              <option value="">— Không so sánh —</option>
+              {versions
+                .filter((item) => item.version !== viewed.version.version)
+                .map((item) => (
+                  <option key={item.version} value={item.version}>
+                    v{item.version} · {versionStatusLabels[item.status]}
+                  </option>
+                ))}
+            </select>
+          </label>
+        </div>
+      )}
+
+      {viewed && confirming && (
+        <div className="notice wf-confirm" role="group" aria-labelledby="wf-confirm-title">
+          <span className="notice-kicker" id="wf-confirm-title">
+            Dùng v{viewed.version.version} cho tab Đối soát?
+          </span>
+          <span className="notice-body">
+            Từ lần bấm “Chạy đối soát” tiếp theo, ứng dụng chạy các bước của v{viewed.version.version}
+            {currentVersion && workflows.find((w) => w.key === key)?.activeVersion
+              ? ` thay cho v${workflows.find((w) => w.key === key)?.activeVersion}`
+              : ""}
+            . Lần chạy cũ và kết quả đã xác minh không đổi.
+          </span>
+          <label className="audit-field">
+            <span className="aside-label">Lý do (ghi vào lịch sử)</span>
+            <input
+              type="text"
+              maxLength={300}
+              value={activationNote}
+              onChange={(event) => setActivationNote(event.target.value)}
+            />
+          </label>
+          <div className="wf-actions">
+            <button type="button" className="button button-primary" onClick={() => void activate()} disabled={acting}>
+              {acting ? "Đang chuyển…" : "Xác nhận dùng bản này"}
+            </button>
+            <button type="button" className="button button-secondary" onClick={() => setConfirming(false)}>
+              Thôi
+            </button>
+          </div>
+        </div>
+      )}
+
+      {diff && compareGraph && viewed && (
+        <section className="wf-card wf-diff" aria-labelledby="wf-diff-title">
+          <h3 id="wf-diff-title">
+            Từ v{compareGraph.version.version} tới v{viewed.version.version}
+          </h3>
+          {isEmptyDiff(diff) ? (
+            <p className="muted">Hai phiên bản giống nhau.</p>
+          ) : (
+            <ul>
+              {diff.nameChanged && (
+                <li>
+                  Tên: “{compareGraph.name}” → “{viewed.name}”
+                </li>
+              )}
+              {diff.descriptionChanged && <li>Mô tả đổi.</li>}
+              {diff.added.map((id) => (
+                <li key={`a-${id}`}>
+                  <Badge tone="teal">Thêm</Badge> bước <code>{id}</code>
+                </li>
+              ))}
+              {diff.removed.map((id) => (
+                <li key={`r-${id}`}>
+                  <Badge tone="danger">Bỏ</Badge> bước <code>{id}</code>
+                </li>
+              ))}
+              {diff.changed.map((change) => (
+                <li key={`c-${change.id}`}>
+                  <Badge tone="amber">Đổi</Badge> bước <code>{change.id}</code>:{" "}
+                  {change.fields
+                    .map((field) => ({ type: "loại bước", params: "tham số", position: "vị trí" })[field] ?? field)
+                    .join(", ")}
+                </li>
+              ))}
+              {diff.edgesAdded.map((edge) => (
+                <li key={`ea-${edge.from.node}.${edge.from.port}-${edge.to.node}.${edge.to.port}`}>
+                  <Badge tone="teal">Nối</Badge>{" "}
+                  <code>
+                    {edge.from.node}.{edge.from.port} → {edge.to.node}.{edge.to.port}
+                  </code>
+                </li>
+              ))}
+              {diff.edgesRemoved.map((edge) => (
+                <li key={`er-${edge.from.node}.${edge.from.port}-${edge.to.node}.${edge.to.port}`}>
+                  <Badge tone="danger">Gỡ nối</Badge>{" "}
+                  <code>
+                    {edge.from.node}.{edge.from.port} → {edge.to.node}.{edge.to.port}
+                  </code>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       {error && (
         <div className="notice notice-error" role="alert">
           <span className="notice-kicker">Không đọc được quy trình</span>
@@ -294,7 +576,13 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
             </p>
           )}
           {shown ? (
-            <WorkflowDiagram graph={shown} steps={steps} selected={nodeId} onSelect={setNodeId} />
+            <WorkflowDiagram
+              graph={shown}
+              steps={steps}
+              selected={nodeId}
+              onSelect={setNodeId}
+              marks={detail ? null : marks}
+            />
           ) : (
             <p className="muted">{loading ? "Đang mở sơ đồ…" : "Chưa có sơ đồ."}</p>
           )}

@@ -10,7 +10,9 @@ import type {
   WorkflowRun,
   WorkflowRunDetail,
   WorkflowSummary,
+  WorkflowVersion,
 } from "./types";
+import * as edit from "./mockWorkflowEdit";
 
 const KEY = "daily-audit-ledger";
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -152,7 +154,15 @@ export function recordWorkflowRun(run: AuditRun, rerunOf: string | null): void {
 
 export async function listWorkflows(): Promise<WorkflowSummary[]> {
   await wait(40);
-  return [{ key: KEY, name: graph.name, activeVersion: 1 }];
+  edit.seed(graph);
+  const active = edit.find(null);
+  return [{ key: KEY, name: active?.definition.name ?? graph.name, activeVersion: active?.info.version ?? null }];
+}
+
+export async function listWorkflowVersions(_key: string): Promise<WorkflowVersion[]> {
+  await wait(40);
+  edit.seed(graph);
+  return edit.versions();
 }
 
 export async function getWorkflowGraph(key: string, version: number | null): Promise<WorkflowGraph> {
@@ -160,10 +170,12 @@ export async function getWorkflowGraph(key: string, version: number | null): Pro
   if (key !== KEY) {
     throw { code: "WORKFLOW_NOT_FOUND", message: "Không tìm thấy workflow." };
   }
-  if (version !== null && version !== 1) {
+  edit.seed(graph);
+  const found = edit.find(version);
+  if (!found) {
     throw { code: "WORKFLOW_VERSION_NOT_FOUND", message: "Không tìm thấy phiên bản workflow này." };
   }
-  return structuredClone(graph);
+  return edit.graphOf(KEY, found);
 }
 
 export async function listWorkflowRuns(key: string): Promise<WorkflowRun[]> {

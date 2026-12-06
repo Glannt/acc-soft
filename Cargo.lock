@@ -150,6 +150,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-log",
  "tempfile",
+ "workflow-engine",
 ]
 
 [[package]]

@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | WF-PLAN-001 |
-| Phiên bản | 0.3.0 (Draft) |
+| Phiên bản | 0.4.0 (Draft) |
 | Ngày | 2026-12-04 |
 | Đặc tả | [`audit-workflow-spec.md`](audit-workflow-spec.md) |
 | Quyết định | [`ADR-011`](../adr/ADR-011-audit-workflow-engine.md) (Proposed) |
@@ -105,8 +105,8 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
 |---|---|---|---|
-| WF-040 | Kéo thả node, nối cổng, sửa tham số, kiểm tra trực tiếp | WF-030, WF-020 | Lỗi kiểm tra hiện ngay trên node; bàn phím dùng được |
-| WF-041 | Nhân bản / đổi tên / so sánh hai phiên bản | WF-040 | Diff hiển thị node/cạnh/tham số thay đổi |
+| WF-040 | Kéo thả node, nối cổng, sửa tham số, kiểm tra trực tiếp | WF-030, WF-020 | Lỗi kiểm tra hiện ngay trên node; bàn phím dùng được. **IN_REVIEW**: mục 13 — vẫn SVG tự vẽ, không thêm thư viện |
+| WF-041 | Nhân bản / đổi tên / so sánh hai phiên bản | WF-040 | Diff hiển thị node/cạnh/tham số thay đổi. **IN_REVIEW**: mục 13 |
 
 ### W5 — Kích hoạt tự động
 
@@ -217,3 +217,31 @@ Tiếp theo: W3 — WF-030 tab "Workflow" xem sơ đồ (chỉ xem), WF-031 xem 
 - **Kiểm chứng**: `workflow_view_test` (sơ đồ, bản nháp/ngừng, lần chạy PARTIAL có bước bỏ qua, mã bước 2 theo cấu hình đã ghim — thử bỏ phần ghim thì test đỏ); `workflow_logging_test` (nhật ký bước trong SQLite, dữ liệu inspector và log ứng dụng không chứa tên hàng, mã hóa đơn, số tiền của tệp); smoke IPC cho 4 lệnh; `lib/workflow.test.ts`; kiểm tra offline vẫn xanh; xem thử trên bản trình duyệt (desktop và màn hình 375 px).
 
 Tiếp theo: W4 — WF-040 sửa workflow (cần chốt thư viện canvas), WF-041 nhân bản/so sánh phiên bản.
+
+## 13. WF-040 + WF-041 đã làm (05/12/2026)
+
+- **Sửa workflow trong tab "06 Quy trình"**: nút "Sửa thành bản nháp mới" mở trình sửa từ phiên bản đang xem. Mọi thay đổi chỉ lưu thành **phiên bản DRAFT mới** (WF-020); bản đang dùng và lịch sử giữ nguyên. Bản nháp không chạy cho tới khi kích hoạt.
+- **Kéo thả** (vẫn SVG tự vẽ, **không thêm thư viện**; quyết định thư viện canvas vẫn để mở, ADR-011 Proposed):
+  - kéo bước từ bảng "Các bước có sẵn" (catalog đóng, theo nhóm; bước dự phòng bị khóa) thả lên sơ đồ, hoặc bấm "Thêm";
+  - kéo bước để dời (bám lưới 10 px);
+  - kéo từ cổng ra tới cổng vào để nối; chỉ cổng **cùng loại dữ liệu** được nhận; cổng vào chỉ nhận một đường thì đường mới thay đường cũ;
+  - bấm đường nối để chọn, Delete để xóa.
+- **Bàn phím**: Tab tới bước, Enter chọn, phím mũi tên dời (Shift = 50 px), Delete xóa; nối cổng bằng danh sách "Nối tới…" ở khung bên; Ctrl+Z / Ctrl+Y hoàn tác / làm lại (100 bước).
+- **Sửa tham số và đổi mã bước** ở khung bên (lựa chọn / phiên bản cấu hình / chữ). Mã bước theo `[a-z0-9_-]{1,40}`, không trùng; đổi mã cập nhật luôn các đường nối.
+- **Kiểm tra trực tiếp** (250 ms sau mỗi thay đổi) bằng **chính bộ kiểm tra Rust** (`check_workflow`), không viết lại quy tắc ở giao diện. Bước/đường lỗi được tô đỏ; bấm lỗi để chọn đúng chỗ. Không lưu được khi còn lỗi, khi chưa đổi gì, hoặc khi đang kiểm tra.
+- **Điều kiện riêng của quy trình tab Đối soát** (`daily-audit-ledger`), thêm vào bộ kiểm tra khi lưu, kích hoạt và khôi phục:
+  - `WORKFLOW_LEDGER_TRIGGER`: chỉ bắt đầu bằng nút bấm (`trigger.manual`);
+  - `WORKFLOW_LEDGER_FILES`: không đọc tệp trực tiếp (chỉ `source.ledger`, không `import.*`);
+  - `WORKFLOW_LEDGER_NO_INVOICES`: phải có nguồn chi tiết hóa đơn.
+- **Đổi mã bước vẫn chạy đúng**: lõi nhận biết "thiếu chi tiết hóa đơn" theo tham số `file` của bước, không theo mã bước cố định.
+- **Không lưu bản trùng**: so sánh nội dung đã phân tích (không phụ thuộc cách viết JSON, thứ tự khóa, `220` hay `220.0`) → `WORKFLOW_UNCHANGED`.
+- **WF-041**:
+  - **Đổi tên** quy trình = sửa tên trong trình sửa → phiên bản mới; tên hiển thị lấy từ bản đang dùng.
+  - **Nhân bản**: "Nhân bản thành bản nháp" lưu một phiên bản cũ thành bản nháp mới nhất (ghi chú "Nhân bản từ vN") **trong cùng quy trình**. Chưa có tạo quy trình riêng mới.
+  - **So sánh**: chọn "So sánh với" một phiên bản khác → liệt kê tên/mô tả đổi, bước thêm/bớt/đổi (tham số, vị trí, loại), đường nối thêm/bớt; trên sơ đồ bước thêm/đổi được đánh dấu.
+  - **Kích hoạt** "Dùng bản này" có xác nhận và ô lý do; bản cũ chuyển RETIRED.
+- **Lệnh mới** (hợp đồng UI 0.10.0): `get_workflow_catalog`, `check_workflow`, `save_workflow_draft`, `activate_workflow_version`; lõi: `workflow_store::check`.
+- **Giới hạn**: người dùng trong ứng dụng tự kích hoạt (chưa có phân quyền/người duyệt); trình sửa chưa thu phóng sơ đồ; danh sách nối bằng bàn phím chỉ liệt kê cổng cùng loại.
+- **Kiểm chứng**: `workflow_edit_test` (6 test: điều kiện quy trình Đối soát, lỗi gắn bước/đường, không lưu bản không hợp lệ hoặc trùng nội dung, đổi mã bước + đổi tên vẫn chạy — thử khôi phục cách nhận biết theo mã bước thì test đỏ); smoke IPC cho 4 lệnh; `lib/workflowEditor.test.ts` (8 test, đã bắt được lỗi so sánh bỏ qua thứ tự khóa trong mảng); xem thử trên bản trình duyệt: kéo dời, kéo nối, thả từ bảng bước, phím mũi tên + hoàn tác, lưu nháp v2, so sánh v2↔v1, kích hoạt v2.
+
+Tiếp theo: W5 — WF-050 kích hoạt theo thư mục, WF-052 xuất Excel + rẽ nhánh khi có kết quả.
