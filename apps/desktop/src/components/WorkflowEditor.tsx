@@ -830,8 +830,8 @@ export function WorkflowEditor({
                 sách “Nối tới…” rồi bấm “Nối”.
               </li>
               <li>
-                <strong>Lưu:</strong> chỉ lưu được khi phần “Kiểm tra” không còn vấn đề. Bản nháp chưa chạy cho
-                tới khi bấm “Dùng bản này”.
+                <strong>Lưu:</strong> chỉ lưu được khi phần “Kiểm tra” không còn vấn đề. Mỗi lần lưu là một phiên bản
+                mới; bấm Chạy… để chạy và lưu kết quả.
               </li>
             </ul>
           </div>
@@ -907,7 +907,7 @@ export function WorkflowEditor({
         </button>
       </div>
       <p className="muted wf-hint">
-        Bắt đầu từ v{baseVersion}. Bản nháp không chạy; tab Đối soát chỉ đổi sau khi bạn bấm “Dùng bản này”.
+        Bắt đầu từ v{baseVersion}. Lưu thành phiên bản mới; các lần chạy cũ giữ nguyên.
       </p>
       {error && (
         <div className="notice notice-error" role="alert">

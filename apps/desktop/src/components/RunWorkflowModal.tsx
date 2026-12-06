@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 
 import { chooseWorkbook, errorMessage, runWorkflowFromEditor } from "../api";
 import { Badge } from "./Badge";
+import { FileDetailModal } from "./FileDetailModal";
 import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../lib/audit";
 import { formatDate, formatNumber } from "../lib/format";
 import type { EditorRun, WorkflowNode } from "../types";
@@ -44,6 +45,8 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose }: RunWo
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<EditorRun | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // WF-097: the "Tệp Excel" step whose picked file is shown in detail.
+  const [detailOf, setDetailOf] = useState<WorkflowNode | null>(null);
   const close = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -120,9 +123,16 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose }: RunWo
                   <span className="run-file-name">
                     {files[node.id] ? fileName(files[node.id]) : <span className="muted">Chưa chọn tệp</span>}
                   </span>
-                  <button type="button" className="button button-secondary" onClick={() => void pick(node.id)}>
-                    Chọn tệp…
-                  </button>
+                  <span className="run-file-actions">
+                    <button type="button" className="button button-secondary" onClick={() => void pick(node.id)}>
+                      Chọn tệp…
+                    </button>
+                    {files[node.id] && node.kind === "source.excel" && typeof node.params.schema === "string" && (
+                      <button type="button" className="button button-secondary" onClick={() => setDetailOf(node)}>
+                        Xem chi tiết
+                      </button>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -141,7 +151,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose }: RunWo
                 <div className="notice" role="status">
                   <span className="notice-kicker">Chạy thử — không lưu kết quả</span>
                   <span className="notice-body">
-                    {result.trialReasons.join(" ")} Chỉ bản Đang dùng mới chạy thật và lưu vào tab Đối soát.
+                    {result.trialReasons.join(" ")}
                   </span>
                 </div>
               ) : (
@@ -156,9 +166,20 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose }: RunWo
                   </span>
                 </div>
               )}
-              <p className="finding-sub">
-                {runStatusLabels[result.status]} · {formatNumber(result.findings.length)} kết quả
-              </p>
+              {result.status === "COMPLETED" && stopped.length === 0 && result.findings.length === 0 ? (
+                <div className="notice notice-success" role="status">
+                  <div>
+                    <span className="notice-kicker">✓ Không phát hiện sai sót</span>
+                    <span className="notice-body">
+                      Mọi bước chạy xong, không có chênh lệch nào theo quy tắc đã cấu hình.
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <p className="finding-sub">
+                  {runStatusLabels[result.status]} · {formatNumber(result.findings.length)} kết quả
+                </p>
+              )}
               {stopped.length > 0 && (
                 <ul className="run-stopped">
                   {stopped.map((node) => (
@@ -207,6 +228,16 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose }: RunWo
             </section>
           )}
         </div>
+
+        {detailOf && files[detailOf.id] && (
+          <FileDetailModal
+            path={files[detailOf.id]}
+            schema={String(detailOf.params.schema)}
+            schemaVersion={typeof detailOf.params.schema_version === "number" ? detailOf.params.schema_version : null}
+            stepLabel={detailOf.label}
+            onClose={() => setDetailOf(null)}
+          />
+        )}
 
         <footer className="wf-modal-foot">
           <span className="finding-sub">

@@ -53,16 +53,6 @@ export type CheckSource =
   | { kind: "FILE"; schemaKey: string }
   | { kind: "RECONCILE"; setKey: string; leftSchemaKey: string; rightSchemaKey: string };
 
-const STATUS_LABEL: Record<string, string> = {
-  DRAFT: "Nháp",
-  VALIDATED: "Đã kiểm tra",
-  APPROVED: "Đã duyệt",
-  ACTIVE: "Đang dùng",
-  DEPRECATED: "Ngừng dùng",
-  ARCHIVED: "Lưu trữ",
-  REJECTED: "Từ chối",
-};
-
 const SEVERITY: { value: Severity; label: string; tone: Tone }[] = [
   { value: "ERROR", label: "Lỗi", tone: "danger" },
   { value: "WARNING", label: "Cảnh báo", tone: "amber" },
@@ -304,7 +294,7 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                   <option value="">Tạo bộ tiêu chí mới</option>
                   {sets.map((s) => (
                     <option key={s.key} value={s.key}>
-                      {s.definition.name} · v{s.version} · {STATUS_LABEL[s.status] ?? s.status}
+                      {s.definition.name} · v{s.version}
                     </option>
                   ))}
                 </Select>

@@ -890,10 +890,7 @@ export async function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun>
 
 export { listWorkflowVersions } from "./mockWorkflow";
 export {
-  activateWorkflowVersion,
   checkWorkflow,
-  definitionLifecycle,
-  setDefinitionStatus,
   listCriteriaSets,
   listReconcileSets,
   previewCriteria,
@@ -902,6 +899,7 @@ export {
   listSourceSchemas,
   previewReconcile,
   previewSourceTable,
+  readSourceRows,
   runWorkflowFromEditor,
   saveReconcileSet,
   saveSourceSchema,

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  activateWorkflowVersion,
   createWorkflow,
   errorMessage,
   getWorkflowCatalog,
@@ -14,7 +13,6 @@ import {
   rerunWorkflowRun,
   saveWorkflowDraft,
 } from "../api";
-import { DefinitionApprovalModal } from "./DefinitionApprovalModal";
 import { RunWorkflowModal } from "./RunWorkflowModal";
 import { diffLines, paramValueText } from "../lib/plainWorkflow";
 import type { Side } from "../lib/plainWorkflow";
@@ -33,8 +31,6 @@ import {
   skipText,
   stepCodeText,
   triggerLabel,
-  versionStatusLabels,
-  versionStatusTone,
 } from "../lib/workflow";
 import type {
   AuditRun,
@@ -57,6 +53,8 @@ interface WorkflowTabProps {
 }
 
 const DEFAULT_KEY = "daily-audit-ledger";
+// CR-005: the fixed built-in workflows are hidden; they go with the old tabs (WF-094, WF-099).
+const FIXED_WORKFLOWS = new Set(["daily-audit-ledger", "daily-audit-files"]);
 /** How long a success notice stays (owner, 05/12/2026). */
 const NOTICE_MS = 3000;
 
@@ -105,9 +103,6 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
   const [editing, setEditing] = useState<{ definition: Definition; version: number } | null>(null);
   // WF-078: the run dialog of the viewed version.
   const [runOpen, setRunOpen] = useState(false);
-  const [approveOpen, setApproveOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [activationNote, setActivationNote] = useState("");
   const [acting, setActing] = useState(false);
   const [compareWith, setCompareWith] = useState<number | null>(null);
   const [compareGraph, setCompareGraph] = useState<WorkflowGraph | null>(null);
@@ -160,7 +155,13 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
           loadRuns(key),
         ]);
         if (!cancelled) {
-          setWorkflows(nextWorkflows);
+          const own = nextWorkflows.filter((w) => !FIXED_WORKFLOWS.has(w.key));
+          setWorkflows(own);
+          // shortcut: with no workflow of the user's, the fixed one stays on screen until WF-099.
+          if (FIXED_WORKFLOWS.has(key) && own.length > 0) {
+            setKey(own[0].key);
+            return;
+          }
           setVersions(nextVersions);
           setError(null);
         }
@@ -179,17 +180,16 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
     };
   }, [key, loadRuns, reloadToken]);
 
-  // A workflow nobody activated yet (a new one) shows its newest version.
-  const hasActive = workflows.find((w) => w.key === key)?.activeVersion != null;
+  // CR-005: no version in use; the newest version opens first.
   useEffect(() => {
-    if (version === null && !loading && !hasActive && versions.length > 0) {
+    if (version === null && !loading && versions.length > 0) {
       setVersion(versions[0].version);
     }
-  }, [version, loading, hasActive, versions]);
+  }, [version, loading, versions]);
 
-  // The diagram of the chosen version (the active one by default).
+  // The diagram of the chosen version.
   useEffect(() => {
-    if (version === null && (loading || !hasActive)) {
+    if (version === null) {
       return;
     }
     let cancelled = false;
@@ -207,7 +207,7 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
     return () => {
       cancelled = true;
     };
-  }, [key, version, reloadToken, loading, hasActive]);
+  }, [key, version, reloadToken]);
 
   // The version to compare with (WF-041).
   useEffect(() => {
@@ -310,7 +310,6 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
 
   const currentVersion = shown?.version ?? null;
   const schemaVersion = catalog?.schemaVersion ?? 1;
-  const newestVersion = versions[0]?.version ?? null;
   // Version actions apply to the version on screen, not to a run's version.
   const viewed = !detail ? graph : null;
 
@@ -357,13 +356,13 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
       const saved = await saveWorkflowDraft(
         key,
         definitionFromGraph(viewed, schemaVersion),
-        `Nhân bản từ v${viewed.version.version}`,
+        `Tạo từ v${viewed.version.version}`,
       );
       setVersion(saved);
       reload();
       setNotice({
-        title: "Đã nhân bản",
-        text: `Đã nhân bản v${viewed.version.version} thành bản nháp v${saved}. Bản nháp chưa chạy.`,
+        title: "Đã tạo phiên bản mới",
+        text: `Đã tạo v${saved} từ v${viewed.version.version}. Bấm Sửa để thay đổi phiên bản này.`,
       });
     } catch (cause) {
       setError(errorMessage(cause));
@@ -443,29 +442,6 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
     }
   };
 
-  const activate = async () => {
-    if (!viewed || acting) {
-      return;
-    }
-    setActing(true);
-    setError(null);
-    try {
-      await activateWorkflowVersion(key, viewed.version.version, activationNote.trim() || null);
-      setConfirming(false);
-      setActivationNote("");
-      setVersion(null);
-      reload();
-      setNotice({
-        title: "Đã đổi bản đang dùng",
-        text: `Tab Đối soát dùng v${viewed.version.version} từ lần chạy tiếp theo. Các lần đã chạy giữ nguyên và vẫn chạy lại được với phiên bản cũ.`,
-      });
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setActing(false);
-    }
-  };
-
   if (editing && catalog) {
     return (
       <section className="panel wf-panel" aria-labelledby="wf-edit-title">
@@ -488,8 +464,8 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
             setVersion(saved);
             reload();
             setNotice({
-              title: "Đã lưu bản nháp",
-              text: `Đã lưu bản nháp v${saved}. Bản nháp chưa chạy; bấm “Dùng bản này” khi muốn tab Đối soát dùng nó.`,
+              title: "Đã lưu",
+              text: `Đã lưu phiên bản v${saved}. Bấm Chạy… để chạy và lưu kết quả.`,
             });
           }}
         />
@@ -577,10 +553,9 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
             }}
             disabled={loading || versions.length === 0}
           >
-            <option value="">Bản đang dùng</option>
             {versions.map((item) => (
               <option key={item.version} value={item.version}>
-                v{item.version} · {versionStatusLabels[item.status]}
+                v{item.version}
                 {item.note ? ` · ${item.note}` : ""}
               </option>
             ))}
@@ -591,11 +566,7 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
             <div>
               <dt>Đang xem</dt>
               <dd>
-                v{currentVersion.version}{" "}
-                <Badge tone={versionStatusTone[currentVersion.status]}>
-                  {versionStatusLabels[currentVersion.status]}
-                </Badge>
-                {currentVersion.origin === "BUILTIN" && <Badge tone="muted">Mẫu có sẵn</Badge>}
+                v{currentVersion.version}
               </dd>
             </div>
             {technical.on && (
@@ -651,34 +622,14 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
       {viewed && (
         <div className="wf-version-actions">
           <button type="button" className="button button-primary" onClick={startEdit} disabled={!catalog}>
-            Sửa thành bản nháp mới
+            Sửa
           </button>
           <button type="button" className="button button-secondary" onClick={() => setRunOpen(true)}>
             Chạy…
           </button>
-          <button type="button" className="button button-secondary" onClick={() => setApproveOpen(true)}>
-            Duyệt định nghĩa…
+          <button type="button" className="button button-secondary" onClick={() => void duplicate()} disabled={acting}>
+            Tạo phiên bản mới
           </button>
-          {viewed.version.version !== newestVersion && (
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={() => void duplicate()}
-              disabled={acting}
-            >
-              Nhân bản thành bản nháp
-            </button>
-          )}
-          {viewed.version.status !== "ACTIVE" && (
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={() => setConfirming(true)}
-              disabled={acting || confirming}
-            >
-              Dùng bản này
-            </button>
-          )}
           <label className="audit-field wf-compare">
             <span className="aside-label">So sánh với</span>
             <Select
@@ -690,15 +641,13 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
                 .filter((item) => item.version !== viewed.version.version)
                 .map((item) => (
                   <option key={item.version} value={item.version}>
-                    v{item.version} · {versionStatusLabels[item.status]}
+                    v{item.version}
                   </option>
                 ))}
             </Select>
           </label>
         </div>
       )}
-
-      {approveOpen && <DefinitionApprovalModal onClose={() => setApproveOpen(false)} />}
 
       {viewed && runOpen && (
         <RunWorkflowModal
@@ -707,38 +656,6 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
           nodes={viewed.nodes}
           onClose={() => setRunOpen(false)}
         />
-      )}
-
-      {viewed && confirming && (
-        <div className="notice wf-confirm" role="group" aria-labelledby="wf-confirm-title">
-          <span className="notice-kicker" id="wf-confirm-title">
-            Dùng v{viewed.version.version} cho tab Đối soát?
-          </span>
-          <span className="notice-body">
-            Từ lần bấm “Chạy đối soát” tiếp theo, ứng dụng chạy các bước của v{viewed.version.version}
-            {currentVersion && workflows.find((w) => w.key === key)?.activeVersion
-              ? ` thay cho v${workflows.find((w) => w.key === key)?.activeVersion}`
-              : ""}
-            . Lần chạy cũ và kết quả đã xác minh không đổi.
-          </span>
-          <label className="audit-field">
-            <span className="aside-label">Lý do (ghi vào lịch sử)</span>
-            <input
-              type="text"
-              maxLength={300}
-              value={activationNote}
-              onChange={(event) => setActivationNote(event.target.value)}
-            />
-          </label>
-          <div className="wf-actions">
-            <button type="button" className="button button-primary" onClick={() => void activate()} disabled={acting}>
-              {acting ? "Đang chuyển…" : "Xác nhận dùng bản này"}
-            </button>
-            <button type="button" className="button button-secondary" onClick={() => setConfirming(false)}>
-              Hủy
-            </button>
-          </div>
-        </div>
       )}
 
       {diff && compareGraph && viewed && (
@@ -785,8 +702,6 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
             <p className="wf-caption">
               Lần chạy ngày bán {formatDate(detail.run.businessDate)} lúc{" "}
               {formatDateTime(detail.run.startedAt)} dùng sơ đồ v{detail.graph.version.version}
-              {detail.graph.version.status !== "ACTIVE" &&
-                ` (nay ${versionStatusLabels[detail.graph.version.status].toLowerCase()})`}
               . Bấm một bước để xem chi tiết.
             </p>
           )}

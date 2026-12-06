@@ -146,7 +146,7 @@
           "id": "sau_giam_gia",
           "left": [
             {
-              "column": "thanh_tien"
+              "column": "tong_tien_hang"
             },
             {
               "column": "giam_gia_hoa_don",
@@ -177,7 +177,7 @@
       "criteria": [
         {
           "id": "tong_sai",
-          "column": "tong_don_result",
+          "column": "sau_giam_gia_result",
           "test": {
             "op": "EQUALS",
             "value": "FALSE"
@@ -215,7 +215,7 @@
         "FULL_MATCH": "WARNING",
         "INSUFFICIENT_DATA": "INFO"
       },
-      "message": "Chênh lệch cần kiểm tra: tổng Thành tiền của đơn khác Thực thu + Ghi nợ, hoặc đơn chỉ có ở một tệp"
+      "message": "Chênh lệch cần kiểm tra: Tổng tiền hàng − Giảm giá hóa đơn + Thu khác của đơn khác Thực thu + Ghi nợ, hoặc đơn chỉ có ở một tệp"
     },
     "sale_r1": {
       "name": "R1 · SALE không giảm giá sản phẩm",

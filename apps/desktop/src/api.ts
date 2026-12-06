@@ -7,17 +7,15 @@ import type {
   AppStatus,
   AuditRun,
   BusinessDay,
-  DefinitionKind,
-  DefinitionStatus,
   DefinitionVersion,
   EditorRun,
-  Lifecycle,
   SourceSchemaDefinition,
   CheckInput,
   CheckPreview,
   CriteriaSetDefinition,
   ReconcilePreview,
   ReconcilePreviewSide,
+  SourceRows,
   ReconcileSetDefinition,
   SchemaColumn,
   Finding,
@@ -313,13 +311,6 @@ export function createWorkflow(name: string, definition: WorkflowDefinition): Pr
   return isDesktop ? invoke<string>("create_workflow", { name, definition }) : mock.createWorkflow(name, definition);
 }
 
-/** Makes a saved version the one that runs; the previous one retires. */
-export function activateWorkflowVersion(key: string, version: number, note: string | null): Promise<void> {
-  return isDesktop
-    ? invoke<void>("activate_workflow_version", { key, version, note })
-    : mock.activateWorkflowVersion(key, version, note);
-}
-
 /** The newest version of every Excel file schema (WF-073). */
 export function listSourceSchemas(): Promise<DefinitionVersion<SourceSchemaDefinition>[]> {
   return isDesktop
@@ -368,6 +359,19 @@ export function previewSourceTable(source: PreviewSource): Promise<ReconcilePrev
   return isDesktop
     ? invoke<ReconcilePreviewSide>("preview_source_table", { source })
     : mock.previewSourceTable(source);
+}
+
+/** One page of a picked file as a run step will read it (WF-097). */
+export function readSourceRows(
+  path: string,
+  schema: string,
+  schemaVersion: number | null,
+  offset: number,
+  limit: number,
+): Promise<SourceRows> {
+  return isDesktop
+    ? invoke<SourceRows>("read_source_rows", { path, schema, schemaVersion, offset, limit })
+    : mock.readSourceRows(path, schema, schemaVersion, offset, limit);
 }
 
 export function previewReconcile(
@@ -431,22 +435,3 @@ export function runWorkflowFromEditor(
     : mock.runWorkflowFromEditor(key, version, date, files);
 }
 
-/** Every version of a user definition and its status history (WF-079). */
-export function definitionLifecycle(kind: DefinitionKind, key: string): Promise<Lifecycle> {
-  return isDesktop
-    ? invoke<Lifecycle>("definition_lifecycle", { kind, key })
-    : mock.definitionLifecycle(kind, key);
-}
-
-/** Moves one version a step along its lifecycle; Rust refuses a skipped step. */
-export function setDefinitionStatus(
-  kind: DefinitionKind,
-  key: string,
-  version: number,
-  status: DefinitionStatus,
-  reason: string | null,
-): Promise<Lifecycle> {
-  return isDesktop
-    ? invoke<Lifecycle>("set_definition_status", { kind, key, version, status, reason })
-    : mock.setDefinitionStatus(kind, key, version, status, reason);
-}

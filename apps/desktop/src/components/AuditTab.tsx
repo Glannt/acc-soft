@@ -346,16 +346,17 @@ export function AuditTab({ refreshKey, openRequest = null }: AuditTabProps) {
 
           <div className="table-frame">
             {visible.length === 0 ? (
-              <div className="empty-state">
-                <p className="empty-title">
-                  {run.errorCount === 0 ? "Không phát hiện lỗi" : "Không có kết quả cho bộ lọc này"}
-                </p>
-                <p className="empty-body">
-                  {run.errorCount === 0
-                    ? "Hai tệp khớp nhau và không bill nào vi phạm quy tắc giảm giá."
-                    : "Chọn bộ lọc khác để xem các kết quả còn lại."}
-                </p>
-              </div>
+              run.findings.length === 0 ? (
+                <div className="empty-state empty-state-ok" role="status">
+                  <p className="empty-title">✓ Không phát hiện sai sót</p>
+                  <p className="empty-body">Đối soát xong, không có chênh lệch nào theo quy tắc đã cấu hình.</p>
+                </div>
+              ) : (
+                <div className="empty-state">
+                  <p className="empty-title">Không có kết quả cho bộ lọc này</p>
+                  <p className="empty-body">Chọn bộ lọc khác để xem các kết quả còn lại.</p>
+                </div>
+              )
             ) : (
               <table>
                 <caption className="sr-only">Kết quả đối soát ngày {formatDate(run.businessDate)}</caption>

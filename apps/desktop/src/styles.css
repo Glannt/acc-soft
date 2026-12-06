@@ -1334,6 +1334,14 @@ th.numeric {
   text-align: center;
 }
 
+.empty-state-ok {
+  background: var(--teal-wash);
+}
+
+.empty-state-ok .empty-title {
+  color: var(--teal);
+}
+
 .ledger-lines {
   display: flex;
   flex-direction: column;
@@ -2330,6 +2338,9 @@ tr.is-flagged {
 .wf-svg {
   display: block;
   max-width: none;
+  /* Dragging a step must not select its labels. */
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .wf-edge {
@@ -3305,6 +3316,11 @@ tr.is-flagged {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
+}
+
+.run-file-actions {
+  display: flex;
+  gap: 8px;
 }
 
 .run-file-name {

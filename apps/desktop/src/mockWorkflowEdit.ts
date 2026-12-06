@@ -3,13 +3,10 @@
 // small subset so the preview can be clicked through.
 
 import type {
+  SourceRows,
   CatalogNode,
   CatalogPort,
-  DefinitionKind,
-  DefinitionStatus,
   DefinitionVersion,
-  Lifecycle,
-  StatusEvent,
   EditorRun,
   CheckInput,
   CheckPreview,
@@ -254,27 +251,6 @@ export async function saveWorkflowDraft(key: string, definition: WorkflowDefinit
   return next;
 }
 
-export async function activateWorkflowVersion(key: string, version: number, note: string | null): Promise<void> {
-  await wait(80);
-  const all = entriesOf(key);
-  const target = all.find((entry) => entry.info.version === version);
-  if (!target) {
-    throw { code: "WORKFLOW_VERSION_NOT_FOUND", message: "Không tìm thấy phiên bản workflow này." };
-  }
-  if (target.info.status === "ACTIVE") {
-    throw { code: "WORKFLOW_ALREADY_ACTIVE", message: "Phiên bản này đang được dùng." };
-  }
-  for (const entry of all) {
-    if (entry.info.status === "ACTIVE") {
-      entry.info.status = "RETIRED";
-    }
-  }
-  target.info.status = "ACTIVE";
-  if (note) {
-    target.info.note = note;
-  }
-}
-
 /** Creates a workflow whose v1 draft is `definition` (WF-086), like the core. */
 export async function createWorkflow(name: string, definition: WorkflowDefinition): Promise<string> {
   await wait(80);
@@ -405,6 +381,21 @@ export async function saveReconcileSet(
 }
 
 /** Browser preview of one chosen file (WF-087): sample counts; the end-of-day preset lists left-out rows like Rust. */
+/** The browser cannot read Excel files, so it shows no invented rows (WF-097). */
+export async function readSourceRows(
+  _path: string,
+  _schema: string,
+  _schemaVersion: number | null,
+  _offset: number,
+  _limit: number,
+): Promise<SourceRows> {
+  await wait(80);
+  throw {
+    code: "PREVIEW_NO_FILES",
+    message: "Trình duyệt không đọc được tệp Excel. Mở app desktop để xem chi tiết tệp.",
+  };
+}
+
 export async function previewSourceTable(source: {
   path: string;
   schema: SourceSchemaDefinition;
@@ -612,140 +603,22 @@ export function seedOrderWorkflow(): Promise<void> {
 }
 
 export async function runWorkflowFromEditor(
-  key: string,
-  version: number,
+  _key: string,
+  _version: number,
   _date: string,
-  files: Record<string, string>,
+  _files: Record<string, string>,
 ): Promise<EditorRun> {
   await wait(200);
-  const entries = Object.entries(files);
-  // One example finding per check step, worded like the step's criteria set.
-  const checks = (find(key, version)?.definition.nodes ?? []).filter((n) => n.type === "check.criteria");
-  if (checks.length > 0) {
-    const firstFile = entries[0]?.[1] ?? "";
-    return {
-      trial: true,
-      trialReasons: ["Bản xem trước trên trình duyệt không đọc tệp: mỗi bước kiểm tra trả một kết quả ví dụ."],
-      status: entries.length > 0 ? "COMPLETED" : "FAILED",
-      nodes: entries.map(([nodeId]) => ({
-        nodeId,
-        nodeKind: "source.excel",
-        status: "SUCCEEDED",
-        errorCode: null,
-        recordsIn: 1,
-        recordsOut: 4,
-      })),
-      workflowRunId: null,
-      auditRunId: null,
-      findings: checks.map((node, index) => {
-        const set = criteriaSets.get(String(node.params?.criteria ?? ""))?.at(-1)?.definition;
-        return {
-          ruleCode: String(node.params?.criteria ?? node.id),
-          severity: "WARNING",
-          title: set?.name ?? "Kiểm tra",
-          message: set?.message ?? "Chênh lệch cần kiểm tra",
-          origin: "USER_DEFINED",
-          record: `HD90000${index + 1} (ví dụ)`,
-          sources: [{ fileName: firstFile.split(/[\\/]/).pop() ?? firstFile, sheet: "Sheet1", rows: [index + 2] }],
-        };
-      }),
-    };
-  }
+  // The browser cannot read Excel files, so it invents no findings.
   return {
     trial: true,
-    trialReasons: ["Bản xem trước trên trình duyệt chỉ chạy thử; kết quả dưới đây là ví dụ."],
-    status: entries.length > 0 ? "COMPLETED" : "FAILED",
-    nodes: entries.map(([nodeId]) => ({
-      nodeId,
-      nodeKind: "source.excel",
-      status: "SUCCEEDED",
-      errorCode: null,
-      recordsIn: 1,
-      recordsOut: 4,
-    })),
+    trialReasons: [
+      "Trình duyệt không đọc được tệp Excel nên không có kết quả. Mở app desktop để chạy trên tệp thật.",
+    ],
+    status: "FAILED",
+    nodes: [],
     workflowRunId: null,
     auditRunId: null,
-    findings: entries.map(([, path]) => ({
-      ruleCode: "vi-du",
-      severity: "WARNING",
-      title: "Ví dụ kiểm tra",
-      message: "Chênh lệch cần kiểm tra",
-      origin: "USER_DEFINED",
-      record: "Dòng 2",
-      sources: [{ fileName: path.split(/[\/]/).pop() ?? path, sheet: "Sheet1", rows: [2] }],
-    })),
+    findings: [],
   };
-}
-
-// --- Definition approval (WF-079) -------------------------------------------
-
-// Mirrors `DefinitionStatus::next` in Rust; the desktop app asks Rust instead.
-const NEXT: Record<DefinitionStatus, DefinitionStatus[]> = {
-  DRAFT: ["VALIDATED", "REJECTED", "ARCHIVED"],
-  VALIDATED: ["APPROVED", "REJECTED", "ARCHIVED"],
-  APPROVED: ["ACTIVE", "ARCHIVED"],
-  ACTIVE: ["DEPRECATED"],
-  DEPRECATED: ["ACTIVE", "ARCHIVED"],
-  ARCHIVED: [],
-  REJECTED: ["ARCHIVED"],
-};
-
-const statusEvents = new Map<string, StatusEvent[]>();
-
-function storeOf(kind: DefinitionKind): Map<string, DefinitionVersion<{ name?: string }>[]> {
-  return kind === "SOURCE_SCHEMA" ? schemas : kind === "RECONCILE_SET" ? reconcileSets : criteriaSets;
-}
-
-function eventsOf(kind: DefinitionKind, key: string): StatusEvent[] {
-  const id = `${kind}/${key}`;
-  if (!statusEvents.has(id)) {
-    const created = (storeOf(kind).get(key) ?? []).map((v) => ({
-      version: v.version,
-      status: "DRAFT" as const,
-      actor: "LOCAL_USER",
-      reason: v.changeReason,
-      at: v.createdAt,
-    }));
-    statusEvents.set(id, created);
-  }
-  return statusEvents.get(id)!;
-}
-
-export async function definitionLifecycle(kind: DefinitionKind, key: string): Promise<Lifecycle> {
-  await wait(60);
-  const versions = (storeOf(kind).get(key) ?? []).map((v) => ({
-    version: v.version,
-    status: v.status,
-    next: NEXT[v.status],
-    name: v.definition.name ?? null,
-    sha256: v.sha256,
-    changeReason: v.changeReason,
-    createdAt: v.createdAt,
-  }));
-  return { versions: versions.reverse(), events: structuredClone(eventsOf(kind, key)) };
-}
-
-export async function setDefinitionStatus(
-  kind: DefinitionKind,
-  key: string,
-  version: number,
-  status: DefinitionStatus,
-  reason: string | null,
-): Promise<Lifecycle> {
-  const versions = storeOf(kind).get(key) ?? [];
-  const target = versions.find((v) => v.version === version);
-  if (!target || !NEXT[target.status].includes(status)) {
-    throw { code: "DEFINITION_TRANSITION_INVALID", message: "Không chuyển được sang trạng thái này." };
-  }
-  const events = eventsOf(kind, key);
-  const at = new Date().toISOString();
-  if (status === "ACTIVE") {
-    for (const other of versions.filter((v) => v.status === "ACTIVE")) {
-      other.status = "DEPRECATED";
-      events.push({ version: other.version, status: "DEPRECATED", actor: "LOCAL_USER", reason: "Thay bằng phiên bản mới", at });
-    }
-  }
-  target.status = status;
-  events.push({ version, status, actor: "LOCAL_USER", reason: reason?.trim() || null, at });
-  return definitionLifecycle(kind, key);
 }

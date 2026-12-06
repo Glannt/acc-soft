@@ -38,16 +38,6 @@ import { TableIssues } from "./TableIssues";
 type Saved = DefinitionVersion<ReconcileSetDefinition>;
 type Schema = DefinitionVersion<SourceSchemaDefinition>;
 
-const STATUS_LABEL: Record<string, string> = {
-  DRAFT: "Nháp",
-  VALIDATED: "Đã kiểm tra",
-  APPROVED: "Đã duyệt",
-  ACTIVE: "Đang dùng",
-  DEPRECATED: "Ngừng dùng",
-  ARCHIVED: "Lưu trữ",
-  REJECTED: "Từ chối",
-};
-
 const OUTCOME: Record<MatchOutcome, { label: string; tone: Tone }> = {
   FULL_MATCH: { label: "Full Match", tone: "teal" },
   PARTIAL_MATCH: { label: "Partial Match", tone: "amber" },
@@ -327,7 +317,7 @@ export function TableReconcileModal({
                   <option value="">Tạo cấu hình mới</option>
                   {sets.map((s) => (
                     <option key={s.key} value={s.key}>
-                      {s.definition.name} · v{s.version} · {STATUS_LABEL[s.status] ?? s.status}
+                      {s.definition.name} · v{s.version} 
                     </option>
                   ))}
                 </Select>

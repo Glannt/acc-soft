@@ -14,7 +14,7 @@ use workflow_engine::execute::{NodeRun, NodeRunStatus, RunStatus};
 use workflow_engine::template::BUILTIN;
 use workflow_engine::{ValidatedWorkflow, WorkflowError, validate_json};
 
-use crate::definition_store::{self, DefinitionKind, RunMode};
+use crate::definition_store::RunMode;
 use crate::finding::Finding;
 use crate::repository::{
     AuditError, AuditRun, ReviewError, active_keywords, active_reconcile, latest_batch, load_run,
@@ -923,13 +923,6 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
 // Runs started from the editor (WF-078): one file per "Tệp Excel" step.
 // ---------------------------------------------------------------------------
 
-/// User-defined step kinds and the parameters naming their definition.
-const USER_STEPS: [(&str, DefinitionKind, &str); 3] = [
-    ("source.excel", DefinitionKind::SourceSchema, "schema"),
-    ("reconcile.tables", DefinitionKind::ReconcileSet, "set"),
-    ("check.criteria", DefinitionKind::CriteriaSet, "criteria"),
-];
-
 /// A run started from the editor.
 #[derive(Debug, Clone)]
 pub struct EditorRun {
@@ -943,47 +936,6 @@ pub struct EditorRun {
     pub audit_run_id: Option<String>,
     /// What the run found, stored or not.
     pub findings: Vec<Finding>,
-}
-
-/// Why `workflow` can only run as a trial: the version is not the active
-/// one, or a user definition it uses is not `ACTIVE` (ADR-012 §5).
-fn trial_reasons(
-    conn: &Connection,
-    workflow: &ActiveWorkflow,
-    status: VersionStatus,
-) -> Vec<String> {
-    let mut reasons = Vec::new();
-    if status != VersionStatus::Active {
-        reasons.push(format!(
-            "Quy trình bản {} chưa được đưa vào dùng.",
-            workflow.version
-        ));
-    }
-    for node in &workflow.validated.workflow.nodes {
-        for (kind_name, kind, key_param) in USER_STEPS {
-            if node.kind != kind_name {
-                continue;
-            }
-            let Some(key) = node.params.get(key_param).and_then(Value::as_str) else {
-                continue; // The step fails with NODE_PARAM_MISSING.
-            };
-            // A real run uses the active version, whatever the step pinned.
-            if definition_store::resolve_for_run(conn, kind, key, None, RunMode::Production)
-                .is_err()
-            {
-                let what = match kind {
-                    DefinitionKind::SourceSchema => "Khai báo cột",
-                    DefinitionKind::ReconcileSet => "Cấu hình đối soát",
-                    DefinitionKind::CriteriaSet => "Bộ tiêu chí",
-                };
-                reasons.push(format!(
-                    "{what} “{key}” của bước “{}” chưa có phiên bản Đang dùng.",
-                    node.id
-                ));
-            }
-        }
-    }
-    reasons
 }
 
 /// Findings the run produced: what reached a "Lưu kết quả" step, else what
@@ -1085,9 +1037,8 @@ fn excel_inputs(inputs: &Value) -> BTreeMap<String, ExcelInput> {
 
 /// Runs one saved version of a workflow for `date` with the files given
 /// per step (`source.excel`, `source.daily_report`, `source.invoice_detail`).
-/// It is a real run, logged and stored, only when the version is active and
-/// every user definition it uses is `ACTIVE`; otherwise it is a trial run:
-/// the findings are returned and nothing is written (ADR-012 §5).
+/// Every run is logged and stored (CR-005); each user step uses its pinned
+/// definition version, else the newest.
 ///
 /// # Errors
 ///
@@ -1104,18 +1055,13 @@ pub fn run_from_editor(
         code: code.to_string(),
     };
     let id = workflow_id(conn, key)?.ok_or_else(|| missing("WORKFLOW_NOT_FOUND"))?;
-    let status = versions_of(conn, &id)?
-        .into_iter()
-        .find(|v| v.version == version)
-        .ok_or_else(|| missing("WORKFLOW_VERSION_NOT_FOUND"))?
-        .status;
+    if !versions_of(conn, &id)?.iter().any(|v| v.version == version) {
+        return Err(missing("WORKFLOW_VERSION_NOT_FOUND"));
+    }
     let workflow = load_version(conn, &id, key, version)?;
-    let trial_reasons = trial_reasons(conn, &workflow, status);
-    let mode = if trial_reasons.is_empty() {
-        RunMode::Production
-    } else {
-        RunMode::Trial
-    };
+    // CR-005: every run of a saved version is stored; no trial.
+    let trial_reasons = Vec::new();
+    let mode = RunMode::Production;
     let nodes = &workflow.validated.workflow.nodes;
     let pins = if nodes.iter().any(|node| node.kind == "source.ledger") {
         pin_day(conn, date)?

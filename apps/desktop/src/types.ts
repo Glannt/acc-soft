@@ -789,28 +789,31 @@ export interface EditorRun {
 
 export type DefinitionKind = "SOURCE_SCHEMA" | "RECONCILE_SET" | "CRITERIA_SET";
 
-/** One version and what it may become next (from Rust's lifecycle). */
-export interface LifecycleVersion {
-  version: number;
-  status: DefinitionStatus;
-  next: DefinitionStatus[];
-  name: string | null;
-  sha256: string;
-  changeReason: string | null;
-  createdAt: string;
+/** One cell of a file read through a schema (WF-097). */
+export interface SourceCell {
+  raw: string | null;
+  value: CellValue;
+  column: string;
+  row?: number;
 }
 
-/** One status change, oldest first. */
-export interface StatusEvent {
-  version: number;
-  status: DefinitionStatus;
-  actor: string;
-  reason: string | null;
-  at: string;
+/** One kept row of the file, by column key. */
+export interface SourceRecord {
+  row: number;
+  cells: Record<string, SourceCell>;
 }
 
-/** Every version of one definition, newest first, and its history. */
-export interface Lifecycle {
-  versions: LifecycleVersion[];
-  events: StatusEvent[];
+/** One page of a file read through a step's schema (WF-097). */
+export interface SourceRows {
+  fileName: string;
+  sheet: string;
+  schemaName: string;
+  schemaVersion: number;
+  columns: SchemaColumn[];
+  total: number;
+  offset: number;
+  rows: SourceRecord[];
+  filteredRows: number;
+  blankRows: number;
+  issues: TableIssue[];
 }

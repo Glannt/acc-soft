@@ -224,7 +224,7 @@ fn count(conn: &Connection, sql: &str) -> i64 {
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn excel_steps_run_as_a_trial_with_drafts_then_store_traceable_results() {
+fn excel_steps_run_from_drafts_and_store_traceable_results() {
     let dir = tempfile::tempdir().unwrap();
     let (left, right) = workbooks(dir.path());
     let mut conn = database();
@@ -235,42 +235,14 @@ fn excel_steps_run_as_a_trial_with_drafts_then_store_traceable_results() {
     ]
     .into();
 
-    // Drafts: a trial run shows the findings and writes nothing.
-    let trial = run_from_editor(&mut conn, KEY, VERSION, DAY, &files).unwrap();
-    assert_eq!(trial.mode, RunMode::Trial);
-    assert_eq!(trial.status, RunStatus::Completed, "{:?}", trial.nodes);
-    assert!(
-        trial
-            .trial_reasons
-            .iter()
-            .any(|r| r.contains("Quy trình bản 2"))
-    );
-    assert!(trial.trial_reasons.iter().any(|r| r.contains("“ao”")));
-    assert_eq!(trial.workflow_run_id, None);
-    assert_eq!(trial.audit_run_id, None);
-    assert_eq!(trial.findings.len(), 3);
-    for table in [
-        "audit_run",
-        "workflow_run",
-        "record_outcome",
-        "criterion_result",
-    ] {
-        assert_eq!(
-            count(&conn, &format!("SELECT COUNT(*) FROM {table}")),
-            0,
-            "{table}"
-        );
-    }
-
-    // Everything active: the run is stored without an invoice batch.
-    activate_definitions(&mut conn);
+    // CR-005: drafts run and are stored; no trial, no activation needed.
     let real = run_from_editor(&mut conn, KEY, VERSION, DAY, &files).unwrap();
     assert_eq!(real.mode, RunMode::Production);
     assert_eq!(real.trial_reasons, Vec::<String>::new());
     assert_eq!(real.status, RunStatus::Completed, "{:?}", real.nodes);
     assert!(real.workflow_run_id.is_some());
+    assert_eq!(real.findings.len(), 3);
     let run_id = real.audit_run_id.clone().unwrap();
-    assert_eq!(summary(&real.findings), summary(&trial.findings));
 
     let stored = load_run(&conn, &run_id).unwrap();
     assert_eq!(stored.invoice_batch_id, None);
@@ -428,19 +400,18 @@ fn ao_findings(findings: &[Finding]) -> Vec<(String, i64)> {
 }
 
 #[test]
-fn a_real_run_follows_the_active_version_and_a_rerun_replays_the_old_one() {
+fn a_run_follows_the_pinned_version_and_a_rerun_replays_the_old_one() {
     let dir = tempfile::tempdir().unwrap();
     let (left, right) = workbooks(dir.path());
     let mut conn = database();
     setup(&mut conn);
-    activate_definitions(&mut conn);
     let files: BTreeMap<String, PathBuf> =
         [("lines".to_string(), left), ("report".to_string(), right)].into();
     let first = run_from_editor(&mut conn, KEY, VERSION, DAY, &files).unwrap();
     assert_eq!(ao_findings(&first.findings), [("Dòng 2".to_string(), 1)]);
 
-    // Version 2 looks for "quần"; activating it retires version 1. The step
-    // still names version 1, but a real run uses the active one.
+    // Version 2 looks for "quần". The step pins version 1, so saving version
+    // 2 does not change what this workflow version runs (CR-005).
     let v2 = check(
         "Có quần",
         &json!([{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["quần"] } }]),
@@ -449,31 +420,11 @@ fn a_real_run_follows_the_active_version_and_a_rerun_replays_the_old_one() {
         definition_store::save_draft(&mut conn, DefinitionKind::CriteriaSet, "ao", &v2, None)
             .unwrap();
     assert_eq!(version, 2);
-    for to in [
-        DefinitionStatus::Validated,
-        DefinitionStatus::Approved,
-        DefinitionStatus::Active,
-    ] {
-        definition_store::transition(
-            &mut conn,
-            DefinitionKind::CriteriaSet,
-            "ao",
-            2,
-            to,
-            Some("Đổi từ khóa"),
-        )
-        .unwrap();
-    }
     let second = run_from_editor(&mut conn, KEY, VERSION, DAY, &files).unwrap();
-    assert_eq!(
-        second.mode,
-        RunMode::Production,
-        "{:?}",
-        second.trial_reasons
-    );
-    assert_eq!(ao_findings(&second.findings), [("Dòng 3".to_string(), 2)]);
+    assert_eq!(second.mode, RunMode::Production);
+    assert_eq!(ao_findings(&second.findings), [("Dòng 2".to_string(), 1)]);
 
-    // Running the first run again uses what it used, though v1 is retired.
+    // Running the first run again uses what it used.
     let again = rerun(&mut conn, first.workflow_run_id.as_ref().unwrap()).unwrap();
     let again: Vec<Finding> = again
         .run
@@ -482,30 +433,4 @@ fn a_real_run_follows_the_active_version_and_a_rerun_replays_the_old_one() {
         .map(|f| f.finding.clone())
         .collect();
     assert_eq!(ao_findings(&again), [("Dòng 2".to_string(), 1)]);
-
-    // Going back to version 1 (DEPRECATED → ACTIVE) retires version 2.
-    definition_store::transition(
-        &mut conn,
-        DefinitionKind::CriteriaSet,
-        "ao",
-        1,
-        DefinitionStatus::Active,
-        None,
-    )
-    .unwrap();
-    let statuses: Vec<(i64, DefinitionStatus)> =
-        definition_store::versions(&conn, DefinitionKind::CriteriaSet, "ao")
-            .unwrap()
-            .into_iter()
-            .map(|v| (v.version, v.status))
-            .collect();
-    assert_eq!(
-        statuses,
-        [
-            (2, DefinitionStatus::Deprecated),
-            (1, DefinitionStatus::Active)
-        ]
-    );
-    let third = run_from_editor(&mut conn, KEY, VERSION, DAY, &files).unwrap();
-    assert_eq!(ao_findings(&third.findings), [("Dòng 2".to_string(), 1)]);
 }

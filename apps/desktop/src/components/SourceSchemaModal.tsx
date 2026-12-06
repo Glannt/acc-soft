@@ -35,16 +35,6 @@ import { TableIssues } from "./TableIssues";
 
 type Saved = DefinitionVersion<SourceSchemaDefinition>;
 
-const STATUS_LABEL: Record<string, string> = {
-  DRAFT: "Nháp",
-  VALIDATED: "Đã kiểm tra",
-  APPROVED: "Đã duyệt",
-  ACTIVE: "Đang dùng",
-  DEPRECATED: "Ngừng dùng",
-  ARCHIVED: "Lưu trữ",
-  REJECTED: "Từ chối",
-};
-
 const MODES: { mode: ReadMode; label: string; hint: string }[] = [
   { mode: "HEADER", label: "Theo tên cột", hint: "Tệp có một dòng tiêu đề; mỗi cột tìm theo tên." },
   { mode: "POSITION", label: "Theo chữ cột", hint: "Tệp không có tiêu đề rõ; mỗi cột là một chữ A, B, C…" },
@@ -211,8 +201,7 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                   <option value="">Tạo khai báo mới</option>
                   {schemas.map((s) => (
                     <option key={s.key} value={s.key}>
-                      {s.definition.name} ({s.definition.code}) · v{s.version} ·{" "}
-                      {STATUS_LABEL[s.status] ?? s.status}
+                      {s.definition.name} ({s.definition.code}) · v{s.version}
                     </option>
                   ))}
                 </Select>
