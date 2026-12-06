@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import * as mock from "./mock";
+import { catalogWithCodes, graphWithCodes } from "./lib/sourceCodes";
 import type {
   AppStatus,
   AuditRun,
@@ -19,6 +20,7 @@ import type {
   Mapping,
   ProfileKind,
   ValidationReport,
+  WorkbookHeaders,
   WorkflowCatalog,
   WorkflowDefinition,
   WorkflowGraph,
@@ -208,10 +210,12 @@ export function listWorkflows(): Promise<WorkflowSummary[]> {
 }
 
 /** One version as a diagram; the active one when `version` is null (WF-030). */
-export function getWorkflowGraph(key: string, version: number | null): Promise<WorkflowGraph> {
-  return isDesktop
-    ? invoke<WorkflowGraph>("get_workflow_graph", { key, version })
-    : mock.getWorkflowGraph(key, version);
+export async function getWorkflowGraph(key: string, version: number | null): Promise<WorkflowGraph> {
+  const [graph, catalog] = await Promise.all([
+    isDesktop ? invoke<WorkflowGraph>("get_workflow_graph", { key, version }) : mock.getWorkflowGraph(key, version),
+    rawCatalog(),
+  ]);
+  return graphWithCodes(graph, catalog.sourceCodes);
 }
 
 /** Latest runs of a workflow, newest first (WF-031). */
@@ -228,9 +232,23 @@ export function getWorkflowRun(workflowRunId: string): Promise<WorkflowRunDetail
     : mock.getWorkflowRun(workflowRunId);
 }
 
-/** The node catalog with port types and parameters (WF-040). */
-export function getWorkflowCatalog(): Promise<WorkflowCatalog> {
+function rawCatalog(): Promise<WorkflowCatalog> {
   return isDesktop ? invoke<WorkflowCatalog>("get_workflow_catalog") : mock.getWorkflowCatalog();
+}
+
+/**
+ * The node catalog with port types and parameters (WF-040); labels and
+ * descriptions carry the user's short codes of the source files.
+ */
+export async function getWorkflowCatalog(): Promise<WorkflowCatalog> {
+  return catalogWithCodes(await rawCatalog());
+}
+
+/** Header labels and column letters of a workbook's first sheet; no data values. */
+export function readWorkbookHeaders(path: string): Promise<WorkbookHeaders> {
+  return isDesktop
+    ? invoke<WorkbookHeaders>("read_workbook_headers", { path })
+    : mock.readWorkbookHeaders(path);
 }
 
 /** Checks a definition being edited without saving it; empty = can be saved. */

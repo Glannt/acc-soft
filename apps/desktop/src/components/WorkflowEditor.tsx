@@ -5,7 +5,10 @@ import { checkWorkflow, errorMessage, saveWorkflowDraft } from "../api";
 import { paramValueText, portLabel, problemText, stepName } from "../lib/plainWorkflow";
 import {
   addNode,
+  COMPARE_KINDS,
+  columnFileOf,
   compatibleTargets,
+  completedCompare,
   connect,
   isValidId,
   moveNode,
@@ -19,9 +22,14 @@ import {
 } from "../lib/workflowEditor";
 import type { Definition, PortRef } from "../lib/workflowEditor";
 import type { CatalogNode, CatalogParam, WorkflowCatalog, WorkflowProblem } from "../types";
+import { ReconcileModal } from "./ReconcileModal";
+import type { ConfigTarget } from "./ReconcileModal";
 import { MenuIcon, TechnicalToggle } from "./TechnicalToggle";
 import { PALETTE_MIME, WorkflowCanvas } from "./WorkflowCanvas";
 import type { Selection } from "./WorkflowCanvas";
+
+/** Steps whose drawer offers the reconcile configuration (WF-048). */
+const RECONCILE_KINDS = [...COMPARE_KINDS, "rule.return_pairing"];
 
 interface WorkflowEditorProps {
   workflowKey: string;
@@ -74,6 +82,8 @@ export function WorkflowEditor({
   const [idDraft, setIdDraft] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  // WF-048: the step whose configuration is open over the canvas.
+  const [configFor, setConfigFor] = useState<{ id: string; target: ConfigTarget } | null>(null);
   const helpButton = useRef<HTMLButtonElement>(null);
   const helpClose = useRef<HTMLButtonElement>(null);
 
@@ -170,6 +180,21 @@ export function WorkflowEditor({
     apply(result.definition);
     setSelection({ kind: "node", id: result.id });
   };
+
+  /** Connects two ports; completing a compare step's inputs opens its configuration. */
+  const connectPorts = (from: PortRef, to: PortRef) => {
+    const next = connect(definition, catalog, from, to);
+    apply(next);
+    const compare = completedCompare(definition, next, catalog);
+    const node = next.nodes.find((item) => item.id === compare);
+    if (node) {
+      setSelection({ kind: "node", id: node.id });
+      setConfigFor({ id: node.id, target: { kind: "reconcile", stepType: node.type } });
+    }
+  };
+
+  const configNode = configFor ? definition.nodes.find((node) => node.id === configFor.id) ?? null : null;
+  const configSpec = configNode ? specOf(catalog, configNode.type) : undefined;
 
   const deleteSelection = () => {
     if (selection?.kind === "node") {
@@ -389,7 +414,7 @@ export function WorkflowEditor({
             setFuture([]);
           }}
           onMove={(id, x, y) => setDefinition((current) => moveNode(current, id, x, y))}
-          onConnect={(from: PortRef, to: PortRef) => apply(connect(definition, catalog, from, to))}
+          onConnect={connectPorts}
           onDropKind={(kind, x, y) => {
             const spec = specOf(catalog, kind);
             if (spec && spec.status === "AVAILABLE") {
@@ -418,6 +443,21 @@ export function WorkflowEditor({
                   </p>
                 )}
                 {selectedSpec?.description && <p>{selectedSpec.description}</p>}
+                {(RECONCILE_KINDS.includes(selectedNode.type) || columnFileOf(selectedNode)) && (
+                  <button
+                    type="button"
+                    className="button button-secondary wf-config-button"
+                    onClick={() => {
+                      const file = columnFileOf(selectedNode);
+                      setConfigFor({
+                        id: selectedNode.id,
+                        target: file ? { kind: "columns", file } : { kind: "reconcile", stepType: selectedNode.type },
+                      });
+                    }}
+                  >
+                    {columnFileOf(selectedNode) ? "Cột của tệp…" : "Cấu hình đối soát…"}
+                  </button>
+                )}
                 {technical.on && (
                   <label className="audit-field">
                     <span className="aside-label">Mã bước</span>
@@ -507,9 +547,7 @@ export function WorkflowEditor({
                         connected={definition.edges
                           .filter((edge) => edge.from.node === selectedNode.id && edge.from.port === port.name)
                           .map((edge) => ({ key: `${edge.to.node}.${edge.to.port}`, text: endText(edge.to) }))}
-                        onConnect={(to) =>
-                          apply(connect(definition, catalog, { node: selectedNode.id, port: port.name }, to))
-                        }
+                        onConnect={(to) => connectPorts({ node: selectedNode.id, port: port.name }, to)}
                       />
                     ))}
                   </div>
@@ -540,6 +578,17 @@ export function WorkflowEditor({
               </>
             ) : null}
           </aside>
+        )}
+
+        {configFor && configNode && (
+          <ReconcileModal
+            target={configFor.target}
+            stepTitle={stepName(configNode, catalog)}
+            canPin={Boolean(configSpec?.params.some((param) => param.name === "profile_version"))}
+            pinned={configNode.params.profile_version}
+            onPin={(version) => apply(setParam(definition, configNode.id, "profile_version", version))}
+            onClose={() => setConfigFor(null)}
+          />
         )}
 
         {helpOpen && (

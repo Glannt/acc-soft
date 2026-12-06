@@ -211,7 +211,7 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "trigger.folder",
         label: "Theo thư mục",
-        description: "Chạy khi thư mục đã chọn có đủ các tệp cùng ngày d.m.yy; một cặp tệp (SHA-256) chỉ chạy một lần.",
+        description: "Tự chạy khi thư mục đã chọn có đủ các tệp của cùng một ngày; mỗi bộ tệp chỉ chạy một lần.",
         status: NodeStatus::Available,
         inputs: &[],
         outputs: START,
@@ -225,8 +225,8 @@ pub const CATALOG: &[NodeSpec] = &[
     // --- Sources -----------------------------------------------------------
     NodeSpec {
         kind: "source.daily_report",
-        label: "Tệp báo cáo cuối ngày",
-        description: "Tệp BAO CAO CUOI NGAY d.m.yy được chọn hoặc tìm thấy trong thư mục.",
+        label: "Tệp báo cáo cuối ngày ({BC})",
+        description: "Tệp báo cáo cuối ngày ({BC}) được chọn hoặc tìm thấy trong thư mục.",
         status: NodeStatus::Available,
         inputs: NEEDS_START,
         outputs: FILE_OUT,
@@ -234,8 +234,8 @@ pub const CATALOG: &[NodeSpec] = &[
     },
     NodeSpec {
         kind: "source.invoice_detail",
-        label: "Tệp chi tiết hóa đơn",
-        description: "Tệp HOA DON NGAY d.m.yy được chọn hoặc tìm thấy trong thư mục.",
+        label: "Tệp hóa đơn chi tiết ({HDCT})",
+        description: "Tệp hóa đơn chi tiết ({HDCT}) được chọn hoặc tìm thấy trong thư mục.",
         status: NodeStatus::Available,
         inputs: NEEDS_START,
         outputs: FILE_OUT,
@@ -243,8 +243,8 @@ pub const CATALOG: &[NodeSpec] = &[
     },
     NodeSpec {
         kind: "source.return_detail",
-        label: "Tệp trả hàng",
-        description: "Danh sách trả hàng KiotViet. Chờ tệp mẫu (WF-Q1).",
+        label: "Tệp hóa đơn trả hàng ({HDTH})",
+        description: "Danh sách chi tiết trả hàng ({HDTH}) xuất từ KiotViet, mỗi dòng một sản phẩm trả.",
         status: NodeStatus::Reserved,
         inputs: NEEDS_START,
         outputs: FILE_OUT,
@@ -263,7 +263,7 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "import.validate",
         label: "Kiểm tra tệp",
-        description: "Kiểm tra tiêu đề, kiểu dữ liệu, ngày trong tệp (DATA-010). Có lỗi thì dừng nhánh này.",
+        description: "Kiểm tra tiêu đề cột, kiểu dữ liệu và ngày trong tệp. Có lỗi thì dừng nhánh này.",
         status: NodeStatus::Available,
         inputs: &[input("file", DataType::SourceFile)],
         outputs: &[
@@ -275,7 +275,7 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "import.duplicate_check",
         label: "Chống nhập trùng",
-        description: "Từ chối tệp đã nhập (cùng SHA-256) hoặc trùng mã hóa đơn (DATA-011).",
+        description: "Không nhận lại tệp đã nhập (cùng nội dung) hoặc hóa đơn đã có trong sổ.",
         status: NodeStatus::Available,
         inputs: &[input("file", DataType::SourceFile)],
         outputs: &[
@@ -287,7 +287,7 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "import.map_columns",
         label: "Đọc cột theo cấu hình",
-        description: "Đọc tệp theo cấu hình cột (mapping) có phiên bản (WF-003).",
+        description: "Đọc tệp theo cấu hình cột đang dùng; mỗi lần đổi cấu hình là một phiên bản mới.",
         status: NodeStatus::Available,
         inputs: &[input("file", DataType::SourceFile)],
         outputs: &[by_file("data", false)],
@@ -309,7 +309,7 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "rule.dg06_sale_line_discount",
         label: "Bước 1 · SALE không giảm giá",
-        description: "Sản phẩm có từ khóa SALE không được giảm giá dòng (DG06).",
+        description: "Sản phẩm có từ khóa SALE thì không được giảm giá thêm trên dòng.",
         status: NodeStatus::Available,
         inputs: INVOICES_IN,
         outputs: FINDINGS_OUT,
@@ -318,7 +318,7 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "rule.dg01_stacked_discount",
         label: "Bước 1 · Không giảm hai lần",
-        description: "Mỗi hóa đơn chỉ giảm ở dòng sản phẩm hoặc ở tổng hóa đơn (DG01).",
+        description: "Mỗi hóa đơn chỉ được giảm ở dòng sản phẩm hoặc ở tổng hóa đơn, không cả hai.",
         status: NodeStatus::Available,
         inputs: INVOICES_IN,
         outputs: FINDINGS_OUT,
@@ -326,8 +326,8 @@ pub const CATALOG: &[NodeSpec] = &[
     },
     NodeSpec {
         kind: "rule.bc_reconcile",
-        label: "Bước 2 · Hóa đơn ↔ báo cáo",
-        description: "Ghép theo mã hóa đơn (BC01) và so các khoản tiền theo các phép so đã cấu hình.",
+        label: "Bước 2 · {HDCT} ↔ {BC}",
+        description: "Ghép hóa đơn chi tiết ({HDCT}) với báo cáo cuối ngày ({BC}) theo mã hóa đơn, rồi so các khoản tiền theo cấu hình đối soát.",
         status: NodeStatus::Available,
         inputs: &[
             input("daily", DataType::DailyReport),
@@ -338,8 +338,8 @@ pub const CATALOG: &[NodeSpec] = &[
     },
     NodeSpec {
         kind: "rule.return_reconcile",
-        label: "Bước 3 · Trả hàng ↔ báo cáo",
-        description: "So tệp trả hàng với báo cáo cuối ngày: mã, tên khách, tổng tiền hàng, ghi nợ. Chờ tệp mẫu.",
+        label: "Bước 3 · {HDTH} ↔ {BC}",
+        description: "So hóa đơn trả hàng ({HDTH}) với báo cáo cuối ngày ({BC}): mã phiếu trả, khách hàng, tiền hàng trả, tiền trả khách.",
         status: NodeStatus::Reserved,
         inputs: &[
             input("daily", DataType::DailyReport),
@@ -351,7 +351,7 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "rule.return_pairing",
         label: "Bước 4 · Ghép đơn trả với đơn bán",
-        description: "Báo cáo cuối ngày tự ghép mỗi đơn trả với một đơn bán cùng khách, cùng nhân viên, tiền cộng lại bằng 0 (RT01).",
+        description: "Trong báo cáo cuối ngày ({BC}), ghép mỗi đơn trả với một đơn bán cùng khách, cùng nhân viên, tiền cộng lại bằng 0.",
         status: NodeStatus::Available,
         inputs: &[input("daily", DataType::DailyReport)],
         outputs: FINDINGS_OUT,
@@ -405,7 +405,7 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "output.export_excel",
         label: "Xuất Excel",
-        description: "Xuất kết quả ra tệp Excel vào thư mục kết quả đã chọn (WF-Q5). Chờ APP-013.",
+        description: "Xuất kết quả ra tệp Excel vào thư mục kết quả đã chọn. Chức năng này chưa có trong bản hiện tại.",
         status: NodeStatus::Reserved,
         inputs: &[
             input("findings", DataType::Findings),

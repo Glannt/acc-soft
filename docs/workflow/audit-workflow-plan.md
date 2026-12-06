@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | WF-PLAN-001 |
-| Phiên bản | 0.6.0 (Draft) |
+| Phiên bản | 0.7.0 (Draft) |
 | Ngày | 2026-12-04 |
 | Đặc tả | [`audit-workflow-spec.md`](audit-workflow-spec.md) |
 | Quyết định | [`ADR-011`](../adr/ADR-011-audit-workflow-engine.md) (Proposed) |
@@ -117,6 +117,15 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 | WF-044 | Quyền thấy nút "Kỹ thuật" theo vai trò / giấy phép | ADR-010, WF-Q4, Q-017 | **BLOCKED**: chưa có tài khoản/giấy phép. Hiện một điểm kiểm tra duy nhất (`canUseTechnicalView`) trả "được" cho mọi người dùng |
 | WF-045 | Chế độ xem kiểu draw.io: sơ đồ rộng hết khung, chi tiết bước là thanh bên mở khi bấm bước, badge "Lần chạy" ở giữa phía trên mở popover; thông báo thành công tự tắt sau 3 giây | WF-042 | Không còn cột bên phải; đóng bằng × hoặc Esc; "Chạy lại" vẫn dùng được từ popover. **IN_REVIEW**: mục 15 |
 
+### W4.2 — Cấu hình theo tệp thật và trên canvas (góp ý 05/12/2026, lần 3)
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí xong |
+|---|---|---|---|
+| WF-046 | Cấu hình cột từ tiêu đề thật của tệp (WF-FR-008): lệnh `read_workbook_headers` chỉ trả tên cột + chữ cột; chọn cột bằng danh sách, "Tự gán theo tên", danh sách cột chưa dùng; profile trả hàng v2 theo tệp chuẩn 40 cột (CR-WF-005) | WF-003, WF-060 | Tệp chuẩn kiểm tra 0 lỗi; migration không ghi đè cấu hình người dùng đã lưu; test lõi + test hàm tự gán. **IN_REVIEW**: mục 16 |
+| WF-047 | Mã các loại tệp BC / HDCT / HDTH (WF-FR-009): bảng có phiên bản `SOURCE_CODES`, sửa được trong tab Cấu hình; mô tả bước trong danh mục lõi viết bằng chữ, dùng dấu chỗ `{BC}` `{HDCT}` `{HDTH}` | WF-040 | Mã sai/trùng bị từ chối với mã lỗi ổn định; đổi mã thì sơ đồ và danh mục đổi theo, SHA-256 workflow không đổi. **IN_REVIEW**: mục 16 |
+| WF-048 | Modal "Cấu hình đối soát" trên canvas (WF-FR-010): mở khi nối đủ đầu vào của bước so sánh, mở lại từ thanh bên; giữ cố định phiên bản cho bước; "Cột của tệp…" cho bước nguồn tệp | WF-042, WF-046 | Mở đúng một lần khi nối đủ; Esc/×/Đóng; phím trong modal không tác động sơ đồ; bước 3 không có quy tắc đoán. **IN_REVIEW**: mục 16 |
+| WF-049 | Bỏ ba khu "Báo cáo cuối ngày", "Chi tiết hóa đơn", "Cấu hình đối soát", chỉ dùng canvas | WF-048 | **BLOCKED**: chủ dự án ghi "dự kiến, hiện giờ chưa bỏ"; chờ quyết định và kế hoạch chuyển nhập tệp vào canvas |
+
 ### W5 — Kích hoạt tự động
 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
@@ -129,7 +138,7 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
 |---|---|---|---|
-| WF-060 | Profile + parser + validate cho tệp trả hàng | WF-Q1, WF-003 | Theo quy trình DATA-010/011 hiện có. **Một phần**: profile 24 cột + kiểm tra tiêu đề/giá trị; còn nhập vào sổ (chờ tệp mẫu) |
+| WF-060 | Profile + parser + validate cho tệp trả hàng | WF-Q1, WF-003 | Theo quy trình DATA-010/011 hiện có. **Một phần**: profile 40 cột theo tệp chuẩn 05/12/2026 (WF-046) + kiểm tra tiêu đề/giá trị; còn nhập vào sổ |
 | WF-061 | Bước 4 `RT01`: báo cáo tự ghép đơn trả ↔ đơn bán (spec §9.1) | WF-Q2 | **IN_REVIEW**: cùng khách + NV, tiền cộng = 0, cột tiền tùy chỉnh; tệp thật: 5/8 ghép, 1 lỗi, 2 cảnh báo |
 | WF-062 | Bước 3: tệp trả hàng ↔ báo cáo cuối ngày (spec §9.3) | WF-060 | Mã, tên khách, tổng tiền hàng, ghi nợ; chờ tệp mẫu |
 
@@ -282,4 +291,14 @@ Tiếp theo: W4.1 (mục 14), rồi W5 — WF-050 kích hoạt theo thư mục, 
 - **Badge "Lần chạy"** ở giữa phía trên sơ đồ: số lần chạy, và khi đang xem một lần thì ghi ngày bán + trạng thái. Bấm → popover chứa danh sách lần chạy và khung "Lần chạy đang xem" (ghim từ khóa / cặp đối soát / tệp, "Chạy lại", "Mở trong tab Đối soát"). Không làm mờ sơ đồ; đóng bằng ×, Esc hoặc bấm lại badge; con trỏ bàn phím chuyển vào nút × khi mở và trả về badge khi đóng.
 - **Thông báo thành công tự tắt sau 3 giây** (`NOTICE_MS`), áp dụng cho cả 4 loại: đã lưu bản nháp, đã nhân bản, đã đổi bản đang dùng, đã chạy lại. Thông báo lỗi không tự tắt.
 - **Kiểm chứng**: 74 test giao diện, `npm run build`; xem thử trên bản trình duyệt: badge khi chưa có lần chạy ("Chưa có lần chạy"), chạy đối soát rồi chọn lần chạy (badge ghi ngày + trạng thái, sơ đồ tô theo trạng thái), "Chạy lại" từ popover (badge lên 2), thông báo biến mất (đo khoảng 4 giây vì khung xem trước chạy nền làm chậm bộ hẹn giờ; ở tiền cảnh là 3 giây), Esc đóng popover, bấm bước mở thanh bên, nút × đóng.
-- **Còn lại**: mô tả bước lấy từ danh mục nút của lõi; một số mô tả có thể còn nhắc mã quy tắc (vd. "BC01–BC05") — cần viết lại mô tả bằng chữ trong danh mục nếu muốn ẩn hẳn.
+- **Còn lại** (đã xử lý ở WF-047, mục 16): mô tả bước trong danh mục lõi từng nhắc mã quy tắc (vd. "BC01–BC05").
+
+## 16. WF-046 + WF-047 + WF-048 đã làm (05/12/2026)
+
+- **Tệp trả hàng chuẩn** (WF-046, CR-WF-005): `RETURN_FIELDS` 40 trường theo thứ tự tệp `DanhSachChiTietTraHang` (spec §9.2). "Giảm giá phiếu trả" (`discount_amount`, cả phiếu) tách khỏi "Giảm giá" (`unit_discount`, từng sản phẩm). Hai trường cũ (`tax_refund`, `delivery_status`) nằm trong `RETURN_FIELDS_LEGACY`: cấu hình đã lưu vẫn hợp lệ, mặc định không đọc. Kiểm tra số nguyên cho 15 cột tiền.
+- **Migration 0008**: dựng lại `mapping_profile` để thêm loại `SOURCE_CODES` (SQLite không sửa được CHECK), chép nguyên mọi dòng, tạo lại trigger chỉ-thêm; thêm `SOURCE_CODES` v1 và `RETURN_DETAIL` v2 — v2 **chỉ thêm khi sổ còn v1 mặc định**, nên cấu hình người dùng đã lưu không bị thay.
+- **Đọc tiêu đề** (WF-046): `workbook::header_labels` chọn trong 20 dòng đầu dòng có nhiều ô chữ nhất, trả tên cột đã cắt khoảng trắng và chữ cột; lệnh Tauri `read_workbook_headers` chỉ trả tên tệp, tên trang, số dòng tiêu đề và danh sách cột — không có số liệu. Giao diện: nút "Đọc tiêu đề từ tệp…", mỗi trường là danh sách cột của tệp, cột "Trong tệp đã đọc" (Có / Không thấy / Không đọc), "Tự gán theo tên" (`autoMatch`: so lỏng hoa/thường, khoảng trắng; trường không tìm thấy giữ nguyên), "Cột trong tệp chưa dùng".
+- **Mã các loại tệp** (WF-047): `SourceCodes` (mã lỗi `SOURCE_CODE_KIND_UNKNOWN`, `SOURCE_CODE_MISSING`, `SOURCE_CODE_INVALID`, `SOURCE_CODE_DUPLICATE`), `save_source_codes` / `active_source_codes`; tab Cấu hình có khu "Mã các loại tệp" (gõ chữ thường/có dấu tự đổi về in hoa không dấu). Danh mục nút của lõi viết lại bằng chữ, bỏ DG06, DG01, BC01, RT01, DATA-010/011, WF-003, WF-Q1, WF-Q5, APP-013, SHA-256, `d.m.yy`; tên bước so sánh là "Bước 2 · {HDCT} ↔ {BC}", "Bước 3 · {HDTH} ↔ {BC}". `get_workflow_catalog` trả thêm `sourceCodes`; `api.ts` điền mã vào danh mục và sơ đồ (`lib/sourceCodes.ts`), nên đổi mã không đổi định nghĩa workflow đã lưu.
+- **Modal trên canvas** (WF-048): `completedCompare` tìm bước so sánh vừa được nối đủ đầu vào (trước đó chưa đủ) → chọn bước và mở `ReconcileModal`. Modal dùng lại `RulesEditor` / `HeaderEditor` / `DailyEditor` của tab Cấu hình, có ô "Bước này dùng phiên bản" (bản đang dùng hoặc giữ cố định một bản → tham số `profile_version`, hoàn tác được). Bước 3 chỉ cho cấu hình cột tệp trả hàng và ghi rõ chưa có quy tắc so sánh đã duyệt. Thanh bên: "Cấu hình đối soát…" (bước 2, 3, 4), "Cột của tệp…" (bước nguồn tệp). Esc / × / "Đóng"; phím trong modal không lan ra sơ đồ.
+- **Kiểm chứng**: `cargo test` (test mới: 40 trường và hai cột giảm giá, trường cũ vẫn nhận, giá bán lẻ bị báo, mã tệp hợp lệ/sai/trùng/thiếu, migration 0008 không thay cấu hình người dùng, đọc dòng tiêu đề, chữ cột), 81 test giao diện (tự gán, cột chưa dùng, điền mã, mở modal đúng lúc), bản trình duyệt: đổi HDCT → HD (sơ đồ ghi "HD ↔ BC"), gỡ rồi nối lại đầu vào bước 2 → modal mở, chọn giữ cố định v1 → tham số bước = 1, Esc đóng; đọc tiêu đề tệp trả hàng → 40 cột, tự gán không thiếu trường.
+- **Còn lại**: nhập tệp trả hàng vào sổ và bước 3 (WF-060, WF-062) vẫn chờ quy tắc so sánh được duyệt; bỏ ba khu cũ (WF-049) chờ chủ dự án.

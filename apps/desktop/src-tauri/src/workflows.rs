@@ -219,6 +219,9 @@ pub struct WorkflowCatalogView {
     pub schema_version: u32,
     pub nodes: &'static [workflow_engine::catalog::NodeSpec],
     pub data_types: Vec<DataTypeView>,
+    /// Short code of each kind of source file (`INVOICE_DETAIL` → `HDCT`); the
+    /// UI writes them for the `{BC}`, `{HDCT}`, `{HDTH}` marks of the labels.
+    pub source_codes: std::collections::BTreeMap<String, String>,
 }
 
 /// One problem of a definition, located at a step or a connection.
@@ -232,10 +235,11 @@ pub struct WorkflowProblemView {
     pub edge: Option<usize>,
 }
 
-/// The node catalog with port types and parameters.
+/// The node catalog with port types, parameters and the source codes.
 #[tauri::command]
-#[must_use]
-pub fn get_workflow_catalog() -> WorkflowCatalogView {
+pub fn get_workflow_catalog(
+    state: State<'_, AppState>,
+) -> Result<WorkflowCatalogView, CommandError> {
     use workflow_engine::catalog::{CATALOG, DataType};
     let data_types = [
         DataType::SourceFile,
@@ -252,11 +256,20 @@ pub fn get_workflow_catalog() -> WorkflowCatalogView {
         label: data.label(),
     })
     .collect();
-    WorkflowCatalogView {
+    let database = lock_database(&state)?;
+    let (_, codes) =
+        import_engine::profile_store::active_source_codes(&database.conn).map_err(|error| {
+            CommandError {
+                code: error.code(),
+                message: "Không đọc được mã các loại tệp.".to_string(),
+            }
+        })?;
+    Ok(WorkflowCatalogView {
         schema_version: workflow_engine::model::SCHEMA_VERSION,
         nodes: CATALOG,
         data_types,
-    }
+        source_codes: codes.codes,
+    })
 }
 
 fn problems_view(problems: Vec<workflow_engine::WorkflowError>) -> Vec<WorkflowProblemView> {

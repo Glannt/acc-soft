@@ -244,30 +244,46 @@ export const defaultReconcile: ReconcileProfile = {
 
 export const defaultReturns: ReturnProfile = {
   "fields": {
+    "adjustment_number": "Mã số HĐDC",
+    "adjustment_status": "Trạng thái HĐDC",
     "branch_name": "Chi nhánh",
+    "brand_name": "Thương hiệu",
+    "card": "Thẻ",
+    "cash": "Tiền mặt",
     "created_at": "Thời gian tạo",
     "creator_name": "Người tạo",
-    "customer_code": "Mã KH",
-    "customer_name": "Khách hàng",
-    "delivery_status": "Trạng thái giao hàng",
-    "discount_amount": "Giảm giá",
-    "gross_amount": "Tổng tiền hàng",
+    "customer_code": "Mã khách hàng",
+    "customer_name": "Tên khách hàng",
+    "discount_amount": "Giảm giá phiếu trả",
+    "discount_percent": "Giảm giá %",
+    "gross_amount": "Tổng tiền hàng trả",
     "invoice_code": "Mã hóa đơn",
+    "line_note": "Ghi chú hàng hóa",
     "net_amount": "Tổng sau giảm giá",
     "note": "Ghi chú",
     "other_income_refund": "Thu khác hoàn lại",
     "paid_to_customer": "Đã trả khách",
     "payable_to_customer": "Cần trả khách",
+    "points": "Điểm",
+    "product_barcode": "Mã vạch",
+    "product_code": "Mã hàng",
+    "product_name": "Tên hàng",
+    "quantity": "Số lượng",
     "receiver_name": "Người nhận trả",
+    "restock_price": "Giá nhập lại",
     "return_code": "Mã trả hàng",
     "return_fee": "Phí trả hàng",
     "return_time": "Thời gian",
     "return_waybill": "Mã vận đơn trả",
+    "sale_price": "Giá bán",
     "sale_waybill": "Mã vận đơn bán",
     "sales_channel": "Kênh bán",
     "seller_name": "Người bán",
     "status": "Trạng thái",
-    "tax_refund": "Giảm thuế hoàn lại"
+    "transfer": "Chuyển khoản",
+    "unit_discount": "Giảm giá",
+    "unit_name": "ĐVT",
+    "wallet": "Ví"
   }
 };
 
@@ -722,6 +738,11 @@ export const mappingCatalog: MappingCatalog = {
       "required": false
     }
   ],
+  "sourceKinds": [
+    { "kind": "DAILY_SUMMARY", "defaultCode": "BC", "name": "Báo cáo cuối ngày" },
+    { "kind": "INVOICE_DETAIL", "defaultCode": "HDCT", "name": "Hóa đơn chi tiết" },
+    { "kind": "RETURN_DETAIL", "defaultCode": "HDTH", "name": "Hóa đơn trả hàng" }
+  ],
   "reservedCodes": [
     "BC01",
     "DG01",
@@ -731,10 +752,31 @@ export const mappingCatalog: MappingCatalog = {
   "returnFields": [
     {
       "description": "",
+      "key": "branch_name",
+      "label": "Chi nhánh",
+      "level": "invoice",
+      "required": false
+    },
+    {
+      "description": "",
       "key": "return_code",
       "label": "Mã trả hàng",
       "level": "invoice",
       "required": true
+    },
+    {
+      "description": "",
+      "key": "return_time",
+      "label": "Thời gian",
+      "level": "invoice",
+      "required": true
+    },
+    {
+      "description": "",
+      "key": "created_at",
+      "label": "Thời gian tạo",
+      "level": "invoice",
+      "required": false
     },
     {
       "description": "",
@@ -766,36 +808,15 @@ export const mappingCatalog: MappingCatalog = {
     },
     {
       "description": "",
-      "key": "return_time",
-      "label": "Thời gian",
-      "level": "invoice",
-      "required": true
-    },
-    {
-      "description": "",
-      "key": "created_at",
-      "label": "Thời gian tạo",
-      "level": "invoice",
-      "required": false
-    },
-    {
-      "description": "",
       "key": "customer_code",
-      "label": "Mã KH",
+      "label": "Mã khách hàng",
       "level": "invoice",
       "required": false
     },
     {
       "description": "",
       "key": "customer_name",
-      "label": "Khách hàng",
-      "level": "invoice",
-      "required": false
-    },
-    {
-      "description": "",
-      "key": "branch_name",
-      "label": "Chi nhánh",
+      "label": "Tên khách hàng",
       "level": "invoice",
       "required": false
     },
@@ -808,15 +829,15 @@ export const mappingCatalog: MappingCatalog = {
     },
     {
       "description": "",
-      "key": "creator_name",
-      "label": "Người tạo",
+      "key": "sales_channel",
+      "label": "Kênh bán",
       "level": "invoice",
       "required": false
     },
     {
       "description": "",
-      "key": "sales_channel",
-      "label": "Kênh bán",
+      "key": "creator_name",
+      "label": "Người tạo",
       "level": "invoice",
       "required": false
     },
@@ -830,14 +851,14 @@ export const mappingCatalog: MappingCatalog = {
     {
       "description": "",
       "key": "gross_amount",
-      "label": "Tổng tiền hàng",
+      "label": "Tổng tiền hàng trả",
       "level": "invoice",
       "required": false
     },
     {
       "description": "",
       "key": "discount_amount",
-      "label": "Giảm giá",
+      "label": "Giảm giá phiếu trả",
       "level": "invoice",
       "required": false
     },
@@ -850,8 +871,8 @@ export const mappingCatalog: MappingCatalog = {
     },
     {
       "description": "",
-      "key": "tax_refund",
-      "label": "Giảm thuế hoàn lại",
+      "key": "other_income_refund",
+      "label": "Thu khác hoàn lại",
       "level": "invoice",
       "required": false
     },
@@ -859,13 +880,6 @@ export const mappingCatalog: MappingCatalog = {
       "description": "",
       "key": "return_fee",
       "label": "Phí trả hàng",
-      "level": "invoice",
-      "required": false
-    },
-    {
-      "description": "",
-      "key": "other_income_refund",
-      "label": "Thu khác hoàn lại",
       "level": "invoice",
       "required": false
     },
@@ -885,8 +899,141 @@ export const mappingCatalog: MappingCatalog = {
     },
     {
       "description": "",
+      "key": "cash",
+      "label": "Tiền mặt",
+      "level": "invoice",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "card",
+      "label": "Thẻ",
+      "level": "invoice",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "transfer",
+      "label": "Chuyển khoản",
+      "level": "invoice",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "wallet",
+      "label": "Ví",
+      "level": "invoice",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "points",
+      "label": "Điểm",
+      "level": "invoice",
+      "required": false
+    },
+    {
+      "description": "",
       "key": "status",
       "label": "Trạng thái",
+      "level": "invoice",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "product_code",
+      "label": "Mã hàng",
+      "level": "line",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "product_barcode",
+      "label": "Mã vạch",
+      "level": "line",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "product_name",
+      "label": "Tên hàng",
+      "level": "line",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "brand_name",
+      "label": "Thương hiệu",
+      "level": "line",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "unit_name",
+      "label": "ĐVT",
+      "level": "line",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "line_note",
+      "label": "Ghi chú hàng hóa",
+      "level": "line",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "quantity",
+      "label": "Số lượng",
+      "level": "line",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "sale_price",
+      "label": "Giá bán",
+      "level": "line",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "unit_discount",
+      "label": "Giảm giá",
+      "level": "line",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "discount_percent",
+      "label": "Giảm giá %",
+      "level": "line",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "restock_price",
+      "label": "Giá nhập lại",
+      "level": "line",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "adjustment_status",
+      "label": "Trạng thái HĐDC",
+      "level": "invoice",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "adjustment_number",
+      "label": "Mã số HĐDC",
+      "level": "invoice",
+      "required": false
+    },
+    {
+      "description": "",
+      "key": "tax_refund",
+      "label": "Giảm thuế hoàn lại",
       "level": "invoice",
       "required": false
     },

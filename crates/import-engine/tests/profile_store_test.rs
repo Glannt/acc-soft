@@ -59,10 +59,16 @@ fn a_fresh_ledger_uses_the_builtin_source_profiles() {
     assert_eq!((version, daily), (2, DailyProfile::default()));
     let (version, invoice) = active_invoice(&conn).unwrap();
     assert_eq!((version, invoice), (1, InvoiceProfile::default()));
+    // v1 seeded by 0005 (column list of 04/12/2026), v2 = the standard export (0008).
     let (version, returns) = import_engine::profile_store::active_return(&conn).unwrap();
     assert_eq!(
         (version, returns),
-        (1, import_engine::profile::ReturnProfile::default())
+        (2, import_engine::profile::ReturnProfile::default())
+    );
+    let (version, codes) = import_engine::profile_store::active_source_codes(&conn).unwrap();
+    assert_eq!(
+        (version, codes),
+        (1, import_engine::profile::SourceCodes::default())
     );
 }
 

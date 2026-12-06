@@ -44,28 +44,30 @@ const spec = (
 
 export const catalog: WorkflowCatalog = {
   schemaVersion: 1,
+  sourceCodes: { DAILY_SUMMARY: "BC", INVOICE_DETAIL: "HDCT", RETURN_DETAIL: "HDTH" },
   nodes: [
     spec("trigger.manual", "Bấm chạy", "Người dùng bấm “Chạy đối soát”.", [], start),
     spec("trigger.folder", "Theo thư mục", "Chạy khi thư mục có đủ tệp cùng ngày.", [], start, [
       { name: "folder", label: "Thư mục", kind: { kind: "text", max: 260 }, required: true },
     ]),
-    spec("source.daily_report", "Tệp báo cáo cuối ngày", "Tệp BAO CAO CUOI NGAY.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)]),
-    spec("source.invoice_detail", "Tệp chi tiết hóa đơn", "Tệp HOA DON NGAY.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)]),
-    spec("source.return_detail", "Tệp trả hàng", "Chờ tệp mẫu.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)], [], "RESERVED"),
+    spec("source.daily_report", "Tệp báo cáo cuối ngày ({BC})", "Tệp báo cáo cuối ngày ({BC}) được chọn hoặc tìm thấy trong thư mục.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)]),
+    spec("source.invoice_detail", "Tệp hóa đơn chi tiết ({HDCT})", "Tệp hóa đơn chi tiết ({HDCT}) được chọn hoặc tìm thấy trong thư mục.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)]),
+    spec("source.return_detail", "Tệp hóa đơn trả hàng ({HDTH})", "Danh sách chi tiết trả hàng ({HDTH}) xuất từ KiotViet, mỗi dòng một sản phẩm trả.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)], [], "RESERVED"),
     spec("source.ledger", "Dữ liệu đã nhập", "Dữ liệu đã có trong sổ cho ngày bán.", [fixed("start", "SIGNAL")], [byFile("data", false)], [fileParam]),
     spec("import.validate", "Kiểm tra tệp", "Kiểm tra tiêu đề, kiểu dữ liệu, ngày.", [fixed("file", "SOURCE_FILE")], [fixed("file", "SOURCE_FILE", false), fixed("report", "VALIDATION_REPORT", false)], [fileParam]),
     spec("import.map_columns", "Đọc cột theo cấu hình", "Đọc tệp theo cấu hình cột.", [fixed("file", "SOURCE_FILE")], [byFile("data", false)], [fileParam, version("profile_version", "Phiên bản cấu hình cột")]),
     spec("import.persist", "Ghi vào sổ", "Ghi dữ liệu đã đọc vào sổ.", [byFile("data", true)], [byFile("data", false)], [fileParam]),
-    spec("rule.dg06_sale_line_discount", "Bước 1 · SALE không giảm giá", "DG06.", [fixed("invoices", "INVOICE_DETAIL")], findingsOut, [version("keyword_version", "Phiên bản từ khóa SALE")]),
-    spec("rule.dg01_stacked_discount", "Bước 1 · Không giảm hai lần", "DG01.", [fixed("invoices", "INVOICE_DETAIL")], findingsOut),
-    spec("rule.bc_reconcile", "Bước 2 · Hóa đơn ↔ báo cáo", "BC01 và các phép so.", [fixed("daily", "DAILY_REPORT"), fixed("invoices", "INVOICE_DETAIL")], findingsOut, [version("profile_version", "Phiên bản quy tắc so sánh")]),
-    spec("rule.return_pairing", "Bước 4 · Ghép đơn trả với đơn bán", "RT01.", [fixed("daily", "DAILY_REPORT")], findingsOut, [version("profile_version", "Phiên bản quy tắc so sánh")]),
+    spec("rule.dg06_sale_line_discount", "Bước 1 · SALE không giảm giá", "Sản phẩm có từ khóa SALE thì không được giảm giá thêm trên dòng.", [fixed("invoices", "INVOICE_DETAIL")], findingsOut, [version("keyword_version", "Phiên bản từ khóa SALE")]),
+    spec("rule.dg01_stacked_discount", "Bước 1 · Không giảm hai lần", "Mỗi hóa đơn chỉ được giảm ở dòng sản phẩm hoặc ở tổng hóa đơn, không cả hai.", [fixed("invoices", "INVOICE_DETAIL")], findingsOut),
+    spec("rule.bc_reconcile", "Bước 2 · {HDCT} ↔ {BC}", "Ghép hóa đơn chi tiết ({HDCT}) với báo cáo cuối ngày ({BC}) theo mã hóa đơn, rồi so các khoản tiền theo cấu hình đối soát.", [fixed("daily", "DAILY_REPORT"), fixed("invoices", "INVOICE_DETAIL")], findingsOut, [version("profile_version", "Phiên bản quy tắc so sánh")]),
+    spec("rule.return_reconcile", "Bước 3 · {HDTH} ↔ {BC}", "So hóa đơn trả hàng ({HDTH}) với báo cáo cuối ngày ({BC}): mã phiếu trả, khách hàng, tiền hàng trả, tiền trả khách.", [fixed("daily", "DAILY_REPORT"), fixed("returns", "RETURN_DETAIL")], findingsOut, [version("profile_version", "Phiên bản quy tắc so sánh")], "RESERVED"),
+    spec("rule.return_pairing", "Bước 4 · Ghép đơn trả với đơn bán", "Trong báo cáo cuối ngày ({BC}), ghép mỗi đơn trả với một đơn bán cùng khách, cùng nhân viên, tiền cộng lại bằng 0.", [fixed("daily", "DAILY_REPORT")], findingsOut, [version("profile_version", "Phiên bản quy tắc so sánh")]),
     spec("flow.merge_findings", "Gộp kết quả", "Gộp kết quả của nhiều bước.", [fixed("findings", "FINDINGS", true, true)], findingsOut),
     spec("flow.if_findings", "Rẽ nhánh theo kết quả", "Có kết quả thì đi nhánh “có”.", [fixed("findings", "FINDINGS")], [...findingsOut, fixed("yes", "SIGNAL", false), fixed("no", "SIGNAL", false)], [
       { name: "min_severity", label: "Từ mức", kind: { kind: "choice", options: ["ERROR", "WARNING", "INFO"] }, required: false },
     ]),
     spec("output.store_run", "Lưu lần đối soát", "Lưu kết quả để xác minh.", [fixed("findings", "FINDINGS")], findingsOut),
-    spec("output.export_excel", "Xuất Excel", "Chờ APP-013.", [fixed("findings", "FINDINGS")], [], [], "RESERVED"),
+    spec("output.export_excel", "Xuất Excel", "Xuất kết quả ra tệp Excel vào thư mục kết quả đã chọn. Chức năng này chưa có trong bản hiện tại.", [fixed("findings", "FINDINGS")], [], [], "RESERVED"),
   ],
   dataTypes: [
     { type: "SOURCE_FILE", label: "Tệp nguồn" },

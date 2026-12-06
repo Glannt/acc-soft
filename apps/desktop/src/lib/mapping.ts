@@ -107,3 +107,54 @@ export function messageLines(error: unknown): string[] {
 export function versionLabel(version: number): string {
   return version === 1 ? "v1 · mặc định" : `v${version}`;
 }
+
+// ---------------------------------------------------------------------------
+// Mapping from the header row of a real file (owner, 05/12/2026)
+// ---------------------------------------------------------------------------
+
+/** Header text compared loosely: same letters, any case or spacing. */
+export function normalizeHeader(text: string): string {
+  return text.normalize("NFC").trim().replace(/\s+/g, " ").toLocaleLowerCase("vi");
+}
+
+/**
+ * Assigns each field the file's column of the same name. A field whose
+ * column is already in the file keeps it (spelled as in the file); a field
+ * the file has no column for keeps its value, so nothing is lost silently.
+ * Returns the new fields and the keys that changed.
+ */
+export function autoMatch(
+  fields: { key: string; label: string }[],
+  current: Record<string, string>,
+  headers: string[],
+): { fields: Record<string, string>; changed: string[] } {
+  const byName = new Map(headers.map((header) => [normalizeHeader(header), header]));
+  const next = { ...current };
+  const changed: string[] = [];
+  for (const field of fields) {
+    const value = current[field.key] ?? "";
+    const found =
+      (value.trim() && byName.get(normalizeHeader(value))) || byName.get(normalizeHeader(field.label));
+    if (found && found !== value) {
+      next[field.key] = found;
+      changed.push(field.key);
+    }
+  }
+  return { fields: next, changed };
+}
+
+/** Columns of the file that no field reads, in file order. */
+export function unusedColumns<C extends { label: string }>(columns: C[], fields: Record<string, string>): C[] {
+  const used = new Set(
+    Object.values(fields)
+      .filter((value) => value.trim())
+      .map(normalizeHeader),
+  );
+  return columns.filter((column) => !used.has(normalizeHeader(column.label)));
+}
+
+/** Whether a mapped header is one of the file's columns. */
+export function inFile(value: string, headers: string[]): boolean {
+  const wanted = normalizeHeader(value);
+  return headers.some((header) => normalizeHeader(header) === wanted);
+}

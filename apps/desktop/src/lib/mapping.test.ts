@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  autoMatch,
   fieldDescription,
+  inFile,
   isColumnLetter,
   messageLines,
   newPair,
@@ -9,6 +11,7 @@ import {
   pairingSentence,
   sameDefinition,
   termsText,
+  unusedColumns,
   versionLabel,
 } from "./mapping";
 import type { ComparisonPair, MappingCatalog } from "../types";
@@ -17,6 +20,7 @@ const catalog: MappingCatalog = {
   dailyFields: [],
   invoiceFields: [],
   returnFields: [],
+  sourceKinds: [],
   reportFields: [
     { key: "net_revenue", label: "Doanh thu", description: "", required: false, level: "" },
     { key: "other_income", label: "Thu khác", description: "Phụ thu, thường là phí ship.", required: false, level: "" },
@@ -139,5 +143,41 @@ describe("helpers", () => {
   it("labels the built-in version", () => {
     expect(versionLabel(1)).toBe("v1 · mặc định");
     expect(versionLabel(3)).toBe("v3");
+  });
+});
+
+describe("mapping from the file's header row", () => {
+  const fields = [
+    { key: "return_code", label: "Mã trả hàng" },
+    { key: "discount_amount", label: "Giảm giá phiếu trả" },
+    { key: "unit_discount", label: "Giảm giá" },
+    { key: "delivery_status", label: "Trạng thái giao hàng" },
+  ];
+  const headers = ["Mã  trả hàng", "Giảm giá phiếu trả", "Giảm giá", "Ghi chú"];
+
+  it("matches by name loosely and keeps what the file does not have", () => {
+    const { fields: next, changed } = autoMatch(
+      fields,
+      { return_code: "Mã trả hàng", discount_amount: "Giảm giá", delivery_status: "Trạng thái giao hàng" },
+      headers,
+    );
+    expect(next).toEqual({
+      return_code: "Mã  trả hàng",
+      // Already a column of the file: kept, even though another column has the field's name.
+      discount_amount: "Giảm giá",
+      unit_discount: "Giảm giá",
+      delivery_status: "Trạng thái giao hàng",
+    });
+    expect(changed).toEqual(["return_code", "unit_discount"]);
+  });
+
+  it("lists the columns no field reads", () => {
+    const columns = headers.map((label, index) => ({ column: "ABCD"[index], label }));
+    expect(unusedColumns(columns, { a: "mã trả hàng", b: "Giảm giá", c: " " }).map((c) => c.column)).toEqual([
+      "B",
+      "D",
+    ]);
+    expect(inFile("GIẢM GIÁ", headers)).toBe(true);
+    expect(inFile("Thẻ", headers)).toBe(false);
   });
 });

@@ -306,10 +306,40 @@ pub struct MappingCatalogView {
     pub invoice_fields: Vec<FieldView>,
     /// Columns of the returns export (WF-060).
     pub return_fields: Vec<FieldView>,
+    /// Kinds of source file that have a short code (BC, HDCT, HDTH).
+    pub source_kinds: Vec<SourceKindView>,
     pub report_fields: Vec<FieldView>,
     pub detail_fields: Vec<FieldView>,
     pub reserved_codes: Vec<&'static str>,
     pub max_pairs: usize,
+}
+
+/// A kind of source file and its built-in short code.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceKindView {
+    pub kind: &'static str,
+    pub default_code: &'static str,
+    pub name: &'static str,
+}
+
+/// One header cell of a workbook: column letter and label.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeaderCellView {
+    pub column: String,
+    pub label: String,
+}
+
+/// The header row of a workbook (labels only, never data values).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbookHeadersView {
+    pub file_name: String,
+    pub sheet: String,
+    /// 1-based row number.
+    pub header_row: u32,
+    pub columns: Vec<HeaderCellView>,
 }
 
 /// Every mapping profile with its catalog (WF-003).
@@ -320,6 +350,8 @@ pub struct MappingView {
     pub invoice: ProfileSetView,
     pub reconcile: ProfileSetView,
     pub returns: ProfileSetView,
+    /// Short codes of the source files (owner, 05/12/2026).
+    pub source_codes: ProfileSetView,
     pub catalog: MappingCatalogView,
 }
 

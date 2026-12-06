@@ -11,15 +11,16 @@ use import_engine::daily_summary;
 use import_engine::invoice_detail;
 use import_engine::persist::file_name_of;
 use import_engine::profile::{
-    DailyField, DailyProfile, INVOICE_FIELDS, InvoiceFieldSpec, InvoiceProfile, RETURN_FIELDS,
-    ReturnProfile,
+    DailyField, DailyProfile, INVOICE_FIELDS, InvoiceFieldSpec, InvoiceProfile, ReturnProfile,
+    SOURCE_CODE_DEFAULTS, SourceCodes, return_field_catalog,
 };
 use import_engine::profile_store::{
     self, ProfileKind, ProfileStoreError, StoredProfile, save_daily, save_invoice, save_return,
+    save_source_codes,
 };
 use import_engine::return_detail;
 use import_engine::validation::ValidationReport;
-use import_engine::workbook::read_first_sheet;
+use import_engine::workbook::{header_labels, read_first_sheet};
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -28,8 +29,8 @@ use tauri::State;
 use crate::AppState;
 use crate::commands::{CommandError, lock_database, report_view};
 use crate::views::{
-    FieldView, MappingCatalogView, MappingView, ProfileSetView, ProfileVersionView,
-    ValidationReportView,
+    FieldView, HeaderCellView, MappingCatalogView, MappingView, ProfileSetView, ProfileVersionView,
+    SourceKindView, ValidationReportView, WorkbookHeadersView,
 };
 
 fn parse_kind(kind: &str) -> Result<ProfileKind, CommandError> {
@@ -38,6 +39,7 @@ fn parse_kind(kind: &str) -> Result<ProfileKind, CommandError> {
         "INVOICE_DETAIL" => Ok(ProfileKind::InvoiceDetail),
         "RECONCILE" => Ok(ProfileKind::Reconcile),
         "RETURN_DETAIL" => Ok(ProfileKind::ReturnDetail),
+        "SOURCE_CODES" => Ok(ProfileKind::SourceCodes),
         _ => Err(CommandError {
             code: "INVALID_INPUT",
             message: format!("Loại cấu hình không hợp lệ: “{kind}”."),
@@ -101,6 +103,7 @@ fn normalized(kind: ProfileKind, definition: Value) -> Value {
         ProfileKind::InvoiceDetail => through::<InvoiceProfile>(definition),
         ProfileKind::Reconcile => through::<ReconcileProfile>(definition),
         ProfileKind::ReturnDetail => through::<ReturnProfile>(definition),
+        ProfileKind::SourceCodes => through::<SourceCodes>(definition),
     }
 }
 
@@ -165,7 +168,15 @@ fn catalog() -> MappingCatalogView {
             .map(|f| field(f.as_str(), f.label(), f.description(), f.is_required()))
             .collect(),
         invoice_fields: INVOICE_FIELDS.iter().map(spec_view).collect(),
-        return_fields: RETURN_FIELDS.iter().map(spec_view).collect(),
+        return_fields: return_field_catalog().iter().map(spec_view).collect(),
+        source_kinds: SOURCE_CODE_DEFAULTS
+            .iter()
+            .map(|(kind, code, name)| SourceKindView {
+                kind,
+                default_code: code,
+                name,
+            })
+            .collect(),
         report_fields: ReportField::ALL
             .into_iter()
             .map(|f| field(f.as_str(), f.label(), f.description(), false))
@@ -185,6 +196,7 @@ fn mapping(conn: &Connection) -> Result<MappingView, CommandError> {
         invoice: profile_set(conn, ProfileKind::InvoiceDetail)?,
         reconcile: profile_set(conn, ProfileKind::Reconcile)?,
         returns: profile_set(conn, ProfileKind::ReturnDetail)?,
+        source_codes: profile_set(conn, ProfileKind::SourceCodes)?,
         catalog: catalog(),
     })
 }
@@ -218,6 +230,9 @@ pub fn save_mapping(
             repository::save_reconcile(conn, &parse::<ReconcileProfile>(definition)?, note)
         }
         ProfileKind::ReturnDetail => save_return(conn, &parse::<ReturnProfile>(definition)?, note),
+        ProfileKind::SourceCodes => {
+            save_source_codes(conn, &parse::<SourceCodes>(definition)?, note)
+        }
     };
     saved.map_err(|error| store_error(&error))?;
     mapping(conn)
@@ -259,13 +274,41 @@ pub fn check_with_mapping(
                     .map_err(|details| invalid_profile(&details))?;
                 return_detail::validate_range_with(&range, &sheet, &file_name, &layout)
             }
-            ProfileKind::Reconcile => {
+            ProfileKind::Reconcile | ProfileKind::SourceCodes => {
                 return Err(CommandError {
                     code: "INVALID_INPUT",
-                    message: "Cặp đối soát không kiểm tra theo một tệp.".to_string(),
+                    message: "Cấu hình này không kiểm tra theo một tệp.".to_string(),
                 });
             }
         },
     };
     Ok(report_view(report))
+}
+
+/// The header labels of a workbook's first sheet, so the user can map fields
+/// to the columns the file really has. Labels and column letters only: no
+/// data value leaves the file, and the file is not changed.
+#[tauri::command]
+pub fn read_workbook_headers(path: String) -> Result<WorkbookHeadersView, CommandError> {
+    let path = PathBuf::from(path);
+    let (sheet, range) = read_first_sheet(&path).map_err(|error| CommandError {
+        code: error.code(),
+        message: format!("Không đọc được tệp “{}”.", file_name_of(&path)),
+    })?;
+    let (header_row, cells) = header_labels(&range).ok_or_else(|| CommandError {
+        code: "HEADER_NOT_FOUND",
+        message: "Không tìm thấy dòng tiêu đề trong 20 dòng đầu của trang tính.".to_string(),
+    })?;
+    Ok(WorkbookHeadersView {
+        file_name: file_name_of(&path),
+        sheet,
+        header_row,
+        columns: cells
+            .into_iter()
+            .map(|cell| HeaderCellView {
+                column: cell.column,
+                label: cell.label,
+            })
+            .collect(),
+    })
 }

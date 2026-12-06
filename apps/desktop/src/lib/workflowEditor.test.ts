@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { catalog } from "../mockWorkflowEdit";
 import {
   addNode,
+  columnFileOf,
   compatibleTargets,
+  completedCompare,
   connect,
   definitionFromGraph,
   diffDefinitions,
@@ -151,5 +153,24 @@ describe("diffDefinitions", () => {
     expect(isEmptyDiff(diffDefinitions(a, b))).toBe(true);
     expect(sameDefinition(a, b)).toBe(true);
     expect(sameDefinition(a, base())).toBe(false);
+  });
+});
+
+describe("opening the reconcile configuration", () => {
+  it("names the compare step once its last input is connected", () => {
+    const { definition: withStep, id } = addNode(base(), spec("rule.bc_reconcile"), { x: 400, y: 0 });
+    const one = connect(withStep, catalog, { node: "daily", port: "data" }, { node: id, port: "daily" });
+    expect(completedCompare(withStep, one, catalog)).toBeNull();
+    const both = connect(one, catalog, { node: "invoices", port: "data" }, { node: id, port: "invoices" });
+    expect(completedCompare(one, both, catalog)).toBe(id);
+    // Already complete before: moving it or reconnecting does not reopen.
+    expect(completedCompare(both, moveNode(both, id, 10, 10), catalog)).toBeNull();
+  });
+
+  it("knows which steps have file columns", () => {
+    expect(columnFileOf({ type: "source.return_detail", params: {} })).toBe("return_detail");
+    expect(columnFileOf({ type: "import.map_columns", params: { file: "daily_report" } })).toBe("daily_report");
+    expect(columnFileOf({ type: "import.map_columns", params: {} })).toBeNull();
+    expect(columnFileOf({ type: "rule.bc_reconcile", params: {} })).toBeNull();
   });
 });
