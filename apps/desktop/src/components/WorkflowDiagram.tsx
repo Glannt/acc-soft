@@ -9,6 +9,7 @@ import {
   nodeStatusLabels,
 } from "../lib/workflow";
 import { formatNumber } from "../lib/format";
+import { fileLabels } from "../lib/plainWorkflow";
 import type { WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
 
 interface WorkflowDiagramProps {
@@ -19,13 +20,9 @@ interface WorkflowDiagramProps {
   onSelect: (nodeId: string) => void;
   /** Steps added or changed against a compared version (WF-041). */
   marks?: Map<string, "added" | "changed"> | null;
+  /** Show step types and error codes (WF-FR-007). */
+  technical?: boolean;
 }
-
-const fileLabels: Record<string, string> = {
-  daily_report: "Báo cáo cuối ngày",
-  invoice_detail: "Chi tiết hóa đơn",
-  return_detail: "Trả hàng",
-};
 
 /** "Bước 2 · Hóa đơn ↔ báo cáo" → ["Bước 2", "Hóa đơn ↔ báo cáo"]. */
 function splitLabel(node: WorkflowNode): [string, string] {
@@ -45,16 +42,16 @@ function splitLabel(node: WorkflowNode): [string, string] {
   return [kicker[family] ?? family, node.label];
 }
 
-function detailLine(node: WorkflowNode, step: WorkflowNodeRun | undefined): string {
+function detailLine(node: WorkflowNode, step: WorkflowNodeRun | undefined, technical: boolean): string {
   if (step) {
     const status = nodeStatusLabels[step.status];
     if (step.status === "SUCCEEDED") {
       return `${status} · ${formatNumber(step.recordsIn)} → ${formatNumber(step.recordsOut)} · ${formatDuration(step.durationMs)}`;
     }
-    return step.errorCode ? `${status} · ${step.errorCode}` : status;
+    return step.errorCode && technical ? `${status} · ${step.errorCode}` : status;
   }
   const file = typeof node.params.file === "string" ? fileLabels[node.params.file] : undefined;
-  return file ?? node.kind;
+  return file ?? (technical ? node.kind : "");
 }
 
 /**
@@ -62,7 +59,7 @@ function detailLine(node: WorkflowNode, step: WorkflowNodeRun | undefined): stri
  * positions, connections labelled on hover with what travels on them.
  * With a run selected, each step shows its status, counts and duration.
  */
-export function WorkflowDiagram({ graph, steps, selected, onSelect, marks = null }: WorkflowDiagramProps) {
+export function WorkflowDiagram({ graph, steps, selected, onSelect, marks = null, technical = false }: WorkflowDiagramProps) {
   const { boxes, viewBox } = layout(graph);
   const statusOf = (id: string) => steps?.get(id)?.status ?? null;
 
@@ -162,7 +159,7 @@ export function WorkflowDiagram({ graph, steps, selected, onSelect, marks = null
                 {title}
               </text>
               <text x="16" y="56" className="wf-node-detail">
-                {detailLine(node, step)}
+                {detailLine(node, step, technical)}
               </text>
             </g>
           );

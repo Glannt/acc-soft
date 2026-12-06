@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import type { DragEvent, KeyboardEvent, PointerEvent } from "react";
 
 import { NODE_WIDTH } from "../lib/workflow";
+import { fileLabels, portLabel, stepName } from "../lib/plainWorkflow";
 import { specOf } from "../lib/workflowEditor";
 import type { Definition, PortRef } from "../lib/workflowEditor";
 import type { WorkflowCatalog } from "../types";
@@ -24,6 +25,8 @@ interface WorkflowCanvasProps {
   /** Steps and connections the validator reported. */
   problemNodes: Set<string>;
   problemEdges: Set<number>;
+  /** Show step ids and port names instead of words (WF-FR-007). */
+  technical: boolean;
   onSelect: (selection: Selection) => void;
   /** A drag of a step starts (one undo entry per drag). */
   onMoveStart: () => void;
@@ -42,6 +45,21 @@ const height = (inputs: number, outputs: number) =>
 
 const portY = (index: number) => HEADER + index * PORT_GAP + PORT_GAP / 2 - 2;
 
+const familyKicker: Record<string, string> = {
+  trigger: "Kích hoạt",
+  source: "Nguồn dữ liệu",
+  import: "Nhập tệp",
+  rule: "Quy tắc",
+  flow: "Luồng",
+  output: "Kết quả",
+};
+
+/** The small line above a step title: the file it reads, or its family. */
+function kicker(node: Definition["nodes"][number]): string {
+  const file = typeof node.params.file === "string" ? fileLabels[node.params.file] : undefined;
+  return file ?? familyKicker[node.type.split(".")[0] ?? ""] ?? "";
+}
+
 function curve(x1: number, y1: number, x2: number, y2: number): string {
   const bend = Math.max(40, Math.abs(x2 - x1) / 2);
   return `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`;
@@ -55,7 +73,11 @@ function curve(x1: number, y1: number, x2: number, y2: number): string {
  * in the step panel.
  */
 export function WorkflowCanvas(props: WorkflowCanvasProps) {
-  const { definition, catalog, selection, problemNodes, problemEdges } = props;
+  const { definition, catalog, selection, problemNodes, problemEdges, technical } = props;
+  const nameOf = (id: string) => {
+    const found = definition.nodes.find((node) => node.id === id);
+    return found ? stepName(found, catalog) : id;
+  };
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
 
@@ -203,7 +225,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
 
   return (
     <div
-      className="wf-canvas wf-canvas-edit"
+      className={`wf-canvas wf-canvas-edit${technical ? "" : " is-plain"}`}
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes(PALETTE_MIME)) {
           event.preventDefault();
@@ -261,7 +283,9 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
                 }}
               >
                 <title>
-                  {edge.from.node}.{edge.from.port} → {edge.to.node}.{edge.to.port}
+                  {technical
+                    ? `${edge.from.node}.${edge.from.port} → ${edge.to.node}.${edge.to.port}`
+                    : `${nameOf(edge.from.node)} → ${nameOf(edge.to.node)}`}
                 </title>
               </path>
             </g>
@@ -292,7 +316,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
               role="button"
               tabIndex={0}
               aria-pressed={selected}
-              aria-label={`${spec?.label ?? node.type} (${node.id})${problemNodes.has(node.id) ? ", có lỗi" : ""}`}
+              aria-label={`${technical ? `${spec?.label ?? node.type} (${node.id})` : stepName(node, catalog)}${problemNodes.has(node.id) ? ", có lỗi" : ""}`}
               onPointerDown={(event) => startMove(event, node.id)}
               onKeyDown={(event) => handleNodeKey(event, node.id)}
               onFocus={() => props.onSelect({ kind: "node", id: node.id })}
@@ -300,7 +324,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
               <rect width={NODE_WIDTH} height={box.h} rx="6" className="wf-node-box" />
               <rect width="5" height={box.h} rx="2" className="wf-node-band" />
               <text x="16" y="18" className="wf-node-kicker">
-                {node.id}
+                {technical ? node.id : kicker(node)}
               </text>
               <text x="16" y="36" className="wf-node-title">
                 {(spec?.label ?? node.type).replace(/^Bước \d · /, "")}
@@ -310,15 +334,17 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
                   <circle cx="0" cy={portY(index)} r="9" className="wf-port-hit" />
                   <circle cx="0" cy={portY(index)} r="5" className="wf-port-dot" />
                   <text x="10" y={portY(index) + 3} className="wf-port-label">
-                    {port}
+                    {technical ? port : portLabel(node, port, catalog)}
                   </text>
                 </g>
               ))}
               {box.outputs.map((port, index) => (
                 <g key={`out-${port}`} className="wf-port wf-port-out">
-                  <text x={NODE_WIDTH - 10} y={portY(index) + 3} className="wf-port-label" textAnchor="end">
-                    {port}
-                  </text>
+                  {technical && (
+                    <text x={NODE_WIDTH - 10} y={portY(index) + 3} className="wf-port-label" textAnchor="end">
+                      {port}
+                    </text>
+                  )}
                   <circle
                     cx={NODE_WIDTH}
                     cy={portY(index)}
@@ -326,7 +352,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
                     className="wf-port-hit"
                     onPointerDown={(event) => startConnect(event, node.id, port, index)}
                   >
-                    <title>Kéo tới cổng vào của bước khác để nối</title>
+                    <title>{`Kéo tới bước khác để nối (${portLabel(node, port, catalog)})`}</title>
                   </circle>
                   <circle cx={NODE_WIDTH} cy={portY(index)} r="5" className="wf-port-dot" />
                 </g>
