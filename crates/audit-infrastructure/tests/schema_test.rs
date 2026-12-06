@@ -666,7 +666,9 @@ fn workflow_runs_are_logged_append_only_and_linked_to_the_audit_run() {
     }
     conn.execute_batch(
         "INSERT INTO workflow VALUES ('w1', 'daily-audit-ledger', 'Đối soát', 'now');
-         INSERT INTO workflow_version VALUES ('w1', 1, 'ACTIVE', 1, '{}', 'abc', NULL, 'now');
+         INSERT INTO workflow_version (workflow_id, version, status, schema_version,
+                                       definition_json, sha256, note, created_at)
+         VALUES ('w1', 1, 'ACTIVE', 1, '{}', 'abc', NULL, 'now');
          INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
                                    started_at, completed_at, audit_run_id)
          VALUES ('r1', 'w1', 1, '2026-12-03', 'manual', 'PARTIAL', 'a', 'b', NULL);
@@ -716,4 +718,45 @@ fn workflow_runs_are_logged_append_only_and_linked_to_the_audit_run() {
         [],
     );
     assert!(unknown_version.is_err(), "the workflow version must exist");
+}
+
+#[test]
+fn version_status_changes_are_append_only_events() {
+    let conn = migrated();
+    conn.execute_batch(
+        "INSERT INTO workflow VALUES ('w1', 'k', 'n', 'now');
+         INSERT INTO workflow_version (workflow_id, version, status, schema_version,
+                                       definition_json, sha256, note, created_at, origin)
+         VALUES ('w1', 1, 'DRAFT', 1, '{}', 'a', NULL, 'now', 'USER');
+         INSERT INTO workflow_version_event (workflow_id, version, status, note, created_at)
+         VALUES ('w1', 1, 'ACTIVE', NULL, 'now');",
+    )
+    .unwrap();
+    for sql in [
+        "UPDATE workflow_version_event SET status = 'RETIRED'",
+        "DELETE FROM workflow_version_event",
+    ] {
+        assert!(
+            conn.execute(sql, [])
+                .unwrap_err()
+                .to_string()
+                .contains("append-only")
+        );
+    }
+    let unknown = conn.execute(
+        "INSERT INTO workflow_version_event (workflow_id, version, status, note, created_at)
+         VALUES ('w1', 9, 'ACTIVE', NULL, 'now')",
+        [],
+    );
+    assert!(unknown.is_err(), "event of an unknown version");
+    let bad_origin = conn.execute(
+        "INSERT INTO workflow_version (workflow_id, version, status, schema_version,
+                                       definition_json, sha256, note, created_at, origin)
+         VALUES ('w1', 2, 'DRAFT', 1, '{}', 'b', NULL, 'now', 'PLUGIN')",
+        [],
+    );
+    assert!(bad_origin.is_err());
+    for column in ["inputs_json", "rerun_of"] {
+        assert!(column_names(&conn, "workflow_run").contains(&column.to_string()));
+    }
 }

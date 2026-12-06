@@ -116,7 +116,9 @@ fn a_changed_built_in_definition_becomes_a_new_version() {
     let id = active_workflow(&conn, BUILTIN_LEDGER).unwrap().workflow_id;
     // An older build stored another definition as version 2.
     conn.execute(
-        "INSERT INTO workflow_version VALUES (?1, 2, 'ACTIVE', 1, '{}', 'old', NULL, 'x')",
+        "INSERT INTO workflow_version (workflow_id, version, status, schema_version,
+                                       definition_json, sha256, note, created_at)
+         VALUES (?1, 2, 'ACTIVE', 1, '{}', 'old', NULL, 'x')",
         [&id],
     )
     .unwrap();

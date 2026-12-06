@@ -117,6 +117,8 @@ pub enum AuditError {
     Workflow {
         code: String,
     },
+    /// No logged workflow run has this id (WF-021).
+    WorkflowRunNotFound,
     Sqlite(rusqlite::Error),
 }
 
@@ -128,6 +130,7 @@ impl AuditError {
             Self::MissingInvoiceDetail { .. } => "AUDIT_INVOICE_DETAIL_MISSING",
             Self::Profile(error) => error.code(),
             Self::Workflow { .. } => "WORKFLOW_FAILED",
+            Self::WorkflowRunNotFound => "WORKFLOW_RUN_NOT_FOUND",
             Self::Sqlite(_) => "DATABASE_ERROR",
         }
     }
@@ -141,6 +144,7 @@ impl fmt::Display for AuditError {
             }
             Self::Profile(error) => write!(f, "{error}"),
             Self::Workflow { code } => write!(f, "audit workflow stored nothing ({code})"),
+            Self::WorkflowRunNotFound => write!(f, "workflow run not found"),
             Self::Sqlite(error) => write!(f, "database error: {error}"),
         }
     }
@@ -163,6 +167,24 @@ impl From<rusqlite::Error> for AuditError {
 pub(crate) struct Batch {
     pub(crate) id: String,
     pub(crate) file_name: String,
+}
+
+/// A completed batch by id, with its file name.
+pub(crate) fn batch_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<Batch>> {
+    conn.query_row(
+        "SELECT batch.id, file.file_name
+         FROM import_batch batch
+         JOIN source_file file ON file.import_batch_id = batch.id
+         WHERE batch.id = ?1 AND batch.status = 'COMPLETED'",
+        [id],
+        |row| {
+            Ok(Batch {
+                id: row.get(0)?,
+                file_name: row.get(1)?,
+            })
+        },
+    )
+    .optional()
 }
 
 /// The latest completed batch of `file_type` whose period covers `date`.

@@ -17,6 +17,7 @@ import type {
   ProfileKind,
   ProfileSet,
   ValidationReport,
+  WorkflowVersion,
 } from "./types";
 import { fileNameDate, formatDate } from "./lib/format";
 import {
@@ -840,4 +841,37 @@ export async function checkWithMapping(
     importable: true,
     issues: [],
   };
+}
+
+// --- Workflow runs (WF-020/021) in the browser preview -----------------------
+
+export async function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun> {
+  await wait(300);
+  const original = runs.find((run) => run.workflowRunId === workflowRunId);
+  if (!original) {
+    return fail("WORKFLOW_RUN_NOT_FOUND", "Không tìm thấy lần chạy này để chạy lại.");
+  }
+  const again: AuditRun = {
+    ...structuredClone(original),
+    id: id(),
+    workflowRunId: id(),
+    startedAt: new Date().toISOString(),
+    findings: original.findings.map((finding) => ({ ...finding, id: id(), status: "OPEN" })),
+  };
+  runs = [again, ...runs];
+  return structuredClone(again);
+}
+
+export async function listWorkflowVersions(_key: string): Promise<WorkflowVersion[]> {
+  await wait(60);
+  return [
+    {
+      version: 1,
+      status: "ACTIVE",
+      origin: "BUILTIN",
+      sha256: "0".repeat(64),
+      note: "Mẫu có sẵn",
+      createdAt: seededAt,
+    },
+  ];
 }
