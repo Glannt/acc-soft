@@ -347,7 +347,10 @@ fn an_invoice_from_another_day_than_the_file_name_is_an_error() {
 fn a_file_name_without_a_date_skips_the_date_check() {
     let range = invoice_range(vec![invoice_line(1, "HD1")]);
     let report = validate_invoices(&range, "invoice-detail.xlsx");
-    assert!(report.issues.is_empty());
+    assert_eq!(
+        report.issues,
+        [] as [import_engine::validation::ValidationIssue; 0]
+    );
     assert_eq!(report.file_date, None);
 }
 

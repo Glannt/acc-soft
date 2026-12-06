@@ -93,7 +93,10 @@ fn a_reused_name_with_new_content_is_a_warning_not_a_duplicate() {
     import_invoice_detail(&mut conn, &first).unwrap();
     let report = preflight_invoice_detail(&conn, &second).unwrap();
 
-    assert!(issues(&report, IssueCode::DuplicateFile).is_empty());
+    assert_eq!(
+        issues(&report, IssueCode::DuplicateFile),
+        [] as [&import_engine::validation::ValidationIssue; 0]
+    );
     let reused = issues(&report, IssueCode::FileNameReused);
     assert_eq!(reused.len(), 1, "{:#?}", report.issues);
     assert_eq!(reused[0].severity, Severity::Warning);

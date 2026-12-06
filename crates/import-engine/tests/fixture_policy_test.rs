@@ -204,7 +204,10 @@ fn a_well_formed_fixture_passes() {
         &fixture_manifest(&files),
         &files,
     );
-    assert!(check_tree(root.path(), Kind::Fixture).is_empty());
+    assert_eq!(
+        check_tree(root.path(), Kind::Fixture),
+        [] as [std::string::String; 0]
+    );
 }
 
 #[test]
@@ -298,5 +301,8 @@ fn approved_golden_cases_need_owner_and_approval() {
 fn readme_files_at_the_root_are_not_cases() {
     let root = tempfile::tempdir().unwrap();
     fs::write(root.path().join("README.md"), "policy").unwrap();
-    assert!(check_tree(root.path(), Kind::Golden).is_empty());
+    assert_eq!(
+        check_tree(root.path(), Kind::Golden),
+        [] as [std::string::String; 0]
+    );
 }
