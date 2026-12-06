@@ -225,7 +225,9 @@ export function draftProblems(draft: SchemaDraft): string[] {
       problems.push("Chưa chọn cột nào.");
     }
     const keys = used.map((c) => c.key.trim());
-    const untyped = used.filter((c) => !c.type).map((c) => c.label.trim() || c.letter.trim() || c.key);
+    const untyped = used
+      .filter((c) => !c.type)
+      .map((c) => c.label.trim() || c.letter.trim() || c.key.trim() || "(chưa đặt tên)");
     if (untyped.length > 0) {
       problems.push(`Chưa chọn kiểu cho cột: ${untyped.join(", ")}.`);
     }

@@ -113,6 +113,19 @@ interface Stored {
 }
 
 let stored: Stored[] = [];
+/** Workflows the user created in the preview (WF-086), by key. */
+const created = new Map<string, { name: string; stored: Stored[] }>();
+const entriesOf = (key: string): Stored[] => created.get(key)?.stored ?? stored;
+
+/** The user's workflows, oldest first. */
+export const createdWorkflows = () =>
+  [...created].map(([key, w]) => ({
+    key,
+    name: w.name,
+    activeVersion: w.stored.find((entry) => entry.info.status === "ACTIVE")?.info.version ?? null,
+  }));
+
+export const isCreated = (key: string) => created.has(key);
 
 /** Seeds version 1 from the built-in graph the first time. */
 export function seed(graph: WorkflowGraph): void {
@@ -173,12 +186,13 @@ export function graphOf(key: string, entry: Stored): WorkflowGraph {
   };
 }
 
-export function versions(): WorkflowVersion[] {
-  return stored.map((entry) => structuredClone(entry.info)).sort((a, b) => b.version - a.version);
+export function versions(key: string): WorkflowVersion[] {
+  return entriesOf(key).map((entry) => structuredClone(entry.info)).sort((a, b) => b.version - a.version);
 }
 
-export function find(version: number | null): Stored | undefined {
-  return version === null ? stored.find((entry) => entry.info.status === "ACTIVE") : stored.find((entry) => entry.info.version === version);
+export function find(key: string, version: number | null): Stored | undefined {
+  const all = entriesOf(key);
+  return version === null ? all.find((entry) => entry.info.status === "ACTIVE") : all.find((entry) => entry.info.version === version);
 }
 
 export async function getWorkflowCatalog(): Promise<WorkflowCatalog> {
@@ -229,24 +243,26 @@ export async function saveWorkflowDraft(key: string, definition: WorkflowDefinit
   if (problems.length > 0) {
     throw { code: "WORKFLOW_INVALID", message: problems.map((p) => p.message).join(" ") };
   }
-  const next = Math.max(0, ...stored.map((entry) => entry.info.version)) + 1;
-  stored.push({
+  const all = entriesOf(key);
+  const next = Math.max(0, ...all.map((entry) => entry.info.version)) + 1;
+  all.push({
     info: { version: next, status: "DRAFT", origin: "USER", sha256: next.toString(16).padStart(64, "0"), note, createdAt: new Date().toISOString() },
     definition: structuredClone(definition),
   });
   return next;
 }
 
-export async function activateWorkflowVersion(_key: string, version: number, note: string | null): Promise<void> {
+export async function activateWorkflowVersion(key: string, version: number, note: string | null): Promise<void> {
   await wait(80);
-  const target = stored.find((entry) => entry.info.version === version);
+  const all = entriesOf(key);
+  const target = all.find((entry) => entry.info.version === version);
   if (!target) {
     throw { code: "WORKFLOW_VERSION_NOT_FOUND", message: "Không tìm thấy phiên bản workflow này." };
   }
   if (target.info.status === "ACTIVE") {
     throw { code: "WORKFLOW_ALREADY_ACTIVE", message: "Phiên bản này đang được dùng." };
   }
-  for (const entry of stored) {
+  for (const entry of all) {
     if (entry.info.status === "ACTIVE") {
       entry.info.status = "RETIRED";
     }
@@ -255,6 +271,30 @@ export async function activateWorkflowVersion(_key: string, version: number, not
   if (note) {
     target.info.note = note;
   }
+}
+
+/** Creates a workflow whose v1 draft is `definition` (WF-086), like the core. */
+export async function createWorkflow(name: string, definition: WorkflowDefinition): Promise<string> {
+  await wait(80);
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.length > 80) {
+    throw { code: "WORKFLOW_NAME_INVALID", message: "Tên quy trình cần 1–80 ký tự." };
+  }
+  const names = [stored.find((entry) => entry.info.status === "ACTIVE")?.definition.name ?? "", ...[...created.values()].map((w) => w.name)];
+  if (names.some((n) => n.trim().toLowerCase() === trimmed.toLowerCase())) {
+    throw { code: "WORKFLOW_NAME_TAKEN", message: "Đã có quy trình mang tên này; chọn tên khác." };
+  }
+  const key = `user-${created.size + 1}`;
+  created.set(key, {
+    name: trimmed,
+    stored: [
+      {
+        info: { version: 1, status: "DRAFT", origin: "USER", sha256: "1".padStart(64, "0"), note: null, createdAt: new Date().toISOString() },
+        definition: { ...structuredClone(definition), name: trimmed },
+      },
+    ],
+  });
+  return key;
 }
 
 // --- Excel file schemas (WF-073) --------------------------------------------

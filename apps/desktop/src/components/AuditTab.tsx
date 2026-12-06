@@ -18,6 +18,7 @@ import type { AuditRun, BusinessDay, Finding, ReviewStatus, RunSummary } from ".
 import { Badge } from "./Badge";
 import { FindingPanel } from "./FindingPanel";
 import { KeywordSettings } from "./KeywordSettings";
+import { Select } from "./Select";
 
 interface AuditTabProps {
   /** Changes whenever an import finished, so the day list is reloaded. */
@@ -175,7 +176,7 @@ export function AuditTab({ refreshKey, openRequest = null }: AuditTabProps) {
       <div className="audit-controls panel">
         <label className="audit-field">
           <span className="aside-label">Ngày bán</span>
-          <select
+          <Select
             value={date}
             onChange={(event) => {
               setDate(event.target.value);
@@ -189,7 +190,7 @@ export function AuditTab({ refreshKey, openRequest = null }: AuditTabProps) {
                 {formatDate(day.date)}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
 
         <dl className="audit-sources">
@@ -223,7 +224,7 @@ export function AuditTab({ refreshKey, openRequest = null }: AuditTabProps) {
       <div className="audit-history">
         <label className="audit-field">
           <span className="aside-label">Lần đối soát đã lưu ({formatNumber(history.length)})</span>
-          <select
+          <Select
             value={run && history.some((item) => item.id === run.id) ? run.id : ""}
             onChange={(event) => void reopen(event.target.value)}
             disabled={history.length === 0 || busy}
@@ -235,7 +236,7 @@ export function AuditTab({ refreshKey, openRequest = null }: AuditTabProps) {
                 {item.invoiceFile === null ? USER_RULE_LABEL.toLowerCase() : `từ khóa v${item.keywordSetVersion ?? 1}`}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <KeywordSettings />
       </div>
@@ -329,7 +330,7 @@ export function AuditTab({ refreshKey, openRequest = null }: AuditTabProps) {
             </div>
             <label className="audit-status-filter">
               <span className="sr-only">Lọc theo trạng thái xác minh</span>
-              <select
+              <Select
                 value={statusFilter}
                 onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
               >
@@ -339,7 +340,7 @@ export function AuditTab({ refreshKey, openRequest = null }: AuditTabProps) {
                     {reviewStatusLabels[status]}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           </div>
 

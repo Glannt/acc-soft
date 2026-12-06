@@ -13,6 +13,7 @@ import { Badge } from "./Badge";
 import { formatDateTime } from "../lib/format";
 import type { Tone } from "../lib/format";
 import type { DefinitionKind, DefinitionStatus, Lifecycle, LifecycleVersion } from "../types";
+import { Select } from "./Select";
 
 export const DEFINITION_STATUS_LABEL: Record<DefinitionStatus, string> = {
   DRAFT: "Nháp",
@@ -170,7 +171,7 @@ export function DefinitionApprovalModal({ onClose }: { onClose: () => void }) {
             <>
               <label className="audit-field">
                 <span className="aside-label">Định nghĩa</span>
-                <select
+                <Select
                   value={selected ? `${selected.kind}/${selected.key}` : ""}
                   onChange={(event) =>
                     setSelected(entries.find((e) => `${e.kind}/${e.key}` === event.target.value) ?? null)
@@ -181,7 +182,7 @@ export function DefinitionApprovalModal({ onClose }: { onClose: () => void }) {
                       {KIND_LABEL[e.kind]} · {e.name}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
 
               <label className="audit-field">

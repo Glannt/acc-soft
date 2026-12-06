@@ -31,6 +31,7 @@ import type { CheckSource } from "./CriteriaModal";
 import { MenuIcon, TechnicalToggle } from "./TechnicalToggle";
 import { PALETTE_MIME, WorkflowCanvas } from "./WorkflowCanvas";
 import type { Selection } from "./WorkflowCanvas";
+import { Select } from "./Select";
 
 /** Steps whose drawer offers the reconcile configuration (WF-048). */
 const RECONCILE_KINDS = [...COMPARE_KINDS, "rule.return_pairing"];
@@ -934,14 +935,14 @@ function ParamField({
     return (
       <label className="audit-field">
         <span className="aside-label">{label}</span>
-        <select value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value || undefined)}>
+        <Select value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value || undefined)}>
           {!param.required && <option value="">(mặc định)</option>}
           {param.kind.options.map((option) => (
             <option key={option} value={option}>
               {technical ? option : paramValueText(param.name, option)}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
     );
   }
@@ -997,14 +998,14 @@ function OutputRow({
         </span>
       ))}
       <span className="wf-connect">
-        <select value={choice} onChange={(event) => setChoice(event.target.value)} aria-label={`Nối ${label} tới`}>
+        <Select value={choice} onChange={(event) => setChoice(event.target.value)} aria-label={`Nối ${label} tới`}>
           <option value="">Nối tới…</option>
           {targets.map((target) => (
             <option key={`${target.node}.${target.port}`} value={`${target.node}\u0000${target.port}`}>
               {target.label}
             </option>
           ))}
-        </select>
+        </Select>
         <button
           type="button"
           className="link-button"

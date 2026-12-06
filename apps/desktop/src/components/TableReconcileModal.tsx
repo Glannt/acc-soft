@@ -32,6 +32,7 @@ import type {
   SourceSchemaDefinition,
 } from "../types";
 import { Badge } from "./Badge";
+import { Select } from "./Select";
 
 type Saved = DefinitionVersion<ReconcileSetDefinition>;
 type Schema = DefinitionVersion<SourceSchemaDefinition>;
@@ -233,7 +234,7 @@ export function TableReconcileModal({
         <span className="aside-label">{code}</span>
         {terms.map((term, t) => (
           <span key={t} className="reconcile-term">
-            <select
+            <Select
               aria-label="Dấu"
               value={term.negate ? "-" : "+"}
               onChange={(event) =>
@@ -242,8 +243,8 @@ export function TableReconcileModal({
             >
               <option value="+">+</option>
               <option value="-">−</option>
-            </select>
-            <select
+            </Select>
+            <Select
               aria-label={`Cột ${code}`}
               value={term.column}
               onChange={(event) => setTerms(terms.map((x, i) => (i === t ? { ...x, column: event.target.value } : x)))}
@@ -254,7 +255,7 @@ export function TableReconcileModal({
                   {columnName(c)}
                 </option>
               ))}
-            </select>
+            </Select>
             {terms.length > 1 && (
               <button
                 type="button"
@@ -321,14 +322,14 @@ export function TableReconcileModal({
             <>
               <label className="audit-field">
                 <span className="aside-label">Cấu hình</span>
-                <select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
+                <Select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
                   <option value="">Tạo cấu hình mới</option>
                   {sets.map((s) => (
                     <option key={s.key} value={s.key}>
                       {s.definition.name} · v{s.version} · {STATUS_LABEL[s.status] ?? s.status}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
 
               <div className="schema-grid">
@@ -385,7 +386,7 @@ export function TableReconcileModal({
               <h4 className="reconcile-heading">Cột khóa để ghép</h4>
               {draft.keys.map((pair, index) => (
                 <div key={index} className="reconcile-key-row">
-                  <select
+                  <Select
                     aria-label={`Cột khóa ${leftCode}`}
                     value={pair.left}
                     onChange={(event) => setKeyPair(index, { left: event.target.value })}
@@ -396,9 +397,9 @@ export function TableReconcileModal({
                         {columnName(c)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <span aria-hidden="true">↔</span>
-                  <select
+                  <Select
                     aria-label={`Cột khóa ${rightCode}`}
                     value={pair.right}
                     onChange={(event) => setKeyPair(index, { right: event.target.value })}
@@ -409,7 +410,7 @@ export function TableReconcileModal({
                         {columnName(c)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <label className="reconcile-check">
                     <input
                       type="checkbox"

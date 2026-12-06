@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { chooseWorkbook, inspectWorkbookColumns, listSourceSchemas, saveSourceSchema } from "../api";
+import { chooseWorkbook, inspectWorkbookColumns, isDesktop, listSourceSchemas, saveSourceSchema } from "../api";
 import { formatNumber } from "../lib/format";
 import { messageLines } from "../lib/mapping";
 import {
@@ -17,6 +17,7 @@ import {
 } from "../lib/sourceSchema";
 import type { ColumnDraft, ReadMode, SchemaDraft } from "../lib/sourceSchema";
 import type { ColumnType, DefinitionVersion, SourceSchemaDefinition, WorkbookColumns } from "../types";
+import { Select } from "./Select";
 
 type Saved = DefinitionVersion<SourceSchemaDefinition>;
 
@@ -170,7 +171,7 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
             <>
               <label className="audit-field">
                 <span className="aside-label">Khai báo</span>
-                <select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
+                <Select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
                   <option value="">Tạo khai báo mới</option>
                   {schemas.map((s) => (
                     <option key={s.key} value={s.key}>
@@ -178,7 +179,7 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                       {STATUS_LABEL[s.status] ?? s.status}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
 
               <div className="schema-grid">
@@ -238,6 +239,12 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                   ) : (
                     <span className="finding-sub">
                       App liệt kê các cột của tệp và gợi ý kiểu; giá trị ví dụ chỉ để nhận ra cột, không được lưu.
+                    </span>
+                  )}
+                  {!isDesktop && (
+                    <span className="finding-sub">
+                      Bản xem trước trong trình duyệt không đọc được nội dung tệp: danh sách cột là dữ liệu mẫu. Mở app
+                      desktop để đọc cột thật của tệp.
                     </span>
                   )}
                   {draft.mode === "POSITION" && (
@@ -357,7 +364,7 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                                 />
                               </td>
                               <td>
-                                <select
+                                <Select
                                   aria-label="Kiểu cột"
                                   value={c.type}
                                   className={c.include && !c.type ? "is-invalid" : undefined}
@@ -371,7 +378,7 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                                       {t.label}
                                     </option>
                                   ))}
-                                </select>
+                                </Select>
                                 {c.suggested && (
                                   <span className="badge badge-amber schema-suggested" title="App gợi ý theo tên cột và số liệu; đổi nếu sai">
                                     Gợi ý

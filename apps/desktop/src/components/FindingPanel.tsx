@@ -16,6 +16,7 @@ import {
 import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import type { Finding, FindingDetail, ReviewStatus } from "../types";
 import { Badge } from "./Badge";
+import { Select } from "./Select";
 
 interface FindingPanelProps {
   findingId: string;
@@ -286,14 +287,14 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
               <div className="review-form">
                 <label>
                   <span className="aside-label">Chuyển trạng thái</span>
-                  <select value={next} onChange={(event) => setNext(event.target.value as ReviewStatus | "")}>
+                  <Select value={next} onChange={(event) => setNext(event.target.value as ReviewStatus | "")}>
                     <option value="">— Giữ “{reviewStatusLabels[finding.status]}” —</option>
                     {nextStatuses(finding.status).map((status) => (
                       <option key={status} value={status}>
                         {reviewStatusLabels[status]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 <label>
                   <span className="aside-label">

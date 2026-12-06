@@ -610,6 +610,50 @@ fn definition_of(graph: &Value) -> Value {
 }
 
 #[test]
+fn a_new_workflow_is_created_and_listed_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let definition = json!({
+        "schema_version": 1,
+        "name": "x",
+        "nodes": [{ "id": "start", "type": "trigger.manual" }],
+        "edges": []
+    });
+
+    let key = invoke(
+        &webview,
+        "create_workflow",
+        json!({ "name": "Đối soát trả hàng", "definition": definition }),
+    )
+    .unwrap();
+    let key = key.as_str().unwrap().to_string();
+    let listed = invoke(&webview, "list_workflows", json!({})).unwrap();
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["key"] == key.as_str() && w["name"] == "Đối soát trả hàng"),
+        "{listed}"
+    );
+    let graph = invoke(
+        &webview,
+        "get_workflow_graph",
+        json!({ "key": key, "version": 1 }),
+    )
+    .unwrap();
+    assert_eq!(graph["version"]["status"], "DRAFT", "{graph}");
+
+    let taken = invoke(
+        &webview,
+        "create_workflow",
+        json!({ "name": "đối soát trả hàng", "definition": definition }),
+    )
+    .unwrap_err();
+    assert!(taken.to_string().contains("WORKFLOW_NAME_TAKEN"), "{taken}");
+}
+
+#[test]
 fn a_workflow_is_edited_saved_as_draft_and_activated_through_ipc() {
     let dir = tempfile::tempdir().unwrap();
     let (_app, webview) = app(dir.path());

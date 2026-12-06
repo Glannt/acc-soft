@@ -82,25 +82,36 @@ export function listImportBatches(): Promise<ImportBatch[]> {
 /** Which file a picker asks for: an import, a sample for a definition, or a file to run. */
 export type WorkbookKind = ImportKind | "returns" | "excel" | "file";
 
-const previewFiles: Record<WorkbookKind, string> = {
-  daily: "C:\\KiotViet\\BAO CAO CUOI NGAY 4.12.26.xls",
-  invoices: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
-  returns: "C:\\KiotViet\\TRA HANG 4.12.26.xlsx",
-  excel: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
-  file: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
-};
-
 const dialogTitles: Record<WorkbookKind, string> = {
   daily: "Chọn báo cáo cuối ngày",
   invoices: "Chọn chi tiết hóa đơn",
   returns: "Chọn danh sách trả hàng",
-  excel: "Chọn tệp Excel mẫu",
+  excel: "Chọn tệp Excel",
   file: "Chọn tệp Excel",
 };
 
+/**
+ * Browser preview: the user picks a real file with the browser's own dialog.
+ * The browser gives only its name, so the preview keeps using sample data,
+ * which mock readers use to recognise the kind of file.
+ */
+function pickInBrowser(): Promise<string | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".xls,.xlsx,.xlsm";
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      resolve(file ? file.name : null);
+    });
+    input.addEventListener("cancel", () => resolve(null));
+    input.click();
+  });
+}
+
 export async function chooseWorkbook(kind: WorkbookKind): Promise<string | null> {
   if (!isDesktop) {
-    return previewFiles[kind];
+    return pickInBrowser();
   }
 
   const selected = await open({
@@ -294,6 +305,11 @@ export function saveWorkflowDraft(
   return isDesktop
     ? invoke<number>("save_workflow_draft", { key, definition, note })
     : mock.saveWorkflowDraft(key, definition, note);
+}
+
+/** Creates a workflow whose v1 draft is `definition`; returns its key (WF-086). */
+export function createWorkflow(name: string, definition: WorkflowDefinition): Promise<string> {
+  return isDesktop ? invoke<string>("create_workflow", { name, definition }) : mock.createWorkflow(name, definition);
 }
 
 /** Makes a saved version the one that runs; the previous one retires. */

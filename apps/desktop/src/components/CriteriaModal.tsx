@@ -43,6 +43,7 @@ import type {
   Truth,
 } from "../types";
 import { Badge } from "./Badge";
+import { Select } from "./Select";
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
 
@@ -298,14 +299,14 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
               </p>
               <label className="audit-field">
                 <span className="aside-label">Bộ tiêu chí</span>
-                <select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
+                <Select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
                   <option value="">Tạo bộ tiêu chí mới</option>
                   {sets.map((s) => (
                     <option key={s.key} value={s.key}>
                       {s.definition.name} · v{s.version} · {STATUS_LABEL[s.status] ?? s.status}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
 
               <div className="schema-grid">
@@ -408,18 +409,18 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                     {draft.grain === "GROUP" && !onReconcile && column && !groupValue.has(column.key) && (
                       <label className="audit-field">
                         <span className="aside-label">Trong nhóm</span>
-                        <select
+                        <Select
                           value={c.quantifier}
                           onChange={(event) => setCriterion(index, { quantifier: event.target.value as Quantifier })}
                         >
                           <option value="ANY_LINE">có dòng nào</option>
                           <option value="ALL_LINES">mọi dòng</option>
-                        </select>
+                        </Select>
                       </label>
                     )}
                     <label className="audit-field">
                       <span className="aside-label">Cột</span>
-                      <select
+                      <Select
                         aria-label={`Cột của tiêu chí ${c.id}`}
                         value={c.column}
                         onChange={(event) => {
@@ -438,11 +439,11 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                             {groupValue.has(col.key) ? " · giá trị của nhóm" : ""}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </label>
                     <label className="audit-field">
                       <span className="aside-label">Phép thử</span>
-                      <select
+                      <Select
                         aria-label={`Phép thử của tiêu chí ${c.id}`}
                         value={c.op}
                         disabled={!column}
@@ -453,7 +454,7 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                             {t.label}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </label>
                     {(operand === "list" || operand === "value") && (
                       <label className="audit-field criteria-operand" title={hint}>
@@ -482,14 +483,14 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                     {c.op !== "HAS_VALUE" && c.op !== "IS_EMPTY" && (
                       <label className="audit-field">
                         <span className="aside-label">Ô trống</span>
-                        <select
+                        <Select
                           value={c.onMissing}
                           onChange={(event) => setCriterion(index, { onMissing: event.target.value as OnMissing })}
                         >
                           <option value="UNKNOWN">chưa biết</option>
                           <option value="FALSE">tính là không thỏa</option>
                           <option value="TRUE">tính là thỏa</option>
-                        </select>
+                        </Select>
                       </label>
                     )}
                     <button
@@ -557,7 +558,7 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                 {outcomesFor(draft.combination).map(({ outcome, label }) => (
                   <label key={outcome} className="audit-field">
                     <span className="aside-label">{label}</span>
-                    <select
+                    <Select
                       value={draft.severity[outcome] ?? ""}
                       onChange={(event) => {
                         const next = { ...draft.severity };
@@ -575,7 +576,7 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                           {s.label}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                 ))}
               </div>
