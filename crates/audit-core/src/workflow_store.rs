@@ -98,6 +98,7 @@ pub enum WorkflowStoreError {
     NotFound,
     VersionNotFound,
     AlreadyActive,
+    RunNotFound,
     Sqlite(rusqlite::Error),
 }
 
@@ -110,6 +111,7 @@ impl WorkflowStoreError {
             Self::NotFound => "WORKFLOW_NOT_FOUND",
             Self::VersionNotFound => "WORKFLOW_VERSION_NOT_FOUND",
             Self::AlreadyActive => "WORKFLOW_ALREADY_ACTIVE",
+            Self::RunNotFound => "WORKFLOW_RUN_NOT_FOUND",
             Self::Sqlite(_) => "DATABASE_ERROR",
         }
     }
@@ -135,6 +137,7 @@ impl fmt::Display for WorkflowStoreError {
             Self::NotFound => write!(f, "Không tìm thấy workflow."),
             Self::VersionNotFound => write!(f, "Không tìm thấy phiên bản workflow này."),
             Self::AlreadyActive => write!(f, "Phiên bản này đang được dùng."),
+            Self::RunNotFound => write!(f, "Không tìm thấy lần chạy này."),
             Self::Sqlite(error) => write!(f, "database error: {error}"),
         }
     }
@@ -738,4 +741,404 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
     };
     let new_id = record_run(conn, &workflow, &request, &origin, &run)?;
     finish(conn, &date, &workflow, &run, new_id)
+}
+
+// ---------------------------------------------------------------------------
+// Viewing: the diagram (WF-030) and the run inspector (WF-031). Read only.
+// ---------------------------------------------------------------------------
+
+/// A stored workflow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkflowInfo {
+    pub key: String,
+    pub name: String,
+    /// The version that runs, if any.
+    pub active_version: Option<i64>,
+}
+
+/// Every stored workflow, in the order they were first stored.
+///
+/// # Errors
+///
+/// A database error.
+pub fn list_workflows(conn: &Connection) -> rusqlite::Result<Vec<WorkflowInfo>> {
+    let mut statement =
+        conn.prepare("SELECT id, key, name FROM workflow ORDER BY created_at, key")?;
+    let rows: Vec<(String, String, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    rows.into_iter()
+        .map(|(id, key, name)| {
+            let active_version = versions_of(conn, &id)?
+                .into_iter()
+                .find(|v| v.status == VersionStatus::Active)
+                .map(|v| v.version);
+            Ok(WorkflowInfo {
+                key,
+                name,
+                active_version,
+            })
+        })
+        .collect()
+}
+
+/// One step of the diagram, with its catalog name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GraphNode {
+    pub id: String,
+    pub kind: String,
+    /// Catalog label; the type code when the catalog no longer lists it.
+    pub label: String,
+    pub description: String,
+    pub is_rule: bool,
+    pub params: serde_json::Map<String, Value>,
+    pub position: Option<(f64, f64)>,
+}
+
+/// One connection of the diagram.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphEdge {
+    pub from_node: String,
+    pub from_port: String,
+    pub to_node: String,
+    pub to_port: String,
+    /// What travels on it, in Vietnamese ("Chi tiết hóa đơn").
+    pub data_label: String,
+}
+
+/// A stored version drawn as a diagram.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WorkflowGraph {
+    pub key: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub info: VersionInfo,
+    pub nodes: Vec<GraphNode>,
+    pub edges: Vec<GraphEdge>,
+}
+
+fn parse_definition(definition: &str) -> Result<workflow_engine::Workflow, WorkflowStoreError> {
+    serde_json::from_str(definition).map_err(|_| WorkflowStoreError::Invalid(Vec::new()))
+}
+
+fn graph_of(key: &str, info: VersionInfo, workflow: workflow_engine::Workflow) -> WorkflowGraph {
+    use workflow_engine::catalog::{resolve, spec};
+    let nodes = workflow
+        .nodes
+        .iter()
+        .map(|node| {
+            let found = spec(&node.kind);
+            GraphNode {
+                id: node.id.clone(),
+                kind: node.kind.clone(),
+                label: found.map_or_else(|| node.kind.clone(), |s| s.label.to_string()),
+                description: found.map(|s| s.description.to_string()).unwrap_or_default(),
+                is_rule: found.is_some_and(workflow_engine::catalog::NodeSpec::is_rule),
+                params: node.params.clone(),
+                position: node.position.map(|p| (p.x, p.y)),
+            }
+        })
+        .collect();
+    let edges = workflow
+        .edges
+        .iter()
+        .map(|edge| {
+            let data_label = workflow
+                .nodes
+                .iter()
+                .find(|node| node.id == edge.from.node)
+                .and_then(|node| {
+                    let port = spec(&node.kind)?.output(&edge.from.port)?;
+                    resolve(&port.data, &node.params)
+                })
+                .map(|data| data.label().to_string())
+                .unwrap_or_default();
+            GraphEdge {
+                from_node: edge.from.node.clone(),
+                from_port: edge.from.port.clone(),
+                to_node: edge.to.node.clone(),
+                to_port: edge.to.port.clone(),
+                data_label,
+            }
+        })
+        .collect();
+    WorkflowGraph {
+        key: key.to_string(),
+        name: workflow.name,
+        description: workflow.description,
+        info,
+        nodes,
+        edges,
+    }
+}
+
+/// The stored definition of one version and its status.
+fn definition_at(
+    conn: &Connection,
+    id: &str,
+    version: i64,
+) -> Result<(VersionInfo, workflow_engine::Workflow), WorkflowStoreError> {
+    let info = versions_of(conn, id)?
+        .into_iter()
+        .find(|v| v.version == version)
+        .ok_or(WorkflowStoreError::VersionNotFound)?;
+    let definition: String = conn.query_row(
+        "SELECT definition_json FROM workflow_version WHERE workflow_id = ?1 AND version = ?2",
+        params![id, version],
+        |row| row.get(0),
+    )?;
+    Ok((info, parse_definition(&definition)?))
+}
+
+/// A version of `key` as a diagram: `version`, or the active one (the
+/// newest when none is active).
+///
+/// # Errors
+///
+/// `WORKFLOW_NOT_FOUND`, `WORKFLOW_VERSION_NOT_FOUND`, or a database error.
+pub fn graph(
+    conn: &Connection,
+    key: &str,
+    version: Option<i64>,
+) -> Result<WorkflowGraph, WorkflowStoreError> {
+    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    let version = if let Some(version) = version {
+        version
+    } else {
+        let all = versions_of(conn, &id)?;
+        all.iter()
+            .find(|v| v.status == VersionStatus::Active)
+            .or_else(|| all.first())
+            .map(|v| v.version)
+            .ok_or(WorkflowStoreError::VersionNotFound)?
+    };
+    let (info, workflow) = definition_at(conn, &id, version)?;
+    Ok(graph_of(key, info, workflow))
+}
+
+/// One logged run, without its steps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunLog {
+    pub id: String,
+    pub key: String,
+    pub version: i64,
+    pub business_date: String,
+    /// `manual` or `rerun`.
+    pub trigger: String,
+    /// `COMPLETED`, `PARTIAL` or `FAILED`.
+    pub status: String,
+    pub started_at: String,
+    pub completed_at: String,
+    pub audit_run_id: Option<String>,
+    pub rerun_of: Option<String>,
+    /// Inputs were recorded, so the run can be run again (WF-021).
+    pub rerunnable: bool,
+}
+
+const RUN_COLUMNS: &str = "run.id, workflow.key, run.version, run.business_date, run.trigger,
+     run.status, run.started_at, run.completed_at, run.audit_run_id, run.rerun_of,
+     run.inputs_json IS NOT NULL";
+
+fn run_log(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunLog> {
+    Ok(RunLog {
+        id: row.get(0)?,
+        key: row.get(1)?,
+        version: row.get(2)?,
+        business_date: row.get(3)?,
+        trigger: row.get(4)?,
+        status: row.get(5)?,
+        started_at: row.get(6)?,
+        completed_at: row.get(7)?,
+        audit_run_id: row.get(8)?,
+        rerun_of: row.get(9)?,
+        rerunnable: row.get(10)?,
+    })
+}
+
+/// The latest `limit` runs of `key`, newest first.
+///
+/// # Errors
+///
+/// `WORKFLOW_NOT_FOUND` or a database error.
+pub fn list_runs(
+    conn: &Connection,
+    key: &str,
+    limit: usize,
+) -> Result<Vec<RunLog>, WorkflowStoreError> {
+    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    let mut statement = conn.prepare(&format!(
+        "SELECT {RUN_COLUMNS}
+         FROM workflow_run run JOIN workflow ON workflow.id = run.workflow_id
+         WHERE run.workflow_id = ?1
+         ORDER BY run.started_at DESC, run.rowid DESC
+         LIMIT ?2"
+    ))?;
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let runs = statement
+        .query_map(params![id, limit], run_log)?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(runs)
+}
+
+/// One step of a logged run: codes and counts only, never cell values.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NodeLog {
+    pub seq: i64,
+    pub node_id: String,
+    pub node_kind: String,
+    /// `SUCCEEDED`, `FAILED`, `SKIPPED` or `INSUFFICIENT_DATA`.
+    pub status: String,
+    /// `{"kind": "UPSTREAM_FAILED" | "BLOCKED" | "BRANCH_NOT_TAKEN", "node", "port"?}`.
+    pub skip: Option<Value>,
+    pub error_code: Option<String>,
+    pub records_in: i64,
+    pub records_out: i64,
+    pub duration_ms: i64,
+    pub missing_inputs: Vec<String>,
+    /// Finding codes this step produces (rule steps only).
+    pub rule_codes: Vec<String>,
+}
+
+/// A source file a run used.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceUsed {
+    pub file_type: String,
+    pub file_name: String,
+    pub sha256: String,
+    pub profile_version: Option<i64>,
+}
+
+/// What a run was pinned to (WF-021).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunInputs {
+    pub keyword_version: Option<i64>,
+    pub reconcile_profile_version: Option<i64>,
+    pub sources: Vec<SourceUsed>,
+}
+
+/// A logged run with its steps and the version it ran.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunDetail {
+    pub run: RunLog,
+    /// `None` for runs logged before inputs were recorded.
+    pub inputs: Option<RunInputs>,
+    pub nodes: Vec<NodeLog>,
+    pub graph: WorkflowGraph,
+}
+
+fn inputs_from(json: &Value) -> RunInputs {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+    let sources = json["sources"]
+        .as_array()
+        .map(|sources| {
+            sources
+                .iter()
+                .map(|source| SourceUsed {
+                    file_type: text(&source["file_type"]),
+                    file_name: text(&source["file_name"]),
+                    sha256: text(&source["sha256"]),
+                    profile_version: source["profile_version"].as_i64(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    RunInputs {
+        keyword_version: json["keyword_version"].as_i64(),
+        reconcile_profile_version: json["reconcile_profile_version"].as_i64(),
+        sources,
+    }
+}
+
+type NodeRow = (
+    i64,
+    String,
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    i64,
+    i64,
+    i64,
+    String,
+);
+
+/// A logged run with each step's status, counts and duration (WF-031).
+///
+/// # Errors
+///
+/// `WORKFLOW_RUN_NOT_FOUND` or a database error.
+pub fn run_detail(conn: &Connection, run_id: &str) -> Result<RunDetail, WorkflowStoreError> {
+    let row: Option<(RunLog, String, Option<String>)> = conn
+        .query_row(
+            &format!(
+                "SELECT {RUN_COLUMNS}, run.workflow_id, run.inputs_json
+                 FROM workflow_run run JOIN workflow ON workflow.id = run.workflow_id
+                 WHERE run.id = ?1"
+            ),
+            [run_id],
+            |row| Ok((run_log(row)?, row.get(11)?, row.get(12)?)),
+        )
+        .optional()?;
+    let Some((run, workflow_id, inputs_json)) = row else {
+        return Err(WorkflowStoreError::RunNotFound);
+    };
+    let inputs = inputs_json
+        .and_then(|json| serde_json::from_str::<Value>(&json).ok())
+        .map(|json| inputs_from(&json));
+    let (info, definition) = definition_at(conn, &workflow_id, run.version)?;
+    let pinned = inputs.as_ref().and_then(|i| i.reconcile_profile_version);
+    let mut statement = conn.prepare(
+        "SELECT seq, node_id, node_kind, status, skip_json, error_code, records_in, records_out,
+                duration_ms, missing_inputs_json
+         FROM workflow_node_run WHERE run_id = ?1 ORDER BY seq",
+    )?;
+    let rows: Vec<NodeRow> = statement
+        .query_map([run_id], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+                row.get(6)?,
+                row.get(7)?,
+                row.get(8)?,
+                row.get(9)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let nodes = rows
+        .into_iter()
+        .map(|row| {
+            let (seq, node_id, node_kind, status, skip, error_code, records_in, records_out) =
+                (row.0, row.1, row.2, row.3, row.4, row.5, row.6, row.7);
+            let rule_codes = definition
+                .nodes
+                .iter()
+                .find(|node| node.id == node_id)
+                .map(|node| crate::workflow::rule_codes(conn, node, pinned))
+                .unwrap_or_default();
+            NodeLog {
+                seq,
+                node_id,
+                node_kind,
+                status,
+                skip: skip.and_then(|json| serde_json::from_str(&json).ok()),
+                error_code,
+                records_in,
+                records_out,
+                duration_ms: row.8,
+                missing_inputs: serde_json::from_str(&row.9).unwrap_or_default(),
+                rule_codes,
+            }
+        })
+        .collect();
+    let graph = graph_of(&run.key, info, definition);
+    Ok(RunDetail {
+        run,
+        inputs,
+        nodes,
+        graph,
+    })
 }

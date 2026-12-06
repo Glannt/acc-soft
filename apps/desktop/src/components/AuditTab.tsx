@@ -20,6 +20,8 @@ import { KeywordSettings } from "./KeywordSettings";
 interface AuditTabProps {
   /** Changes whenever an import finished, so the day list is reloaded. */
   refreshKey: number;
+  /** Opens a stored run, e.g. from the Workflow tab; `nonce` repeats a request. */
+  openRequest?: { runId: string; nonce: number } | null;
 }
 
 type Filter = "errors" | "all" | string;
@@ -36,7 +38,7 @@ const rules = [
  * Audit of one business day (CR-001): every finding with the invoice code and
  * the Excel rows to open in each file. All checks run in the Rust core.
  */
-export function AuditTab({ refreshKey }: AuditTabProps) {
+export function AuditTab({ refreshKey, openRequest = null }: AuditTabProps) {
   const [days, setDays] = useState<BusinessDay[]>([]);
   const [date, setDate] = useState<string>("");
   const [run, setRun] = useState<AuditRun | null>(null);
@@ -76,13 +78,24 @@ export function AuditTab({ refreshKey }: AuditTabProps) {
     setBusy(true);
     setError(null);
     try {
-      show(await loadAuditRun(runId));
+      const result = await loadAuditRun(runId);
+      setDate(result.businessDate);
+      show(result);
+      void loadHistory(result.businessDate);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (openRequest) {
+      void reopen(openRequest.runId);
+    }
+    // Only a new request (runId + nonce) opens a run.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRequest]);
 
   const updateFinding = (updated: Finding) => {
     setRun((current) =>

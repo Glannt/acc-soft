@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | WF-PLAN-001 |
-| Phiên bản | 0.2.0 (Draft) |
+| Phiên bản | 0.3.0 (Draft) |
 | Ngày | 2026-12-04 |
 | Đặc tả | [`audit-workflow-spec.md`](audit-workflow-spec.md) |
 | Quyết định | [`ADR-011`](../adr/ADR-011-audit-workflow-engine.md) (Proposed) |
@@ -98,8 +98,8 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
 |---|---|---|---|
-| WF-030 | Tab "Workflow": canvas chỉ xem (@xyflow/react) | WF-014 | Hiển thị workflow mẫu; kiểm tra offline (không URL ngoài) vẫn xanh |
-| WF-031 | Run inspector: trạng thái, thời gian, số bản ghi từng node; mở kết quả của node quy tắc | WF-030 | Log node không chứa giá trị ô (test giống `logging_test`) |
+| WF-030 | Tab "Workflow": canvas chỉ xem (@xyflow/react) | WF-014 | Hiển thị workflow mẫu; kiểm tra offline (không URL ngoài) vẫn xanh. **IN_REVIEW**: mục 12 — sơ đồ SVG tự vẽ, chưa thêm @xyflow/react |
+| WF-031 | Run inspector: trạng thái, thời gian, số bản ghi từng node; mở kết quả của node quy tắc | WF-030 | Log node không chứa giá trị ô (test giống `logging_test`). **IN_REVIEW**: mục 12 |
 
 ### W4 — Sửa workflow
 
@@ -205,3 +205,15 @@ Tiếp theo: W2 (WF-020 vòng đời phiên bản, WF-021 chạy lại lần cũ
 - Lệnh mới cho W3: `rerun_workflow_run`, `list_workflow_versions` (hợp đồng UI 0.8.0).
 
 Tiếp theo: W3 — WF-030 tab "Workflow" xem sơ đồ (chỉ xem), WF-031 xem từng bước của một lần chạy, nút "Chạy lại".
+
+## 12. WF-030 + WF-031 đã làm (05/12/2026)
+
+- **Tab "06 Quy trình"** (chỉ xem): chọn quy trình và phiên bản (mặc định bản đang dùng; xem được bản nháp và bản đã ngừng), sơ đồ các bước theo vị trí đã lưu, đường nối ghi loại dữ liệu đi qua (di chuột), nhãn phiên bản + mã SHA-256 rút gọn. Không có thao tác sửa.
+- **Sơ đồ vẽ bằng SVG trong ứng dụng, chưa thêm `@xyflow/react`.** Lý do: W3 chỉ cần hộp + đường nối ở vị trí có sẵn; không thêm phụ thuộc mới; bản đóng gói của thư viện có chuỗi URL ngoài trong thông báo lỗi, dễ làm đỏ kiểm tra offline. Việc chọn thư viện để kéo thả dời sang WF-040 (cần chủ dự án quyết; ADR-011 vẫn Proposed).
+- **Xem lần chạy**: danh sách 50 lần mới nhất (ngày bán, giờ, kết quả, phiên bản, "Bấm chạy"/"Chạy lại"). Chọn một lần → sơ đồ đổi sang **đúng phiên bản lần đó đã chạy** và tô theo trạng thái từng bước (chạy xong / lỗi / bỏ qua / thiếu dữ liệu) kèm số bản ghi vào → ra và thời gian; bảng các bước theo thứ tự chạy; khung "Lần chạy đang xem" ghi các ghim (từ khóa, cặp đối soát, tên tệp + SHA-256 + cấu hình cột).
+- **Chi tiết bước**: loại bước, tham số, trạng thái, **lý do bỏ qua bằng lời** (nêu bước gốc gây ra), mã lỗi kèm diễn giải cho các mã thường gặp, bước không nhận được ở "Gộp kết quả". Bước quy tắc liệt kê **kết quả của chính bước đó** (lọc theo mã do lõi Rust trả: DG06, DG01, RT01; bước 2 = BC01 + các cặp của **phiên bản cấu hình đã ghim**, gồm cặp tự thêm như NO01) và nút "Mở trong tab Đối soát".
+- **Nút "Chạy lại"** gọi `rerun_workflow_run` (WF-021), báo số kết quả của lần mới, lần cũ giữ nguyên; tắt khi lần chạy không có đầu vào đã ghi.
+- **Lệnh mới** (hợp đồng UI 0.9.0): `list_workflows`, `get_workflow_graph`, `list_workflow_runs`, `get_workflow_run`; lõi: `workflow_store::{list_workflows, graph, list_runs, run_detail}`, `workflow::rule_codes`. Đều chỉ đọc.
+- **Kiểm chứng**: `workflow_view_test` (sơ đồ, bản nháp/ngừng, lần chạy PARTIAL có bước bỏ qua, mã bước 2 theo cấu hình đã ghim — thử bỏ phần ghim thì test đỏ); `workflow_logging_test` (nhật ký bước trong SQLite, dữ liệu inspector và log ứng dụng không chứa tên hàng, mã hóa đơn, số tiền của tệp); smoke IPC cho 4 lệnh; `lib/workflow.test.ts`; kiểm tra offline vẫn xanh; xem thử trên bản trình duyệt (desktop và màn hình 375 px).
+
+Tiếp theo: W4 — WF-040 sửa workflow (cần chốt thư viện canvas), WF-041 nhân bản/so sánh phiên bản.

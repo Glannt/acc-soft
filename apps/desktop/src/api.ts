@@ -19,6 +19,10 @@ import type {
   Mapping,
   ProfileKind,
   ValidationReport,
+  WorkflowGraph,
+  WorkflowRun,
+  WorkflowRunDetail,
+  WorkflowSummary,
   WorkflowVersion,
 } from "./types";
 
@@ -193,4 +197,30 @@ export function listWorkflowVersions(key: string): Promise<WorkflowVersion[]> {
   return isDesktop
     ? invoke<WorkflowVersion[]>("list_workflow_versions", { key })
     : mock.listWorkflowVersions(key);
+}
+
+/** Stored workflows (WF-030). */
+export function listWorkflows(): Promise<WorkflowSummary[]> {
+  return isDesktop ? invoke<WorkflowSummary[]>("list_workflows") : mock.listWorkflows();
+}
+
+/** One version as a diagram; the active one when `version` is null (WF-030). */
+export function getWorkflowGraph(key: string, version: number | null): Promise<WorkflowGraph> {
+  return isDesktop
+    ? invoke<WorkflowGraph>("get_workflow_graph", { key, version })
+    : mock.getWorkflowGraph(key, version);
+}
+
+/** Latest runs of a workflow, newest first (WF-031). */
+export function listWorkflowRuns(key: string): Promise<WorkflowRun[]> {
+  return isDesktop
+    ? invoke<WorkflowRun[]>("list_workflow_runs", { key, limit: 50 })
+    : mock.listWorkflowRuns(key);
+}
+
+/** One run with each step's status, counts and duration (WF-031). */
+export function getWorkflowRun(workflowRunId: string): Promise<WorkflowRunDetail> {
+  return isDesktop
+    ? invoke<WorkflowRunDetail>("get_workflow_run", { workflowRunId })
+    : mock.getWorkflowRun(workflowRunId);
 }

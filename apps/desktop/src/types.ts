@@ -328,3 +328,102 @@ export interface WorkflowVersion {
   note: string | null;
   createdAt: string;
 }
+
+/** A stored workflow (WF-030). */
+export interface WorkflowSummary {
+  key: string;
+  name: string;
+  activeVersion: number | null;
+}
+
+/** One step of the diagram. */
+export interface WorkflowNode {
+  id: string;
+  kind: string;
+  label: string;
+  description: string;
+  isRule: boolean;
+  params: Record<string, unknown>;
+  /** Position from the definition; null when it has none. */
+  x: number | null;
+  y: number | null;
+}
+
+/** One connection of the diagram. */
+export interface WorkflowEdge {
+  fromNode: string;
+  fromPort: string;
+  toNode: string;
+  toPort: string;
+  /** What travels on it, e.g. "Chi tiết hóa đơn". */
+  dataLabel: string;
+}
+
+/** A workflow version drawn as a diagram, read only (WF-030). */
+export interface WorkflowGraph {
+  key: string;
+  name: string;
+  description: string | null;
+  version: WorkflowVersion;
+  nodes: WorkflowNode[];
+  edges: WorkflowEdge[];
+}
+
+export type WorkflowRunStatus = "COMPLETED" | "PARTIAL" | "FAILED";
+export type NodeRunStatus = "SUCCEEDED" | "FAILED" | "SKIPPED" | "INSUFFICIENT_DATA";
+export type SkipKind = "UPSTREAM_FAILED" | "BLOCKED" | "BRANCH_NOT_TAKEN";
+
+/** One logged workflow run (WF-031). */
+export interface WorkflowRun {
+  id: string;
+  key: string;
+  version: number;
+  businessDate: string;
+  trigger: "manual" | "rerun" | string;
+  status: WorkflowRunStatus;
+  startedAt: string;
+  completedAt: string;
+  auditRunId: string | null;
+  rerunOf: string | null;
+  /** Inputs were recorded, so it can be run again (WF-021). */
+  rerunnable: boolean;
+}
+
+/** One step of a logged run: codes and counts only. */
+export interface WorkflowNodeRun {
+  seq: number;
+  nodeId: string;
+  nodeKind: string;
+  status: NodeRunStatus;
+  skipKind: SkipKind | null;
+  skipNode: string | null;
+  errorCode: string | null;
+  recordsIn: number;
+  recordsOut: number;
+  durationMs: number;
+  missingInputs: string[];
+  /** Finding codes this step produces (rule steps only). */
+  ruleCodes: string[];
+}
+
+export interface WorkflowSource {
+  fileType: string;
+  fileName: string;
+  sha256: string;
+  profileVersion: number | null;
+}
+
+/** What a run was pinned to (WF-021). */
+export interface WorkflowInputs {
+  keywordVersion: number | null;
+  reconcileProfileVersion: number | null;
+  sources: WorkflowSource[];
+}
+
+/** A run with each step and the version it ran (WF-031). */
+export interface WorkflowRunDetail {
+  run: WorkflowRun;
+  inputs: WorkflowInputs | null;
+  nodes: WorkflowNodeRun[];
+  graph: WorkflowGraph;
+}

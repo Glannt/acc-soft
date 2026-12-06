@@ -20,6 +20,8 @@ import type {
   WorkflowVersion,
 } from "./types";
 import { fileNameDate, formatDate } from "./lib/format";
+import { recordWorkflowRun } from "./mockWorkflow";
+export { getWorkflowGraph, getWorkflowRun, listWorkflowRuns, listWorkflows } from "./mockWorkflow";
 import {
   defaultDaily,
   defaultInvoice,
@@ -573,6 +575,7 @@ export async function runAudit(date: string): Promise<AuditRun> {
     findings,
   };
   runs = [run, ...runs];
+  recordWorkflowRun(run, null);
   return structuredClone(run);
 }
 
@@ -859,6 +862,7 @@ export async function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun>
     findings: original.findings.map((finding) => ({ ...finding, id: id(), status: "OPEN" })),
   };
   runs = [again, ...runs];
+  recordWorkflowRun(again, workflowRunId);
   return structuredClone(again);
 }
 

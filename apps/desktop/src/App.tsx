@@ -15,6 +15,7 @@ import type { DataView } from "./components/DataTab";
 import { ImportTab } from "./components/ImportTab";
 import { MappingTab } from "./components/MappingTab";
 import { Masthead } from "./components/Masthead";
+import { WorkflowTab } from "./components/WorkflowTab";
 import { formatNumber } from "./lib/format";
 import type { AppStatus, DailySummaryRow, ImportBatch, InvoiceRow } from "./types";
 
@@ -24,6 +25,7 @@ const tabs = [
   { id: "data", label: "Sổ đã nhập", index: "03" },
   { id: "audit", label: "Đối soát", index: "04" },
   { id: "mapping", label: "Cấu hình đối soát", index: "05" },
+  { id: "workflow", label: "Quy trình", index: "06" },
 ] as const;
 
 type TabId = (typeof tabs)[number]["id"];
@@ -104,6 +106,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [fatal, setFatal] = useState<string | null>(null);
   const [importCount, setImportCount] = useState(0);
+  const [auditRequest, setAuditRequest] = useState<{ runId: string; nonce: number } | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -134,6 +137,11 @@ export default function App() {
     setImportCount((count) => count + 1);
     await refresh();
   }, [refresh]);
+
+  const openAuditRun = (runId: string) => {
+    setAuditRequest((current) => ({ runId, nonce: (current?.nonce ?? 0) + 1 }));
+    setActiveTab("audit");
+  };
 
   const openLedger = (view: DataView) => {
     setDataView(view);
@@ -257,7 +265,7 @@ export default function App() {
             hidden={activeTab !== "audit"}
             className="tab-panel"
           >
-            <AuditTab refreshKey={importCount} />
+            <AuditTab refreshKey={importCount} openRequest={auditRequest} />
           </div>
 
           <div
@@ -270,12 +278,23 @@ export default function App() {
           >
             {activeTab === "mapping" && <MappingTab />}
           </div>
+
+          <div
+            id="panel-workflow"
+            role="tabpanel"
+            aria-labelledby="tab-workflow"
+            tabIndex={0}
+            hidden={activeTab !== "workflow"}
+            className="tab-panel"
+          >
+            {activeTab === "workflow" && <WorkflowTab onOpenAuditRun={openAuditRun} />}
+          </div>
         </div>
       </main>
 
       <footer className="app-footer">
         <span>Sổ cục bộ · dữ liệu không rời khỏi máy này</span>
-        <span>UTC+7 · VND · hợp đồng giao diện 0.8.0</span>
+        <span>UTC+7 · VND · hợp đồng giao diện 0.9.0</span>
       </footer>
     </div>
   );

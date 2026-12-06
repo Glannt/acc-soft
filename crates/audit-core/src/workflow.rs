@@ -213,6 +213,33 @@ fn version_param(node: &Node, name: &str) -> Option<i64> {
     node.params.get(name).and_then(Value::as_i64)
 }
 
+/// The finding codes a rule node can produce, so the run inspector can show
+/// a node's own findings (WF-031). `rule.bc_reconcile` produces BC01 and one
+/// code per comparison pair of the profile version it ran with (the node's
+/// `profile_version`, else `pinned_reconcile_version`, else the active one).
+/// Empty for nodes that produce no findings of their own.
+#[must_use]
+pub fn rule_codes(
+    conn: &Connection,
+    node: &Node,
+    pinned_reconcile_version: Option<i64>,
+) -> Vec<String> {
+    match node.kind.as_str() {
+        "rule.dg06_sale_line_discount" => vec!["DG06".to_string()],
+        "rule.dg01_stacked_discount" => vec!["DG01".to_string()],
+        "rule.return_pairing" => vec!["RT01".to_string()],
+        "rule.bc_reconcile" => {
+            let version = version_param(node, "profile_version").or(pinned_reconcile_version);
+            let mut codes = vec!["BC01".to_string()];
+            if let Ok((_, profile)) = reconcile_profile(conn, version) {
+                codes.extend(profile.pairs.iter().map(|pair| pair.code.clone()));
+            }
+            codes
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// A stored profile version, or the active one when `version` is `None`.
 fn profile_at<T: DeserializeOwned + Default>(
     conn: &Connection,
