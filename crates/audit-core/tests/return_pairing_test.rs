@@ -177,7 +177,10 @@ fn names_match_ignoring_case_and_extra_spaces() {
             vec![row(90, -100_000, 0)],
         ),
     ];
-    assert!(check_returns(&docs, &ReturnPairing::default()).is_empty());
+    assert_eq!(
+        check_returns(&docs, &ReturnPairing::default()),
+        [] as [audit_core::Finding; 0]
+    );
 }
 
 #[test]
@@ -206,7 +209,10 @@ fn the_check_can_be_switched_off() {
         enabled: false,
         ..ReturnPairing::default()
     };
-    assert!(check_returns(&docs, &pairing).is_empty());
+    assert_eq!(
+        check_returns(&docs, &pairing),
+        [] as [audit_core::Finding; 0]
+    );
 }
 
 #[test]

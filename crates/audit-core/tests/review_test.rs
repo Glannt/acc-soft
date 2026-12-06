@@ -189,7 +189,10 @@ fn past_runs_are_listed_and_reopened_without_running_again() {
             "a stored finding reads back unchanged"
         );
     }
-    assert!(list_runs(&conn, "2026-12-04").unwrap().is_empty());
+    assert_eq!(
+        list_runs(&conn, "2026-12-04").unwrap(),
+        [] as [audit_core::repository::RunSummary; 0]
+    );
 }
 
 // ---------------------------------------------------------------------------

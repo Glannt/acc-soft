@@ -101,7 +101,7 @@ fn an_invalid_profile_is_not_saved() {
     invoice.set("invoice_code", "");
     let error = save_invoice(&conn, &invoice, None).unwrap_err();
     assert_eq!(error.code(), "PROFILE_INVALID");
-    assert!(!error.details().is_empty());
+    assert_ne!(error.details(), []);
     assert_eq!(active_invoice(&conn).unwrap().0, 1);
 }
 
