@@ -2,25 +2,42 @@ import { describe, expect, it } from "vitest";
 
 import {
   blankColumn,
-  columnsFromHeaders,
+  columnsFromInspection,
   draftProblems,
   emptyDraft,
   fromDefinition,
+  includedState,
   keyFromLabel,
-  mergeHeaders,
+  mergeInspection,
+  setAllIncluded,
   toDefinition,
 } from "./sourceSchema";
-import type { WorkbookHeaders } from "../types";
+import type { WorkbookColumns } from "../types";
 
-const headers: WorkbookHeaders = {
+const headers: WorkbookColumns = {
   fileName: "HOA DON.xlsx",
   sheet: "Sheet1",
   headerRow: 1,
+  firstDataRow: 2,
+  truncated: false,
   columns: [
-    { column: "A", label: "Mã hóa đơn" },
-    { column: "B", label: "Giảm giá %" },
-    { column: "C", label: "Đơn giá" },
-    { column: "D", label: "Mã  hóa đơn" },
+    { letter: "A", label: "Mã hóa đơn", examples: [], suggestedType: "CODE" },
+    { letter: "B", label: "Giảm giá %", examples: [], suggestedType: "PERCENT" },
+    { letter: "C", label: "Đơn giá", examples: [], suggestedType: null },
+    { letter: "D", label: "Mã  hóa đơn", examples: [], suggestedType: "CODE" },
+  ],
+};
+
+/** An end-of-day report: no header row, letters with example values. */
+const report: WorkbookColumns = {
+  fileName: "BAO CAO.xls",
+  sheet: "EndOfDayDocumentLC",
+  headerRow: null,
+  firstDataRow: 12,
+  truncated: false,
+  columns: [
+    { letter: "B", label: null, examples: ["HD1", "HD2"], suggestedType: "TEXT" },
+    { letter: "M", label: null, examples: ["125000"], suggestedType: null },
   ],
 };
 
@@ -41,18 +58,58 @@ describe("keyFromLabel", () => {
 });
 
 describe("schema drafts", () => {
-  it("lists every header cell unticked as text, with unique keys", () => {
-    const columns = columnsFromHeaders(headers);
-    expect(columns.map((c) => [c.letter, c.key, c.include, c.type])).toEqual([
-      ["A", "ma_hoa_don", false, "TEXT"],
-      ["B", "giam_gia", false, "TEXT"],
-      ["C", "don_gia", false, "TEXT"],
-      ["D", "ma_hoa_don_2", false, "TEXT"],
+  it("lists every column unticked with its suggested type, or none, and unique keys", () => {
+    const columns = columnsFromInspection(headers);
+    expect(columns.map((c) => [c.letter, c.key, c.include, c.type, c.suggested])).toEqual([
+      ["A", "ma_hoa_don", false, "CODE", true],
+      ["B", "giam_gia", false, "PERCENT", true],
+      ["C", "don_gia", false, "", false],
+      ["D", "ma_hoa_don_2", false, "CODE", true],
     ]);
   });
 
+  it("takes the detected layout for a new draft, with example values", () => {
+    const fresh = mergeInspection(emptyDraft(), report);
+    expect([fresh.mode, fresh.firstDataRow]).toEqual(["POSITION", 12]);
+    expect(fresh.columns.map((c) => [c.letter, c.key, c.examples])).toEqual([
+      ["B", "cot_b", ["HD1", "HD2"]],
+      ["M", "cot_m", ["125000"]],
+    ]);
+    expect(mergeInspection(emptyDraft(), headers).mode).toBe("HEADER");
+  });
+
+  it("keeps choices when another file is chosen and only adds new columns", () => {
+    const first = mergeInspection(emptyDraft(), report);
+    first.columns[1] = { ...first.columns[1], include: true, type: "MONEY", suggested: false, label: "Tổng" };
+    const again = mergeInspection(first, {
+      ...report,
+      columns: [...report.columns, { letter: "U", label: null, examples: ["5"], suggestedType: null }],
+    });
+    expect(again.columns.map((c) => [c.letter, c.include, c.type, c.label])).toEqual([
+      ["B", false, "TEXT", ""],
+      ["M", true, "MONEY", "Tổng"],
+      ["U", false, "", ""],
+    ]);
+  });
+
+  it("ticks or unticks every column with one box", () => {
+    const columns = columnsFromInspection(headers);
+    expect(includedState(columns)).toBe("none");
+    expect(includedState(setAllIncluded(columns, true))).toBe("all");
+    expect(includedState([{ ...columns[0], include: true }, columns[1]])).toBe("some");
+    expect(setAllIncluded(columns, true).every((c) => c.include)).toBe(true);
+  });
+
+  it("blocks saving while a used column has no type", () => {
+    const columns = columnsFromInspection(headers).map((c) => ({ ...c, include: c.letter !== "D" }));
+    const draft = { ...emptyDraft(), key: "hdct", name: "HĐ", code: "HDCT", columns };
+    expect(draftProblems(draft)).toEqual(["Chưa chọn kiểu cho cột: Đơn giá."]);
+    columns[2] = { ...columns[2], type: "MONEY" };
+    expect(draftProblems({ ...draft, columns })).toEqual([]);
+  });
+
   it("stores only ticked columns, by label or by letter", () => {
-    const columns = columnsFromHeaders(headers);
+    const columns = columnsFromInspection(headers);
     columns[0] = { ...columns[0], include: true, type: "CODE", required: true, groupKey: true };
     columns[2] = { ...columns[2], include: true, type: "MONEY", groupValue: true };
     const draft = { ...emptyDraft(), key: "hdct", name: " Hóa đơn ", code: "hdct", columns };
@@ -85,13 +142,13 @@ describe("schema drafts", () => {
   });
 
   it("round-trips a stored version and keeps choices when a new sample is read", () => {
-    const columns = columnsFromHeaders(headers).map((c, i) => ({ ...c, include: i === 0 }));
+    const columns = columnsFromInspection(headers).map((c, i) => ({ ...c, include: i === 0 }));
     const draft = { ...emptyDraft(), key: "hdct", name: "HĐ", code: "HDCT", columns };
     const stored = toDefinition(draft);
     const back = fromDefinition("hdct", stored);
     expect(toDefinition(back)).toEqual(stored);
 
-    const merged = mergeHeaders(back.columns, headers);
+    const merged = mergeInspection(back, headers).columns;
     expect(merged.map((c) => [c.label, c.include])).toEqual([
       ["Mã hóa đơn", true],
       ["Giảm giá %", false],
@@ -118,6 +175,7 @@ describe("schema drafts", () => {
       ],
     };
     expect(draftProblems(position)).toEqual([
+      "Chưa chọn kiểu cho cột: a, B.",
       "Có hai cột trùng khóa.",
       "Mỗi cột cần chữ cột, ví dụ A, B, AA.",
       "Có cột “giá trị của nhóm” nhưng chưa chọn cột nhóm.",

@@ -71,6 +71,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         workflows::check_workflow,
         workflows::save_workflow_draft,
         workflows::activate_workflow_version,
+        definitions::inspect_workbook_columns,
         definitions::list_source_schemas,
         definitions::save_source_schema,
         definitions::list_reconcile_sets,

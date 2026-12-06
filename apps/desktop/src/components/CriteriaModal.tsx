@@ -112,7 +112,6 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
   const [preview, setPreview] = useState<CheckPreview | null>(null);
   const [busy, setBusy] = useState<"preview" | "saving" | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
-  const [saved, setSaved] = useState<Saved | null>(null);
   const close = useRef<HTMLButtonElement>(null);
   const onReconcile = source?.kind === "RECONCILE";
   // The editor builds `source` on every render; reload only when it really changes.
@@ -153,7 +152,6 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
         setSuggest(false);
         setKeyTouched(true);
         setExistingKey(current.key);
-        setSaved(current);
       } else {
         setDraft(emptyCriteriaDraft(groupKey));
       }
@@ -168,7 +166,6 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
 
   const update = (patch: Partial<CriteriaDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
-    setSaved(null);
     setPreview(null);
   };
   const setCriterion = (index: number, patch: Partial<CriterionDraft>) =>
@@ -183,13 +180,11 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
       setSuggest(false);
       setKeyTouched(true);
       setExistingKey(chosen.key);
-      setSaved(chosen);
     } else {
       setDraft(emptyCriteriaDraft(schemas.file?.group_key ?? []));
       setSuggest(true);
       setKeyTouched(false);
       setExistingKey(null);
-      setSaved(null);
     }
   };
 
@@ -244,7 +239,6 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
     setBusy("saving");
     try {
       const result = await saveCriteriaSet(draft.key.trim(), toCriteriaDefinition(draft, cols), null);
-      setSaved(result);
       setExistingKey(result.key);
       setErrors(null);
       setSets((all) => [...(all ?? []).filter((s) => s.key !== result.key), result]);
@@ -629,16 +623,10 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
               </ul>
             </div>
           )}
-          {saved && (
-            <p className="mapping-matched" role="status">
-              Đã lưu v{saved.version} · {STATUS_LABEL[saved.status] ?? saved.status}. Bước này dùng bộ tiêu chí “
-              {saved.definition.name}”.
-            </p>
-          )}
         </div>
         <footer className="wf-modal-foot">
           <span className="finding-sub">
-            {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới (Nháp); duyệt ở bước sau."}
+            {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới."}
           </span>
           <button type="button" className="button button-secondary" onClick={onClose}>
             Đóng

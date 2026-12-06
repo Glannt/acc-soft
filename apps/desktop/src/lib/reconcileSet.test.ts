@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   amountColumns,
+  missingColumnsHint,
   cellText,
   emptySetDraft,
   fromSetDefinition,
@@ -93,5 +94,20 @@ describe("reconcile set drafts", () => {
     expect(cellText({ kind: "INVALID", value: "NOT_MONEY" })).toBe("không hợp lệ");
     expect(cellText({ kind: "DECIMAL", value: "1.5" })).toBe("1.5");
     expect(cellText({ kind: "MONEY", value: 0 })).not.toBe("—");
+  });
+});
+
+describe("missingColumnsHint (WF-084)", () => {
+
+  it("says why a file offers nothing to pick", () => {
+    // Regression 06/12/2026: every column declared as text left the comparison list empty.
+    expect(missingColumnsHint("HDCT", [col("ma", "TEXT"), col("tien", "TEXT")])).toBe(
+      "Tệp HDCT chưa có cột Tiền hoặc Số lượng để so. Mở khai báo cột của tệp để chọn đúng kiểu.",
+    );
+    expect(missingColumnsHint("BC", [col("tien", "MONEY")])).toBe(
+      "Tệp BC chưa có cột Chữ hoặc Mã để ghép. Mở khai báo cột của tệp để chọn đúng kiểu.",
+    );
+    expect(missingColumnsHint("BC", [])).toContain("cột Chữ hoặc Mã để ghép và cột Tiền hoặc Số lượng để so");
+    expect(missingColumnsHint("HDCT", [col("ma", "CODE"), col("sl", "QUANTITY")])).toBeNull();
   });
 });

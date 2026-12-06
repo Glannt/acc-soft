@@ -104,6 +104,70 @@ fn save(
         .map_err(|error| store_error(&error))
 }
 
+/// One column of a chosen workbook (WF-082).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectedColumnView {
+    pub letter: String,
+    pub label: Option<String>,
+    /// Display only (CR-003 Q-1): never stored or logged.
+    pub examples: Vec<String>,
+    pub suggested_type: Option<import_engine::source_schema::ColumnType>,
+}
+
+/// The columns of a chosen workbook (WF-082).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbookColumnsView {
+    pub file_name: String,
+    pub sheet: String,
+    pub header_row: Option<u32>,
+    pub first_data_row: u32,
+    pub columns: Vec<InspectedColumnView>,
+    pub truncated: bool,
+}
+
+/// Lists the columns of the first sheet of `path` for the Excel-file modal:
+/// labels when it has a header row, else letters with example values; a
+/// suggested type per column. Logs only counts.
+#[tauri::command]
+pub fn inspect_workbook_columns(path: String) -> Result<WorkbookColumnsView, CommandError> {
+    let path = PathBuf::from(path);
+    let file_name = file_name_of(&path);
+    let (sheet, range) =
+        import_engine::workbook::read_first_sheet(&path).map_err(|error| CommandError {
+            code: error.code(),
+            message: format!("Không đọc được tệp “{file_name}”."),
+        })?;
+    let found =
+        import_engine::column_inspect::inspect_columns(&range).ok_or_else(|| CommandError {
+            code: "WORKBOOK_EMPTY",
+            message: "Trang tính đầu tiên không có dòng nào có số liệu.".to_string(),
+        })?;
+    log::info!(
+        "inspect_workbook_columns: {} columns, header {}",
+        found.columns.len(),
+        found.header_row.is_some()
+    );
+    Ok(WorkbookColumnsView {
+        file_name,
+        sheet,
+        header_row: found.header_row,
+        first_data_row: found.first_data_row,
+        truncated: found.truncated,
+        columns: found
+            .columns
+            .into_iter()
+            .map(|c| InspectedColumnView {
+                letter: c.letter,
+                label: c.label,
+                examples: c.examples,
+                suggested_type: c.suggested_type,
+            })
+            .collect(),
+    })
+}
+
 /// The newest version of every Excel file schema.
 #[tauri::command]
 pub fn list_source_schemas(

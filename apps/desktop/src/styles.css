@@ -3330,3 +3330,35 @@ tr.is-flagged {
   display: grid;
   gap: 4px;
 }
+
+/* WF-083: columns listed from a chosen file (CR-003) --------------------- */
+.schema-examples {
+  display: block;
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schema-suggested {
+  margin-left: 6px;
+}
+
+.mapping-table select.is-invalid {
+  border-color: var(--danger);
+  background: var(--danger-wash);
+}
+
+.schema-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.reconcile-missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}

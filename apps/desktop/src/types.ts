@@ -304,6 +304,18 @@ export interface WorkbookHeaders {
   columns: { column: string; label: string }[];
 }
 
+/** The columns of a chosen workbook (WF-082). `examples` are display only. */
+export interface WorkbookColumns {
+  fileName: string;
+  sheet: string;
+  /** 1-based; `null` when the sheet has no usable header row. */
+  headerRow: number | null;
+  /** 1-based. */
+  firstDataRow: number;
+  columns: { letter: string; label: string | null; examples: string[]; suggestedType: ColumnType | null }[];
+  truncated: boolean;
+}
+
 export interface ProfileVersion<T> {
   version: number;
   definition: T;

@@ -1,9 +1,12 @@
 // WF-073: editing a user-defined Excel file schema (CR-002, ADR-012 §1).
 // Pure helpers; the Rust validator is the authority when saving.
 
-import type { ColumnType, SourceSchemaDefinition, WorkbookHeaders } from "../types";
+import type { ColumnType, SourceSchemaDefinition, WorkbookColumns } from "../types";
 
-/** Column types in plain words. Types are chosen by the user, never guessed. */
+/**
+ * Column types in plain words. The app may suggest one (CR-003 Q-2); the user
+ * confirms it, and a column without a type cannot be saved.
+ */
 export const COLUMN_TYPES: { type: ColumnType; label: string }[] = [
   { type: "TEXT", label: "Chữ" },
   { type: "CODE", label: "Mã (hóa đơn, phiếu…)" },
@@ -21,7 +24,12 @@ export interface ColumnDraft {
   key: string;
   label: string;
   letter: string;
-  type: ColumnType;
+  /** `""`: not chosen yet; must be chosen before saving. */
+  type: ColumnType | "";
+  /** The type is the app's suggestion, not yet confirmed by the user. */
+  suggested: boolean;
+  /** Display only (CR-003 Q-1): never stored. */
+  examples: string[];
   required: boolean;
   groupKey: boolean;
   groupValue: boolean;
@@ -55,7 +63,9 @@ export const blankColumn = (letter = ""): ColumnDraft => ({
   key: "",
   label: "",
   letter,
-  type: "TEXT",
+  type: "",
+  suggested: false,
+  examples: [],
   required: false,
   groupKey: false,
   groupValue: false,
@@ -85,13 +95,21 @@ export function keyFromLabel(label: string, taken: Set<string> = new Set(), max 
   return key;
 }
 
-/** One unticked row per header cell of the sample file, typed as text. */
-export function columnsFromHeaders(headers: WorkbookHeaders): ColumnDraft[] {
+/** One unticked row per column found in the chosen file, with its suggested type. */
+export function columnsFromInspection(found: WorkbookColumns): ColumnDraft[] {
   const taken = new Set<string>();
-  return headers.columns.map((cell) => {
-    const key = keyFromLabel(cell.label, taken);
+  return found.columns.map((cell) => {
+    const key = keyFromLabel(cell.label ?? `cot_${cell.letter}`, taken);
     taken.add(key);
-    return { ...blankColumn(cell.column), include: false, key, label: cell.label };
+    return {
+      ...blankColumn(cell.letter),
+      include: false,
+      key,
+      label: cell.label ?? "",
+      type: cell.suggestedType ?? "",
+      suggested: cell.suggestedType !== null,
+      examples: cell.examples,
+    };
   });
 }
 
@@ -113,7 +131,8 @@ export function toDefinition(draft: SchemaDraft): SourceSchemaDefinition {
       key: c.key.trim(),
       ...(draft.mode === "HEADER" || c.label.trim() ? { label: c.label.trim() } : {}),
       ...(draft.mode === "POSITION" ? { letter: c.letter.trim().toUpperCase() } : {}),
-      type: c.type,
+      // Saving is blocked while a used column has no type (draftProblems).
+      type: c.type as ColumnType,
       required: c.required,
       group_value: c.groupValue,
     })),
@@ -137,6 +156,8 @@ export function fromDefinition(key: string, definition: SourceSchemaDefinition):
       label: c.label ?? "",
       letter: c.letter ?? "",
       type: c.type,
+      suggested: false,
+      examples: [],
       required: c.required,
       groupKey: group.has(c.key),
       groupValue: c.group_value,
@@ -145,20 +166,48 @@ export function fromDefinition(key: string, definition: SourceSchemaDefinition):
 }
 
 /**
- * Keeps the declared columns of `current` and adds the sample file's other
- * header cells unticked, so reading a new sample never drops a choice.
+ * Applies the columns found in a chosen file (WF-083). A new draft takes the
+ * detected layout; a draft that already has columns keeps its layout and its
+ * choices, gains example values, and lists the file's other columns unticked.
  */
-export function mergeHeaders(current: ColumnDraft[], headers: WorkbookHeaders): ColumnDraft[] {
-  const known = new Set(current.map((c) => c.label.trim().toLowerCase()));
-  const taken = new Set(current.map((c) => c.key));
-  const fresh = columnsFromHeaders(headers)
-    .filter((c) => !known.has(c.label.trim().toLowerCase()))
+export function mergeInspection(draft: SchemaDraft, found: WorkbookColumns): SchemaDraft {
+  const fresh = columnsFromInspection(found);
+  if (draft.columns.length === 0) {
+    return {
+      ...draft,
+      mode: found.headerRow === null ? "POSITION" : "HEADER",
+      headerRow: null,
+      firstDataRow: found.firstDataRow,
+      columns: fresh,
+    };
+  }
+  const match = (c: ColumnDraft) =>
+    draft.mode === "POSITION" ? c.letter.trim().toUpperCase() : c.label.trim().toLowerCase();
+  const byMatch = new Map(fresh.map((c) => [match(c), c]));
+  const kept = draft.columns.map((c) => {
+    const seen = byMatch.get(match(c));
+    return seen ? { ...c, examples: seen.examples } : c;
+  });
+  const known = new Set(kept.map(match));
+  const taken = new Set(kept.map((c) => c.key));
+  const added = fresh
+    .filter((c) => !known.has(match(c)))
     .map((c) => {
-      const key = keyFromLabel(c.label, taken);
+      const key = keyFromLabel(c.label || `cot_${c.letter}`, taken);
       taken.add(key);
       return { ...c, key };
     });
-  return [...current, ...fresh];
+  return { ...draft, columns: [...kept, ...added] };
+}
+
+/** Ticks or unticks every column (the "Chọn tất cả" box). */
+export const setAllIncluded = (columns: ColumnDraft[], include: boolean): ColumnDraft[] =>
+  columns.map((c) => ({ ...c, include }));
+
+/** State of the "Chọn tất cả" box. */
+export function includedState(columns: ColumnDraft[]): "all" | "none" | "some" {
+  const ticked = columns.filter((c) => c.include).length;
+  return ticked === 0 ? "none" : ticked === columns.length ? "all" : "some";
 }
 
 /** What still blocks saving, in plain words (the full check runs on save). */
@@ -176,6 +225,10 @@ export function draftProblems(draft: SchemaDraft): string[] {
       problems.push("Chưa chọn cột nào.");
     }
     const keys = used.map((c) => c.key.trim());
+    const untyped = used.filter((c) => !c.type).map((c) => c.label.trim() || c.letter.trim() || c.key);
+    if (untyped.length > 0) {
+      problems.push(`Chưa chọn kiểu cho cột: ${untyped.join(", ")}.`);
+    }
     if (new Set(keys).size !== keys.length) {
       problems.push("Có hai cột trùng khóa.");
     }

@@ -744,6 +744,38 @@ fn the_header_row_of_a_workbook_is_read_without_data_values() {
 }
 
 #[test]
+fn workbook_columns_are_listed_with_suggested_types_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let files = tempfile::tempdir().expect("files dir");
+    let path = invoice_workbook(files.path(), "HOA DON NGAY 3.12.26.xlsx");
+
+    let found = invoke(
+        &webview,
+        "inspect_workbook_columns",
+        json!({ "path": path }),
+    )
+    .unwrap();
+    assert_eq!(found["headerRow"], 1, "{found}");
+    assert_eq!(found["firstDataRow"], 2);
+    assert_eq!(found["columns"][0]["label"], "Mã hóa đơn");
+    assert_eq!(found["columns"][0]["suggestedType"], "CODE");
+    // A header sheet shows labels, never data values.
+    assert!(!found.to_string().contains("HD1"), "{found}");
+
+    let missing = invoke(
+        &webview,
+        "inspect_workbook_columns",
+        json!({ "path": files.path().join("none.xlsx") }),
+    )
+    .unwrap_err();
+    assert!(
+        missing.to_string().contains("Không đọc được tệp"),
+        "{missing}"
+    );
+}
+
+#[test]
 fn an_excel_file_schema_is_saved_as_versioned_drafts_through_ipc() {
     let dir = tempfile::tempdir().unwrap();
     let (_app, webview) = app(dir.path());

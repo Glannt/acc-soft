@@ -32,6 +32,7 @@ import type {
   Mapping,
   ProfileKind,
   ValidationReport,
+  WorkbookColumns,
   WorkbookHeaders,
   WorkflowCatalog,
   WorkflowDefinition,
@@ -268,6 +269,13 @@ export function readWorkbookHeaders(path: string): Promise<WorkbookHeaders> {
   return isDesktop
     ? invoke<WorkbookHeaders>("read_workbook_headers", { path })
     : mock.readWorkbookHeaders(path);
+}
+
+/** The columns of a chosen workbook with suggested types (WF-082, CR-003). */
+export function inspectWorkbookColumns(path: string): Promise<WorkbookColumns> {
+  return isDesktop
+    ? invoke<WorkbookColumns>("inspect_workbook_columns", { path })
+    : mock.inspectWorkbookColumns(path);
 }
 
 /** Checks a definition being edited without saving it; empty = can be saved. */

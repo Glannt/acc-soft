@@ -9,6 +9,7 @@ import {
   MAX_KEYS,
   MAX_TERMS,
   amountColumns,
+  missingColumnsHint,
   cellText,
   columnName,
   emptySetDraft,
@@ -64,6 +65,8 @@ interface TableReconcileModalProps {
   leftSchemaKey: string | null;
   rightSchemaKey: string | null;
   onSaved: (saved: Saved) => void;
+  /** Opens the column declaration of an Excel file (WF-084). */
+  onOpenSchema: (schemaKey: string) => void;
   onClose: () => void;
 }
 
@@ -78,6 +81,7 @@ export function TableReconcileModal({
   leftSchemaKey,
   rightSchemaKey,
   onSaved,
+  onOpenSchema,
   onClose,
 }: TableReconcileModalProps) {
   const [schemas, setSchemas] = useState<Schema[] | null>(null);
@@ -89,7 +93,6 @@ export function TableReconcileModal({
   const [preview, setPreview] = useState<ReconcilePreview | null>(null);
   const [busy, setBusy] = useState<"preview" | "saving" | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
-  const [saved, setSaved] = useState<Saved | null>(null);
   const close = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -103,7 +106,6 @@ export function TableReconcileModal({
           setDraft(fromSetDefinition(current.key, current.definition));
           setKeyTouched(true);
           setExistingKey(current.key);
-          setSaved(current);
         }
       })
       .catch((cause) => setErrors(messageLines(cause)));
@@ -120,7 +122,6 @@ export function TableReconcileModal({
 
   const update = (patch: Partial<SetDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
-    setSaved(null);
     setPreview(null);
   };
   const setKeyPair = (index: number, patch: Partial<KeyDraft>) =>
@@ -136,12 +137,10 @@ export function TableReconcileModal({
       setDraft(fromSetDefinition(chosen.key, chosen.definition));
       setKeyTouched(true);
       setExistingKey(chosen.key);
-      setSaved(chosen);
     } else {
       setDraft(emptySetDraft());
       setKeyTouched(false);
       setExistingKey(null);
-      setSaved(null);
     }
   };
 
@@ -178,7 +177,6 @@ export function TableReconcileModal({
     setBusy("saving");
     try {
       const result = await saveReconcileSet(draft.key.trim(), toSetDefinition(draft), null);
-      setSaved(result);
       setExistingKey(result.key);
       setErrors(null);
       setSets((all) => [...(all ?? []).filter((s) => s.key !== result.key), result]);
@@ -363,6 +361,27 @@ export function TableReconcileModal({
                 </label>
               </div>
 
+              {[
+                { schema: left, columns: leftColumns },
+                { schema: right, columns: rightColumns },
+              ].map(({ schema, columns }, side) => {
+                const hint = missingColumnsHint(schema.definition.code, columns);
+                return (
+                  hint && (
+                    <div key={side} className="notice reconcile-missing" role="status">
+                      <span className="notice-body">{hint}</span>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => onOpenSchema(schema.key)}
+                      >
+                        Cột của tệp {schema.definition.code}…
+                      </button>
+                    </div>
+                  )
+                );
+              })}
+
               <h4 className="reconcile-heading">Cột khóa để ghép</h4>
               {draft.keys.map((pair, index) => (
                 <div key={index} className="reconcile-key-row">
@@ -524,16 +543,10 @@ export function TableReconcileModal({
               </ul>
             </div>
           )}
-          {saved && (
-            <p className="mapping-matched" role="status">
-              Đã lưu v{saved.version} · {STATUS_LABEL[saved.status] ?? saved.status}. Bước này dùng cấu hình “
-              {saved.definition.name}”.
-            </p>
-          )}
         </div>
         <footer className="wf-modal-foot">
           <span className="finding-sub">
-            {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới (Nháp); duyệt ở bước sau."}
+            {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới."}
           </span>
           <button type="button" className="button button-secondary" onClick={onClose}>
             Đóng
