@@ -78,6 +78,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         definitions::list_reconcile_sets,
         definitions::save_reconcile_set,
         definitions::preview_reconcile,
+        definitions::preview_source_table,
         definitions::list_criteria_sets,
         definitions::save_criteria_set,
         definitions::reconcile_table_columns,

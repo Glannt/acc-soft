@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 
-import { chooseWorkbook, inspectWorkbookColumns, isDesktop, listSourceSchemas, saveSourceSchema } from "../api";
+import {
+  chooseWorkbook,
+  inspectWorkbookColumns,
+  isDesktop,
+  listSourceSchemas,
+  previewSourceTable,
+  saveSourceSchema,
+} from "../api";
 import { formatNumber } from "../lib/format";
 import { messageLines } from "../lib/mapping";
 import {
@@ -16,8 +23,15 @@ import {
   toDefinition,
 } from "../lib/sourceSchema";
 import type { ColumnDraft, ReadMode, SchemaDraft } from "../lib/sourceSchema";
-import type { ColumnType, DefinitionVersion, SourceSchemaDefinition, WorkbookColumns } from "../types";
+import type {
+  ColumnType,
+  DefinitionVersion,
+  ReconcilePreviewSide,
+  SourceSchemaDefinition,
+  WorkbookColumns,
+} from "../types";
 import { Select } from "./Select";
+import { TableIssues } from "./TableIssues";
 
 type Saved = DefinitionVersion<SourceSchemaDefinition>;
 
@@ -37,7 +51,7 @@ const MODES: { mode: ReadMode; label: string; hint: string }[] = [
   {
     mode: "KIOTVIET_DAILY_REPORT",
     label: "Báo cáo cuối ngày KiotViet",
-    hint: "Cách đọc sẵn của báo cáo cuối ngày, 18 cột cố định; chỉ cần đặt tên và mã. Chỉ dòng chứng từ (HD, TH, CHHD) vào đối soát; dòng tổng được liệt kê riêng; mỗi chứng từ có cột “Nhóm thanh toán”.",
+    hint: "Cách đọc sẵn, 18 cột cố định; chỉ cần đặt tên và mã.",
   },
 ];
 
@@ -63,6 +77,8 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
   /** Key of the stored schema being edited; null = a new one. */
   const [existingKey, setExistingKey] = useState<string | null>(null);
   const [found, setFound] = useState<WorkbookColumns | null>(null);
+  // The end-of-day preset: what a chosen file gives (WF-087).
+  const [checked, setChecked] = useState<ReconcilePreviewSide | null>(null);
   const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -93,6 +109,7 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
   const pick = (key: string) => {
     const chosen = schemas?.find((s) => s.key === key);
     setFound(null);
+    setChecked(null);
     setErrors(null);
     if (chosen) {
       setDraft(fromDefinition(chosen.key, chosen.definition));
@@ -111,6 +128,25 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
       return;
     }
     setBusy("reading");
+    if (draft.mode === "KIOTVIET_DAILY_REPORT") {
+      // Fixed columns: read the file to show what the preset keeps and leaves out (WF-087).
+      try {
+        const definition = toDefinition(draft);
+        setChecked(
+          await previewSourceTable({
+            path,
+            schema: { ...definition, name: definition.name || "Báo cáo cuối ngày", code: definition.code || "BC" },
+          }),
+        );
+        setErrors(null);
+      } catch (cause) {
+        setChecked(null);
+        setErrors(messageLines(cause));
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
     try {
       const read = await inspectWorkbookColumns(path);
       setFound(read);
@@ -222,7 +258,21 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                 </label>
               </div>
 
-              {draft.mode !== "KIOTVIET_DAILY_REPORT" && (
+              {draft.mode === "KIOTVIET_DAILY_REPORT" ? (
+                <div className="mapping-file-bar">
+                  <button type="button" className="button button-secondary" onClick={chooseFile} disabled={busy !== null}>
+                    {busy === "reading" ? "Đang đọc tệp…" : checked ? "Chọn tệp khác…" : "Chọn tệp Excel…"}
+                  </button>
+                  <span className="finding-sub">
+                    {checked
+                      ? `${checked.fileName} · ${formatNumber(checked.records)} chứng từ đưa vào đối soát`
+                      : "Đọc thử một báo cáo cuối ngày: chỉ dòng chứng từ (HD, TH, CHHD) vào đối soát, dòng tổng được liệt kê riêng."}
+                  </span>
+                  {!isDesktop && (
+                    <span className="finding-sub">Bản xem trước trong trình duyệt dùng số liệu mẫu.</span>
+                  )}
+                </div>
+              ) : (
                 <div className="mapping-file-bar">
                   <button type="button" className="button button-secondary" onClick={chooseFile} disabled={busy !== null}>
                     {busy === "reading" ? "Đang đọc tệp…" : found ? "Chọn tệp khác…" : "Chọn tệp Excel…"}
@@ -276,6 +326,10 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                   </label>
                 ))}
               </fieldset>
+
+              {draft.mode === "KIOTVIET_DAILY_REPORT" && checked && (
+                <TableIssues issues={checked.issues.map((issue) => ({ ...issue, file: checked.fileName }))} />
+              )}
 
               {draft.mode !== "KIOTVIET_DAILY_REPORT" && (
                 <>

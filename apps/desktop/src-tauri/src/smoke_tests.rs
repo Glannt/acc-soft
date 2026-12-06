@@ -1010,6 +1010,15 @@ fn a_reconcile_set_previews_the_cr002_table_through_ipc() {
     .unwrap();
     assert_eq!(preview["left"]["records"], 4);
     assert_eq!(preview["right"]["records"], 4);
+    // One file alone (WF-087: the Excel file modal checks a chosen file).
+    let side = invoke(
+        &webview,
+        "preview_source_table",
+        json!({ "source": { "path": left_path, "schema": left_schema } }),
+    )
+    .unwrap();
+    assert_eq!(side["records"], 4);
+    assert_eq!(side["issues"], json!([]));
     let rows: Vec<(String, String, String)> = preview["table"]["rows"]
         .as_array()
         .unwrap()
@@ -1393,4 +1402,94 @@ fn a_definition_is_approved_step_by_step_and_rolled_back_through_ipc() {
 
     // An unknown kind is refused before the command runs.
     assert!(lifecycle("NOPE").is_err());
+}
+
+/// Saves every definition and the workflow of a seed file through IPC;
+/// returns the new workflow's key.
+fn install_seed(webview: &WebviewWindow<MockRuntime>, seed: &Value) -> String {
+    for (kind, command) in [
+        ("source_schemas", "save_source_schema"),
+        ("reconcile_sets", "save_reconcile_set"),
+        ("criteria_sets", "save_criteria_set"),
+    ] {
+        for (key, definition) in seed[kind].as_object().unwrap() {
+            invoke(
+                webview,
+                command,
+                json!({ "key": key, "definition": definition, "reason": "Quy trình theo đơn (CR-004)" }),
+            )
+            .unwrap_or_else(|e| panic!("{key}: {e}"));
+        }
+    }
+    let workflow = &seed["workflow"];
+    invoke(
+        webview,
+        "create_workflow",
+        json!({ "name": workflow["name"], "definition": workflow["definition"] }),
+    )
+    .unwrap_or_else(|e| panic!("workflow: {e}"))
+    .as_str()
+    .unwrap()
+    .to_string()
+}
+
+// The order-grain seed (apps/desktop/src/seeds) on the real 3.12 samples
+// (gitignored, skipped when absent). Counts only; no cell values.
+#[test]
+fn the_order_seed_installs_and_runs_on_the_real_samples_as_a_trial() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let lines = root.join("samples/local/HOA DON NGAY 3.12.26.xlsx");
+    let report = root.join("samples/local/BAO CAO CUOI NGAY 3.12.26.xls");
+    let seed: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("apps/desktop/src/seeds/hdct-bc-theo-don.json")).unwrap(),
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let key = install_seed(&webview, &seed);
+    if !lines.exists() || !report.exists() {
+        eprintln!("skipping run: real samples not present");
+        return;
+    }
+    let run = invoke(
+        &webview,
+        "run_workflow_from_editor",
+        json!({
+            "key": key, "version": 1, "date": "2026-12-03",
+            "files": { "hdct": lines, "bc": report }
+        }),
+    )
+    .unwrap();
+    assert_eq!(run["status"], "COMPLETED", "{}", run["status"]);
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for finding in run["findings"].as_array().unwrap() {
+        let label = format!(
+            "{} | {}",
+            finding["severity"].as_str().unwrap_or("?"),
+            finding["message"]
+                .as_str()
+                .or(finding["title"].as_str())
+                .unwrap_or("?")
+        );
+        *counts.entry(label).or_default() += 1;
+    }
+    for (label, n) in &counts {
+        eprintln!("{n:>4}  {label}");
+    }
+}
+
+// Installs the order-grain seed into a real app data folder. Run only on
+// purpose: ACC_AUDIT_DATA_DIR=<folder> cargo test install_order_seed -- --ignored
+#[test]
+#[ignore = "writes into the folder named by ACC_AUDIT_DATA_DIR"]
+fn install_order_seed_into_app_data() {
+    let dir = std::env::var("ACC_AUDIT_DATA_DIR").expect("ACC_AUDIT_DATA_DIR");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let seed: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("apps/desktop/src/seeds/hdct-bc-theo-don.json")).unwrap(),
+    )
+    .unwrap();
+    let (_app, webview) = app(Path::new(&dir));
+    let key = install_seed(&webview, &seed);
+    eprintln!("installed workflow {key}");
 }

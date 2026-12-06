@@ -15,6 +15,7 @@ import type {
   CheckPreview,
   CriteriaSetDefinition,
   ReconcilePreview,
+  ReconcilePreviewSide,
   ReconcileSetDefinition,
   SchemaColumn,
   SourceSchemaDefinition,
@@ -25,6 +26,7 @@ import type {
   WorkflowProblem,
   WorkflowVersion,
 } from "./types";
+import orderSeedJson from "./seeds/hdct-bc-theo-don.json";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -402,6 +404,32 @@ export async function saveReconcileSet(
   return saved;
 }
 
+/** Browser preview of one chosen file (WF-087): sample counts; the end-of-day preset lists left-out rows like Rust. */
+export async function previewSourceTable(source: {
+  path: string;
+  schema: SourceSchemaDefinition;
+}): Promise<ReconcilePreviewSide> {
+  await wait(120);
+  const fileName = source.path.split(/[\\/]/).pop() ?? source.path;
+  if (source.schema.layout.kind !== "KIOTVIET_DAILY_REPORT") {
+    return { fileName, sheet: "Sheet1", records: 4, issues: [] };
+  }
+  const note = (code: string, rows: number[], message: string) => ({ code, blocking: false, column: null, rows, message });
+  return {
+    fileName,
+    sheet: "EndOfDayDocumentLC",
+    records: 312,
+    issues: [
+      note("ROW_EXCLUDED_SECTION_TOTAL", [12, 340], "2 dòng tổng của phần hóa đơn / trả hàng không đưa vào đối soát."),
+      note(
+        "ROW_EXCLUDED_PAYMENT_GROUP",
+        [14, 15, 90, 300],
+        "4 dòng tổng / tiêu đề nhóm thanh toán không đưa vào đối soát; chứng từ bên dưới nhận cột “Nhóm thanh toán”.",
+      ),
+    ],
+  };
+}
+
 /** The preview's stand-in: the CR-002 §4.1 example, whatever the files. */
 export async function previewReconcile(
   left: { path: string },
@@ -555,14 +583,74 @@ export async function previewCriteria(input: CheckInput, definition: CriteriaSet
  * Browser preview of a run from the editor (WF-078): always a trial with one
  * sample finding per file. The real run (and what it stores) is Rust's.
  */
+/**
+ * The order-grain workflow (CR-004) the desktop app was given, loaded into the
+ * preview once so it can be clicked through: same definitions, same diagram.
+ */
+let orderSeed: Promise<void> | null = null;
+export function seedOrderWorkflow(): Promise<void> {
+  orderSeed ??= (async () => {
+    const seed = orderSeedJson as unknown as {
+      source_schemas: Record<string, SourceSchemaDefinition>;
+      reconcile_sets: Record<string, ReconcileSetDefinition>;
+      criteria_sets: Record<string, CriteriaSetDefinition>;
+      workflow: { name: string; definition: WorkflowDefinition };
+    };
+    const reason = "Quy trình theo đơn (CR-004)";
+    for (const [key, definition] of Object.entries(seed.source_schemas)) {
+      await saveSourceSchema(key, definition, reason);
+    }
+    for (const [key, definition] of Object.entries(seed.reconcile_sets)) {
+      await saveReconcileSet(key, definition, reason);
+    }
+    for (const [key, definition] of Object.entries(seed.criteria_sets)) {
+      await saveCriteriaSet(key, definition, reason);
+    }
+    await createWorkflow(seed.workflow.name, seed.workflow.definition);
+  })();
+  return orderSeed;
+}
+
 export async function runWorkflowFromEditor(
-  _key: string,
-  _version: number,
+  key: string,
+  version: number,
   _date: string,
   files: Record<string, string>,
 ): Promise<EditorRun> {
   await wait(200);
   const entries = Object.entries(files);
+  // One example finding per check step, worded like the step's criteria set.
+  const checks = (find(key, version)?.definition.nodes ?? []).filter((n) => n.type === "check.criteria");
+  if (checks.length > 0) {
+    const firstFile = entries[0]?.[1] ?? "";
+    return {
+      trial: true,
+      trialReasons: ["Bản xem trước trên trình duyệt không đọc tệp: mỗi bước kiểm tra trả một kết quả ví dụ."],
+      status: entries.length > 0 ? "COMPLETED" : "FAILED",
+      nodes: entries.map(([nodeId]) => ({
+        nodeId,
+        nodeKind: "source.excel",
+        status: "SUCCEEDED",
+        errorCode: null,
+        recordsIn: 1,
+        recordsOut: 4,
+      })),
+      workflowRunId: null,
+      auditRunId: null,
+      findings: checks.map((node, index) => {
+        const set = criteriaSets.get(String(node.params?.criteria ?? ""))?.at(-1)?.definition;
+        return {
+          ruleCode: String(node.params?.criteria ?? node.id),
+          severity: "WARNING",
+          title: set?.name ?? "Kiểm tra",
+          message: set?.message ?? "Chênh lệch cần kiểm tra",
+          origin: "USER_DEFINED",
+          record: `HD90000${index + 1} (ví dụ)`,
+          sources: [{ fileName: firstFile.split(/[\\/]/).pop() ?? firstFile, sheet: "Sheet1", rows: [index + 2] }],
+        };
+      }),
+    };
+  }
   return {
     trial: true,
     trialReasons: ["Bản xem trước trên trình duyệt chỉ chạy thử; kết quả dưới đây là ví dụ."],

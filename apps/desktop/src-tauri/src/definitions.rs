@@ -276,6 +276,15 @@ fn read_source(
     Ok((schema, side, table))
 }
 
+/// Reads one sample file through a schema, not stored: record count and
+/// issues (WF-087: e.g. end-of-day rows left out). Carries no cell values.
+#[tauri::command]
+pub fn preview_source_table(source: PreviewSource) -> Result<PreviewSide, CommandError> {
+    let (_, side, _) = read_source(&source)?;
+    log::info!("source preview: records={}", side.records);
+    Ok(side)
+}
+
 fn parse<T: serde::de::DeserializeOwned>(
     definition: serde_json::Value,
     what: &str,

@@ -17,6 +17,7 @@ import type {
   CheckPreview,
   CriteriaSetDefinition,
   ReconcilePreview,
+  ReconcilePreviewSide,
   ReconcileSetDefinition,
   SchemaColumn,
   Finding,
@@ -362,6 +363,13 @@ export interface PreviewSource {
 }
 
 /** Builds the reconciliation table of a set from two sample files; nothing is stored. */
+/** Reads one chosen file through a schema, not stored (WF-087). */
+export function previewSourceTable(source: PreviewSource): Promise<ReconcilePreviewSide> {
+  return isDesktop
+    ? invoke<ReconcilePreviewSide>("preview_source_table", { source })
+    : mock.previewSourceTable(source);
+}
+
 export function previewReconcile(
   left: PreviewSource,
   right: PreviewSource,

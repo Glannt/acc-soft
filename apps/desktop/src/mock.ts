@@ -901,6 +901,7 @@ export {
   saveCriteriaSet,
   listSourceSchemas,
   previewReconcile,
+  previewSourceTable,
   runWorkflowFromEditor,
   saveReconcileSet,
   saveSourceSchema,

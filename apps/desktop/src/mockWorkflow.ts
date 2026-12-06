@@ -155,6 +155,7 @@ export function recordWorkflowRun(run: AuditRun, rerunOf: string | null): void {
 export async function listWorkflows(): Promise<WorkflowSummary[]> {
   await wait(40);
   edit.seed(graph);
+  await edit.seedOrderWorkflow();
   const active = edit.find(KEY, null);
   return [
     { key: KEY, name: active?.definition.name ?? graph.name, activeVersion: active?.info.version ?? null },
