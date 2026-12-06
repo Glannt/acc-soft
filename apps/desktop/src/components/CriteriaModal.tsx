@@ -44,6 +44,7 @@ import type {
 } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
+import { TableIssues } from "./TableIssues";
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
 
@@ -661,15 +662,7 @@ function CheckPreviewTable({ preview }: { preview: CheckPreview }) {
         {preview.sides.map((s) => `${s.fileName} · ${formatNumber(s.records)} dòng`).join(" · ")} · Quy tắc do bạn
         tạo
       </p>
-      {issues.length > 0 && (
-        <ul className="mapping-errors">
-          {issues.map((issue, index) => (
-            <li key={index}>
-              {issue.file}: {issue.message}
-            </li>
-          ))}
-        </ul>
-      )}
+      <TableIssues issues={issues} />
       {!results ? (
         <p className="notice notice-error">Tệp mẫu có lỗi chặn nên chưa kiểm tra được.</p>
       ) : (

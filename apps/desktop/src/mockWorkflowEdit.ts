@@ -344,7 +344,7 @@ export async function saveSourceSchema(
   return withColumns(saved);
 }
 
-// shortcut: a few of the 17 preset columns, enough to click through the preview;
+// shortcut: a few of the 18 preset columns, enough to click through the preview;
 // the desktop app gets the full list from Rust.
 const PRESET_COLUMNS: SchemaColumn[] = [
   { key: "document_code", label: "Mã chứng từ", type: "CODE", required: false, group_value: false },
@@ -353,6 +353,7 @@ const PRESET_COLUMNS: SchemaColumn[] = [
   { key: "discount_amount", label: "Giảm giá", type: "MONEY", required: false, group_value: false },
   { key: "paid_amount", label: "Thực thu", type: "MONEY", required: false, group_value: false },
   { key: "debt_amount", label: "Ghi nợ", type: "MONEY", required: false, group_value: false },
+  { key: "payment_group", label: "Nhóm thanh toán", type: "TEXT", required: false, group_value: false },
 ];
 
 function withColumns(

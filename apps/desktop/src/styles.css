@@ -1894,6 +1894,13 @@ tr.is-flagged {
   padding-left: 18px;
 }
 
+.table-notes {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--ink-soft);
+  font-size: 0.9em;
+}
+
 .mapping-history summary {
   cursor: pointer;
 }

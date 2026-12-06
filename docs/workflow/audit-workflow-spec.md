@@ -268,12 +268,23 @@ Quy ước chung: **BC** = báo cáo cuối ngày, **HDCT** = hóa đơn chi ti�
 - **Lưu** qua kiểm tra của lõi → modal **đóng**, thông báo "Đã lưu khai báo cột “{tên}” v{N}" tự tắt sau 3 giây (WF-FR-007); lỗi → modal giữ nguyên, hiện lỗi.
 - **AC (CR-003):** chọn tệp HDCT thật → liệt kê đủ tiêu đề, các cột tiền được gợi ý "Tiền"; chọn báo cáo cuối ngày → liệt kê chữ cột kèm giá trị ví dụ; cột lẫn số và chữ không được gợi ý "Tiền"; log không chứa giá trị ví dụ; lưu thành công thì modal đóng và có thông báo.
 
+**Sửa đổi CR-004 (06/12/2026)** — [`CR-004`](../change-requests/CR-004-order-grain-reconcile-and-discount-rules.md) §4.2, §4.3, §4.5:
+- Phần **"Chỉ giữ dòng"** trong modal cho bộ lọc dòng (cột … bắt đầu bằng … / cột … có giá trị). Dòng bị lọc được liệt kê kèm vị trí, không chỉ đếm.
+- Lược đồ có cột nhóm được thêm **cột tính theo đơn**, công thức chỉ chọn từ danh sách: *Tổng của* một cột dòng hàng (Tiền / Số lượng) ± các cột giá trị của nhóm; *Nhãn phương thức* từ các cột tiền đã chọn (một cột khác 0 → tên cột; nhiều → "Nhiều phương thức"; không cột nào → "Không có thanh toán"; ô không hợp lệ → không đủ dữ liệu).
+- **Nhóm cột** do người dùng đặt tên (vd. "Giảm giá sản phẩm" = Giảm giá % + Giảm giá). Nhóm có giá trị khi ít nhất một cột có giá trị; có cột không hợp lệ mà không cột nào có giá trị → chưa biết.
+- **AC (CR-004):** cột tính đúng số nguyên VND; giá trị nhóm không đồng nhất → không đủ dữ liệu; định nghĩa cũ không có các trường mới đọc như cũ; nhóm chứa cột không tồn tại bị từ chối với mã lỗi ổn định.
+
 ### WF-FR-012 — Đối soát hai bảng (CR-002)
 
 - Nối hai Tệp Excel vào thành phần **Đối soát**: chọn cột khóa hai bên, **bắt buộc chọn** cộng theo mã hay không cho từng bên, các cặp cột so sánh (± nhiều cột), chênh lệch cho phép mặc định 0.
 - Ra **bảng đối soát** mỗi mã một dòng: có ở bên nào, từng phép so (đúng / sai / chưa biết), chênh lệch, dòng nguồn hai bên, phân loại Full Match / Partial Match / No Match / Không đủ dữ liệu.
 - **AC:** khóa lặp khi không cộng → báo trùng, không gộp ngầm; ô trống → "chưa biết", không coi là 0.
 - **Sửa đổi CR-003:** ô chọn cột của phép so vẫn chỉ liệt kê cột kiểu Tiền / Số lượng. Bên nào không có cột như vậy thì ô chọn ghi "Tệp {mã} chưa có cột Tiền hoặc Số lượng" kèm nút **"Cột của tệp…"** mở modal Tệp Excel của bên đó; tương tự cho cột khóa (Chữ / Mã). Lưu thành công → modal đóng + thông báo 3 giây (áp dụng cả modal Kiểm tra, WF-FR-013).
+- **Sửa đổi CR-004 (06/12/2026)** — [`CR-004`](../change-requests/CR-004-order-grain-reconcile-and-discount-rules.md) §4.4, §4.6 (thay câu "tương tự cho cột khóa (Chữ / Mã)" ở trên):
+  - Danh sách cột khóa liệt kê **mọi cột**, gồm cả cột Tiền (vd. Tiền mặt). Khóa kiểu Tiền / Số lượng so theo giá trị số đã chuẩn hóa (`125000` = `125000.0`); khóa Chữ / Mã giữ cách so hiện tại.
+  - Thêm **phép so chữ** (Trái = Phải, tùy chọn bỏ khoảng trắng / không phân biệt hoa thường), vd. Nhóm thanh toán (BC) so với Nhãn phương thức (HDCT). Phép so tiền giữ nguyên.
+  - **Bảng kết quả**: mỗi mã một dòng; mỗi phép so Trái / Phải / Chênh lệch; ô xanh ✓ khớp, đỏ ✗ lệch, xám ? chưa đủ dữ liệu (có ký hiệu, không chỉ màu); lọc chỉ đơn lệch / theo phép so / chỉ có ở một tệp / mã trùng; bấm dòng → tệp, trang, dòng nguồn hai bên. Dùng ở xem trước trong modal và kết quả lần chạy.
+  - **AC (CR-004):** cột Tiền mặt có trong danh sách khóa; định nghĩa cũ cho kết quả không đổi; phép so chữ ra đúng / sai / chưa biết; ô có cả màu và ký hiệu.
 
 ### WF-FR-013 — Kiểm tra theo tiêu chí (CR-002)
 
@@ -283,6 +294,12 @@ Quy ước chung: **BC** = báo cáo cuối ngày, **HDCT** = hóa đơn chi ti�
 - Kết hợp: biểu thức VÀ / HOẶC / KHÔNG (sâu ≤ 5) hoặc phân loại Full / Partial / No Match / Không đủ dữ liệu.
 - Mức độ cho từng kết quả do người dùng chọn; công tắc "Gợi ý mức độ" điền gợi ý (ADR-012). Câu thông báo trung tính.
 - **AC:** dựng lại được bằng cấu hình: SALE không giảm giá dòng; hóa đơn giảm giá hai lần (theo nhóm Mã hóa đơn); lọc bảng đối soát theo chênh lệch / có ở một bên.
+- **Sửa đổi CR-004 (06/12/2026)** — [`CR-004`](../change-requests/CR-004-order-grain-reconcile-and-discount-rules.md) §3 D-6, §4.5:
+  - Tiêu chí chọn được **nhóm cột** (WF-FR-011) với phép thử có giá trị / trống.
+  - Bộ tiêu chí có **nhiều luật**, mỗi luật có biểu thức, câu thông báo và mức độ riêng; bộ cũ đọc như một luật.
+  - Không thêm bước "lặp" / "nếu–thì" trên sơ đồ; luật theo đơn dựng bằng bộ tiêu chí.
+  - Kết quả gom theo mã: mỗi đơn, luật không đạt, dòng / sản phẩm liên quan.
+  - **AC (CR-004):** dựng được luật SALE đã chốt bằng cấu hình — R1 sản phẩm SALE có giảm giá sản phẩm; R2 đơn có sản phẩm SALE mà có giảm giá hóa đơn; R3 sản phẩm không SALE vừa giảm giá sản phẩm vừa giảm giá hóa đơn → Không đạt, mỗi luật một câu thông báo; bộ tiêu chí cũ cho kết quả không đổi.
 
 ### WF-FR-014 — Vòng đời định nghĩa (CR-002)
 
@@ -310,6 +327,24 @@ Tab "Quy trình", cạnh ô chọn quy trình:
 - Quy trình mẫu cài sẵn đổi tên / nhân bản / lưu trữ được như quy trình khác.
 - Mỗi thao tác ghi sự kiện chỉ thêm (người dùng cục bộ, thời điểm, tên cũ / mới); tên quy trình không ghi vào log ứng dụng.
 - **AC:** tạo quy trình trống, thêm bước, lưu, "Dùng bản này", chạy được; nhân bản không đổi quy trình gốc; đổi tên không đổi SHA-256 phiên bản; quy trình lưu trữ không hiện trong danh sách mặc định nhưng lần chạy cũ vẫn mở được.
+
+### WF-FR-016 — Báo cáo cuối ngày: dòng tổng và nhóm thanh toán (CR-004, chủ dự án 06/12/2026)
+
+Áp dụng cho cách đọc "Báo cáo cuối ngày KiotViet" ([`CR-004`](../change-requests/CR-004-order-grain-reconcile-and-discount-rules.md) §4.1):
+- Chỉ dòng **chứng từ** (HD…, TH…, CHHD…) vào bảng chung dùng cho đối soát / kiểm tra.
+- Dòng tổng ("Hóa đơn: N", tổng từng nhóm), dòng tiêu đề nhóm, dòng tổng giảm giá **không bị bỏ âm thầm**: kết quả đọc tệp liệt kê "Dòng không đưa vào đối soát" kèm số dòng và lý do.
+- Cột suy ra **Nhóm thanh toán** (`payment_group`: TM / CK / Ví / Thẻ / Khác) cho mỗi chứng từ = nhóm mà dòng đó nằm dưới; nguồn = dòng tiêu đề nhóm. Chứng từ không nằm dưới nhóm nào → không đủ dữ liệu.
+- Mã chứng từ lặp trong báo cáo → báo trùng, không gộp ngầm.
+- **AC:** trên mẫu 3.12.2026: 303 dòng chứng từ HD vào bảng, không dòng tổng nào trong bảng; mỗi dòng bị loại có vị trí và lý do; log không chứa giá trị ô.
+
+### WF-FR-017 — Bảng theo đơn (CR-004, chủ dự án 06/12/2026)
+
+- Tệp có cột nhóm cho ra hai bảng, không trộn mức dữ liệu ([`CR-004`](../change-requests/CR-004-order-grain-reconcile-and-discount-rules.md) §4.3):
+  - **Theo đơn**: mỗi mã một dòng; mã, cột giá trị của nhóm (một lần), cột tính theo đơn (vd. Tổng tiền đơn); không còn cột dòng hàng như Thành tiền; dòng nguồn = mọi dòng của mã. Dùng cho đối soát.
+  - **Theo dòng hàng**: như hiện tại. Dùng cho kiểm tra theo sản phẩm.
+- Bước Đối soát / Kiểm tra chọn bảng nào của tệp; mặc định Đối soát dùng bảng theo đơn khi tệp có cột nhóm.
+- Công thức so với báo cáo cuối ngày do người dùng cấu hình (vd. Thực thu + Ghi nợ so với Tổng tiền đơn); app không cố định công thức.
+- **AC:** trên mẫu 3.12.2026: 301 đơn; Tổng tiền đơn = Σ Thành tiền = Tổng tiền hàng 301 / 301.
 
 ## 8. Yêu cầu phi chức năng
 
@@ -413,3 +448,7 @@ Nguyên ý và quyết định trong [`CR-003`](../change-requests/CR-003-workfl
 3. Modal đối soát không hiện cột để chọn.
 4. Chưa có nút tạo quy trình mới.
 5. Bỏ duyệt định nghĩa: người dùng cá nhân tự làm và tự kiểm tra.
+
+### 9.7. Đối soát theo đơn và luật giảm giá (chủ dự án, 06/12/2026)
+
+Nguyên ý, số liệu kiểm tra trên mẫu 3.12.2026 và quyết định trong [`CR-004`](../change-requests/CR-004-order-grain-reconcile-and-discount-rules.md) (đã duyệt 06/12/2026); chuyển thành sửa đổi WF-FR-011, 012, 013, thêm WF-FR-016, 017 và task W9 (WF-087 … WF-093).

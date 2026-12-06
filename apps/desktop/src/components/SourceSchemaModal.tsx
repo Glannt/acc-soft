@@ -37,7 +37,7 @@ const MODES: { mode: ReadMode; label: string; hint: string }[] = [
   {
     mode: "KIOTVIET_DAILY_REPORT",
     label: "Báo cáo cuối ngày KiotViet",
-    hint: "Cách đọc sẵn của báo cáo cuối ngày, 17 cột cố định; chỉ cần đặt tên và mã.",
+    hint: "Cách đọc sẵn của báo cáo cuối ngày, 18 cột cố định; chỉ cần đặt tên và mã. Chỉ dòng chứng từ (HD, TH, CHHD) vào đối soát; dòng tổng được liệt kê riêng; mỗi chứng từ có cột “Nhóm thanh toán”.",
   },
 ];
 

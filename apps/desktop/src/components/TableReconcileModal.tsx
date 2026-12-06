@@ -33,6 +33,7 @@ import type {
 } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
+import { TableIssues } from "./TableIssues";
 
 type Saved = DefinitionVersion<ReconcileSetDefinition>;
 type Schema = DefinitionVersion<SourceSchemaDefinition>;
@@ -575,8 +576,8 @@ interface PreviewTableProps {
 
 function PreviewTable({ preview, leftCode, rightCode, presenceText }: PreviewTableProps) {
   const issues = [
-    ...preview.left.issues.map((issue) => ({ ...issue, code: leftCode })),
-    ...preview.right.issues.map((issue) => ({ ...issue, code: rightCode })),
+    ...preview.left.issues.map((issue) => ({ ...issue, file: leftCode })),
+    ...preview.right.issues.map((issue) => ({ ...issue, file: rightCode })),
   ];
   const table = preview.table;
   const ids = table?.rows[0]?.comparisons.map((c) => c.id) ?? [];
@@ -590,16 +591,7 @@ function PreviewTable({ preview, leftCode, rightCode, presenceText }: PreviewTab
         {leftCode}: {preview.left.fileName} · {formatNumber(preview.left.records)} dòng · {rightCode}:{" "}
         {preview.right.fileName} · {formatNumber(preview.right.records)} dòng
       </p>
-      {issues.length > 0 && (
-        <ul className="mapping-errors">
-          {issues.map((issue, index) => (
-            <li key={index}>
-              {issue.code}: {issue.message}
-              {issue.rows.length > 0 && ` (dòng ${issue.rows.slice(0, 10).join(", ")}${issue.rows.length > 10 ? "…" : ""})`}
-            </li>
-          ))}
-        </ul>
-      )}
+      <TableIssues issues={issues} />
       {!table ? (
         <p className="notice notice-error">Tệp mẫu có lỗi chặn nên chưa dựng được bảng đối soát.</p>
       ) : (
