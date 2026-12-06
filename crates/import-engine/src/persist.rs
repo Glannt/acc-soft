@@ -195,6 +195,17 @@ pub fn file_name_of(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// SHA-256 (lowercase hex) of a file's bytes.
+///
+/// # Errors
+///
+/// Returns [`PersistError`] when the file cannot be read.
+pub fn file_sha256(path: &Path) -> Result<String, PersistError> {
+    let mut hasher = Sha256::new();
+    hasher.update(std::fs::read(path)?);
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
 /// Hashes and describes a workbook before importing it.
 ///
 /// # Errors

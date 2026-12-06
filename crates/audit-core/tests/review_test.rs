@@ -85,7 +85,7 @@ fn a_new_keyword_version_is_used_by_later_runs_only() {
     import_day(dir.path(), &mut conn);
 
     let first = run_audit(&mut conn, DAY).unwrap();
-    assert_eq!(first.keyword_set_version, 1);
+    assert_eq!(first.keyword_set_version, Some(1));
     let dg06 = |run: &audit_core::repository::AuditRun| {
         run.findings
             .iter()
@@ -108,12 +108,12 @@ fn a_new_keyword_version_is_used_by_later_runs_only() {
     assert_eq!(active_keywords(&conn).unwrap().version, 2);
 
     let second = run_audit(&mut conn, DAY).unwrap();
-    assert_eq!(second.keyword_set_version, 2);
+    assert_eq!(second.keyword_set_version, Some(2));
     assert_eq!(dg06(&second), vec!["HD2", "HD3"]);
 
     // The earlier run keeps its own version and findings.
     let reloaded = load_run(&conn, &first.id).unwrap();
-    assert_eq!(reloaded.keyword_set_version, 1);
+    assert_eq!(reloaded.keyword_set_version, Some(1));
     assert_eq!(dg06(&reloaded), vec!["HD2"]);
 }
 
@@ -173,7 +173,10 @@ fn past_runs_are_listed_and_reopened_without_running_again() {
     );
     assert_eq!(runs[0].error_count, 2, "DG06 + BC05");
     assert_eq!(runs[0].open_count, 2);
-    assert_eq!(runs[0].invoice_file, "HOA DON NGAY 3.12.26.xlsx");
+    assert_eq!(
+        runs[0].invoice_file.as_deref(),
+        Some("HOA DON NGAY 3.12.26.xlsx")
+    );
     assert_eq!(
         runs[0].daily_file.as_deref(),
         Some("BAO CAO CUOI NGAY 3.12.26.xlsx")

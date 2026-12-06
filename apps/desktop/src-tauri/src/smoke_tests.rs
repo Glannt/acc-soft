@@ -742,3 +742,579 @@ fn the_header_row_of_a_workbook_is_read_without_data_values() {
         "{missing}"
     );
 }
+
+#[test]
+fn an_excel_file_schema_is_saved_as_versioned_drafts_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+
+    // WF-073: the catalog offers the "Tệp Excel" node.
+    let catalog = invoke(&webview, "get_workflow_catalog", json!({})).unwrap();
+    let excel = catalog["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["kind"] == "source.excel")
+        .unwrap_or_else(|| panic!("{catalog}"));
+    assert_eq!(excel["status"], "AVAILABLE");
+    assert_eq!(excel["outputs"][0]["data"]["type"], "SOURCE_TABLE");
+
+    let schema = |name: &str| {
+        json!({
+            "name": name,
+            "code": "HDCT",
+            "sheet": { "kind": "FIRST" },
+            "layout": { "kind": "HEADER", "header_row": null },
+            "columns": [
+                { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true }
+            ],
+            "group_key": ["invoice"]
+        })
+    };
+    let first = invoke(
+        &webview,
+        "save_source_schema",
+        json!({ "key": "hdct", "definition": schema("Hóa đơn chi tiết"), "reason": null }),
+    )
+    .unwrap();
+    assert_eq!(
+        (first["version"].as_i64(), first["status"].as_str()),
+        (Some(1), Some("DRAFT"))
+    );
+    // Saving the same content again keeps version 1.
+    let again = invoke(
+        &webview,
+        "save_source_schema",
+        json!({ "key": "hdct", "definition": schema("Hóa đơn chi tiết"), "reason": null }),
+    )
+    .unwrap();
+    assert_eq!(again["version"], 1);
+    let second = invoke(
+        &webview,
+        "save_source_schema",
+        json!({ "key": "hdct", "definition": schema("Hóa đơn chi tiết (sửa)"), "reason": "Đổi tên" }),
+    )
+    .unwrap();
+    assert_eq!(second["version"], 2);
+
+    let list = invoke(&webview, "list_source_schemas", json!({})).unwrap();
+    assert_eq!(list.as_array().map(Vec::len), Some(1));
+    assert_eq!(list[0]["version"], 2);
+    assert_eq!(list[0]["definition"]["name"], "Hóa đơn chi tiết (sửa)");
+    assert_eq!(list[0]["columns"][0]["key"], "invoice");
+
+    let mut broken = schema("Sai");
+    broken["code"] = json!("hd ct");
+    let error = invoke(
+        &webview,
+        "save_source_schema",
+        json!({ "key": "hdct", "definition": broken, "reason": null }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "DEFINITION_INVALID");
+}
+
+/// Two synthetic files for WF-077: invoice lines (header layout, the invoice
+/// total repeated on every line) and a report read by letter, where one
+/// invoice appears under two payment methods.
+fn reconcile_workbooks(dir: &Path) -> (String, String) {
+    use rust_xlsxwriter::Workbook;
+
+    let mut lines = Workbook::new();
+    let sheet = lines.add_worksheet();
+    for (col, label) in ["Mã hóa đơn", "Tên hàng", "Tổng tiền hàng"]
+        .iter()
+        .enumerate()
+    {
+        sheet
+            .write_string(0, u16::try_from(col).unwrap(), *label)
+            .unwrap();
+    }
+    let rows = [
+        ("HD1", "Áo", 500_000.0),
+        ("HD1", "Quần", 500_000.0),
+        ("HD2", "Mũ", 300_000.0),
+        ("HD3", "Giày", 150_000.0),
+    ];
+    for (index, (code, item, total)) in rows.iter().enumerate() {
+        let row = u32::try_from(index + 1).unwrap();
+        sheet.write_string(row, 0, *code).unwrap();
+        sheet.write_string(row, 1, *item).unwrap();
+        sheet.write_number(row, 2, *total).unwrap();
+    }
+    let left = dir.join("hdct.xlsx");
+    lines.save(&left).unwrap();
+
+    let mut report = Workbook::new();
+    let sheet = report.add_worksheet();
+    sheet.write_string(0, 0, "Báo cáo").unwrap();
+    let rows = [
+        ("HD1", 300_000.0),
+        ("HD1", 200_000.0),
+        ("HD2", 280_000.0),
+        ("CHHD9", 100_000.0),
+    ];
+    for (index, (code, amount)) in rows.iter().enumerate() {
+        let row = u32::try_from(index + 2).unwrap();
+        sheet.write_string(row, 1, *code).unwrap();
+        sheet.write_number(row, 2, *amount).unwrap();
+    }
+    let right = dir.join("bc.xlsx");
+    report.save(&right).unwrap();
+    (
+        left.to_string_lossy().into_owned(),
+        right.to_string_lossy().into_owned(),
+    )
+}
+
+#[test]
+fn a_reconcile_set_previews_the_cr002_table_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let (left_path, right_path) = reconcile_workbooks(dir.path());
+
+    // WF-077: the catalog offers the "Đối soát" node with two table inputs.
+    let catalog = invoke(&webview, "get_workflow_catalog", json!({})).unwrap();
+    let node = catalog["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["kind"] == "reconcile.tables")
+        .unwrap_or_else(|| panic!("{catalog}"));
+    assert_eq!(node["inputs"][0]["data"]["type"], "SOURCE_TABLE");
+    assert_eq!(node["inputs"][1]["data"]["type"], "SOURCE_TABLE");
+    assert_eq!(node["outputs"][0]["data"]["type"], "RECONCILE_TABLE");
+
+    let left_schema = json!({
+        "name": "Hóa đơn chi tiết", "code": "HDCT",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [
+            { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
+            { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY", "group_value": true }
+        ],
+        "group_key": ["invoice"]
+    });
+    let right_schema = json!({
+        "name": "Báo cáo", "code": "BC",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "POSITION", "first_data_row": 3 },
+        "columns": [
+            { "key": "code", "letter": "B", "type": "CODE", "required": true },
+            { "key": "amount", "letter": "C", "type": "MONEY" }
+        ],
+        "group_key": []
+    });
+    let set = json!({
+        "name": "HDCT ↔ BC",
+        "keys": [{ "left": "invoice", "right": "code", "trim": true, "ignore_case": false }],
+        "left_aggregation": "SUM_BY_KEY",
+        "right_aggregation": "SUM_BY_KEY",
+        "comparisons": [{ "id": "total", "left": [{ "column": "total" }], "right": [{ "column": "amount" }] }]
+    });
+    let saved = invoke(
+        &webview,
+        "save_reconcile_set",
+        json!({ "key": "hdct_bc", "definition": set, "reason": null }),
+    )
+    .unwrap();
+    assert_eq!(saved["version"], 1);
+    let listed = invoke(&webview, "list_reconcile_sets", json!({})).unwrap();
+    assert_eq!(listed[0]["key"], "hdct_bc");
+
+    let preview = invoke(
+        &webview,
+        "preview_reconcile",
+        json!({
+            "left": { "path": left_path, "schema": left_schema },
+            "right": { "path": right_path, "schema": right_schema },
+            "definition": set
+        }),
+    )
+    .unwrap();
+    assert_eq!(preview["left"]["records"], 4);
+    assert_eq!(preview["right"]["records"], 4);
+    let rows: Vec<(String, String, String)> = preview["table"]["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["key"][0].as_str().unwrap().to_string(),
+                row["presence"].as_str().unwrap().to_string(),
+                row["outcome"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    let expected = [
+        ("HD1", "BOTH", "FULL_MATCH"),
+        ("HD2", "BOTH", "NO_MATCH"),
+        ("HD3", "LEFT_ONLY", "INSUFFICIENT_DATA"),
+        ("CHHD9", "RIGHT_ONLY", "INSUFFICIENT_DATA"),
+    ]
+    .map(|(a, b, c)| (a.to_string(), b.to_string(), c.to_string()));
+    assert_eq!(rows, expected);
+    // HD2: 300 000 − 280 000.
+    assert_eq!(
+        preview["table"]["rows"][1]["comparisons"][0]["difference"],
+        json!({ "kind": "MONEY", "value": 20000 })
+    );
+
+    // A column the schema does not have is refused before reading.
+    let mut wrong = set.clone();
+    wrong["keys"][0]["right"] = json!("missing");
+    let error = invoke(
+        &webview,
+        "preview_reconcile",
+        json!({
+            "left": { "path": left_path, "schema": left_schema },
+            "right": { "path": right_path, "schema": right_schema },
+            "definition": wrong
+        }),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "DEFINITION_INVALID");
+}
+
+#[test]
+fn a_criteria_set_previews_on_a_file_and_on_a_reconciliation_table_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let (left_path, right_path) = reconcile_workbooks(dir.path());
+
+    let catalog = invoke(&webview, "get_workflow_catalog", json!({})).unwrap();
+    let node = catalog["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["kind"] == "check.criteria")
+        .unwrap_or_else(|| panic!("{catalog}"));
+    assert_eq!(node["inputs"][0]["data"]["type"], "SOURCE_TABLE");
+    assert_eq!(node["inputs"][1]["data"]["type"], "RECONCILE_TABLE");
+
+    let lines_schema = json!({
+        "name": "Hóa đơn chi tiết", "code": "HDCT",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [
+            { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
+            { "key": "item", "label": "Tên hàng", "type": "TEXT" },
+            { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY", "group_value": true }
+        ],
+        "group_key": ["invoice"]
+    });
+    let report_schema = json!({
+        "name": "Báo cáo", "code": "BC",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "POSITION", "first_data_row": 3 },
+        "columns": [
+            { "key": "code", "letter": "B", "type": "CODE", "required": true },
+            { "key": "amount", "letter": "C", "type": "MONEY" }
+        ],
+        "group_key": []
+    });
+    let reconcile_set = json!({
+        "name": "HDCT ↔ BC",
+        "keys": [{ "left": "invoice", "right": "code", "trim": true, "ignore_case": false }],
+        "left_aggregation": "SUM_BY_KEY",
+        "right_aggregation": "SUM_BY_KEY",
+        "comparisons": [{ "id": "total", "left": [{ "column": "total" }], "right": [{ "column": "amount" }] }]
+    });
+    let check = |criteria: Value, expr: Value| {
+        json!({
+            "name": "Kiểm tra",
+            "grain": { "kind": "ROW" },
+            "criteria": criteria,
+            "combination": { "kind": "EXPRESSION", "expr": expr },
+            "severity": { "FULL_MATCH": "ERROR", "INSUFFICIENT_DATA": "INFO" },
+            "message": "Chênh lệch cần kiểm tra"
+        })
+    };
+
+    // A row check on the file: the keyword as a whole word.
+    let keyword = check(
+        json!([{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["áo"] } }]),
+        json!({ "op": "CRITERION", "id": "c1" }),
+    );
+    let saved = invoke(
+        &webview,
+        "save_criteria_set",
+        json!({ "key": "ao", "definition": keyword, "reason": null }),
+    )
+    .unwrap();
+    assert_eq!(saved["version"], 1);
+    let on_file = invoke(
+        &webview,
+        "preview_criteria",
+        json!({
+            "input": { "kind": "FILE", "source": { "path": left_path, "schema": lines_schema } },
+            "definition": keyword
+        }),
+    )
+    .unwrap();
+    let rows: Vec<(String, String)> = on_file["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["label"].as_str().unwrap().to_string(),
+                r["outcome"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("Dòng 2", "FULL_MATCH"),
+            ("Dòng 3", "NO_MATCH"),
+            ("Dòng 4", "NO_MATCH"),
+            ("Dòng 5", "NO_MATCH"),
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+    );
+
+    // Q-3: the reconciliation table's columns, then a check on them.
+    let columns = invoke(
+        &webview,
+        "reconcile_table_columns",
+        json!({ "definition": reconcile_set, "leftSchema": lines_schema }),
+    )
+    .unwrap();
+    let keys: Vec<&str> = columns
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        keys,
+        [
+            "key",
+            "presence",
+            "outcome",
+            "total_left",
+            "total_right",
+            "total_diff",
+            "total_result"
+        ]
+    );
+    let large = check(
+        json!([{ "id": "c1", "column": "total_diff", "test": { "op": "GT", "value": "10000" } }]),
+        json!({ "op": "CRITERION", "id": "c1" }),
+    );
+    let on_table = invoke(
+        &webview,
+        "preview_criteria",
+        json!({
+            "input": {
+                "kind": "RECONCILE",
+                "left": { "path": left_path, "schema": lines_schema },
+                "right": { "path": right_path, "schema": report_schema },
+                "set": reconcile_set
+            },
+            "definition": large
+        }),
+    )
+    .unwrap();
+    let rows: Vec<(String, String, Option<String>)> = on_table["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["label"].as_str().unwrap().to_string(),
+                r["outcome"].as_str().unwrap().to_string(),
+                r["severity"].as_str().map(str::to_string),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("HD1".into(), "NO_MATCH".into(), None),
+            ("HD2".into(), "FULL_MATCH".into(), Some("ERROR".into())),
+            (
+                "HD3".into(),
+                "INSUFFICIENT_DATA".into(),
+                Some("INFO".into())
+            ),
+            (
+                "CHHD9".into(),
+                "INSUFFICIENT_DATA".into(),
+                Some("INFO".into())
+            ),
+        ]
+    );
+    assert_eq!(on_table["sides"].as_array().map(Vec::len), Some(2));
+}
+
+#[test]
+fn a_workflow_with_excel_steps_runs_from_the_editor_as_a_trial_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let (left_path, _) = reconcile_workbooks(dir.path());
+
+    let schema = json!({
+        "name": "Hóa đơn chi tiết", "code": "HDCT",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [
+            { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
+            { "key": "item", "label": "Tên hàng", "type": "TEXT" }
+        ],
+        "group_key": []
+    });
+    invoke(
+        &webview,
+        "save_source_schema",
+        json!({ "key": "hdct", "definition": schema, "reason": null }),
+    )
+    .unwrap();
+    let criteria = json!({
+        "name": "Có áo",
+        "grain": { "kind": "ROW" },
+        "criteria": [{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["áo"] } }],
+        "combination": { "kind": "EXPRESSION", "expr": { "op": "CRITERION", "id": "c1" } },
+        "severity": { "FULL_MATCH": "WARNING" },
+        "message": "Cần xác minh với chứng từ nguồn"
+    });
+    invoke(
+        &webview,
+        "save_criteria_set",
+        json!({ "key": "ao", "definition": criteria, "reason": null }),
+    )
+    .unwrap();
+    invoke(&webview, "list_workflows", json!({})).unwrap();
+    let workflow = json!({
+        "schema_version": 1,
+        "name": "Kiểm tra tệp",
+        "nodes": [
+            { "id": "start", "type": "trigger.manual", "params": {} },
+            { "id": "lines", "type": "source.excel", "params": { "schema": "hdct", "schema_version": 1 } },
+            { "id": "check", "type": "check.criteria", "params": { "criteria": "ao", "criteria_version": 1 } },
+            { "id": "save", "type": "output.store_run", "params": {} }
+        ],
+        "edges": [
+            { "from": { "node": "start", "port": "start" }, "to": { "node": "lines", "port": "start" } },
+            { "from": { "node": "lines", "port": "table" }, "to": { "node": "check", "port": "table" } },
+            { "from": { "node": "check", "port": "findings" }, "to": { "node": "save", "port": "findings" } }
+        ]
+    });
+    let version = invoke(
+        &webview,
+        "save_workflow_draft",
+        json!({ "key": "daily-audit-files", "definition": workflow }),
+    )
+    .unwrap();
+
+    let run = invoke(
+        &webview,
+        "run_workflow_from_editor",
+        json!({
+            "key": "daily-audit-files", "version": version, "date": "2026-12-03",
+            "files": { "lines": left_path }
+        }),
+    )
+    .unwrap();
+    assert_eq!(run["trial"], true, "{run}");
+    assert_eq!(run["status"], "COMPLETED", "{run}");
+    assert_eq!(run["auditRunId"], Value::Null);
+    let findings = run["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1, "{run}");
+    assert_eq!(findings[0]["origin"], "USER_DEFINED");
+    assert_eq!(findings[0]["severity"], "WARNING");
+    assert_eq!(findings[0]["record"], "Dòng 2");
+    assert_eq!(findings[0]["sources"][0]["fileName"], "hdct.xlsx");
+    assert_eq!(findings[0]["sources"][0]["rows"], json!([2]));
+
+    let bad_date = invoke(
+        &webview,
+        "run_workflow_from_editor",
+        json!({ "key": "daily-audit-files", "version": version, "date": "3/12", "files": {} }),
+    )
+    .unwrap_err();
+    assert_eq!(bad_date["code"], "INVALID_INPUT", "{bad_date}");
+}
+
+#[test]
+fn a_definition_is_approved_step_by_step_and_rolled_back_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let set = |keyword: &str| {
+        json!({
+            "name": format!("Có {keyword}"),
+            "grain": { "kind": "ROW" },
+            "criteria": [{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": [keyword] } }],
+            "combination": { "kind": "EXPRESSION", "expr": { "op": "CRITERION", "id": "c1" } },
+            "severity": { "FULL_MATCH": "WARNING" },
+            "message": "Cần xác minh với chứng từ nguồn"
+        })
+    };
+    for keyword in ["áo", "quần"] {
+        invoke(
+            &webview,
+            "save_criteria_set",
+            json!({ "key": "ao", "definition": set(keyword), "reason": null }),
+        )
+        .unwrap();
+    }
+    let lifecycle = |kind: &str| {
+        invoke(
+            &webview,
+            "definition_lifecycle",
+            json!({ "kind": kind, "key": "ao" }),
+        )
+    };
+    let start = lifecycle("CRITERIA_SET").unwrap();
+    assert_eq!(start["versions"][0]["version"], 2);
+    assert_eq!(start["versions"][0]["status"], "DRAFT");
+    assert_eq!(start["versions"][0]["name"], "Có quần");
+    assert_eq!(
+        start["versions"][0]["next"],
+        json!(["VALIDATED", "REJECTED", "ARCHIVED"])
+    );
+
+    let set_status = |version: i64, status: &str, reason: Value| {
+        invoke(
+            &webview,
+            "set_definition_status",
+            json!({ "kind": "CRITERIA_SET", "key": "ao", "version": version,
+                    "status": status, "reason": reason }),
+        )
+    };
+    // A draft cannot skip straight to "Đang dùng".
+    let skipped = set_status(1, "ACTIVE", Value::Null).unwrap_err();
+    assert_eq!(
+        skipped["code"], "DEFINITION_TRANSITION_INVALID",
+        "{skipped}"
+    );
+
+    for version in [1, 2] {
+        for status in ["VALIDATED", "APPROVED", "ACTIVE"] {
+            set_status(version, status, json!("  ")).unwrap();
+        }
+    }
+    // Back to version 1: version 2 retires.
+    let back = set_status(1, "ACTIVE", json!("Từ khóa cũ đúng hơn")).unwrap();
+    let statuses: Vec<(Value, Value)> = back["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| (v["version"].clone(), v["status"].clone()))
+        .collect();
+    assert_eq!(
+        statuses,
+        [(json!(2), json!("DEPRECATED")), (json!(1), json!("ACTIVE"))]
+    );
+    let events = back["events"].as_array().unwrap();
+    let last = events.last().unwrap();
+    assert_eq!(last["status"], "ACTIVE");
+    assert_eq!(last["reason"], "Từ khóa cũ đúng hơn");
+    assert_eq!(last["actor"], "LOCAL_USER");
+    // 2 drafts, 3 steps each, v1 retired when v2 went live, the rollback and v2 retired.
+    assert_eq!(events.len(), 2 + 6 + 1 + 2, "{back}");
+
+    // An unknown kind is refused before the command runs.
+    assert!(lifecycle("NOPE").is_err());
+}

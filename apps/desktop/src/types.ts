@@ -114,18 +114,24 @@ export interface Finding {
   /** Value from the invoice detail. */
   actual: number | null;
   difference: number | null;
+  /** `USER_DEFINED` for a check the user made ("Quy tắc do bạn tạo", Q-4). */
+  origin?: string | null;
+  /** The record a user check flagged: its row, group or reconciliation key. */
+  record?: string | null;
 }
 
 export interface AuditRun {
   id: string;
   businessDate: string;
-  invoiceFile: string;
+  /** `null` for a run of "Tệp Excel" steps only (WF-078). */
+  invoiceFile: string | null;
   dailyFile: string | null;
   startedAt: string;
   policyVersion: string;
-  keywordSetVersion: number;
-  /** Version of the comparison pairs the run used (WF-003). */
-  reconcileProfileVersion: number;
+  /** `null` when no built-in rule ran. */
+  keywordSetVersion: number | null;
+  /** Version of the comparison pairs the run used (WF-003); `null` when no built-in rule ran. */
+  reconcileProfileVersion: number | null;
   /** Set when the run was just made through a workflow (WF-014). */
   workflowRunId?: string | null;
   workflowStatus?: "COMPLETED" | "PARTIAL" | "FAILED" | null;
@@ -140,7 +146,7 @@ export interface RunSummary {
   id: string;
   businessDate: string | null;
   startedAt: string;
-  invoiceFile: string;
+  invoiceFile: string | null;
   dailyFile: string | null;
   policyVersion: string | null;
   keywordSetVersion: number | null;
@@ -459,6 +465,8 @@ export type WorkflowDataType =
   | "DAILY_REPORT"
   | "INVOICE_DETAIL"
   | "RETURN_DETAIL"
+  | "SOURCE_TABLE"
+  | "RECONCILE_TABLE"
   | "FINDINGS"
   | "SIGNAL";
 
@@ -521,4 +529,276 @@ export interface WorkflowProblem {
   node: string | null;
   /** Index in `edges`. */
   edge: number | null;
+}
+
+// --- User-defined Excel files (CR-002, ADR-012 §1, WF-073) -----------------
+
+export type ColumnType = "TEXT" | "CODE" | "MONEY" | "QUANTITY" | "PERCENT" | "DATE_TIME";
+
+/** One declared column, in the stored (snake_case) format. */
+export interface SchemaColumn {
+  key: string;
+  label?: string;
+  letter?: string;
+  type: ColumnType;
+  required: boolean;
+  group_value: boolean;
+}
+
+/** A source schema as stored in the definition store. */
+export interface SourceSchemaDefinition {
+  name: string;
+  code: string;
+  sheet: { kind: "FIRST" } | { kind: "NAMED"; name: string };
+  layout:
+    | { kind: "HEADER"; header_row: number | null }
+    | { kind: "POSITION"; first_data_row: number }
+    | { kind: "KIOTVIET_DAILY_REPORT" };
+  row_filter?: { kind: "PREFIX_IN"; column: string; prefixes: string[] } | { kind: "HAS_VALUE"; column: string };
+  columns: SchemaColumn[];
+  group_key: string[];
+}
+
+export type DefinitionStatus =
+  | "DRAFT"
+  | "VALIDATED"
+  | "APPROVED"
+  | "ACTIVE"
+  | "DEPRECATED"
+  | "ARCHIVED"
+  | "REJECTED";
+
+/** One stored version of a user definition. */
+export interface DefinitionVersion<T> {
+  key: string;
+  version: number;
+  status: DefinitionStatus;
+  definition: T;
+  sha256: string;
+  changeReason: string | null;
+  createdAt: string;
+  /** Excel file schemas only: every column the file gives (preset columns included). */
+  columns?: SchemaColumn[];
+}
+
+// --- Reconcile sets (WF-077), stored snake_case format ----------------------
+
+export type Aggregation = "NONE" | "SUM_BY_KEY";
+
+/** `+column` or `−column`. */
+export interface ReconcileTerm {
+  column: string;
+  negate: boolean;
+}
+
+export interface ReconcileKeyPair {
+  left: string;
+  right: string;
+  trim: boolean;
+  ignore_case: boolean;
+}
+
+export interface ReconcileComparison {
+  id: string;
+  left: ReconcileTerm[];
+  right: ReconcileTerm[];
+  /** What a blank counts as; default unknown. */
+  blank_as: "UNKNOWN" | "ZERO";
+}
+
+export interface ReconcileSetDefinition {
+  name: string;
+  keys: ReconcileKeyPair[];
+  left_aggregation: Aggregation;
+  right_aggregation: Aggregation;
+  comparisons: ReconcileComparison[];
+}
+
+/** A typed cell as the Rust engine reports it; money is whole VND. */
+export type CellValue =
+  | { kind: "MISSING" }
+  | { kind: "TEXT"; value: string }
+  | { kind: "MONEY"; value: number }
+  | { kind: "DECIMAL"; value: string }
+  | { kind: "DATE_TIME"; value: string }
+  | { kind: "INVALID"; value: string };
+
+export type Truth = "TRUE" | "FALSE" | "UNKNOWN";
+export type MatchOutcome = "FULL_MATCH" | "PARTIAL_MATCH" | "NO_MATCH" | "INSUFFICIENT_DATA";
+
+export interface ReconcileRow {
+  key: string[];
+  presence: "BOTH" | "LEFT_ONLY" | "RIGHT_ONLY";
+  left_rows: number[];
+  right_rows: number[];
+  left_duplicate: boolean;
+  right_duplicate: boolean;
+  comparisons: {
+    id: string;
+    left: CellValue;
+    right: CellValue;
+    difference: CellValue | null;
+    truth: Truth;
+  }[];
+  outcome: MatchOutcome;
+}
+
+export interface ReconcileTableData {
+  rows: ReconcileRow[];
+  keyless_left: number[];
+  keyless_right: number[];
+}
+
+/** A problem found while reading a file through its schema; no cell values. */
+export interface TableIssue {
+  code: string;
+  blocking: boolean;
+  column: string | null;
+  rows: number[];
+  message: string;
+}
+
+export interface ReconcilePreviewSide {
+  fileName: string;
+  sheet: string;
+  records: number;
+  issues: TableIssue[];
+}
+
+/** A reconciliation table built from two sample files, not stored. */
+export interface ReconcilePreview {
+  left: ReconcilePreviewSide;
+  right: ReconcilePreviewSide;
+  /** `null` when a file has a blocking issue. */
+  table: ReconcileTableData | null;
+}
+
+// --- Criteria sets (WF-075), stored snake_case format -----------------------
+
+export type CriteriaTest =
+  | { op: "CONTAINS_KEYWORD"; keywords: string[] }
+  | { op: "EQUALS"; value: string }
+  | { op: "IN_LIST"; values: string[] }
+  | { op: "HAS_VALUE" }
+  | { op: "IS_EMPTY" }
+  | { op: "GT"; value: string }
+  | { op: "LT"; value: string }
+  | { op: "BETWEEN"; min: string; max: string }
+  | { op: "PREFIX_IN"; prefixes: string[] };
+
+export type CriteriaOp = CriteriaTest["op"];
+export type Quantifier = "ANY_LINE" | "ALL_LINES";
+export type OnMissing = "UNKNOWN" | "FALSE" | "TRUE";
+export type Severity = "ERROR" | "WARNING" | "INFO";
+
+export interface CriterionDefinition {
+  id: string;
+  column: string;
+  test: CriteriaTest;
+  quantifier?: Quantifier;
+  on_missing: OnMissing;
+}
+
+export type CriteriaExpr =
+  | { op: "CRITERION"; id: string }
+  | { op: "AND"; items: CriteriaExpr[] }
+  | { op: "OR"; items: CriteriaExpr[] }
+  | { op: "NOT"; item: CriteriaExpr };
+
+export interface CriteriaSetDefinition {
+  name: string;
+  grain: { kind: "ROW" } | { kind: "GROUP"; key: string[] };
+  criteria: CriterionDefinition[];
+  combination: { kind: "EXPRESSION"; expr: CriteriaExpr } | { kind: "CLASSIFY" };
+  /** An outcome left out makes no finding; there is no default. */
+  severity: Partial<Record<MatchOutcome, Severity>>;
+  message: string;
+}
+
+/** What a check reads in a preview. */
+export type CheckInput =
+  | { kind: "FILE"; source: { path: string; schema: SourceSchemaDefinition } }
+  | {
+      kind: "RECONCILE";
+      left: { path: string; schema: SourceSchemaDefinition };
+      right: { path: string; schema: SourceSchemaDefinition };
+      set: ReconcileSetDefinition;
+    };
+
+export interface CheckRow {
+  label: string;
+  rows: number[];
+  group: string[] | null;
+  /** `[criterion id, truth]` in definition order. */
+  criteria: [string, Truth][];
+  outcome: MatchOutcome;
+  severity: Severity | null;
+}
+
+/** A check run on sample files, not stored. */
+export interface CheckPreview {
+  sides: ReconcilePreviewSide[];
+  /** `null` when a file has a blocking issue. */
+  results: CheckRow[] | null;
+}
+
+/** One step of a run started from the editor (WF-078): codes and counts only. */
+export interface EditorRunNode {
+  nodeId: string;
+  nodeKind: string;
+  status: "SUCCEEDED" | "FAILED" | "SKIPPED" | "INSUFFICIENT_DATA";
+  errorCode: string | null;
+  recordsIn: number;
+  recordsOut: number;
+}
+
+export interface EditorRunFinding {
+  ruleCode: string;
+  severity: FindingSeverity;
+  title: string;
+  message: string;
+  origin: string | null;
+  record: string | null;
+  sources: { fileName: string; sheet: string; rows: number[] }[];
+}
+
+/** A run started from the editor: a trial (nothing stored) or a real run. */
+export interface EditorRun {
+  trial: boolean;
+  trialReasons: string[];
+  status: "COMPLETED" | "PARTIAL" | "FAILED";
+  nodes: EditorRunNode[];
+  workflowRunId: string | null;
+  auditRunId: string | null;
+  findings: EditorRunFinding[];
+}
+
+// --- Definition approval (WF-079) -------------------------------------------
+
+export type DefinitionKind = "SOURCE_SCHEMA" | "RECONCILE_SET" | "CRITERIA_SET";
+
+/** One version and what it may become next (from Rust's lifecycle). */
+export interface LifecycleVersion {
+  version: number;
+  status: DefinitionStatus;
+  next: DefinitionStatus[];
+  name: string | null;
+  sha256: string;
+  changeReason: string | null;
+  createdAt: string;
+}
+
+/** One status change, oldest first. */
+export interface StatusEvent {
+  version: number;
+  status: DefinitionStatus;
+  actor: string;
+  reason: string | null;
+  at: string;
+}
+
+/** Every version of one definition, newest first, and its history. */
+export interface Lifecycle {
+  versions: LifecycleVersion[];
+  events: StatusEvent[];
 }

@@ -806,3 +806,85 @@ fn the_standard_returns_mapping_never_replaces_one_the_user_saved() {
     );
     assert!(blocked.is_err(), "still append-only");
 }
+
+#[test]
+fn migration_0010_keeps_old_runs_and_lets_a_run_have_no_invoice_batch() {
+    let mut conn = open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL,
+                                         applied_at TEXT NOT NULL) STRICT;",
+    )
+    .unwrap();
+    for migration in audit_infrastructure::MIGRATIONS
+        .iter()
+        .filter(|m| m.version <= 9)
+    {
+        conn.execute_batch(migration.sql).unwrap();
+        conn.execute(
+            "INSERT INTO schema_migrations VALUES (?1, ?2, ?3)",
+            params![migration.version, migration.name, TS],
+        )
+        .unwrap();
+    }
+    let finding = seed_finding(&conn);
+    conn.execute(
+        "INSERT INTO audit_finding_event (id, audit_finding_id, from_status, to_status, note, created_at)
+         VALUES ('e1', ?1, 'OPEN', 'REVIEWED', NULL, ?2)",
+        params![finding, TS],
+    )
+    .unwrap();
+
+    apply_migrations(&mut conn).unwrap();
+
+    let kept: (String, String, i64) = conn
+        .query_row(
+            "SELECT run.import_batch_id, f.id,
+                    (SELECT COUNT(*) FROM audit_finding_event WHERE audit_finding_id = f.id)
+             FROM audit_run run JOIN audit_finding f ON f.audit_run_id = run.id",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(kept, ("b1".to_string(), finding, 1));
+    let foreign_keys: i64 = conn
+        .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        foreign_keys, 1,
+        "foreign keys are enforced again after migrating"
+    );
+
+    conn.execute(
+        "INSERT INTO audit_run (id, status, started_at, business_date) VALUES ('r2', 'COMPLETED', ?1, '2026-12-04')",
+        [TS],
+    )
+    .expect("a run of Excel file steps has no invoice batch");
+    assert!(
+        conn.execute(
+            "INSERT INTO audit_finding (id, audit_run_id, rule_code, severity, status, title, message, created_at)
+             VALUES ('f9', 'nope', 'X', 'ERROR', 'OPEN', 't', 'm', ?1)",
+            [TS],
+        )
+        .is_err(),
+        "audit_finding still references audit_run"
+    );
+
+    conn.execute(
+        "INSERT INTO record_outcome VALUES ('r2', 'check', 'CRITERIA_SET', 'sale', 1,
+                                            '{\"rows\":[5]}', 'FULL_MATCH', 'ERROR', NULL)",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO criterion_result VALUES ('r2', 'check', 'sale', 1, '{\"rows\":[5]}', 'c1', 'TRUE')",
+        [],
+    )
+    .unwrap();
+    for table in ["record_outcome", "criterion_result"] {
+        assert!(conn.execute(&format!("DELETE FROM {table}"), []).is_err());
+        assert!(
+            conn.execute(&format!("UPDATE {table} SET node_id = 'x'"), [])
+                .is_err()
+        );
+    }
+}

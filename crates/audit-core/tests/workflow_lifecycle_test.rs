@@ -303,8 +303,8 @@ fn a_run_records_what_it_used_and_reruns_with_the_same_result() {
         keys(again.run.findings.iter().map(|f| &f.finding)),
         first_keys
     );
-    assert_eq!(again.run.keyword_set_version, 1);
-    assert_eq!(again.run.reconcile_profile_version, 1);
+    assert_eq!(again.run.keyword_set_version, Some(1));
+    assert_eq!(again.run.reconcile_profile_version, Some(1));
     assert_eq!(again.run.daily_batch_id, first.run.daily_batch_id);
     let rerun_of: String = conn
         .query_row(

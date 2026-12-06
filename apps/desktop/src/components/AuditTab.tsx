@@ -10,6 +10,8 @@ import {
   ruleSummary,
   severityLabels,
   severityTone,
+  USER_DEFINED,
+  USER_RULE_LABEL,
 } from "../lib/audit";
 import { formatDate, formatDateTime, formatMoney, formatNumber } from "../lib/format";
 import type { AuditRun, BusinessDay, Finding, ReviewStatus, RunSummary } from "../types";
@@ -229,8 +231,8 @@ export function AuditTab({ refreshKey, openRequest = null }: AuditTabProps) {
             <option value="">{history.length === 0 ? "Chưa có lần nào" : "— Mở lại một lần trước —"}</option>
             {history.map((item) => (
               <option key={item.id} value={item.id}>
-                {formatDateTime(item.startedAt)} · {item.errorCount} lỗi · còn mở {item.openCount} · từ khóa v
-                {item.keywordSetVersion ?? 1}
+                {formatDateTime(item.startedAt)} · {item.errorCount} lỗi · còn mở {item.openCount} ·{" "}
+                {item.invoiceFile === null ? USER_RULE_LABEL.toLowerCase() : `từ khóa v${item.keywordSetVersion ?? 1}`}
               </option>
             ))}
           </select>
@@ -277,8 +279,12 @@ export function AuditTab({ refreshKey, openRequest = null }: AuditTabProps) {
               <span className="stat-label">Bộ quy tắc</span>
               <span className="stat-value stat-value-small">{run.policyVersion}</span>
               <span className="stat-caption">
-                BC01 · DG01 · DG06 · cặp đối soát v{run.reconcileProfileVersion} · từ khóa SALE v
-                {run.keywordSetVersion}
+                {run.keywordSetVersion === null
+                  ? USER_RULE_LABEL
+                  : `BC01 · DG01 · DG06 · cặp đối soát v${run.reconcileProfileVersion} · từ khóa SALE v${run.keywordSetVersion}`}
+                {run.keywordSetVersion !== null &&
+                  run.findings.some((finding) => finding.origin === USER_DEFINED) &&
+                  ` · ${USER_RULE_LABEL.toLowerCase()}`}
               </span>
             </div>
           </div>
@@ -393,11 +399,12 @@ export function AuditTab({ refreshKey, openRequest = null }: AuditTabProps) {
                       </td>
                       <td className="nowrap" title={finding.title}>
                         <code>{finding.ruleCode}</code> {ruleLabel(finding.ruleCode, finding.title)}
+                        {finding.origin === USER_DEFINED && <Badge tone="neutral">{USER_RULE_LABEL}</Badge>}
                       </td>
                       <td>
                         <span className="code">{finding.invoiceCode ?? "—"}</span>
                       </td>
-                      <td className="nowrap">{findingLocation(finding)}</td>
+                      <td className="nowrap">{finding.record ?? findingLocation(finding)}</td>
                       <td className="audit-product">{finding.productName ?? <span className="muted">—</span>}</td>
                       <td className="audit-message">{finding.message}</td>
                       <td className="numeric">

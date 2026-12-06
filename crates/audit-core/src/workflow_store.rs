@@ -2,20 +2,26 @@
 //! and the day audit run through a workflow (WF-014). Tables: migrations
 //! 0006–0007, all append-only.
 
+use std::collections::BTreeMap;
 use std::fmt;
+use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
-use workflow_engine::execute::{NodeRunStatus, RunStatus};
+use workflow_engine::execute::{NodeRun, NodeRunStatus, RunStatus};
 use workflow_engine::template::BUILTIN;
 use workflow_engine::{ValidatedWorkflow, WorkflowError, validate_json};
 
+use crate::definition_store::{self, DefinitionKind, RunMode};
+use crate::finding::Finding;
 use crate::repository::{
     AuditError, AuditRun, ReviewError, active_keywords, active_reconcile, latest_batch, load_run,
 };
-use crate::workflow::{DayRequest, Pins, WorkflowRun, run_workflow};
+use crate::workflow::{
+    Data, DayRequest, ExcelInput, FindingSet, Pins, Used, WorkflowRun, run_workflow,
+};
 use import_engine::time::now_vietnam_iso;
 
 /// What the Đối soát tab runs.
@@ -771,9 +777,8 @@ pub fn run_day(conn: &mut Connection, date: &str) -> Result<DayRun, AuditError> 
     let inputs = inputs_of(conn, &pins)?;
     let request = DayRequest {
         date: date.to_string(),
-        daily_file: None,
-        invoice_file: None,
         pins,
+        ..DayRequest::default()
     };
     let started_at = now_vietnam_iso();
     let run = run_workflow(conn, &workflow.validated, &request);
@@ -827,9 +832,12 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
     let workflow = load_version(conn, &id, &key, version)?;
     let request = DayRequest {
         date: date.clone(),
-        daily_file: None,
-        invoice_file: None,
         pins,
+        // The same files, refused if their SHA-256 changed (WF-078).
+        excel: excel_inputs(&inputs),
+        // The same definition versions, even if another one is active now.
+        replay: replayed_definitions(&inputs),
+        ..DayRequest::default()
     };
     let started_at = now_vietnam_iso();
     let run = run_workflow(conn, &workflow.validated, &request);
@@ -843,6 +851,262 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
     finish(conn, &date, &workflow, &run, new_id)
 }
 
+// ---------------------------------------------------------------------------
+// Runs started from the editor (WF-078): one file per "Tệp Excel" step.
+// ---------------------------------------------------------------------------
+
+/// User-defined step kinds and the parameters naming their definition.
+const USER_STEPS: [(&str, DefinitionKind, &str); 3] = [
+    ("source.excel", DefinitionKind::SourceSchema, "schema"),
+    ("reconcile.tables", DefinitionKind::ReconcileSet, "set"),
+    ("check.criteria", DefinitionKind::CriteriaSet, "criteria"),
+];
+
+/// A run started from the editor.
+#[derive(Debug, Clone)]
+pub struct EditorRun {
+    pub mode: RunMode,
+    /// Why the run is a trial (nothing stored); empty for a real run.
+    pub trial_reasons: Vec<String>,
+    pub status: RunStatus,
+    pub nodes: Vec<NodeRun>,
+    /// Real runs only.
+    pub workflow_run_id: Option<String>,
+    pub audit_run_id: Option<String>,
+    /// What the run found, stored or not.
+    pub findings: Vec<Finding>,
+}
+
+/// Why `workflow` can only run as a trial: the version is not the active
+/// one, or a user definition it uses is not `ACTIVE` (ADR-012 §5).
+fn trial_reasons(
+    conn: &Connection,
+    workflow: &ActiveWorkflow,
+    status: VersionStatus,
+) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if status != VersionStatus::Active {
+        reasons.push(format!(
+            "Quy trình bản {} chưa được đưa vào dùng.",
+            workflow.version
+        ));
+    }
+    for node in &workflow.validated.workflow.nodes {
+        for (kind_name, kind, key_param) in USER_STEPS {
+            if node.kind != kind_name {
+                continue;
+            }
+            let Some(key) = node.params.get(key_param).and_then(Value::as_str) else {
+                continue; // The step fails with NODE_PARAM_MISSING.
+            };
+            // A real run uses the active version, whatever the step pinned.
+            if definition_store::resolve_for_run(conn, kind, key, None, RunMode::Production)
+                .is_err()
+            {
+                let what = match kind {
+                    DefinitionKind::SourceSchema => "Khai báo cột",
+                    DefinitionKind::ReconcileSet => "Cấu hình đối soát",
+                    DefinitionKind::CriteriaSet => "Bộ tiêu chí",
+                };
+                reasons.push(format!(
+                    "{what} “{key}” của bước “{}” chưa có phiên bản Đang dùng.",
+                    node.id
+                ));
+            }
+        }
+    }
+    reasons
+}
+
+/// Findings the run produced: what reached a "Lưu kết quả" step, else what
+/// the checks found.
+fn findings_of(run: &WorkflowRun) -> Vec<Finding> {
+    let from = |kind: &str| -> Option<Vec<Finding>> {
+        let sets: Vec<&FindingSet> = run
+            .report
+            .nodes
+            .iter()
+            .filter(|node| node.node_kind == kind)
+            .filter_map(|node| match run.report.output(&node.node_id, "findings") {
+                Some(Data::Findings(set)) => Some(set),
+                _ => None,
+            })
+            .collect();
+        (!sets.is_empty()).then(|| sets.iter().flat_map(|s| s.findings.clone()).collect())
+    };
+    from("output.store_run")
+        .or_else(|| from("check.criteria"))
+        .unwrap_or_default()
+}
+
+/// Adds what the user-defined steps used to a run's inputs: the files (to
+/// run again, with their SHA-256) and every definition version.
+fn add_used(inputs: &mut Value, used: &Used) {
+    let mut excel = serde_json::Map::new();
+    for (node, (path, file)) in &used.files {
+        excel.insert(
+            node.clone(),
+            json!({
+                "path": path.to_string_lossy(),
+                "file_name": file.file_name,
+                "sha256": file.sha256,
+            }),
+        );
+        if let Some(sources) = inputs["sources"].as_array_mut() {
+            sources.push(json!({
+                "file_type": "EXCEL",
+                "file_name": file.file_name,
+                "sha256": file.sha256,
+                "profile_version": file.schema.version,
+                "node": node,
+            }));
+        }
+    }
+    inputs["excel_files"] = Value::Object(excel);
+    inputs["definitions"] = used
+        .definitions
+        .iter()
+        .map(|(kind, def)| {
+            json!({ "kind": kind.as_str(), "key": def.key, "version": def.version,
+                    "sha256": def.sha256 })
+        })
+        .collect();
+}
+
+/// The definition versions a logged run used, by (kind, key).
+fn replayed_definitions(inputs: &Value) -> BTreeMap<(String, String), i64> {
+    inputs["definitions"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    Some((
+                        (
+                            item["kind"].as_str()?.to_string(),
+                            item["key"].as_str()?.to_string(),
+                        ),
+                        item["version"].as_i64()?,
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The "Tệp Excel" files a logged run read, to read them again.
+fn excel_inputs(inputs: &Value) -> BTreeMap<String, ExcelInput> {
+    inputs["excel_files"]
+        .as_object()
+        .map(|files| {
+            files
+                .iter()
+                .filter_map(|(node, file)| {
+                    Some((
+                        node.clone(),
+                        ExcelInput {
+                            path: PathBuf::from(file["path"].as_str()?),
+                            sha256: file["sha256"].as_str().map(str::to_string),
+                        },
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Runs one saved version of a workflow for `date` with the files given
+/// per step (`source.excel`, `source.daily_report`, `source.invoice_detail`).
+/// It is a real run, logged and stored, only when the version is active and
+/// every user definition it uses is `ACTIVE`; otherwise it is a trial run:
+/// the findings are returned and nothing is written (ADR-012 §5).
+///
+/// # Errors
+///
+/// `WORKFLOW_NOT_FOUND`, `WORKFLOW_VERSION_NOT_FOUND`, `WORKFLOW_INVALID`,
+/// or a database error. A step that fails is not an error: it is in `nodes`.
+pub fn run_from_editor(
+    conn: &mut Connection,
+    key: &str,
+    version: i64,
+    date: &str,
+    files: &BTreeMap<String, PathBuf>,
+) -> Result<EditorRun, AuditError> {
+    let missing = |code: &str| AuditError::Workflow {
+        code: code.to_string(),
+    };
+    let id = workflow_id(conn, key)?.ok_or_else(|| missing("WORKFLOW_NOT_FOUND"))?;
+    let status = versions_of(conn, &id)?
+        .into_iter()
+        .find(|v| v.version == version)
+        .ok_or_else(|| missing("WORKFLOW_VERSION_NOT_FOUND"))?
+        .status;
+    let workflow = load_version(conn, &id, key, version)?;
+    let trial_reasons = trial_reasons(conn, &workflow, status);
+    let mode = if trial_reasons.is_empty() {
+        RunMode::Production
+    } else {
+        RunMode::Trial
+    };
+    let nodes = &workflow.validated.workflow.nodes;
+    let pins = if nodes.iter().any(|node| node.kind == "source.ledger") {
+        pin_day(conn, date)?
+    } else {
+        Pins {
+            batches_pinned: true,
+            ..Pins::default()
+        }
+    };
+    let mut request = DayRequest {
+        date: date.to_string(),
+        pins,
+        mode,
+        ..DayRequest::default()
+    };
+    for node in nodes {
+        let Some(path) = files.get(&node.id) else {
+            continue;
+        };
+        match node.kind.as_str() {
+            "source.excel" => {
+                request.excel.insert(
+                    node.id.clone(),
+                    ExcelInput {
+                        path: path.clone(),
+                        sha256: None,
+                    },
+                );
+            }
+            "source.daily_report" => request.daily_file = Some(path.clone()),
+            "source.invoice_detail" => request.invoice_file = Some(path.clone()),
+            _ => {}
+        }
+    }
+    let started_at = now_vietnam_iso();
+    let run = run_workflow(conn, &workflow.validated, &request);
+    let workflow_run_id = if mode == RunMode::Production {
+        let mut inputs = inputs_of(conn, &request.pins)?;
+        add_used(&mut inputs, &run.used);
+        let origin = RunOrigin {
+            trigger: "manual",
+            started_at: &started_at,
+            inputs: Some(&inputs),
+            rerun_of: None,
+        };
+        Some(record_run(conn, &workflow, &request, &origin, &run)?)
+    } else {
+        None
+    };
+    Ok(EditorRun {
+        mode,
+        trial_reasons,
+        status: run.report.status,
+        findings: findings_of(&run),
+        nodes: run.report.nodes,
+        workflow_run_id,
+        audit_run_id: run.audit_run_id,
+    })
+}
 // ---------------------------------------------------------------------------
 // Viewing: the diagram (WF-030) and the run inspector (WF-031). Read only.
 // ---------------------------------------------------------------------------

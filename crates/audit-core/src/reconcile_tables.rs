@@ -1,0 +1,728 @@
+//! Two-table reconciliation (CR-002, ADR-012 §2, WF-076).
+//!
+//! A reconcile set matches the records of a left and a right table by key
+//! columns and compares sums of ±columns. Pure and deterministic.
+//!
+//! - Aggregation is chosen per side: `NONE` (a repeated key is reported as a
+//!   duplicate, never collapsed) or `SUM_BY_KEY`. Under `SUM_BY_KEY` a column
+//!   the schema marks as a group value (an invoice-level amount repeated on
+//!   every line) is taken once per key, not summed; lines that disagree make
+//!   it unknown.
+//! - Equality is exact (whole VND, exact decimals); tolerance is 0.
+//! - A blank is unknown unless the comparison says `ZERO`; an invalid cell is
+//!   always unknown. A key on one side only is `INSUFFICIENT_DATA`.
+//! - `difference = left − right`.
+
+use std::collections::{BTreeMap, HashSet};
+
+use import_engine::profile::ProfileError;
+use import_engine::source_schema::{ColumnSpec, ColumnType};
+use import_engine::source_table::{CellValue, TableCell, TableRecord};
+use serde::{Deserialize, Serialize};
+
+use crate::criteria::{Outcome, Truth};
+
+pub const MAX_KEYS: usize = 5;
+pub const MAX_COMPARISONS: usize = 20;
+const MAX_TERMS: usize = 10;
+const MAX_ID_CHARS: usize = 20;
+const MAX_NAME_CHARS: usize = 80;
+/// Largest decimal scale kept exactly.
+const MAX_SCALE: u32 = 18;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Aggregation {
+    None,
+    SumByKey,
+}
+
+/// One pair of key columns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeyPair {
+    pub left: String,
+    pub right: String,
+    /// Ignore spaces around the value.
+    pub trim: bool,
+    pub ignore_case: bool,
+}
+
+/// `+column` or `−column`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Term {
+    pub column: String,
+    #[serde(default)]
+    pub negate: bool,
+}
+
+/// What a blank cell counts as in a comparison. Default: unknown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum BlankAs {
+    #[default]
+    Unknown,
+    Zero,
+}
+
+/// Left terms vs right terms.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Comparison {
+    pub id: String,
+    pub left: Vec<Term>,
+    pub right: Vec<Term>,
+    #[serde(default)]
+    pub blank_as: BlankAs,
+}
+
+/// A user-defined reconcile set.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReconcileSet {
+    pub name: String,
+    pub keys: Vec<KeyPair>,
+    pub left_aggregation: Aggregation,
+    pub right_aggregation: Aggregation,
+    #[serde(default)]
+    pub comparisons: Vec<Comparison>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Presence {
+    Both,
+    LeftOnly,
+    RightOnly,
+}
+
+/// One comparison on one key. `left` / `right` are `Money`, `Decimal`,
+/// `Missing` (no record on that side, or a blank) or `Invalid`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ComparisonResult {
+    pub id: String,
+    pub left: CellValue,
+    pub right: CellValue,
+    /// `left − right` when both are numbers.
+    pub difference: Option<CellValue>,
+    pub truth: Truth,
+}
+
+/// One row of the reconciliation table: one key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReconcileRow {
+    /// Normalised key values.
+    pub key: Vec<String>,
+    pub presence: Presence,
+    /// 1-based source rows on each side.
+    pub left_rows: Vec<u32>,
+    pub right_rows: Vec<u32>,
+    /// The key repeats on a side whose aggregation is `NONE`.
+    pub left_duplicate: bool,
+    pub right_duplicate: bool,
+    pub comparisons: Vec<ComparisonResult>,
+    pub outcome: Outcome,
+}
+
+/// The reconciliation table. Rows follow the left table, then right-only
+/// keys in right-table order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReconcileTable {
+    pub rows: Vec<ReconcileRow>,
+    /// Rows with an empty key column: not matched, listed so none is lost.
+    pub keyless_left: Vec<u32>,
+    pub keyless_right: Vec<u32>,
+}
+
+/// The columns of one input table.
+#[derive(Debug, Clone, Copy)]
+pub struct Side<'a> {
+    pub columns: &'a [ColumnSpec],
+    pub records: &'a [TableRecord],
+}
+
+fn problem(code: &'static str, message: String) -> ProfileError {
+    ProfileError::new(code, message)
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_ID_CHARS
+        && id.starts_with(|c: char| c.is_ascii_lowercase())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+impl ReconcileSet {
+    /// Structural checks and ADR-012 §6 limits.
+    ///
+    /// # Errors
+    ///
+    /// Every problem found, each with a stable code.
+    pub fn validate(&self) -> Result<(), Vec<ProfileError>> {
+        let mut errors = Vec::new();
+        let name = self.name.trim();
+        if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
+            errors.push(problem(
+                "RECONCILE_NAME_INVALID",
+                format!("Tên cấu hình đối soát cần 1–{MAX_NAME_CHARS} ký tự."),
+            ));
+        }
+        if self.keys.is_empty() || self.keys.len() > MAX_KEYS {
+            errors.push(problem(
+                "RECONCILE_KEYS_INVALID",
+                format!("Cần 1–{MAX_KEYS} cặp cột khóa."),
+            ));
+        }
+        if self
+            .keys
+            .iter()
+            .any(|k| k.left.trim().is_empty() || k.right.trim().is_empty())
+        {
+            errors.push(problem(
+                "RECONCILE_KEY_COLUMN_MISSING",
+                "Cặp cột khóa chưa chọn đủ cột hai bên.".to_string(),
+            ));
+        }
+        if self.comparisons.len() > MAX_COMPARISONS {
+            errors.push(problem(
+                "RECONCILE_COMPARISONS_TOO_MANY",
+                format!("Tối đa {MAX_COMPARISONS} phép so."),
+            ));
+        }
+        let mut ids = HashSet::new();
+        for comparison in &self.comparisons {
+            if !valid_id(&comparison.id) {
+                errors.push(problem(
+                    "COMPARISON_ID_INVALID",
+                    format!(
+                        "Mã phép so “{}” chỉ gồm a–z, 0–9 và _, bắt đầu bằng chữ, tối đa {MAX_ID_CHARS} ký tự.",
+                        comparison.id
+                    ),
+                ));
+            } else if !ids.insert(comparison.id.as_str()) {
+                errors.push(problem(
+                    "COMPARISON_ID_DUPLICATE",
+                    format!("Mã phép so “{}” bị trùng.", comparison.id),
+                ));
+            }
+            let bad_side = |terms: &[Term]| {
+                terms.is_empty()
+                    || terms.len() > MAX_TERMS
+                    || terms.iter().any(|t| t.column.trim().is_empty())
+            };
+            if bad_side(&comparison.left) || bad_side(&comparison.right) {
+                errors.push(problem(
+                    "COMPARISON_TERMS_INVALID",
+                    format!(
+                        "Phép so “{}”: mỗi bên cần 1–{MAX_TERMS} cột.",
+                        comparison.id
+                    ),
+                ));
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// Checks the set against the columns of both tables.
+    ///
+    /// # Errors
+    ///
+    /// Unknown columns, keys that are not text/code, comparisons mixing
+    /// money and quantity or using other types.
+    pub fn check_columns(
+        &self,
+        left: &[ColumnSpec],
+        right: &[ColumnSpec],
+    ) -> Result<(), Vec<ProfileError>> {
+        let mut errors = Vec::new();
+        let find = |columns: &'_ [ColumnSpec], key: &str| -> Option<ColumnType> {
+            columns.iter().find(|c| c.key == key).map(|c| c.data_type)
+        };
+        let unknown = |side: &str, key: &str, errors: &mut Vec<ProfileError>| {
+            errors.push(problem(
+                "RECONCILE_COLUMN_UNKNOWN",
+                format!("Cột “{key}” không có trong bảng {side}."),
+            ));
+        };
+        for pair in &self.keys {
+            for (side, columns, key) in [("trái", left, &pair.left), ("phải", right, &pair.right)]
+            {
+                match find(columns, key) {
+                    None => unknown(side, key, &mut errors),
+                    Some(ColumnType::Text | ColumnType::Code) => {}
+                    Some(_) => errors.push(problem(
+                        "RECONCILE_KEY_TYPE_INVALID",
+                        format!("Cột khóa “{key}” cần kiểu chữ hoặc mã."),
+                    )),
+                }
+            }
+        }
+        for comparison in &self.comparisons {
+            let mut types: Vec<ColumnType> = Vec::new();
+            for (side, columns, terms) in [
+                ("trái", left, &comparison.left),
+                ("phải", right, &comparison.right),
+            ] {
+                for term in terms {
+                    match find(columns, &term.column) {
+                        None => unknown(side, &term.column, &mut errors),
+                        Some(t @ (ColumnType::Money | ColumnType::Quantity)) => {
+                            if !types.contains(&t) {
+                                types.push(t);
+                            }
+                        }
+                        Some(_) => errors.push(problem(
+                            "COMPARISON_TYPE_INVALID",
+                            format!(
+                                "Phép so “{}”: cột “{}” cần kiểu tiền hoặc số lượng.",
+                                comparison.id, term.column
+                            ),
+                        )),
+                    }
+                }
+            }
+            if types.len() > 1 {
+                errors.push(problem(
+                    "COMPARISON_TYPES_MIXED",
+                    format!(
+                        "Phép so “{}”: không trộn cột tiền với cột số lượng.",
+                        comparison.id
+                    ),
+                ));
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
+/// An exact number: whole VND, or a decimal as mantissa × 10^−scale.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Num {
+    Money(i64),
+    Dec(i128, u32),
+}
+
+fn parse_decimal(text: &str) -> Option<Num> {
+    let (negative, digits) = text
+        .strip_prefix('-')
+        .map_or((false, text), |rest| (true, rest));
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let fraction = fraction.trim_end_matches('0');
+    let scale = u32::try_from(fraction.len())
+        .ok()
+        .filter(|s| *s <= MAX_SCALE)?;
+    let mantissa: i128 = format!("{whole}{fraction}").parse().ok()?;
+    Some(Num::Dec(if negative { -mantissa } else { mantissa }, scale))
+}
+
+fn rescale(mantissa: i128, from: u32, to: u32) -> Option<i128> {
+    mantissa.checked_mul(10_i128.checked_pow(to - from)?)
+}
+
+impl Num {
+    fn of(value: &CellValue) -> Option<Self> {
+        match value {
+            CellValue::Money(amount) => Some(Self::Money(*amount)),
+            CellValue::Decimal(text) => parse_decimal(text),
+            _ => None,
+        }
+    }
+
+    fn neg(self) -> Option<Self> {
+        match self {
+            Self::Money(a) => a.checked_neg().map(Self::Money),
+            Self::Dec(m, s) => m.checked_neg().map(|m| Self::Dec(m, s)),
+        }
+    }
+
+    fn add(self, other: Self) -> Option<Self> {
+        match (self, other) {
+            (Self::Money(a), Self::Money(b)) => a.checked_add(b).map(Self::Money),
+            (Self::Dec(a, sa), Self::Dec(b, sb)) => {
+                let scale = sa.max(sb);
+                let sum = rescale(a, sa, scale)?.checked_add(rescale(b, sb, scale)?)?;
+                Some(Self::Dec(sum, scale))
+            }
+            _ => None,
+        }
+    }
+
+    fn value(self) -> CellValue {
+        match self {
+            Self::Money(amount) => CellValue::Money(amount),
+            Self::Dec(mantissa, scale) => {
+                let digits = mantissa.unsigned_abs().to_string();
+                let scale = scale as usize;
+                let padded = format!("{digits:0>width$}", width = scale + 1);
+                let (whole, fraction) = padded.split_at(padded.len() - scale);
+                let fraction = fraction.trim_end_matches('0');
+                let sign = if mantissa < 0 { "-" } else { "" };
+                if fraction.is_empty() {
+                    CellValue::Decimal(format!("{sign}{whole}"))
+                } else {
+                    CellValue::Decimal(format!("{sign}{whole}.{fraction}"))
+                }
+            }
+        }
+    }
+}
+
+/// Sum of ±terms over the records of one key on one side.
+fn side_value(
+    records: &[&TableRecord],
+    terms: &[Term],
+    columns: &[ColumnSpec],
+    aggregation: Aggregation,
+    blank_as: BlankAs,
+) -> CellValue {
+    if aggregation == Aggregation::None && records.len() > 1 {
+        return CellValue::Invalid("KEY_DUPLICATE");
+    }
+    let group_value = |key: &str| columns.iter().any(|c| c.key == key && c.group_value);
+    let mut total: Option<Num> = None;
+    for term in terms {
+        let cells: Vec<&CellValue> = records
+            .iter()
+            .map(|r| {
+                r.cells
+                    .get(&term.column)
+                    .map_or(&CellValue::Missing, |c| &c.value)
+            })
+            .collect();
+        // A group value counts once per key; lines that disagree are unknown.
+        let cells = if group_value(&term.column) {
+            let present: Vec<&CellValue> = cells
+                .iter()
+                .copied()
+                .filter(|v| !matches!(v, CellValue::Missing))
+                .collect();
+            if present.windows(2).any(|w| w[0] != w[1]) {
+                return CellValue::Invalid("GROUP_VALUE_MISMATCH");
+            }
+            vec![present.first().copied().unwrap_or(&CellValue::Missing)]
+        } else {
+            cells
+        };
+        for cell in cells {
+            let num = match (cell, blank_as) {
+                (CellValue::Invalid(code), _) => return CellValue::Invalid(code),
+                (CellValue::Missing, BlankAs::Unknown) => return CellValue::Missing,
+                (CellValue::Missing, BlankAs::Zero) => continue,
+                (value, _) => match Num::of(value) {
+                    Some(num) => num,
+                    None => return CellValue::Invalid("NOT_A_NUMBER"),
+                },
+            };
+            let signed = if term.negate { num.neg() } else { Some(num) };
+            let Some(next) = signed.and_then(|n| total.map_or(Some(n), |t| t.add(n))) else {
+                return CellValue::Invalid("SUM_OVERFLOW");
+            };
+            total = Some(next);
+        }
+    }
+    // All terms blank and counted as zero: the type follows the column.
+    total.map_or_else(
+        || {
+            let money = terms.iter().any(|t| {
+                columns
+                    .iter()
+                    .any(|c| c.key == t.column && c.data_type == ColumnType::Money)
+            });
+            if money {
+                CellValue::Money(0)
+            } else {
+                CellValue::Decimal("0".to_string())
+            }
+        },
+        Num::value,
+    )
+}
+
+fn compare(id: &str, left: CellValue, right: CellValue) -> ComparisonResult {
+    let difference = match (Num::of(&left), Num::of(&right)) {
+        (Some(l), Some(r)) => r.neg().and_then(|r| l.add(r)).map(Num::value),
+        _ => None,
+    };
+    let truth = match &difference {
+        Some(diff) => Truth::from_bool(Num::of(diff).is_some_and(is_zero)),
+        None => Truth::Unknown,
+    };
+    ComparisonResult {
+        id: id.to_string(),
+        left,
+        right,
+        difference,
+        truth,
+    }
+}
+
+fn is_zero(num: Num) -> bool {
+    matches!(num, Num::Money(0) | Num::Dec(0, _))
+}
+
+fn key_of(record: &TableRecord, pairs: &[KeyPair], left: bool) -> Option<Vec<String>> {
+    pairs
+        .iter()
+        .map(|pair| {
+            let column = if left { &pair.left } else { &pair.right };
+            let raw = record.cells.get(column)?.raw.as_deref()?;
+            let mut value = if pair.trim {
+                raw.trim().to_string()
+            } else {
+                raw.to_string()
+            };
+            if pair.ignore_case {
+                value = value.to_uppercase();
+            }
+            (!value.trim().is_empty()).then_some(value)
+        })
+        .collect()
+}
+
+type Grouped<'a> = (
+    Vec<Vec<String>>,
+    BTreeMap<Vec<String>, Vec<&'a TableRecord>>,
+    Vec<u32>,
+);
+
+fn group<'a>(records: &'a [TableRecord], pairs: &[KeyPair], left: bool) -> Grouped<'a> {
+    let mut order = Vec::new();
+    let mut members: BTreeMap<Vec<String>, Vec<&TableRecord>> = BTreeMap::new();
+    let mut keyless = Vec::new();
+    for record in records {
+        match key_of(record, pairs, left) {
+            Some(key) => {
+                if !members.contains_key(&key) {
+                    order.push(key.clone());
+                }
+                members.entry(key).or_default().push(record);
+            }
+            None => keyless.push(record.row),
+        }
+    }
+    (order, members, keyless)
+}
+
+/// Builds the reconciliation table.
+///
+/// # Errors
+///
+/// The set is invalid or does not fit the columns of either table.
+pub fn reconcile(
+    set: &ReconcileSet,
+    left: Side<'_>,
+    right: Side<'_>,
+) -> Result<ReconcileTable, Vec<ProfileError>> {
+    set.validate()?;
+    set.check_columns(left.columns, right.columns)?;
+    let (left_order, left_groups, keyless_left) = group(left.records, &set.keys, true);
+    let (right_order, right_groups, keyless_right) = group(right.records, &set.keys, false);
+    let keys = left_order.into_iter().chain(
+        right_order
+            .into_iter()
+            .filter(|key| !left_groups.contains_key(key)),
+    );
+    let empty: Vec<&TableRecord> = Vec::new();
+    let rows = keys
+        .map(|key| {
+            let lefts = left_groups.get(&key).unwrap_or(&empty);
+            let rights = right_groups.get(&key).unwrap_or(&empty);
+            let presence = match (lefts.is_empty(), rights.is_empty()) {
+                (false, false) => Presence::Both,
+                (false, true) => Presence::LeftOnly,
+                _ => Presence::RightOnly,
+            };
+            let value =
+                |records: &[&TableRecord], terms: &[Term], side: Side<'_>, agg, blank_as| {
+                    if records.is_empty() {
+                        CellValue::Missing
+                    } else {
+                        side_value(records, terms, side.columns, agg, blank_as)
+                    }
+                };
+            let comparisons: Vec<ComparisonResult> = set
+                .comparisons
+                .iter()
+                .map(|c| {
+                    compare(
+                        &c.id,
+                        value(lefts, &c.left, left, set.left_aggregation, c.blank_as),
+                        value(rights, &c.right, right, set.right_aggregation, c.blank_as),
+                    )
+                })
+                .collect();
+            let truths: Vec<Truth> = comparisons.iter().map(|c| c.truth).collect();
+            let left_duplicate = set.left_aggregation == Aggregation::None && lefts.len() > 1;
+            let right_duplicate = set.right_aggregation == Aggregation::None && rights.len() > 1;
+            // A duplicate key is never collapsed into a match.
+            let outcome = if presence == Presence::Both && !left_duplicate && !right_duplicate {
+                Outcome::classify(&truths)
+            } else {
+                Outcome::InsufficientData
+            };
+            ReconcileRow {
+                key,
+                presence,
+                left_rows: lefts.iter().map(|r| r.row).collect(),
+                right_rows: rights.iter().map(|r| r.row).collect(),
+                left_duplicate,
+                right_duplicate,
+                comparisons,
+                outcome,
+            }
+        })
+        .collect();
+    Ok(ReconcileTable {
+        rows,
+        keyless_left,
+        keyless_right,
+    })
+}
+
+// --- The reconciliation table as a check input (Q-3, WF-075) ---------------
+
+fn spec(key: String, label: String, data_type: ColumnType) -> ColumnSpec {
+    ColumnSpec {
+        key,
+        label: Some(label),
+        letter: None,
+        data_type,
+        required: false,
+        group_value: false,
+    }
+}
+
+fn key_column(set: &ReconcileSet, index: usize) -> String {
+    if set.keys.len() == 1 {
+        "key".to_string()
+    } else {
+        format!("key_{}", index + 1)
+    }
+}
+
+impl ReconcileSet {
+    /// The columns a check reads on this set's reconciliation table: the key
+    /// columns, `presence`, `outcome`, and per comparison `{id}_left`,
+    /// `{id}_right`, `{id}_diff` (money or quantity, as the left columns)
+    /// and `{id}_result` (`TRUE` / `FALSE` / `UNKNOWN`). Read-only (Q-3).
+    #[must_use]
+    pub fn table_columns(&self, left: &[ColumnSpec]) -> Vec<ColumnSpec> {
+        let mut columns: Vec<ColumnSpec> = self
+            .keys
+            .iter()
+            .enumerate()
+            .map(|(index, pair)| {
+                let label = if self.keys.len() == 1 {
+                    "Mã".to_string()
+                } else {
+                    format!("Mã ({})", pair.left)
+                };
+                spec(key_column(self, index), label, ColumnType::Code)
+            })
+            .collect();
+        columns.push(spec("presence".into(), "Có ở".into(), ColumnType::Code));
+        columns.push(spec("outcome".into(), "Kết quả".into(), ColumnType::Code));
+        for comparison in &self.comparisons {
+            let quantity = comparison.left.iter().any(|term| {
+                left.iter()
+                    .any(|c| c.key == term.column && c.data_type == ColumnType::Quantity)
+            });
+            let amount = if quantity {
+                ColumnType::Quantity
+            } else {
+                ColumnType::Money
+            };
+            let id = &comparison.id;
+            columns.push(spec(format!("{id}_left"), format!("{id} · trái"), amount));
+            columns.push(spec(format!("{id}_right"), format!("{id} · phải"), amount));
+            columns.push(spec(
+                format!("{id}_diff"),
+                format!("{id} · chênh lệch"),
+                amount,
+            ));
+            columns.push(spec(
+                format!("{id}_result"),
+                format!("{id} · kết quả"),
+                ColumnType::Code,
+            ));
+        }
+        columns
+    }
+}
+
+fn code_cell(text: &str) -> TableCell {
+    TableCell {
+        raw: None,
+        value: CellValue::Text(text.to_string()),
+        column: String::new(),
+        row: None,
+    }
+}
+
+fn value_cell(value: CellValue) -> TableCell {
+    TableCell {
+        raw: None,
+        value,
+        column: String::new(),
+        row: None,
+    }
+}
+
+const fn truth_code(truth: Truth) -> &'static str {
+    match truth {
+        Truth::True => "TRUE",
+        Truth::False => "FALSE",
+        Truth::Unknown => "UNKNOWN",
+    }
+}
+
+impl ReconcileTable {
+    /// The table's rows as records of [`ReconcileSet::table_columns`]. A
+    /// record's `row` is its 1-based position in the reconciliation table;
+    /// the source rows stay in [`ReconcileRow::left_rows`] / `right_rows`.
+    #[must_use]
+    pub fn as_records(&self, set: &ReconcileSet) -> Vec<TableRecord> {
+        self.rows
+            .iter()
+            .zip(1u32..)
+            .map(|(row, position)| {
+                let mut cells = BTreeMap::new();
+                for (index, value) in row.key.iter().enumerate() {
+                    cells.insert(key_column(set, index), code_cell(value));
+                }
+                let presence = match row.presence {
+                    Presence::Both => "BOTH",
+                    Presence::LeftOnly => "LEFT_ONLY",
+                    Presence::RightOnly => "RIGHT_ONLY",
+                };
+                cells.insert("presence".into(), code_cell(presence));
+                let outcome = match row.outcome {
+                    Outcome::FullMatch => "FULL_MATCH",
+                    Outcome::PartialMatch => "PARTIAL_MATCH",
+                    Outcome::NoMatch => "NO_MATCH",
+                    Outcome::InsufficientData => "INSUFFICIENT_DATA",
+                };
+                cells.insert("outcome".into(), code_cell(outcome));
+                for c in &row.comparisons {
+                    let id = &c.id;
+                    cells.insert(format!("{id}_left"), value_cell(c.left.clone()));
+                    cells.insert(format!("{id}_right"), value_cell(c.right.clone()));
+                    let difference = c.difference.clone().unwrap_or(CellValue::Missing);
+                    cells.insert(format!("{id}_diff"), value_cell(difference));
+                    cells.insert(format!("{id}_result"), code_cell(truth_code(c.truth)));
+                }
+                TableRecord {
+                    row: position,
+                    cells,
+                }
+            })
+            .collect()
+    }
+}

@@ -3,19 +3,22 @@
 //! `audit-core` rules and repository for findings. Nothing here decides
 //! accounting meaning on its own.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use import_engine::daily_summary::{self, DailySummaryRow};
 use import_engine::duplicates;
 use import_engine::invoice_detail::{self, InvoiceRecord};
 use import_engine::persist::{
-    self, FileType, SourceFile, business_period, check_file_date, describe_file,
+    self, FileType, SourceFile, business_period, check_file_date, describe_file, file_sha256,
 };
 use import_engine::profile::{DailyLayout, DailyProfile, InvoiceLayout, InvoiceProfile};
 use import_engine::profile_store::{self, ProfileKind};
+use import_engine::source_schema::SourceSchema;
+use import_engine::source_table::read_table;
 use import_engine::time::now_vietnam_iso;
 use import_engine::validation::ValidationReport;
-use import_engine::workbook::read_first_sheet;
+use import_engine::workbook::{read_first_sheet, read_sheet};
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -25,15 +28,29 @@ use workflow_engine::catalog::NodeSpec;
 use workflow_engine::execute::{Inputs, NodeHandler, Outcome, RunReport, execute};
 use workflow_engine::{Node, ValidatedWorkflow};
 
+use crate::criteria::CriteriaSet;
+use crate::definition_store::{self, DefinitionError, DefinitionKind, RunMode};
 use crate::finding::{Finding, Severity};
 use crate::reconcile_profile::ReconcileProfile;
+use crate::reconcile_tables::{self, ReconcileSet, Side};
 use crate::repository::{
     self, AuditRun, ReviewStatus, StoredFinding, active_keywords, keyword_history,
 };
 use crate::rules::{SaleKeywords, check_discounts, check_returns, reconcile_with, sort_findings};
+use crate::user_steps::{
+    self, DefRef, FileRef, RecordOutcome, UserReconciled, UserTable, reconcile_outcomes,
+};
+
+/// A file given for one "Tệp Excel" step.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ExcelInput {
+    pub path: PathBuf,
+    /// SHA-256 the file must still have (a rerun); `None` for a new run.
+    pub sha256: Option<String>,
+}
 
 /// What one run is for: a business day and the files the sources read.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct DayRequest {
     /// `YYYY-MM-DD`, Vietnam-local.
     pub date: String,
@@ -41,6 +58,14 @@ pub struct DayRequest {
     pub invoice_file: Option<PathBuf>,
     /// Versions and batches fixed before the run (WF-021).
     pub pins: Pins,
+    /// One file per "Tệp Excel" step, by step id (WF-078).
+    pub excel: BTreeMap<String, ExcelInput>,
+    /// Trial: user definitions that are not active may run, and nothing is
+    /// stored (ADR-012 §5).
+    pub mode: RunMode,
+    /// A rerun: the exact definition versions the run used, by (kind, key),
+    /// whatever their status now (WF-079).
+    pub replay: BTreeMap<(String, String), i64>,
 }
 
 /// What a run uses, fixed before it starts so it can be repeated exactly
@@ -81,6 +106,10 @@ pub struct FindingSet {
     pub reconcile_version: Option<i64>,
     /// Set by `output.store_run`.
     pub run_id: Option<String>,
+    /// Per-record outcomes of user-defined steps (WF-078).
+    pub outcomes: Vec<RecordOutcome>,
+    /// A user-defined check produced this set (it needs no invoice batch).
+    pub user_steps: bool,
 }
 
 impl FindingSet {
@@ -90,6 +119,8 @@ impl FindingSet {
         self.daily_batch = self.daily_batch.take().or(other.daily_batch.clone());
         self.keyword_version = self.keyword_version.or(other.keyword_version);
         self.reconcile_version = self.reconcile_version.or(other.reconcile_version);
+        self.outcomes.extend(other.outcomes.iter().cloned());
+        self.user_steps |= other.user_steps;
     }
 }
 
@@ -115,12 +146,26 @@ pub enum Data {
         batch: BatchRef,
     },
     Findings(FindingSet),
+    /// A "Tệp Excel" read through its schema.
+    Table(Box<UserTable>),
+    /// A reconciliation table.
+    Reconciled(Box<UserReconciled>),
 }
 
 /// The run report and the stored audit run, if one was stored.
 pub struct WorkflowRun {
     pub report: RunReport<Data>,
     pub audit_run_id: Option<String>,
+    /// What the user-defined steps read, for the run log (WF-078).
+    pub used: Used,
+}
+
+/// Files and definition versions the user-defined steps used.
+#[derive(Debug, Clone, Default)]
+pub struct Used {
+    /// Step id → the file it read.
+    pub files: BTreeMap<String, (PathBuf, FileRef)>,
+    pub definitions: Vec<(DefinitionKind, DefRef)>,
 }
 
 /// Runs `workflow` for one business day.
@@ -134,6 +179,7 @@ pub fn run_workflow(
         conn,
         request,
         started_at: now_vietnam_iso(),
+        used: Used::default(),
     };
     let report = execute(workflow, &mut handler);
     let audit_run_id = report
@@ -167,6 +213,7 @@ pub fn run_workflow(
     WorkflowRun {
         report,
         audit_run_id,
+        used: handler.used,
     }
 }
 
@@ -174,6 +221,7 @@ struct AuditHandler<'a> {
     conn: &'a mut Connection,
     request: &'a DayRequest,
     started_at: String,
+    used: Used,
 }
 
 type Result<T> = std::result::Result<T, Outcome<Data>>;
@@ -228,6 +276,13 @@ pub fn rule_codes(
         "rule.dg06_sale_line_discount" => vec!["DG06".to_string()],
         "rule.dg01_stacked_discount" => vec!["DG01".to_string()],
         "rule.return_pairing" => vec!["RT01".to_string()],
+        // A user check's findings carry its criteria set key as code.
+        "check.criteria" => node
+            .params
+            .get("criteria")
+            .and_then(Value::as_str)
+            .map(|key| vec![key.to_string()])
+            .unwrap_or_default(),
         "rule.bc_reconcile" => {
             let version = version_param(node, "profile_version").or(pinned_reconcile_version);
             let mut codes = vec!["BC01".to_string()];
@@ -571,33 +626,226 @@ impl AuditHandler<'_> {
         ))
     }
 
+    /// The definition version a user-defined step runs with. Production: the
+    /// `ACTIVE` version (WF-FR-014), so activating or rolling back a version
+    /// takes effect without editing the workflow. Trial: the step's pinned
+    /// version, else the newest. A rerun: the version the run recorded.
+    fn definition<T: DeserializeOwned>(
+        &mut self,
+        node: &Node,
+        kind: DefinitionKind,
+        (key_param, version_name): (&str, &str),
+    ) -> Result<(DefRef, T)> {
+        let Some(key) = node.params.get(key_param).and_then(Value::as_str) else {
+            return failed("NODE_PARAM_MISSING");
+        };
+        let replayed = self
+            .request
+            .replay
+            .get(&(kind.as_str().to_string(), key.to_string()));
+        let stored = match (replayed, self.request.mode) {
+            (Some(version), _) => definition_store::load(self.conn, kind, key, *version),
+            (None, RunMode::Production) => {
+                definition_store::resolve_for_run(self.conn, kind, key, None, RunMode::Production)
+            }
+            (None, RunMode::Trial) => definition_store::resolve_for_run(
+                self.conn,
+                kind,
+                key,
+                version_param(node, version_name),
+                RunMode::Trial,
+            ),
+        }
+        .map_err(|error| Outcome::Failed {
+            code: match error {
+                DefinitionError::NotRunnable if self.request.mode == RunMode::Production => {
+                    "DEFINITION_NOT_ACTIVE"
+                }
+                other => other.code(),
+            }
+            .to_string(),
+        })?;
+        let parsed =
+            serde_json::from_value(stored.definition).or_else(|_| failed("DEFINITION_CORRUPT"))?;
+        let reference = DefRef {
+            key: stored.key,
+            version: stored.version,
+            sha256: stored.sha256,
+        };
+        self.used.definitions.push((kind, reference.clone()));
+        Ok((reference, parsed))
+    }
+
+    /// `source.excel`: reads the step's file through its schema (WF-072).
+    fn excel_source(&mut self, node: &Node) -> Result<Outcome<Data>> {
+        let (schema_ref, schema): (DefRef, SourceSchema) = self.definition(
+            node,
+            DefinitionKind::SourceSchema,
+            ("schema", "schema_version"),
+        )?;
+        let Some(input) = self.request.excel.get(&node.id) else {
+            return failed("SOURCE_FILE_NOT_GIVEN");
+        };
+        let sha256 = file_sha256(&input.path).or_else(|e| failed(e.code()))?;
+        if input
+            .sha256
+            .as_ref()
+            .is_some_and(|expected| *expected != sha256)
+        {
+            return failed("SOURCE_FILE_CHANGED");
+        }
+        let (sheet, range) =
+            read_sheet(&input.path, &schema.sheet).or_else(|e| failed(e.code()))?;
+        let table = read_table(&range, &sheet, &schema);
+        if let Some(issue) = table.issues.iter().find(|issue| issue.blocking) {
+            return failed(issue.code);
+        }
+        let file = FileRef {
+            file_name: persist::file_name_of(&input.path),
+            sha256,
+            sheet,
+            schema: schema_ref,
+        };
+        self.used
+            .files
+            .insert(node.id.clone(), (input.path.clone(), file.clone()));
+        let count = table.records.len();
+        Ok(done(
+            vec![(
+                "table",
+                Data::Table(Box::new(UserTable {
+                    file,
+                    columns: schema.effective_columns(),
+                    table,
+                })),
+            )],
+            1,
+            count,
+        ))
+    }
+
+    /// `reconcile.tables`: the reconciliation table of two files (WF-076).
+    fn reconcile_tables(&mut self, node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
+        let (Some(Data::Table(left)), Some(Data::Table(right))) =
+            (inputs.one("left"), inputs.one("right"))
+        else {
+            return failed("NODE_INPUT_INVALID");
+        };
+        let (set_ref, set): (DefRef, ReconcileSet) =
+            self.definition(node, DefinitionKind::ReconcileSet, ("set", "set_version"))?;
+        let table = reconcile_tables::reconcile(
+            &set,
+            Side {
+                columns: &left.columns,
+                records: &left.table.records,
+            },
+            Side {
+                columns: &right.columns,
+                records: &right.table.records,
+            },
+        )
+        .or_else(|_| failed("DEFINITION_COLUMNS_MISMATCH"))?;
+        let records_in = left.table.records.len() + right.table.records.len();
+        let count = table.rows.len();
+        let reconciled = UserReconciled {
+            node: node.id.clone(),
+            columns: set.table_columns(&left.columns),
+            set: set_ref,
+            definition: set,
+            table,
+            left: left.file.clone(),
+            right: right.file.clone(),
+        };
+        Ok(done(
+            vec![("table", Data::Reconciled(Box::new(reconciled)))],
+            records_in,
+            count,
+        ))
+    }
+
+    /// `check.criteria`: findings and per-record outcomes (WF-074, Q-3).
+    fn check_criteria(&mut self, node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
+        let (criteria_ref, set): (DefRef, CriteriaSet) = self.definition(
+            node,
+            DefinitionKind::CriteriaSet,
+            ("criteria", "criteria_version"),
+        )?;
+        let (records_in, checked, mut outcomes) =
+            match (inputs.one("table"), inputs.one("reconcile")) {
+                (Some(Data::Table(table)), None) => (
+                    table.table.records.len(),
+                    user_steps::check_file(&node.id, &criteria_ref, &set, table),
+                    Vec::new(),
+                ),
+                (None, Some(Data::Reconciled(reconciled))) => (
+                    reconciled.table.rows.len(),
+                    user_steps::check_reconciled(&node.id, &criteria_ref, &set, reconciled),
+                    reconcile_outcomes(reconciled),
+                ),
+                _ => return failed("NODE_INPUT_INVALID"),
+            };
+        let (findings, checked_outcomes) =
+            checked.or_else(|_| failed("DEFINITION_COLUMNS_MISMATCH"))?;
+        outcomes.extend(checked_outcomes);
+        let count = findings.len();
+        Ok(findings_out(
+            FindingSet {
+                findings,
+                outcomes,
+                user_steps: true,
+                ..FindingSet::default()
+            },
+            records_in,
+            count,
+        ))
+    }
+
     fn store_run(&mut self, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
         let Some(Data::Findings(set)) = inputs.one("findings") else {
             return failed("NODE_INPUT_INVALID");
         };
-        let Some(invoice_batch) = set.invoice_batch.clone() else {
+        let invoice_batch = set.invoice_batch.clone();
+        if invoice_batch.is_none() && !set.user_steps {
             return failed("AUDIT_INVOICE_DETAIL_MISSING");
-        };
+        }
+        if self.request.mode == RunMode::Trial {
+            // A trial run shows its findings but stores nothing (ADR-012 §5).
+            let count = set.findings.len();
+            return Ok(findings_out(set.clone(), count, count));
+        }
+        let built_in = invoice_batch.is_some();
         let pins = &self.request.pins;
-        let keyword_set_version = match set.keyword_version.or(pins.keyword_version) {
-            Some(version) => version,
-            None => db(active_keywords(self.conn))?.version,
+        let keyword_set_version = match (built_in, set.keyword_version.or(pins.keyword_version)) {
+            (false, _) => None,
+            (true, Some(version)) => Some(version),
+            (true, None) => Some(db(active_keywords(self.conn))?.version),
         };
-        let reconcile_profile_version =
-            match set.reconcile_version.or(pins.reconcile_profile_version) {
-                Some(version) => version,
-                None => reconcile_profile(self.conn, None)?.0,
-            };
+        let reconcile_profile_version = match (
+            built_in,
+            set.reconcile_version.or(pins.reconcile_profile_version),
+        ) {
+            (false, _) => None,
+            (true, Some(version)) => Some(version),
+            (true, None) => Some(reconcile_profile(self.conn, None)?.0),
+        };
         let mut findings = set.findings.clone();
-        if set.daily_batch.is_none() {
+        if built_in && set.daily_batch.is_none() {
             // As run_audit: say the reconciliation steps had no report.
             findings.push(repository::source_missing(&self.request.date));
         }
+        // Two checks on one reconciliation table both carry its rows.
+        let mut seen = std::collections::HashSet::new();
+        let outcomes: Vec<RecordOutcome> = set
+            .outcomes
+            .iter()
+            .filter(|o| seen.insert((o.node.clone(), o.kind.as_str(), o.record_ref.to_string())))
+            .cloned()
+            .collect();
         let run = AuditRun {
             id: Uuid::new_v4().to_string(),
             business_date: self.request.date.clone(),
-            invoice_batch_id: invoice_batch.id,
-            invoice_file: invoice_batch.file_name,
+            invoice_batch_id: invoice_batch.as_ref().map(|b| b.id.clone()),
+            invoice_file: invoice_batch.map(|b| b.file_name),
             daily_batch_id: set.daily_batch.as_ref().map(|b| b.id.clone()),
             daily_file: set.daily_batch.as_ref().map(|b| b.file_name.clone()),
             started_at: self.started_at.clone(),
@@ -612,7 +860,7 @@ impl AuditHandler<'_> {
                 })
                 .collect(),
         };
-        db(repository::store(self.conn, &run))?;
+        db(repository::store(self.conn, &run, &outcomes))?;
         let errors = run
             .findings
             .iter()
@@ -719,6 +967,9 @@ impl NodeHandler for AuditHandler<'_> {
             "flow.merge_findings" => merge(inputs),
             "flow.if_findings" => branch(node, inputs),
             "output.store_run" => self.store_run(inputs),
+            "source.excel" => self.excel_source(node),
+            "reconcile.tables" => self.reconcile_tables(node, inputs),
+            "check.criteria" => self.check_criteria(node, inputs),
             // Reserved nodes never pass validation.
             _ => failed("NODE_NOT_IMPLEMENTED"),
         };

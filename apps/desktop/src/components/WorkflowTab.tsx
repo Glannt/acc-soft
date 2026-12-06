@@ -13,6 +13,8 @@ import {
   rerunWorkflowRun,
   saveWorkflowDraft,
 } from "../api";
+import { DefinitionApprovalModal } from "./DefinitionApprovalModal";
+import { RunWorkflowModal } from "./RunWorkflowModal";
 import { diffLines, paramValueText } from "../lib/plainWorkflow";
 import type { Side } from "../lib/plainWorkflow";
 import { definitionFromGraph, diffDefinitions, isEmptyDiff } from "../lib/workflowEditor";
@@ -99,6 +101,9 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
   const [reloadToken, setReloadToken] = useState(0);
   const [catalog, setCatalog] = useState<WorkflowCatalog | null>(null);
   const [editing, setEditing] = useState<{ definition: Definition; version: number } | null>(null);
+  // WF-078: the run dialog of the viewed version.
+  const [runOpen, setRunOpen] = useState(false);
+  const [approveOpen, setApproveOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [activationNote, setActivationNote] = useState("");
   const [acting, setActing] = useState(false);
@@ -484,6 +489,12 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
           <button type="button" className="button button-primary" onClick={startEdit} disabled={!catalog}>
             Sửa thành bản nháp mới
           </button>
+          <button type="button" className="button button-secondary" onClick={() => setRunOpen(true)}>
+            Chạy…
+          </button>
+          <button type="button" className="button button-secondary" onClick={() => setApproveOpen(true)}>
+            Duyệt định nghĩa…
+          </button>
           {viewed.version.version !== newestVersion && (
             <button
               type="button"
@@ -521,6 +532,17 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
             </select>
           </label>
         </div>
+      )}
+
+      {approveOpen && <DefinitionApprovalModal onClose={() => setApproveOpen(false)} />}
+
+      {viewed && runOpen && (
+        <RunWorkflowModal
+          workflowKey={key}
+          version={viewed.version.version}
+          nodes={viewed.nodes}
+          onClose={() => setRunOpen(false)}
+        />
       )}
 
       {viewed && confirming && (

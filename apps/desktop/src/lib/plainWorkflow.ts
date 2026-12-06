@@ -54,6 +54,9 @@ export function stepName(node: Pick<DefNode, "type" | "params">, catalog: Workfl
 }
 
 /** What travels through a port of a step, e.g. "Chi tiết hóa đơn". */
+/** The two inputs of a reconcile step carry the same type; their side tells them apart. */
+const SIDE_LABEL: Record<string, string> = { left: "(bên trái)", right: "(bên phải)" };
+
 export function portLabel(
   node: Pick<DefNode, "type" | "params">,
   port: string,
@@ -65,7 +68,8 @@ export function portLabel(
     return port;
   }
   const type = portType(found, node.params);
-  return type ? (catalog.dataTypes.find((item) => item.type === type)?.label ?? type) : "Dữ liệu theo loại tệp";
+  const label = type ? (catalog.dataTypes.find((item) => item.type === type)?.label ?? type) : "Dữ liệu theo loại tệp";
+  return SIDE_LABEL[port] ? `${label} ${SIDE_LABEL[port]}` : label;
 }
 
 // --- Comparing two versions ------------------------------------------------

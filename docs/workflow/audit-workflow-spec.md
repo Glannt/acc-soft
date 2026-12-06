@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã tài liệu | WF-SPEC-001 |
-| Phiên bản | 0.5.0 (Draft) |
+| Phiên bản | 0.6.0 (Draft) |
 | Ngày | 2026-12-04 |
 | Người yêu cầu | Chủ dự án |
 | Liên quan | `spec.md` §10.1 ("Workflow nghiệp vụ được hệ thống hỗ trợ"), §10.2, §10.3; `plan.md` §2, §4.2, §11, ADR-006, ADR-007; `AGENTS.md` §3, §5, §6, §10; CR-001 |
@@ -248,6 +248,36 @@ Quy ước chung: **BC** = báo cáo cuối ngày, **HDCT** = hóa đơn chi ti�
 - Bước 3 (HDTH ↔ BC) chưa có quy tắc so sánh đã duyệt: modal ghi rõ điều đó và chỉ cho cấu hình trước cột của tệp trả hàng; **không** tạo quy tắc so sánh đoán trước.
 - Đóng bằng nút × góc trên phải, nút "Đóng" hoặc Esc; phím gõ trong modal không tác động tới sơ đồ.
 - Ba khu "Báo cáo cuối ngày", "Chi tiết hóa đơn", "Cấu hình đối soát" **vẫn giữ** trong giai đoạn này; kế hoạch sau tập trung vào canvas (chưa bỏ, chờ chủ dự án quyết định).
+
+### WF-FR-011 — Tệp Excel do người dùng khai báo (CR-002, đã duyệt 05/12/2026)
+
+- Người dùng tạo **lược đồ tệp**: tên, mã ngắn tự đặt (vd. BC, HDCT, HDTH; 1–10 ký tự A–Z/0–9, không trùng), trang tính, **cách đọc**: theo tên cột (dòng tiêu đề), theo vị trí cột (chữ cột, dòng bắt đầu) hoặc cách đọc sẵn "Báo cáo cuối ngày KiotViet". App không tạo sẵn loại tệp nào.
+- Mỗi cột: khóa (định danh), tên cột hoặc chữ cột, **kiểu** (chữ, mã, tiền, số lượng, phần trăm, ngày giờ), bắt buộc, cột nhóm, cột giá trị của nhóm. Kiểu do người dùng khai báo, app không đoán.
+- Lọc dòng chỉ theo danh sách cho phép (mã bắt đầu bằng…, cột có giá trị).
+- Đọc tệp thành **bảng chung**: mỗi ô giữ giá trị gốc, giá trị đã chuẩn hóa, vị trí (tệp SHA-256, trang, dòng, cột). Ô sai kiểu là **không hợp lệ**, không thành 0 hay trống; giá trị nhóm không đồng nhất trong một nhóm → không đủ dữ liệu.
+- **AC:** đọc được tệp có tiêu đề và tệp đọc theo chữ cột; tiền là số nguyên VND; không ghi giá trị ô vào log.
+
+### WF-FR-012 — Đối soát hai bảng (CR-002)
+
+- Nối hai Tệp Excel vào thành phần **Đối soát**: chọn cột khóa hai bên, **bắt buộc chọn** cộng theo mã hay không cho từng bên, các cặp cột so sánh (± nhiều cột), chênh lệch cho phép mặc định 0.
+- Ra **bảng đối soát** mỗi mã một dòng: có ở bên nào, từng phép so (đúng / sai / chưa biết), chênh lệch, dòng nguồn hai bên, phân loại Full Match / Partial Match / No Match / Không đủ dữ liệu.
+- **AC:** khóa lặp khi không cộng → báo trùng, không gộp ngầm; ô trống → "chưa biết", không coi là 0.
+
+### WF-FR-013 — Kiểm tra theo tiêu chí (CR-002)
+
+- Thành phần **Kiểm tra** đọc một Tệp Excel **hoặc** một bảng đối soát (chỉ đọc).
+- Cấp độ: từng dòng hoặc theo nhóm (có dòng nào / mọi dòng / giá trị của nhóm).
+- Tiêu chí chọn **cột từ danh sách** của lược đồ + phép thử trong danh sách cho phép: có từ khóa (cả từ, không phân biệt hoa/thường), có giá trị, trống, bằng, trong danh sách, lớn hơn / nhỏ hơn / trong khoảng, bắt đầu bằng.
+- Kết hợp: biểu thức VÀ / HOẶC / KHÔNG (sâu ≤ 5) hoặc phân loại Full / Partial / No Match / Không đủ dữ liệu.
+- Mức độ cho từng kết quả do người dùng chọn; công tắc "Gợi ý mức độ" điền gợi ý (ADR-012). Câu thông báo trung tính.
+- **AC:** dựng lại được bằng cấu hình: SALE không giảm giá dòng; hóa đơn giảm giá hai lần (theo nhóm Mã hóa đơn); lọc bảng đối soát theo chênh lệch / có ở một bên.
+
+### WF-FR-014 — Vòng đời định nghĩa (CR-002)
+
+- Lược đồ tệp, cấu hình đối soát, bộ tiêu chí lưu có phiên bản, chỉ thêm không sửa, kèm SHA-256.
+- Trạng thái: Nháp → Đã kiểm tra → Đã duyệt → Đang dùng → Ngừng dùng / Lưu trữ; hoặc Từ chối. **Người dùng tự duyệt** (Q-1), lý do không bắt buộc.
+- Lần chạy thật chỉ dùng bản Đang dùng; bản nháp chỉ chạy thử (không lưu thành kết quả đối soát). Kết quả ghi "Quy tắc do bạn tạo" (Q-4).
+- **AC:** chuyển trạng thái sai bị từ chối với mã lỗi ổn định; lần chạy ghi phiên bản + SHA-256 của mọi định nghĩa đã dùng.
 
 ## 8. Yêu cầu phi chức năng
 

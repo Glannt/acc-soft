@@ -103,6 +103,7 @@ fn request(daily: &Path, invoices: &Path) -> DayRequest {
         daily_file: Some(daily.to_path_buf()),
         invoice_file: Some(invoices.to_path_buf()),
         pins: Pins::default(),
+        ..DayRequest::default()
     }
 }
 
@@ -238,6 +239,7 @@ fn a_source_file_not_given_fails_its_node_with_a_stable_code() {
             daily_file: None,
             invoice_file: Some(invoices),
             pins: Pins::default(),
+            ..DayRequest::default()
         },
     );
     let source = run.report.node("daily_file").unwrap();

@@ -130,6 +130,7 @@ const stepCodes: Record<string, string> = {
   LEDGER_DAY_NOT_IMPORTED: "Chưa nhập tệp này cho ngày bán",
   AUDIT_INVOICE_DETAIL_MISSING: "Chưa có chi tiết hóa đơn để lưu lần đối soát",
   SOURCE_FILE_NOT_GIVEN: "Chưa chọn tệp",
+  NODE_NOT_IMPLEMENTED: "Bước này chưa chạy được trong bản hiện tại",
   KEYWORD_VERSION_NOT_FOUND: "Không tìm thấy phiên bản từ khóa đã ghim",
   PROFILE_VERSION_NOT_FOUND: "Không tìm thấy phiên bản cấu hình đã ghim",
   PROFILE_CORRUPT: "Cấu hình đã lưu bị hỏng",

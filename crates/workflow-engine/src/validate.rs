@@ -334,6 +334,28 @@ fn check_inputs(
                 );
             }
         }
+        // A node whose inputs are all optional (a check reading a file table or
+        // a reconciliation table) takes exactly one of them.
+        if spec.inputs.len() > 1 && spec.inputs.iter().all(|port| !port.required) {
+            let count = spec
+                .inputs
+                .iter()
+                .filter(|port| connected.contains_key(&(node.id.clone(), port.name.to_string())))
+                .count();
+            if count != 1 {
+                errors.push(
+                    WorkflowError::new(
+                        if count == 0 {
+                            "INPUT_UNCONNECTED"
+                        } else {
+                            "INPUT_CHOICE_AMBIGUOUS"
+                        },
+                        format!("Bước “{}” cần nối đúng một cổng vào.", node.id),
+                    )
+                    .at_node(&node.id),
+                );
+            }
+        }
     }
 }
 

@@ -35,6 +35,8 @@ function splitLabel(node: WorkflowNode): [string, string] {
     trigger: "Kích hoạt",
     source: "Nguồn",
     import: "Nhập tệp",
+    reconcile: "Đối soát",
+    check: "Kiểm tra",
     flow: "Luồng",
     output: "Kết quả",
     rule: "Quy tắc",

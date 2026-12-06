@@ -5,6 +5,7 @@
 
 mod commands;
 mod db;
+mod definitions;
 mod mapping;
 mod views;
 mod window;
@@ -58,6 +59,9 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         mapping::check_with_mapping,
         mapping::read_workbook_headers,
         commands::rerun_workflow_run,
+        workflows::run_workflow_from_editor,
+        definitions::definition_lifecycle,
+        definitions::set_definition_status,
         commands::list_workflow_versions,
         workflows::list_workflows,
         workflows::get_workflow_graph,
@@ -67,6 +71,15 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         workflows::check_workflow,
         workflows::save_workflow_draft,
         workflows::activate_workflow_version,
+        definitions::list_source_schemas,
+        definitions::save_source_schema,
+        definitions::list_reconcile_sets,
+        definitions::save_reconcile_set,
+        definitions::preview_reconcile,
+        definitions::list_criteria_sets,
+        definitions::save_criteria_set,
+        definitions::reconcile_table_columns,
+        definitions::preview_criteria,
     ])
 }
 

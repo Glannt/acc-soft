@@ -3147,3 +3147,186 @@ tr.is-flagged {
   list-style: none;
   font-size: 13px;
 }
+
+/* WF-073: declaring the columns of an Excel file */
+.schema-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 12px;
+}
+
+.schema-modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 4px 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.schema-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.schema-mode:has(input:checked) {
+  border-color: var(--rule-strong);
+  background: var(--paper);
+}
+
+.schema-mode > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.schema-row-field {
+  max-width: 220px;
+}
+
+.mapping-table tr.is-muted td {
+  color: var(--ink-soft, inherit);
+  opacity: 0.6;
+}
+
+/* WF-077: reconcile set modal */
+.wf-modal-wide {
+  width: min(1180px, 100%);
+}
+
+.reconcile-heading {
+  margin: 16px 0 6px;
+}
+
+.reconcile-key-row,
+.reconcile-comparison {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
+}
+
+.reconcile-comparison {
+  align-items: flex-end;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+
+.reconcile-comparison .audit-field {
+  max-width: 160px;
+}
+
+.reconcile-terms {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.reconcile-term {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.reconcile-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.reconcile-sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.reconcile-sides .schema-modes {
+  grid-template-columns: 1fr 1fr;
+}
+
+.reconcile-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.reconcile-preview .table-frame {
+  max-height: 420px;
+  overflow: auto;
+}
+
+/* WF-075: criteria modal */
+.criteria-row .criteria-id {
+  max-width: 80px;
+}
+
+.criteria-row .criteria-operand {
+  min-width: 220px;
+  max-width: none;
+}
+
+.criteria-severity {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px 12px;
+  margin: 6px 0 12px;
+}
+
+/* Sources of a user-made check (WF-078): one file per line. */
+.finding-source {
+  display: block;
+}
+
+/* Run dialog (WF-078): one row per file step. */
+.run-files {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.run-files li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.run-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-stopped {
+  margin: 4px 0 12px;
+}
+
+/* A popup over the whole page, not over the canvas (run dialog, WF-078). */
+.wf-modal-layer.is-page {
+  position: fixed;
+  z-index: 60;
+  border-radius: 0;
+}
+
+/* Definition approval (WF-079). */
+.approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.approval-history {
+  margin: 4px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 4px;
+}

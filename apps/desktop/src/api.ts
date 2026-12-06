@@ -7,6 +7,18 @@ import type {
   AppStatus,
   AuditRun,
   BusinessDay,
+  DefinitionKind,
+  DefinitionStatus,
+  DefinitionVersion,
+  EditorRun,
+  Lifecycle,
+  SourceSchemaDefinition,
+  CheckInput,
+  CheckPreview,
+  CriteriaSetDefinition,
+  ReconcilePreview,
+  ReconcileSetDefinition,
+  SchemaColumn,
   Finding,
   FindingDetail,
   KeywordSet,
@@ -66,19 +78,26 @@ export function listImportBatches(): Promise<ImportBatch[]> {
   return isDesktop ? invoke<ImportBatch[]>("list_import_batches") : mock.listImportBatches();
 }
 
-const previewFiles: Record<ImportKind | "returns", string> = {
+/** Which file a picker asks for: an import, a sample for a definition, or a file to run. */
+export type WorkbookKind = ImportKind | "returns" | "excel" | "file";
+
+const previewFiles: Record<WorkbookKind, string> = {
   daily: "C:\\KiotViet\\BAO CAO CUOI NGAY 4.12.26.xls",
   invoices: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
   returns: "C:\\KiotViet\\TRA HANG 4.12.26.xlsx",
+  excel: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
+  file: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
 };
 
-const dialogTitles: Record<ImportKind | "returns", string> = {
+const dialogTitles: Record<WorkbookKind, string> = {
   daily: "Chọn báo cáo cuối ngày",
   invoices: "Chọn chi tiết hóa đơn",
   returns: "Chọn danh sách trả hàng",
+  excel: "Chọn tệp Excel mẫu",
+  file: "Chọn tệp Excel",
 };
 
-export async function chooseWorkbook(kind: ImportKind | "returns"): Promise<string | null> {
+export async function chooseWorkbook(kind: WorkbookKind): Promise<string | null> {
   if (!isDesktop) {
     return previewFiles[kind];
   }
@@ -274,4 +293,128 @@ export function activateWorkflowVersion(key: string, version: number, note: stri
   return isDesktop
     ? invoke<void>("activate_workflow_version", { key, version, note })
     : mock.activateWorkflowVersion(key, version, note);
+}
+
+/** The newest version of every Excel file schema (WF-073). */
+export function listSourceSchemas(): Promise<DefinitionVersion<SourceSchemaDefinition>[]> {
+  return isDesktop
+    ? invoke<DefinitionVersion<SourceSchemaDefinition>[]>("list_source_schemas")
+    : mock.listSourceSchemas();
+}
+
+/** Saves an Excel file schema as a new draft version (same content keeps the newest). */
+export function saveSourceSchema(
+  key: string,
+  definition: SourceSchemaDefinition,
+  reason: string | null,
+): Promise<DefinitionVersion<SourceSchemaDefinition>> {
+  return isDesktop
+    ? invoke<DefinitionVersion<SourceSchemaDefinition>>("save_source_schema", { key, definition, reason })
+    : mock.saveSourceSchema(key, definition, reason);
+}
+
+/** The newest version of every reconcile set (WF-077). */
+export function listReconcileSets(): Promise<DefinitionVersion<ReconcileSetDefinition>[]> {
+  return isDesktop
+    ? invoke<DefinitionVersion<ReconcileSetDefinition>[]>("list_reconcile_sets")
+    : mock.listReconcileSets();
+}
+
+/** Saves a reconcile set as a new draft version (same content keeps the newest). */
+export function saveReconcileSet(
+  key: string,
+  definition: ReconcileSetDefinition,
+  reason: string | null,
+): Promise<DefinitionVersion<ReconcileSetDefinition>> {
+  return isDesktop
+    ? invoke<DefinitionVersion<ReconcileSetDefinition>>("save_reconcile_set", { key, definition, reason })
+    : mock.saveReconcileSet(key, definition, reason);
+}
+
+/** One side of a preview: a sample file and the schema to read it with. */
+export interface PreviewSource {
+  path: string;
+  schema: SourceSchemaDefinition;
+}
+
+/** Builds the reconciliation table of a set from two sample files; nothing is stored. */
+export function previewReconcile(
+  left: PreviewSource,
+  right: PreviewSource,
+  definition: ReconcileSetDefinition,
+): Promise<ReconcilePreview> {
+  return isDesktop
+    ? invoke<ReconcilePreview>("preview_reconcile", { left, right, definition })
+    : mock.previewReconcile(left, right, definition);
+}
+
+/** The newest version of every criteria set (WF-075). */
+export function listCriteriaSets(): Promise<DefinitionVersion<CriteriaSetDefinition>[]> {
+  return isDesktop
+    ? invoke<DefinitionVersion<CriteriaSetDefinition>[]>("list_criteria_sets")
+    : mock.listCriteriaSets();
+}
+
+/** Saves a criteria set as a new draft version (same content keeps the newest). */
+export function saveCriteriaSet(
+  key: string,
+  definition: CriteriaSetDefinition,
+  reason: string | null,
+): Promise<DefinitionVersion<CriteriaSetDefinition>> {
+  return isDesktop
+    ? invoke<DefinitionVersion<CriteriaSetDefinition>>("save_criteria_set", { key, definition, reason })
+    : mock.saveCriteriaSet(key, definition, reason);
+}
+
+/** The columns a check can read on a reconcile set's table (Q-3). */
+export function reconcileTableColumns(
+  definition: ReconcileSetDefinition,
+  leftSchema: SourceSchemaDefinition,
+): Promise<SchemaColumn[]> {
+  return isDesktop
+    ? invoke<SchemaColumn[]>("reconcile_table_columns", { definition, leftSchema })
+    : mock.reconcileTableColumns(definition, leftSchema);
+}
+
+/** Runs a criteria set on sample files; nothing is stored. */
+export function previewCriteria(input: CheckInput, definition: CriteriaSetDefinition): Promise<CheckPreview> {
+  return isDesktop
+    ? invoke<CheckPreview>("preview_criteria", { input, definition })
+    : mock.previewCriteria(input, definition);
+}
+
+/**
+ * Runs a saved workflow version with one file per file step (WF-078). A real,
+ * stored run only when the version and every user definition are active;
+ * otherwise a trial run that stores nothing.
+ */
+export function runWorkflowFromEditor(
+  key: string,
+  version: number,
+  date: string,
+  files: Record<string, string>,
+): Promise<EditorRun> {
+  return isDesktop
+    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files })
+    : mock.runWorkflowFromEditor(key, version, date, files);
+}
+
+/** Every version of a user definition and its status history (WF-079). */
+export function definitionLifecycle(kind: DefinitionKind, key: string): Promise<Lifecycle> {
+  return isDesktop
+    ? invoke<Lifecycle>("definition_lifecycle", { kind, key })
+    : mock.definitionLifecycle(kind, key);
+}
+
+/** Moves one version a step along its lifecycle; Rust refuses a skipped step. */
+export function setDefinitionStatus(
+  kind: DefinitionKind,
+  key: string,
+  version: number,
+  status: DefinitionStatus,
+  reason: string | null,
+): Promise<Lifecycle> {
+  return isDesktop
+    ? invoke<Lifecycle>("set_definition_status", { kind, key, version, status, reason })
+    : mock.setDefinitionStatus(kind, key, version, status, reason);
 }

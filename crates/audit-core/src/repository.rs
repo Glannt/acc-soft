@@ -21,6 +21,7 @@ use crate::rules::{
     KeywordError, POLICY_VERSION, SaleKeywords, check_discounts, check_returns, reconcile_with,
     validate_keywords,
 };
+use crate::user_steps::RecordOutcome;
 
 /// A completed audit of one business day.
 #[derive(Debug, Clone)]
@@ -28,15 +29,18 @@ pub struct AuditRun {
     pub id: String,
     /// `YYYY-MM-DD`, Vietnam-local.
     pub business_date: String,
-    pub invoice_batch_id: String,
-    pub invoice_file: String,
+    /// `None` for a run made only of "Tệp Excel" steps (WF-078).
+    pub invoice_batch_id: Option<String>,
+    pub invoice_file: Option<String>,
     pub daily_batch_id: Option<String>,
     pub daily_file: Option<String>,
     pub started_at: String,
-    /// `sale_keyword_set.version` used by DG06 in this run.
-    pub keyword_set_version: i64,
-    /// `mapping_profile` version (kind `RECONCILE`) of the comparison pairs.
-    pub reconcile_profile_version: i64,
+    /// `sale_keyword_set.version` used by DG06 in this run; `None` when no
+    /// built-in rule ran.
+    pub keyword_set_version: Option<i64>,
+    /// `mapping_profile` version (kind `RECONCILE`) of the comparison pairs;
+    /// `None` when no built-in rule ran.
+    pub reconcile_profile_version: Option<i64>,
     pub findings: Vec<StoredFinding>,
 }
 
@@ -276,13 +280,13 @@ pub fn run_audit(conn: &mut Connection, date: &str) -> Result<AuditRun, AuditErr
     let run = AuditRun {
         id: Uuid::new_v4().to_string(),
         business_date: date.to_string(),
-        invoice_batch_id: invoice_batch.id,
-        invoice_file: invoice_batch.file_name,
+        invoice_batch_id: Some(invoice_batch.id),
+        invoice_file: Some(invoice_batch.file_name),
         daily_batch_id: daily_batch.as_ref().map(|batch| batch.id.clone()),
         daily_file: daily_batch.map(|batch| batch.file_name),
         started_at,
-        keyword_set_version: keywords.version,
-        reconcile_profile_version,
+        keyword_set_version: Some(keywords.version),
+        reconcile_profile_version: Some(reconcile_profile_version),
         findings: findings
             .into_iter()
             .map(|finding| StoredFinding {
@@ -292,7 +296,7 @@ pub fn run_audit(conn: &mut Connection, date: &str) -> Result<AuditRun, AuditErr
             })
             .collect(),
     };
-    store(conn, &run)?;
+    store(conn, &run, &[])?;
 
     let errors = run
         .findings
@@ -467,7 +471,13 @@ pub(crate) fn load_daily(
     Ok(documents)
 }
 
-pub(crate) fn store(conn: &mut Connection, run: &AuditRun) -> rusqlite::Result<()> {
+/// Stores a run, its findings and the per-record outcomes of user-defined
+/// steps (`record_outcome`, `criterion_result`) in one transaction.
+pub(crate) fn store(
+    conn: &mut Connection,
+    run: &AuditRun,
+    outcomes: &[RecordOutcome],
+) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     tx.execute(
         "INSERT INTO audit_run (
@@ -518,7 +528,70 @@ pub(crate) fn store(conn: &mut Connection, run: &AuditRun) -> rusqlite::Result<(
             ],
         )?;
     }
+    store_outcomes(&tx, run, outcomes)?;
     tx.commit()
+}
+
+/// `record_outcome` and `criterion_result` rows of a run (WF-078). A user
+/// check's finding has the same node and record as its outcome.
+fn store_outcomes(
+    tx: &rusqlite::Transaction<'_>,
+    run: &AuditRun,
+    outcomes: &[RecordOutcome],
+) -> rusqlite::Result<()> {
+    let finding_ids: BTreeMap<(String, String), &str> = run
+        .findings
+        .iter()
+        .filter_map(|finding| {
+            let node = finding.evidence.get("node")?.as_str()?;
+            let record = finding.evidence.get("record_ref")?;
+            Some(((node.to_string(), record.to_string()), finding.id.as_str()))
+        })
+        .collect();
+    for outcome in outcomes {
+        let record = outcome.record_ref.to_string();
+        let finding_id = outcome
+            .has_finding
+            .then(|| finding_ids.get(&(outcome.node.clone(), record.clone())))
+            .flatten();
+        let outcome_text = serde_json::to_value(outcome.outcome)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_string))
+            .unwrap_or_default();
+        tx.execute(
+            "INSERT INTO record_outcome (audit_run_id, node_id, def_kind, def_key, def_version,
+                                         record_ref, outcome, severity, finding_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                run.id,
+                outcome.node,
+                outcome.kind.as_str(),
+                outcome.definition.key,
+                outcome.definition.version,
+                record,
+                outcome_text,
+                outcome.severity.map(Severity::as_str),
+                finding_id,
+            ],
+        )?;
+        for (criterion, truth) in &outcome.criteria {
+            tx.execute(
+                "INSERT INTO criterion_result (audit_run_id, node_id, def_key, def_version,
+                                               record_ref, criterion_id, outcome)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    run.id,
+                    outcome.node,
+                    outcome.definition.key,
+                    outcome.definition.version,
+                    record,
+                    criterion,
+                    json!(truth).as_str(),
+                ],
+            )?;
+        }
+    }
+    Ok(())
 }
 
 /// The finding's own evidence plus its location, so a stored finding can be
@@ -702,7 +775,7 @@ pub struct RunSummary {
     pub id: String,
     pub business_date: Option<String>,
     pub started_at: String,
-    pub invoice_file: String,
+    pub invoice_file: Option<String>,
     pub daily_file: Option<String>,
     pub policy_version: Option<String>,
     pub keyword_set_version: Option<i64>,
@@ -719,7 +792,7 @@ const RUN_SUMMARY_SQL: &str = "
            (SELECT COUNT(*) FROM audit_finding f WHERE f.audit_run_id = run.id AND f.severity = 'INFO'),
            (SELECT COUNT(*) FROM audit_finding f WHERE f.audit_run_id = run.id AND f.status = 'OPEN' AND f.severity <> 'INFO')
     FROM audit_run run
-    JOIN source_file invoice_file ON invoice_file.import_batch_id = run.import_batch_id
+    LEFT JOIN source_file invoice_file ON invoice_file.import_batch_id = run.import_batch_id
     LEFT JOIN source_file daily_file ON daily_file.import_batch_id = run.daily_batch_id";
 
 fn run_summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunSummary> {
@@ -886,7 +959,7 @@ fn stored_finding(row: &rusqlite::Row<'_>) -> rusqlite::Result<(String, StoredFi
 /// `import_batch_id, business_date, started_at, daily_batch_id, keyword_set_version,
 /// reconcile_profile_version`.
 type RunRow = (
-    String,
+    Option<String>,
     Option<String>,
     String,
     Option<String>,
@@ -932,6 +1005,7 @@ pub fn load_run(conn: &Connection, run_id: &str) -> Result<AuditRun, ReviewError
         return Err(ReviewError::RunNotFound);
     };
     let summary = summary_by_id(conn, run_id)?.ok_or(ReviewError::RunNotFound)?;
+    let built_in = invoice_batch_id.is_some();
 
     let mut statement = conn.prepare(&format!(
         "{FINDING_SQL} WHERE audit_run_id = ?1 ORDER BY rowid"
@@ -949,10 +1023,11 @@ pub fn load_run(conn: &Connection, run_id: &str) -> Result<AuditRun, ReviewError
         daily_batch_id,
         daily_file: summary.daily_file,
         started_at,
-        // Runs stored before migration 0003 used the built-in CR-001 keyword.
-        keyword_set_version: keyword_set_version.unwrap_or(1),
-        // Runs stored before migration 0004 used the built-in BC02–BC05.
-        reconcile_profile_version: reconcile_profile_version.unwrap_or(1),
+        // Built-in runs stored before migrations 0003 / 0004 used the
+        // built-in CR-001 keyword and BC02–BC05; a run of Excel file steps
+        // only (no invoice batch) used neither.
+        keyword_set_version: keyword_set_version.or(built_in.then_some(1)),
+        reconcile_profile_version: reconcile_profile_version.or(built_in.then_some(1)),
         findings,
     })
 }
@@ -1098,7 +1173,7 @@ pub struct FindingDetail {
 pub fn finding_detail(conn: &Connection, finding_id: &str) -> Result<FindingDetail, ReviewError> {
     let (run_id, finding) = find(conn, finding_id)?;
     let run = summary_by_id(conn, &run_id)?.ok_or(ReviewError::RunNotFound)?;
-    let (invoice_batch, daily_batch): (String, Option<String>) = conn.query_row(
+    let (invoice_batch, daily_batch): (Option<String>, Option<String>) = conn.query_row(
         "SELECT import_batch_id, daily_batch_id FROM audit_run WHERE id = ?1",
         [&run_id],
         |row| Ok((row.get(0)?, row.get(1)?)),
@@ -1129,15 +1204,15 @@ pub fn finding_detail(conn: &Connection, finding_id: &str) -> Result<FindingDeta
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
 
-    let (bill, daily_rows) = match finding.invoice_code.as_deref() {
-        Some(code) => (
-            load_bill(conn, &invoice_batch, code)?,
+    let (bill, daily_rows) = match (finding.invoice_code.as_deref(), invoice_batch.as_deref()) {
+        (Some(code), Some(invoice_batch)) => (
+            load_bill(conn, invoice_batch, code)?,
             match daily_batch.as_deref() {
                 Some(batch) => load_report_rows(conn, batch, code)?,
                 None => Vec::new(),
             },
         ),
-        None => (None, Vec::new()),
+        _ => (None, Vec::new()),
     };
 
     Ok(FindingDetail {

@@ -59,6 +59,16 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0008_return_standard_and_source_codes",
         sql: include_str!("../migrations/0008_return_standard_and_source_codes.sql"),
     },
+    Migration {
+        version: 9,
+        name: "0009_config_definition",
+        sql: include_str!("../migrations/0009_config_definition.sql"),
+    },
+    Migration {
+        version: 10,
+        name: "0010_user_rule_results",
+        sql: include_str!("../migrations/0010_user_rule_results.sql"),
+    },
 ];
 
 /// Failure while applying a migration.
@@ -160,15 +170,43 @@ pub fn apply_migrations(conn: &mut Connection) -> Result<(), MigrationError> {
             continue;
         }
 
-        let transaction = conn.transaction()?;
-        transaction.execute_batch(migration.sql)?;
-        transaction.execute(
-            "INSERT INTO schema_migrations (version, name, applied_at)
-             VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%f+07:00', 'now', '+7 hours'))",
-            params![migration.version, migration.name],
-        )?;
-        transaction.commit()?;
+        // A table rebuild (0010) must not cascade or fail half-way on foreign
+        // keys; they are checked as a whole before commit instead (SQLite
+        // "making other kinds of table schema changes"). The pragma is a
+        // no-op inside a transaction, so it is set around it.
+        let enforced: i64 = conn.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
+        conn.pragma_update(None, "foreign_keys", "OFF")?;
+        let applied = apply_one(conn, migration);
+        if enforced != 0 {
+            conn.pragma_update(None, "foreign_keys", "ON")?;
+        }
+        applied?;
     }
 
+    Ok(())
+}
+
+fn apply_one(conn: &mut Connection, migration: &Migration) -> Result<(), MigrationError> {
+    let transaction = conn.transaction()?;
+    transaction.execute_batch(migration.sql)?;
+    let broken: i64 =
+        transaction.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })?;
+    if broken > 0 {
+        return Err(MigrationError::Sqlite(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY),
+            Some(format!(
+                "{}: {broken} foreign key violations",
+                migration.name
+            )),
+        )));
+    }
+    transaction.execute(
+        "INSERT INTO schema_migrations (version, name, applied_at)
+         VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%f+07:00', 'now', '+7 hours'))",
+        params![migration.version, migration.name],
+    )?;
+    transaction.commit()?;
     Ok(())
 }

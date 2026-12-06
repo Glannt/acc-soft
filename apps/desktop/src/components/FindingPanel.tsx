@@ -10,6 +10,8 @@ import {
   severityLabels,
   severityTone,
   statusNeedsNote,
+  USER_DEFINED,
+  USER_RULE_LABEL,
 } from "../lib/audit";
 import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import type { Finding, FindingDetail, ReviewStatus } from "../types";
@@ -20,6 +22,46 @@ interface FindingPanelProps {
   onClose: () => void;
   /** Called after the status changed, so the list can refresh. */
   onChanged: (finding: Finding) => void;
+}
+
+interface UserSource {
+  file_name?: string;
+  sheet?: string;
+  rows?: number[];
+}
+
+interface DefinitionRef {
+  key?: string;
+  version?: number;
+}
+
+/** Where a user check's finding comes from (WF-078): files, sheets, rows and versions. */
+function UserRuleSource({ evidence }: { evidence: Record<string, unknown> }) {
+  const sources = Array.isArray(evidence.sources) ? (evidence.sources as UserSource[]) : [];
+  const criteria = evidence.criteria_set as DefinitionRef | undefined;
+  const reconcile = evidence.reconcile_set as DefinitionRef | null | undefined;
+  return (
+    <>
+      <div>
+        <dt>Quy tắc</dt>
+        <dd>
+          {USER_RULE_LABEL}: bộ tiêu chí “{criteria?.key}” bản {criteria?.version}
+          {reconcile ? ` · đối soát “${reconcile.key}” bản ${reconcile.version}` : ""}
+        </dd>
+      </div>
+      <div>
+        <dt>Nguồn</dt>
+        <dd>
+          {sources.map((source, index) => (
+            <span key={index} className="finding-source">
+              {source.file_name} · trang {source.sheet} ·{" "}
+              {source.rows && source.rows.length > 0 ? `dòng ${source.rows.join(", ")}` : "không có dòng"}
+            </span>
+          ))}
+        </dd>
+      </div>
+    </>
+  );
 }
 
 function evidenceText(evidence: Record<string, unknown>, key: string): string | null {
@@ -151,13 +193,17 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
                     </dd>
                   </div>
                 )}
-                <div>
-                  <dt>Nguồn</dt>
-                  <dd>
-                    {detail.run.invoiceFile}
-                    {detail.run.dailyFile ? ` · ${detail.run.dailyFile}` : ""}
-                  </dd>
-                </div>
+                {detail.evidence.origin === USER_DEFINED ? (
+                  <UserRuleSource evidence={detail.evidence} />
+                ) : (
+                  <div>
+                    <dt>Nguồn</dt>
+                    <dd>
+                      {detail.run.invoiceFile}
+                      {detail.run.dailyFile ? ` · ${detail.run.dailyFile}` : ""}
+                    </dd>
+                  </div>
+                )}
               </dl>
             </section>
 

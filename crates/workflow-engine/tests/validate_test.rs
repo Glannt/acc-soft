@@ -376,7 +376,18 @@ fn the_catalog_is_closed_and_has_no_code_or_network_nodes() {
         let kind = spec.kind;
         let group = kind.split('.').next().unwrap();
         assert!(
-            ["trigger", "source", "import", "rule", "flow", "output"].contains(&group),
+            // ADR-012 adds the generic `reconcile` and `check` families.
+            [
+                "trigger",
+                "source",
+                "import",
+                "reconcile",
+                "check",
+                "rule",
+                "flow",
+                "output"
+            ]
+            .contains(&group),
             "{kind}"
         );
         for forbidden in ["code", "script", "http", "shell", "email", "webhook"] {
@@ -426,4 +437,46 @@ fn every_builtin_workflow_is_valid() {
         let validated = validate_json(definition).unwrap_or_else(|e| panic!("{key}: {e:?}"));
         assert_eq!(validated.order[0], "start", "{key}");
     }
+}
+
+/// WF-075: a check reads a file table or a reconciliation table, exactly one.
+#[test]
+fn a_check_step_takes_exactly_one_input() {
+    let base = || {
+        let mut workflow = template();
+        let nodes = workflow["nodes"].as_array_mut().unwrap();
+        nodes.push(json!({ "id": "f1", "type": "source.excel", "params": { "schema": "hdct" } }));
+        nodes.push(json!({ "id": "f2", "type": "source.excel", "params": { "schema": "bc" } }));
+        nodes.push(
+            json!({ "id": "rec", "type": "reconcile.tables", "params": { "set": "hdct_bc" } }),
+        );
+        nodes.push(
+            json!({ "id": "chk", "type": "check.criteria", "params": { "criteria": "sale" } }),
+        );
+        push_edge(&mut workflow, ("start", "start"), ("f1", "start"));
+        push_edge(&mut workflow, ("start", "start"), ("f2", "start"));
+        push_edge(&mut workflow, ("f1", "table"), ("rec", "left"));
+        push_edge(&mut workflow, ("f2", "table"), ("rec", "right"));
+        workflow
+    };
+    let at_check = |workflow: &Value| -> Vec<&'static str> {
+        validate_json(&workflow.to_string())
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.node.as_deref() == Some("chk") && e.code.starts_with("INPUT_"))
+            .map(|e| e.code)
+            .collect()
+    };
+
+    assert_eq!(at_check(&base()), vec!["INPUT_UNCONNECTED"]);
+    let mut one = base();
+    push_edge(&mut one, ("f1", "table"), ("chk", "table"));
+    assert_eq!(at_check(&one), Vec::<&str>::new());
+    let mut on_table = base();
+    push_edge(&mut on_table, ("rec", "table"), ("chk", "reconcile"));
+    assert_eq!(at_check(&on_table), Vec::<&str>::new());
+    let mut both = one.clone();
+    push_edge(&mut both, ("rec", "table"), ("chk", "reconcile"));
+    assert_eq!(at_check(&both), vec!["INPUT_CHOICE_AMBIGUOUS"]);
 }

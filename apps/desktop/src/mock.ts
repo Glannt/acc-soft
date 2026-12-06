@@ -888,7 +888,23 @@ export async function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun>
 }
 
 export { listWorkflowVersions } from "./mockWorkflow";
-export { activateWorkflowVersion, checkWorkflow, saveWorkflowDraft } from "./mockWorkflowEdit";
+export {
+  activateWorkflowVersion,
+  checkWorkflow,
+  definitionLifecycle,
+  setDefinitionStatus,
+  listCriteriaSets,
+  listReconcileSets,
+  previewCriteria,
+  reconcileTableColumns,
+  saveCriteriaSet,
+  listSourceSchemas,
+  previewReconcile,
+  runWorkflowFromEditor,
+  saveReconcileSet,
+  saveSourceSchema,
+  saveWorkflowDraft,
+} from "./mockWorkflowEdit";
 
 /** The catalog with the short codes saved in the preview mapping. */
 export async function getWorkflowCatalog(): Promise<WorkflowCatalog> {
