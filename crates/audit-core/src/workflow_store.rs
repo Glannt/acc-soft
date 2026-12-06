@@ -835,6 +835,8 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
         pins,
         // The same files, refused if their SHA-256 changed (WF-078).
         excel: excel_inputs(&inputs),
+        // The same definition versions, even if another one is active now.
+        replay: replayed_definitions(&inputs),
         ..DayRequest::default()
     };
     let started_at = now_vietnam_iso();
@@ -854,25 +856,10 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
 // ---------------------------------------------------------------------------
 
 /// User-defined step kinds and the parameters naming their definition.
-const USER_STEPS: [(&str, DefinitionKind, &str, &str); 3] = [
-    (
-        "source.excel",
-        DefinitionKind::SourceSchema,
-        "schema",
-        "schema_version",
-    ),
-    (
-        "reconcile.tables",
-        DefinitionKind::ReconcileSet,
-        "set",
-        "set_version",
-    ),
-    (
-        "check.criteria",
-        DefinitionKind::CriteriaSet,
-        "criteria",
-        "criteria_version",
-    ),
+const USER_STEPS: [(&str, DefinitionKind, &str); 3] = [
+    ("source.excel", DefinitionKind::SourceSchema, "schema"),
+    ("reconcile.tables", DefinitionKind::ReconcileSet, "set"),
+    ("check.criteria", DefinitionKind::CriteriaSet, "criteria"),
 ];
 
 /// A run started from the editor.
@@ -905,15 +892,15 @@ fn trial_reasons(
         ));
     }
     for node in &workflow.validated.workflow.nodes {
-        for (kind_name, kind, key_param, version_param) in USER_STEPS {
+        for (kind_name, kind, key_param) in USER_STEPS {
             if node.kind != kind_name {
                 continue;
             }
             let Some(key) = node.params.get(key_param).and_then(Value::as_str) else {
                 continue; // The step fails with NODE_PARAM_MISSING.
             };
-            let pinned = node.params.get(version_param).and_then(Value::as_i64);
-            if definition_store::resolve_for_run(conn, kind, key, pinned, RunMode::Production)
+            // A real run uses the active version, whatever the step pinned.
+            if definition_store::resolve_for_run(conn, kind, key, None, RunMode::Production)
                 .is_err()
             {
                 let what = match kind {
@@ -922,7 +909,7 @@ fn trial_reasons(
                     DefinitionKind::CriteriaSet => "Bộ tiêu chí",
                 };
                 reasons.push(format!(
-                    "{what} “{key}” của bước “{}” chưa ở trạng thái Đang dùng.",
+                    "{what} “{key}” của bước “{}” chưa có phiên bản Đang dùng.",
                     node.id
                 ));
             }
@@ -984,6 +971,27 @@ fn add_used(inputs: &mut Value, used: &Used) {
                     "sha256": def.sha256 })
         })
         .collect();
+}
+
+/// The definition versions a logged run used, by (kind, key).
+fn replayed_definitions(inputs: &Value) -> BTreeMap<(String, String), i64> {
+    inputs["definitions"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| {
+                    Some((
+                        (
+                            item["kind"].as_str()?.to_string(),
+                            item["key"].as_str()?.to_string(),
+                        ),
+                        item["version"].as_i64()?,
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The "Tệp Excel" files a logged run read, to read them again.

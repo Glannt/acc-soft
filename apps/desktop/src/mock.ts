@@ -891,6 +891,8 @@ export { listWorkflowVersions } from "./mockWorkflow";
 export {
   activateWorkflowVersion,
   checkWorkflow,
+  definitionLifecycle,
+  setDefinitionStatus,
   listCriteriaSets,
   listReconcileSets,
   previewCriteria,

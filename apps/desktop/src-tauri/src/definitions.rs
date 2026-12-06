@@ -7,7 +7,9 @@
 use std::path::PathBuf;
 
 use audit_core::criteria::{self, CriteriaSet, RecordResult};
-use audit_core::definition_store::{self, DefinitionError, DefinitionKind, StoredDefinition};
+use audit_core::definition_store::{
+    self, DefinitionError, DefinitionKind, DefinitionStatus, StoredDefinition,
+};
 use audit_core::reconcile_tables::{self, ReconcileSet, ReconcileTable, Side};
 use import_engine::persist::file_name_of;
 use import_engine::source_schema::{ColumnSpec, SourceSchema};
@@ -413,4 +415,99 @@ pub fn preview_criteria(
         log::info!("criteria preview: records={}", rows.len());
     }
     Ok(CheckPreview { sides, results })
+}
+
+// ---------------------------------------------------------------------------
+// Lifecycle (WF-079): the user approves their own definitions (Q-1).
+// ---------------------------------------------------------------------------
+
+/// One version with what it may become next.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LifecycleVersion {
+    pub version: i64,
+    pub status: DefinitionStatus,
+    /// Allowed next statuses, from the store's lifecycle.
+    pub next: &'static [DefinitionStatus],
+    /// The definition's own name, if it has one.
+    pub name: Option<String>,
+    pub sha256: String,
+    pub change_reason: Option<String>,
+    pub created_at: String,
+}
+
+/// Every version of a definition, newest first, and its status history,
+/// oldest first.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Lifecycle {
+    pub versions: Vec<LifecycleVersion>,
+    pub events: Vec<definition_store::StatusEvent>,
+}
+
+fn lifecycle(
+    conn: &rusqlite::Connection,
+    kind: DefinitionKind,
+    key: &str,
+) -> Result<Lifecycle, CommandError> {
+    let versions = definition_store::versions(conn, kind, key)
+        .map_err(|error| store_error(&error))?
+        .into_iter()
+        .map(|stored| LifecycleVersion {
+            version: stored.version,
+            next: stored.status.next(),
+            status: stored.status,
+            name: stored.definition["name"].as_str().map(str::to_string),
+            sha256: stored.sha256,
+            change_reason: stored.change_reason,
+            created_at: stored.created_at,
+        })
+        .collect();
+    let events = definition_store::history(conn, kind, key).map_err(|error| store_error(&error))?;
+    Ok(Lifecycle { versions, events })
+}
+
+/// The versions and status history of one definition.
+#[tauri::command]
+pub fn definition_lifecycle(
+    kind: DefinitionKind,
+    key: String,
+    state: State<'_, AppState>,
+) -> Result<Lifecycle, CommandError> {
+    let database = lock_database(&state)?;
+    lifecycle(&database.conn, kind, &key)
+}
+
+/// Moves a version to `status` (Nháp → Đã kiểm tra → Đã duyệt → Đang dùng,
+/// rollback Ngừng dùng → Đang dùng, …). The store refuses a move its
+/// lifecycle does not allow; activating retires the active version. The
+/// reason is optional (Q-1). Logs carry kind, key, version and status only.
+#[tauri::command]
+pub fn set_definition_status(
+    kind: DefinitionKind,
+    key: String,
+    version: i64,
+    status: DefinitionStatus,
+    reason: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<Lifecycle, CommandError> {
+    let reason = reason
+        .map(|r| r.trim().to_string())
+        .filter(|r| !r.is_empty());
+    let mut database = lock_database(&state)?;
+    definition_store::transition(
+        &mut database.conn,
+        kind,
+        &key,
+        version,
+        status,
+        reason.as_deref(),
+    )
+    .map_err(|error| store_error(&error))?;
+    log::info!(
+        "definition status: kind={} key={key} version={version} status={}",
+        kind.as_str(),
+        status.as_str()
+    );
+    lifecycle(&database.conn, kind, &key)
 }

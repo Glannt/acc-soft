@@ -772,3 +772,33 @@ export interface EditorRun {
   auditRunId: string | null;
   findings: EditorRunFinding[];
 }
+
+// --- Definition approval (WF-079) -------------------------------------------
+
+export type DefinitionKind = "SOURCE_SCHEMA" | "RECONCILE_SET" | "CRITERIA_SET";
+
+/** One version and what it may become next (from Rust's lifecycle). */
+export interface LifecycleVersion {
+  version: number;
+  status: DefinitionStatus;
+  next: DefinitionStatus[];
+  name: string | null;
+  sha256: string;
+  changeReason: string | null;
+  createdAt: string;
+}
+
+/** One status change, oldest first. */
+export interface StatusEvent {
+  version: number;
+  status: DefinitionStatus;
+  actor: string;
+  reason: string | null;
+  at: string;
+}
+
+/** Every version of one definition, newest first, and its history. */
+export interface Lifecycle {
+  versions: LifecycleVersion[];
+  events: StatusEvent[];
+}

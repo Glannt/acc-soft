@@ -412,3 +412,100 @@ fn a_missing_file_fails_its_step_and_nothing_is_stored() {
     assert_eq!(run.audit_run_id, None);
     assert_eq!(count(&conn, "SELECT COUNT(*) FROM audit_run"), 0);
 }
+
+/// The record and criteria set version of the keyword check's findings.
+fn ao_findings(findings: &[Finding]) -> Vec<(String, i64)> {
+    findings
+        .iter()
+        .filter(|f| f.rule_code == "ao")
+        .map(|f| {
+            (
+                f.evidence["record"].as_str().unwrap().to_string(),
+                f.evidence["criteria_set"]["version"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_real_run_follows_the_active_version_and_a_rerun_replays_the_old_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let (left, right) = workbooks(dir.path());
+    let mut conn = database();
+    setup(&mut conn);
+    activate_definitions(&mut conn);
+    let files: BTreeMap<String, PathBuf> =
+        [("lines".to_string(), left), ("report".to_string(), right)].into();
+    let first = run_from_editor(&mut conn, KEY, VERSION, DAY, &files).unwrap();
+    assert_eq!(ao_findings(&first.findings), [("Dòng 2".to_string(), 1)]);
+
+    // Version 2 looks for "quần"; activating it retires version 1. The step
+    // still names version 1, but a real run uses the active one.
+    let v2 = check(
+        "Có quần",
+        &json!([{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["quần"] } }]),
+    );
+    let version =
+        definition_store::save_draft(&mut conn, DefinitionKind::CriteriaSet, "ao", &v2, None)
+            .unwrap();
+    assert_eq!(version, 2);
+    for to in [
+        DefinitionStatus::Validated,
+        DefinitionStatus::Approved,
+        DefinitionStatus::Active,
+    ] {
+        definition_store::transition(
+            &mut conn,
+            DefinitionKind::CriteriaSet,
+            "ao",
+            2,
+            to,
+            Some("Đổi từ khóa"),
+        )
+        .unwrap();
+    }
+    let second = run_from_editor(&mut conn, KEY, VERSION, DAY, &files).unwrap();
+    assert_eq!(
+        second.mode,
+        RunMode::Production,
+        "{:?}",
+        second.trial_reasons
+    );
+    assert_eq!(ao_findings(&second.findings), [("Dòng 3".to_string(), 2)]);
+
+    // Running the first run again uses what it used, though v1 is retired.
+    let again = rerun(&mut conn, first.workflow_run_id.as_ref().unwrap()).unwrap();
+    let again: Vec<Finding> = again
+        .run
+        .findings
+        .iter()
+        .map(|f| f.finding.clone())
+        .collect();
+    assert_eq!(ao_findings(&again), [("Dòng 2".to_string(), 1)]);
+
+    // Going back to version 1 (DEPRECATED → ACTIVE) retires version 2.
+    definition_store::transition(
+        &mut conn,
+        DefinitionKind::CriteriaSet,
+        "ao",
+        1,
+        DefinitionStatus::Active,
+        None,
+    )
+    .unwrap();
+    let statuses: Vec<(i64, DefinitionStatus)> =
+        definition_store::versions(&conn, DefinitionKind::CriteriaSet, "ao")
+            .unwrap()
+            .into_iter()
+            .map(|v| (v.version, v.status))
+            .collect();
+    assert_eq!(
+        statuses,
+        [
+            (2, DefinitionStatus::Deprecated),
+            (1, DefinitionStatus::Active)
+        ]
+    );
+    let third = run_from_editor(&mut conn, KEY, VERSION, DAY, &files).unwrap();
+    assert_eq!(ao_findings(&third.findings), [("Dòng 2".to_string(), 1)]);
+}

@@ -63,6 +63,9 @@ pub struct DayRequest {
     /// Trial: user definitions that are not active may run, and nothing is
     /// stored (ADR-012 §5).
     pub mode: RunMode,
+    /// A rerun: the exact definition versions the run used, by (kind, key),
+    /// whatever their status now (WF-079).
+    pub replay: BTreeMap<(String, String), i64>,
 }
 
 /// What a run uses, fixed before it starts so it can be repeated exactly
@@ -623,9 +626,10 @@ impl AuditHandler<'_> {
         ))
     }
 
-    /// The definition version a user-defined step runs with: its pinned
-    /// version, else the active one (production) or the newest (trial).
-    /// Production runs only `ACTIVE` versions (ADR-012 §5, WF-FR-014).
+    /// The definition version a user-defined step runs with. Production: the
+    /// `ACTIVE` version (WF-FR-014), so activating or rolling back a version
+    /// takes effect without editing the workflow. Trial: the step's pinned
+    /// version, else the newest. A rerun: the version the run recorded.
     fn definition<T: DeserializeOwned>(
         &mut self,
         node: &Node,
@@ -635,13 +639,23 @@ impl AuditHandler<'_> {
         let Some(key) = node.params.get(key_param).and_then(Value::as_str) else {
             return failed("NODE_PARAM_MISSING");
         };
-        let stored = definition_store::resolve_for_run(
-            self.conn,
-            kind,
-            key,
-            version_param(node, version_name),
-            self.request.mode,
-        )
+        let replayed = self
+            .request
+            .replay
+            .get(&(kind.as_str().to_string(), key.to_string()));
+        let stored = match (replayed, self.request.mode) {
+            (Some(version), _) => definition_store::load(self.conn, kind, key, *version),
+            (None, RunMode::Production) => {
+                definition_store::resolve_for_run(self.conn, kind, key, None, RunMode::Production)
+            }
+            (None, RunMode::Trial) => definition_store::resolve_for_run(
+                self.conn,
+                kind,
+                key,
+                version_param(node, version_name),
+                RunMode::Trial,
+            ),
+        }
         .map_err(|error| Outcome::Failed {
             code: match error {
                 DefinitionError::NotRunnable if self.request.mode == RunMode::Production => {

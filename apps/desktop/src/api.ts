@@ -7,8 +7,11 @@ import type {
   AppStatus,
   AuditRun,
   BusinessDay,
+  DefinitionKind,
+  DefinitionStatus,
   DefinitionVersion,
   EditorRun,
+  Lifecycle,
   SourceSchemaDefinition,
   CheckInput,
   CheckPreview,
@@ -394,4 +397,24 @@ export function runWorkflowFromEditor(
   return isDesktop
     ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files })
     : mock.runWorkflowFromEditor(key, version, date, files);
+}
+
+/** Every version of a user definition and its status history (WF-079). */
+export function definitionLifecycle(kind: DefinitionKind, key: string): Promise<Lifecycle> {
+  return isDesktop
+    ? invoke<Lifecycle>("definition_lifecycle", { kind, key })
+    : mock.definitionLifecycle(kind, key);
+}
+
+/** Moves one version a step along its lifecycle; Rust refuses a skipped step. */
+export function setDefinitionStatus(
+  kind: DefinitionKind,
+  key: string,
+  version: number,
+  status: DefinitionStatus,
+  reason: string | null,
+): Promise<Lifecycle> {
+  return isDesktop
+    ? invoke<Lifecycle>("set_definition_status", { kind, key, version, status, reason })
+    : mock.setDefinitionStatus(kind, key, version, status, reason);
 }

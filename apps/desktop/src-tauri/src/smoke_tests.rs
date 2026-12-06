@@ -1236,3 +1236,85 @@ fn a_workflow_with_excel_steps_runs_from_the_editor_as_a_trial_through_ipc() {
     .unwrap_err();
     assert_eq!(bad_date["code"], "INVALID_INPUT", "{bad_date}");
 }
+
+#[test]
+fn a_definition_is_approved_step_by_step_and_rolled_back_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let set = |keyword: &str| {
+        json!({
+            "name": format!("Có {keyword}"),
+            "grain": { "kind": "ROW" },
+            "criteria": [{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": [keyword] } }],
+            "combination": { "kind": "EXPRESSION", "expr": { "op": "CRITERION", "id": "c1" } },
+            "severity": { "FULL_MATCH": "WARNING" },
+            "message": "Cần xác minh với chứng từ nguồn"
+        })
+    };
+    for keyword in ["áo", "quần"] {
+        invoke(
+            &webview,
+            "save_criteria_set",
+            json!({ "key": "ao", "definition": set(keyword), "reason": null }),
+        )
+        .unwrap();
+    }
+    let lifecycle = |kind: &str| {
+        invoke(
+            &webview,
+            "definition_lifecycle",
+            json!({ "kind": kind, "key": "ao" }),
+        )
+    };
+    let start = lifecycle("CRITERIA_SET").unwrap();
+    assert_eq!(start["versions"][0]["version"], 2);
+    assert_eq!(start["versions"][0]["status"], "DRAFT");
+    assert_eq!(start["versions"][0]["name"], "Có quần");
+    assert_eq!(
+        start["versions"][0]["next"],
+        json!(["VALIDATED", "REJECTED", "ARCHIVED"])
+    );
+
+    let set_status = |version: i64, status: &str, reason: Value| {
+        invoke(
+            &webview,
+            "set_definition_status",
+            json!({ "kind": "CRITERIA_SET", "key": "ao", "version": version,
+                    "status": status, "reason": reason }),
+        )
+    };
+    // A draft cannot skip straight to "Đang dùng".
+    let skipped = set_status(1, "ACTIVE", Value::Null).unwrap_err();
+    assert_eq!(
+        skipped["code"], "DEFINITION_TRANSITION_INVALID",
+        "{skipped}"
+    );
+
+    for version in [1, 2] {
+        for status in ["VALIDATED", "APPROVED", "ACTIVE"] {
+            set_status(version, status, json!("  ")).unwrap();
+        }
+    }
+    // Back to version 1: version 2 retires.
+    let back = set_status(1, "ACTIVE", json!("Từ khóa cũ đúng hơn")).unwrap();
+    let statuses: Vec<(Value, Value)> = back["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| (v["version"].clone(), v["status"].clone()))
+        .collect();
+    assert_eq!(
+        statuses,
+        [(json!(2), json!("DEPRECATED")), (json!(1), json!("ACTIVE"))]
+    );
+    let events = back["events"].as_array().unwrap();
+    let last = events.last().unwrap();
+    assert_eq!(last["status"], "ACTIVE");
+    assert_eq!(last["reason"], "Từ khóa cũ đúng hơn");
+    assert_eq!(last["actor"], "LOCAL_USER");
+    // 2 drafts, 3 steps each, v1 retired when v2 went live, the rollback and v2 retired.
+    assert_eq!(events.len(), 2 + 6 + 1 + 2, "{back}");
+
+    // An unknown kind is refused before the command runs.
+    assert!(lifecycle("NOPE").is_err());
+}

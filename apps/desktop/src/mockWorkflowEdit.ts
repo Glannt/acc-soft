@@ -5,7 +5,11 @@
 import type {
   CatalogNode,
   CatalogPort,
+  DefinitionKind,
+  DefinitionStatus,
   DefinitionVersion,
+  Lifecycle,
+  StatusEvent,
   EditorRun,
   CheckInput,
   CheckPreview,
@@ -542,4 +546,77 @@ export async function runWorkflowFromEditor(
       sources: [{ fileName: path.split(/[\/]/).pop() ?? path, sheet: "Sheet1", rows: [2] }],
     })),
   };
+}
+
+// --- Definition approval (WF-079) -------------------------------------------
+
+// Mirrors `DefinitionStatus::next` in Rust; the desktop app asks Rust instead.
+const NEXT: Record<DefinitionStatus, DefinitionStatus[]> = {
+  DRAFT: ["VALIDATED", "REJECTED", "ARCHIVED"],
+  VALIDATED: ["APPROVED", "REJECTED", "ARCHIVED"],
+  APPROVED: ["ACTIVE", "ARCHIVED"],
+  ACTIVE: ["DEPRECATED"],
+  DEPRECATED: ["ACTIVE", "ARCHIVED"],
+  ARCHIVED: [],
+  REJECTED: ["ARCHIVED"],
+};
+
+const statusEvents = new Map<string, StatusEvent[]>();
+
+function storeOf(kind: DefinitionKind): Map<string, DefinitionVersion<{ name?: string }>[]> {
+  return kind === "SOURCE_SCHEMA" ? schemas : kind === "RECONCILE_SET" ? reconcileSets : criteriaSets;
+}
+
+function eventsOf(kind: DefinitionKind, key: string): StatusEvent[] {
+  const id = `${kind}/${key}`;
+  if (!statusEvents.has(id)) {
+    const created = (storeOf(kind).get(key) ?? []).map((v) => ({
+      version: v.version,
+      status: "DRAFT" as const,
+      actor: "LOCAL_USER",
+      reason: v.changeReason,
+      at: v.createdAt,
+    }));
+    statusEvents.set(id, created);
+  }
+  return statusEvents.get(id)!;
+}
+
+export async function definitionLifecycle(kind: DefinitionKind, key: string): Promise<Lifecycle> {
+  await wait(60);
+  const versions = (storeOf(kind).get(key) ?? []).map((v) => ({
+    version: v.version,
+    status: v.status,
+    next: NEXT[v.status],
+    name: v.definition.name ?? null,
+    sha256: v.sha256,
+    changeReason: v.changeReason,
+    createdAt: v.createdAt,
+  }));
+  return { versions: versions.reverse(), events: structuredClone(eventsOf(kind, key)) };
+}
+
+export async function setDefinitionStatus(
+  kind: DefinitionKind,
+  key: string,
+  version: number,
+  status: DefinitionStatus,
+  reason: string | null,
+): Promise<Lifecycle> {
+  const versions = storeOf(kind).get(key) ?? [];
+  const target = versions.find((v) => v.version === version);
+  if (!target || !NEXT[target.status].includes(status)) {
+    throw { code: "DEFINITION_TRANSITION_INVALID", message: "Không chuyển được sang trạng thái này." };
+  }
+  const events = eventsOf(kind, key);
+  const at = new Date().toISOString();
+  if (status === "ACTIVE") {
+    for (const other of versions.filter((v) => v.status === "ACTIVE")) {
+      other.status = "DEPRECATED";
+      events.push({ version: other.version, status: "DEPRECATED", actor: "LOCAL_USER", reason: "Thay bằng phiên bản mới", at });
+    }
+  }
+  target.status = status;
+  events.push({ version, status, actor: "LOCAL_USER", reason: reason?.trim() || null, at });
+  return definitionLifecycle(kind, key);
 }

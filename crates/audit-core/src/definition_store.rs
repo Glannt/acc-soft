@@ -15,8 +15,8 @@ use import_engine::profile::ProfileError;
 use import_engine::source_schema::SourceSchema;
 use import_engine::time::now_vietnam_iso;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -27,7 +27,7 @@ const MAX_REASON_CHARS: usize = 300;
 /// Largest definition accepted, in bytes of canonical JSON.
 pub const MAX_DEFINITION_BYTES: usize = 256 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DefinitionKind {
     SourceSchema,
@@ -53,7 +53,7 @@ impl DefinitionKind {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DefinitionStatus {
     Draft,

@@ -13,6 +13,7 @@ import {
   rerunWorkflowRun,
   saveWorkflowDraft,
 } from "../api";
+import { DefinitionApprovalModal } from "./DefinitionApprovalModal";
 import { RunWorkflowModal } from "./RunWorkflowModal";
 import { diffLines, paramValueText } from "../lib/plainWorkflow";
 import type { Side } from "../lib/plainWorkflow";
@@ -102,6 +103,7 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
   const [editing, setEditing] = useState<{ definition: Definition; version: number } | null>(null);
   // WF-078: the run dialog of the viewed version.
   const [runOpen, setRunOpen] = useState(false);
+  const [approveOpen, setApproveOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [activationNote, setActivationNote] = useState("");
   const [acting, setActing] = useState(false);
@@ -490,6 +492,9 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
           <button type="button" className="button button-secondary" onClick={() => setRunOpen(true)}>
             Chạy…
           </button>
+          <button type="button" className="button button-secondary" onClick={() => setApproveOpen(true)}>
+            Duyệt định nghĩa…
+          </button>
           {viewed.version.version !== newestVersion && (
             <button
               type="button"
@@ -528,6 +533,8 @@ export function WorkflowTab({ onOpenAuditRun }: WorkflowTabProps) {
           </label>
         </div>
       )}
+
+      {approveOpen && <DefinitionApprovalModal onClose={() => setApproveOpen(false)} />}
 
       {viewed && runOpen && (
         <RunWorkflowModal
