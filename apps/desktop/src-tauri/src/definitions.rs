@@ -7,9 +7,7 @@
 use std::path::PathBuf;
 
 use audit_core::criteria::{self, CriteriaSet, RecordResult};
-use audit_core::definition_store::{
-    self, DefinitionError, DefinitionKind, StoredDefinition,
-};
+use audit_core::definition_store::{self, DefinitionError, DefinitionKind, StoredDefinition};
 use audit_core::reconcile_tables::{self, ReconcileSet, ReconcileTable, Side};
 use import_engine::persist::file_name_of;
 use import_engine::source_schema::{ColumnSpec, SourceSchema};
@@ -341,7 +339,10 @@ pub fn read_source_rows(
         .skip(offset)
         .take(limit.clamp(1, MAX_PAGE))
         .collect();
-    log::info!("source rows: total={total} offset={offset} page={}", rows.len());
+    log::info!(
+        "source rows: total={total} offset={offset} page={}",
+        rows.len()
+    );
     Ok(SourceRows {
         file_name: side.file_name,
         sheet: side.sheet,

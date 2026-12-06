@@ -1323,7 +1323,6 @@ fn a_workflow_with_excel_steps_runs_and_is_stored_from_a_draft_through_ipc() {
     assert_eq!(bad_date["code"], "INVALID_INPUT", "{bad_date}");
 }
 
-
 /// Saves every definition and the workflow of a seed file through IPC;
 /// returns the new workflow's key.
 // WF-097: the run dialog shows a picked file as the step will read it.
@@ -1363,7 +1362,10 @@ fn a_picked_file_reads_one_page_of_rows_through_its_schema() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0]["row"], 3);
     assert_eq!(rows[0]["cells"]["invoice"]["raw"], "HD1");
-    assert_eq!(rows[0]["cells"]["total"]["value"], json!({ "kind": "MONEY", "value": 500_000 }));
+    assert_eq!(
+        rows[0]["cells"]["total"]["value"],
+        json!({ "kind": "MONEY", "value": 500_000 })
+    );
     assert_eq!(rows[1]["cells"]["invoice"]["raw"], "HD2");
 
     // No version given: the newest one.
@@ -1419,7 +1421,8 @@ fn the_order_seed_installs_and_runs_on_the_real_samples_as_a_trial() {
     let lines = root.join("samples/local/HOA DON NGAY 3.12.26.xlsx");
     let report = root.join("samples/local/BAO CAO CUOI NGAY 3.12.26.xls");
     let seed: Value = serde_json::from_str(
-        &std::fs::read_to_string(root.join("apps/desktop/src/seeds/hdct-bc-theo-don.json")).unwrap(),
+        &std::fs::read_to_string(root.join("apps/desktop/src/seeds/hdct-bc-theo-don.json"))
+            .unwrap(),
     )
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
@@ -1487,7 +1490,8 @@ fn the_order_seed_installs_and_runs_on_the_real_samples_as_a_trial() {
             }),
         )
         .unwrap();
-        let dump = json!({ "run": run, "reconcile": table["table"], "variants": variants["table"] });
+        let dump =
+            json!({ "run": run, "reconcile": table["table"], "variants": variants["table"] });
         std::fs::write(out, serde_json::to_string_pretty(&dump).unwrap()).unwrap();
     }
 }
@@ -1500,7 +1504,8 @@ fn install_order_seed_into_app_data() {
     let dir = std::env::var("ACC_AUDIT_DATA_DIR").expect("ACC_AUDIT_DATA_DIR");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let seed: Value = serde_json::from_str(
-        &std::fs::read_to_string(root.join("apps/desktop/src/seeds/hdct-bc-theo-don.json")).unwrap(),
+        &std::fs::read_to_string(root.join("apps/desktop/src/seeds/hdct-bc-theo-don.json"))
+            .unwrap(),
     )
     .unwrap();
     let (_app, webview) = app(Path::new(&dir));
@@ -1518,7 +1523,8 @@ fn update_order_seed_in_app_data() {
     let dir = std::env::var("ACC_AUDIT_DATA_DIR").expect("ACC_AUDIT_DATA_DIR");
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let seed: Value = serde_json::from_str(
-        &std::fs::read_to_string(root.join("apps/desktop/src/seeds/hdct-bc-theo-don.json")).unwrap(),
+        &std::fs::read_to_string(root.join("apps/desktop/src/seeds/hdct-bc-theo-don.json"))
+            .unwrap(),
     )
     .unwrap();
     let (_app, webview) = app(Path::new(&dir));
@@ -1563,4 +1569,3 @@ fn update_order_seed_in_app_data() {
         set["version"], check["version"]
     );
 }
-
