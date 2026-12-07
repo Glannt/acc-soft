@@ -64,7 +64,11 @@ fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
         .iter()
         .map(|(key, value)| ((*key).to_string(), cell(value)))
         .collect();
-    TableRecord { row, cells }
+    TableRecord {
+        row,
+        cells,
+        group_rows: Vec::new(),
+    }
 }
 
 fn code(text: &str) -> CellValue {
@@ -114,6 +118,8 @@ fn set(left: Aggregation, right: Aggregation, comparisons: Vec<Comparison>) -> R
         left_aggregation: left,
         right_aggregation: right,
         comparisons,
+        left_table: None,
+        right_table: None,
     }
 }
 
@@ -630,6 +636,7 @@ fn a_check_reads_the_reconciliation_table_columns() {
         combination: Combination::Expression { expr },
         severity: BTreeMap::from([(Outcome::FullMatch, Severity::Error)]),
         message: "Chênh lệch cần kiểm tra".into(),
+        table: None,
     };
     let id = |id: &str| Expr::Criterion { id: id.into() };
     let outcomes = |set: &CriteriaSet| -> Vec<(String, Outcome)> {

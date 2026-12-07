@@ -8,6 +8,7 @@ import type {
   CellValue,
   ReconcileSetDefinition,
   SchemaColumn,
+  TableGrain,
 } from "../types";
 
 export interface KeyDraft {
@@ -39,6 +40,9 @@ export interface SetDraft {
   leftAggregation: Aggregation | null;
   rightAggregation: Aggregation | null;
   comparisons: ComparisonDraft[];
+  /** WF-089: `null` = not chosen; the editor uses the order table when the file has one. */
+  leftTable: TableGrain | null;
+  rightTable: TableGrain | null;
 }
 
 export const MAX_KEYS = 5;
@@ -52,6 +56,8 @@ export const emptySetDraft = (): SetDraft => ({
   leftAggregation: null,
   rightAggregation: null,
   comparisons: [],
+  leftTable: null,
+  rightTable: null,
 });
 
 /** Columns that can be a match key. */
@@ -105,6 +111,9 @@ export function toSetDefinition(draft: SetDraft): ReconcileSetDefinition {
       right: c.right,
       blank_as: c.blankAsZero ? "ZERO" : "UNKNOWN",
     })),
+    // The line table is the default: only ORDER is written, so older sets keep their content.
+    ...(draft.leftTable === "ORDER" ? { left_table: "ORDER" as const } : {}),
+    ...(draft.rightTable === "ORDER" ? { right_table: "ORDER" as const } : {}),
   };
 }
 
@@ -122,6 +131,8 @@ export function fromSetDefinition(key: string, definition: ReconcileSetDefinitio
       right: c.right.map((t) => ({ column: t.column, negate: t.negate })),
       blankAsZero: c.blank_as === "ZERO",
     })),
+    leftTable: definition.left_table ?? "LINE",
+    rightTable: definition.right_table ?? "LINE",
   };
 }
 

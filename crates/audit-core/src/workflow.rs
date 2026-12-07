@@ -330,6 +330,7 @@ impl AuditHandler<'_> {
                 Data::Table(Box::new(UserTable {
                     file,
                     columns: schema.effective_columns(),
+                    schema,
                     table,
                 })),
             )],
@@ -347,23 +348,27 @@ impl AuditHandler<'_> {
         };
         let (set_ref, set): (DefRef, ReconcileSet) =
             self.definition(node, DefinitionKind::ReconcileSet, ("set", "set_version"))?;
+        // WF-089: the line or order table of each file, as the set says.
+        let (left_columns, left_table) = left.pick(set.left_table).or_else(|e| failed(e.code))?;
+        let (right_columns, right_table) =
+            right.pick(set.right_table).or_else(|e| failed(e.code))?;
         let table = reconcile_tables::reconcile(
             &set,
             Side {
-                columns: &left.columns,
-                records: &left.table.records,
+                columns: &left_columns,
+                records: &left_table.records,
             },
             Side {
-                columns: &right.columns,
-                records: &right.table.records,
+                columns: &right_columns,
+                records: &right_table.records,
             },
         )
         .or_else(|_| failed("DEFINITION_COLUMNS_MISMATCH"))?;
-        let records_in = left.table.records.len() + right.table.records.len();
+        let records_in = left_table.records.len() + right_table.records.len();
         let count = table.rows.len();
         let reconciled = UserReconciled {
             node: node.id.clone(),
-            columns: set.table_columns(&left.columns),
+            columns: set.table_columns(&left_columns),
             set: set_ref,
             definition: set,
             table,

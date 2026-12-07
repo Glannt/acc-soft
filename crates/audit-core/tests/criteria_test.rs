@@ -69,7 +69,11 @@ fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
             )
         })
         .collect();
-    TableRecord { row, cells }
+    TableRecord {
+        row,
+        cells,
+        group_rows: Vec::new(),
+    }
 }
 
 fn criterion(id: &str, column: &str, test: Test) -> Criterion {

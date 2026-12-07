@@ -51,6 +51,22 @@ pub struct TableRecord {
     /// 1-based Excel row.
     pub row: u32,
     pub cells: BTreeMap<String, TableCell>,
+    /// WF-089: every source row of a record that stands for a whole group
+    /// (order table); empty for a sheet row.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub group_rows: Vec<u32>,
+}
+
+impl TableRecord {
+    /// The 1-based source rows the record comes from.
+    #[must_use]
+    pub fn source_rows(&self) -> Vec<u32> {
+        if self.group_rows.is_empty() {
+            vec![self.row]
+        } else {
+            self.group_rows.clone()
+        }
+    }
 }
 
 /// A problem found while reading; never carries cell values.
@@ -351,6 +367,7 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
             table.records.push(TableRecord {
                 row: row + 1,
                 cells,
+                group_rows: Vec::new(),
             });
         } else {
             table.filtered_rows += 1;

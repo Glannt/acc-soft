@@ -20,7 +20,7 @@ import {
   toSetDefinition,
 } from "../lib/reconcileSet";
 import type { ComparisonDraft, KeyDraft, SetDraft, TermDraft } from "../lib/reconcileSet";
-import { keyFromLabel } from "../lib/sourceSchema";
+import { defaultGrain, keyFromLabel, tableColumns } from "../lib/sourceSchema";
 import type {
   Aggregation,
   DefinitionVersion,
@@ -30,6 +30,7 @@ import type {
   ReconcileSetDefinition,
   SchemaColumn,
   SourceSchemaDefinition,
+  TableGrain,
 } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
@@ -108,8 +109,12 @@ export function TableReconcileModal({
 
   const left = schemas?.find((s) => s.key === leftSchemaKey) ?? null;
   const right = schemas?.find((s) => s.key === rightSchemaKey) ?? null;
-  const leftColumns: SchemaColumn[] = left?.columns ?? left?.definition.columns ?? [];
-  const rightColumns: SchemaColumn[] = right?.columns ?? right?.definition.columns ?? [];
+  // WF-089: a file with a group column is read as its order table unless the set says otherwise.
+  const leftGrain: TableGrain = draft.leftTable ?? defaultGrain(left);
+  const rightGrain: TableGrain = draft.rightTable ?? defaultGrain(right);
+  const leftColumns: SchemaColumn[] = left ? tableColumns(left, leftGrain) : [];
+  const rightColumns: SchemaColumn[] = right ? tableColumns(right, rightGrain) : [];
+  const definition = () => toSetDefinition({ ...draft, leftTable: leftGrain, rightTable: rightGrain });
   const leftCode = left?.definition.code ?? "trái";
   const rightCode = right?.definition.code ?? "phải";
   const problems = left && right ? setProblems(draft, leftColumns, rightColumns) : [];
@@ -157,7 +162,7 @@ export function TableReconcileModal({
         await previewReconcile(
           { path: paths.left, schema: left.definition },
           { path: paths.right, schema: right.definition },
-          toSetDefinition(draft),
+          definition(),
         ),
       );
       setErrors(null);
@@ -171,7 +176,7 @@ export function TableReconcileModal({
   const save = async () => {
     setBusy("saving");
     try {
-      const result = await saveReconcileSet(draft.key.trim(), toSetDefinition(draft), null);
+      const result = await saveReconcileSet(draft.key.trim(), definition(), null);
       setExistingKey(result.key);
       setErrors(null);
       setSets((all) => [...(all ?? []).filter((s) => s.key !== result.key), result]);
@@ -187,11 +192,33 @@ export function TableReconcileModal({
     const value = side === "left" ? draft.leftAggregation : draft.rightAggregation;
     const set = (next: Aggregation) =>
       update(side === "left" ? { leftAggregation: next } : { rightAggregation: next });
+    const grain = side === "left" ? leftGrain : rightGrain;
+    const setGrain = (next: TableGrain) => update(side === "left" ? { leftTable: next } : { rightTable: next });
     return (
       <fieldset className="schema-modes reconcile-aggregation">
         <legend className="aside-label">
           {schema.definition.name} ({schema.definition.code})
         </legend>
+        {schema.orderColumns && schema.orderColumns.length > 0 &&
+          (
+            [
+              ["ORDER", "Bảng theo đơn", "Mỗi mã một dòng, có các cột tính theo đơn."],
+              ["LINE", "Bảng theo dòng hàng", "Mỗi dòng của tệp một dòng."],
+            ] as const
+          ).map(([option, label, hint]) => (
+            <label key={option} className="schema-mode">
+              <input
+                type="radio"
+                name={`table-${side}`}
+                checked={grain === option}
+                onChange={() => setGrain(option)}
+              />
+              <span>
+                <strong>{label}</strong>
+                <span className="finding-sub">{hint}</span>
+              </span>
+            </label>
+          ))}
         {(
           [
             ["NONE", "So từng dòng", "Mỗi mã một dòng; mã lặp lại được báo, không gộp."],

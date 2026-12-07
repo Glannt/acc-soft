@@ -227,6 +227,7 @@ pub fn read_records(range: &Range<Data>, sheet: &str) -> Result<DailyRecords, St
         cells.insert("document_code".to_string(), code);
         records.push(TableRecord {
             row: row + 1,
+            group_rows: Vec::new(),
             cells,
         });
     }

@@ -123,6 +123,64 @@ pub enum RowFilter {
     HasValue { column: String },
 }
 
+/// Which table of a file with a group column a step reads (CR-004 §4.3).
+/// Absent in a definition = `LINE`, as before WF-089.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TableGrain {
+    /// One record per kept row of the sheet.
+    #[default]
+    Line,
+    /// One record per group (e.g. invoice code); see [`SourceSchema::order_columns`].
+    Order,
+}
+
+/// `+column` or `−column` added to a group sum.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupTerm {
+    pub column: String,
+    #[serde(default)]
+    pub negate: bool,
+}
+
+/// Allowlisted formulas of a computed column (CR-004 §4.3, P-3). No
+/// free-text expression exists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Formula {
+    /// Σ `column` (a line column, Tiền / Số lượng) over the group's rows,
+    /// ± group-value columns of the same type, each taken once per group.
+    GroupSum {
+        column: String,
+        #[serde(default)]
+        terms: Vec<GroupTerm>,
+        /// A blank counts as 0 instead of making the value unknown.
+        #[serde(default)]
+        blank_as_zero: bool,
+    },
+    /// The payment method from group-value money columns: exactly one
+    /// non-zero → that column's name; several → [`LABEL_MANY`]; none →
+    /// [`LABEL_NONE`]; an invalid cell → unknown.
+    PaymentLabel { columns: Vec<String> },
+}
+
+/// Label of a group paid through several of the chosen columns.
+pub const LABEL_MANY: &str = "Nhiều phương thức";
+/// Label of a group none of the chosen columns paid.
+pub const LABEL_NONE: &str = "Không có thanh toán";
+pub const MAX_COMPUTED: usize = 20;
+pub const MAX_FORMULA_COLUMNS: usize = 10;
+
+/// A column computed once per group, shown in the order table (WF-089).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComputedColumn {
+    /// Identifier, same rules as a declared column key.
+    pub key: String,
+    /// Name shown to the user.
+    pub name: String,
+    pub formula: Formula,
+}
+
 /// A user-defined Excel source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceSchema {
@@ -138,6 +196,10 @@ pub struct SourceSchema {
     /// Columns whose values identify a group (e.g. invoice code).
     #[serde(default)]
     pub group_key: Vec<String>,
+    /// WF-089: columns computed per group (only with a group column).
+    /// Absent in definitions saved before WF-089.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub computed_columns: Vec<ComputedColumn>,
 }
 
 fn problem(code: &'static str, message: String) -> ProfileError {
@@ -318,6 +380,7 @@ impl SourceSchema {
                 "Có cột “giá trị của nhóm” nhưng chưa chọn cột nhóm.".to_string(),
             ));
         }
+        self.validate_computed(&mut keys, errors);
         if let Some(filter) = &self.row_filter {
             let (column, prefixes) = match filter {
                 RowFilter::PrefixIn { column, prefixes } => (column, Some(prefixes)),
@@ -340,6 +403,150 @@ impl SourceSchema {
                     ));
                 }
             }
+        }
+    }
+
+    fn validate_computed<'a>(
+        &'a self,
+        keys: &mut HashSet<&'a str>,
+        errors: &mut Vec<ProfileError>,
+    ) {
+        if self.computed_columns.is_empty() {
+            return;
+        }
+        if self.group_key.is_empty() {
+            errors.push(problem(
+                "SCHEMA_COMPUTED_WITHOUT_GROUP",
+                "Cột tính theo đơn cần chọn cột nhóm (ví dụ mã hóa đơn).".to_string(),
+            ));
+        }
+        if self.computed_columns.len() > MAX_COMPUTED {
+            errors.push(problem(
+                "SCHEMA_COMPUTED_TOO_MANY",
+                format!("Tối đa {MAX_COMPUTED} cột tính."),
+            ));
+        }
+        let columns = self.effective_columns();
+        let find = |key: &str| columns.iter().find(|c| c.key == key);
+        for computed in &self.computed_columns {
+            let name = computed.name.trim();
+            if name.is_empty() || name.chars().count() > MAX_LABEL_CHARS {
+                errors.push(problem(
+                    "SCHEMA_COMPUTED_NAME_INVALID",
+                    format!(
+                        "Cột tính “{}” cần tên 1–{MAX_LABEL_CHARS} ký tự.",
+                        computed.key
+                    ),
+                ));
+            }
+            if !valid_key(&computed.key) {
+                errors.push(problem(
+                    "SCHEMA_COLUMN_KEY_INVALID",
+                    format!(
+                        "Khóa cột “{}” chỉ gồm a–z, 0–9 và _, bắt đầu bằng chữ, tối đa {MAX_KEY_CHARS} ký tự.",
+                        computed.key
+                    ),
+                ));
+            } else if !keys.insert(computed.key.as_str()) {
+                errors.push(problem(
+                    "SCHEMA_COLUMN_KEY_DUPLICATE",
+                    format!("Khóa cột “{}” bị trùng.", computed.key),
+                ));
+            }
+            match &computed.formula {
+                Formula::GroupSum { column, terms, .. } => {
+                    let line = find(column).filter(|c| {
+                        !c.group_value
+                            && matches!(c.data_type, ColumnType::Money | ColumnType::Quantity)
+                    });
+                    let Some(line) = line else {
+                        errors.push(problem(
+                            "SCHEMA_COMPUTED_SUM_COLUMN_INVALID",
+                            format!(
+                                "Cột tính “{name}”: cột cộng “{column}” cần là cột dòng hàng kiểu Tiền hoặc Số lượng."
+                            ),
+                        ));
+                        continue;
+                    };
+                    let bad_term = terms.len() > MAX_FORMULA_COLUMNS
+                        || terms.iter().any(|t| {
+                            find(&t.column)
+                                .is_none_or(|c| !c.group_value || c.data_type != line.data_type)
+                        });
+                    if bad_term {
+                        errors.push(problem(
+                            "SCHEMA_COMPUTED_TERM_INVALID",
+                            format!(
+                                "Cột tính “{name}”: cột cộng / trừ thêm cần là cột “giá trị của nhóm” cùng kiểu với cột “{column}”, tối đa {MAX_FORMULA_COLUMNS} cột."
+                            ),
+                        ));
+                    }
+                }
+                Formula::PaymentLabel { columns: chosen } => {
+                    let distinct: HashSet<&String> = chosen.iter().collect();
+                    let bad = chosen.is_empty()
+                        || chosen.len() > MAX_FORMULA_COLUMNS
+                        || distinct.len() != chosen.len()
+                        || chosen.iter().any(|key| {
+                            find(key)
+                                .is_none_or(|c| !c.group_value || c.data_type != ColumnType::Money)
+                        });
+                    if bad {
+                        errors.push(problem(
+                            "SCHEMA_COMPUTED_LABEL_COLUMNS_INVALID",
+                            format!(
+                                "Cột tính “{name}”: chọn 1–{MAX_FORMULA_COLUMNS} cột tiền khác nhau, mỗi cột là “giá trị của nhóm”."
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    /// WF-089: the columns of the order table — group columns and
+    /// group-value columns (once per group), then the computed columns.
+    /// Empty when the schema has no group column.
+    #[must_use]
+    pub fn order_columns(&self) -> Vec<ColumnSpec> {
+        if self.group_key.is_empty() {
+            return Vec::new();
+        }
+        let columns = self.effective_columns();
+        let mut order: Vec<ColumnSpec> = columns
+            .iter()
+            .filter(|c| c.group_value || self.group_key.contains(&c.key))
+            .map(|c| ColumnSpec {
+                group_value: false,
+                ..c.clone()
+            })
+            .collect();
+        for computed in &self.computed_columns {
+            let data_type = match &computed.formula {
+                Formula::GroupSum { column, .. } => columns
+                    .iter()
+                    .find(|c| &c.key == column)
+                    .map_or(ColumnType::Money, |c| c.data_type),
+                Formula::PaymentLabel { .. } => ColumnType::Text,
+            };
+            order.push(ColumnSpec {
+                key: computed.key.clone(),
+                label: Some(computed.name.trim().to_string()),
+                letter: None,
+                data_type,
+                required: false,
+                group_value: false,
+            });
+        }
+        order
+    }
+
+    /// The columns of the table a step reads.
+    #[must_use]
+    pub fn columns_for(&self, grain: TableGrain) -> Vec<ColumnSpec> {
+        match grain {
+            TableGrain::Line => self.effective_columns(),
+            TableGrain::Order => self.order_columns(),
         }
     }
 

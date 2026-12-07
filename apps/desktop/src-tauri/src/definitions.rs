@@ -8,6 +8,7 @@ use std::path::PathBuf;
 
 use audit_core::criteria::{self, CriteriaSet, RecordResult};
 use audit_core::definition_store::{self, DefinitionError, DefinitionKind, StoredDefinition};
+use audit_core::order_table;
 use audit_core::reconcile_tables::{self, ReconcileSet, ReconcileTable, Side};
 use import_engine::persist::file_name_of;
 use import_engine::source_schema::{ColumnSpec, SourceSchema};
@@ -35,6 +36,9 @@ pub struct DefinitionView {
     /// fixed columns of the end-of-day preset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub columns: Option<Vec<ColumnSpec>>,
+    /// Excel file schemas with a group column: the order table's columns (WF-089).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order_columns: Option<Vec<ColumnSpec>>,
 }
 
 fn view(stored: StoredDefinition) -> DefinitionView {
@@ -47,13 +51,15 @@ fn view(stored: StoredDefinition) -> DefinitionView {
         change_reason: stored.change_reason,
         created_at: stored.created_at,
         columns: None,
+        order_columns: None,
     }
 }
 
 fn with_columns(mut view: DefinitionView) -> DefinitionView {
-    view.columns = serde_json::from_value::<SourceSchema>(view.definition.clone())
-        .ok()
-        .map(|schema| schema.effective_columns());
+    if let Ok(schema) = serde_json::from_value::<SourceSchema>(view.definition.clone()) {
+        view.columns = Some(schema.effective_columns());
+        view.order_columns = Some(schema.order_columns()).filter(|c| !c.is_empty());
+    }
     view
 }
 
@@ -379,8 +385,12 @@ fn build_reconcile(
     set.validate().map_err(invalid)?;
     let (left_schema, left_side, left_table) = read_source(left)?;
     let (right_schema, right_side, right_table) = read_source(right)?;
-    let left_columns = left_schema.effective_columns();
-    let right_columns = right_schema.effective_columns();
+    // WF-089: the line or order table of each file, as the set says.
+    let (left_columns, left_table) = order_table::select(&left_schema, &left_table, set.left_table)
+        .map_err(|e| invalid(vec![e]))?;
+    let (right_columns, right_table) =
+        order_table::select(&right_schema, &right_table, set.right_table)
+            .map_err(|e| invalid(vec![e]))?;
     set.check_columns(&left_columns, &right_columns)
         .map_err(invalid)?;
     let table = if left_table.is_usable() && right_table.is_usable() {
@@ -453,7 +463,7 @@ pub fn reconcile_table_columns(
 ) -> Result<Vec<ColumnSpec>, CommandError> {
     let set: ReconcileSet = parse(definition, "Cấu hình đối soát")?;
     let schema: SourceSchema = parse(left_schema, "Khai báo cột")?;
-    Ok(set.table_columns(&schema.effective_columns()))
+    Ok(set.table_columns(&schema.columns_for(set.left_table.unwrap_or_default())))
 }
 
 /// What a check reads in a preview: a file, or the reconciliation table of
@@ -506,8 +516,9 @@ pub fn preview_criteria(
     set.validate().map_err(invalid)?;
     let (sides, results) = match input {
         CheckInput::File { source } => {
-            let (schema, side, table) = read_source(&source)?;
-            let columns = schema.effective_columns();
+            let (schema, side, lines) = read_source(&source)?;
+            let (columns, table) =
+                order_table::select(&schema, &lines, set.table).map_err(|e| invalid(vec![e]))?;
             set.check_columns(&columns).map_err(invalid)?;
             let results = if table.is_usable() {
                 let rows: Vec<CheckRow> = criteria::evaluate(&set, &columns, &table.records)

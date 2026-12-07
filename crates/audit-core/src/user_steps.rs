@@ -9,7 +9,7 @@
 //! [`USER_DEFINED`], not accountant-approved rules.
 
 use import_engine::profile::ProfileError;
-use import_engine::source_schema::ColumnSpec;
+use import_engine::source_schema::{ColumnSpec, SourceSchema, TableGrain};
 use import_engine::source_table::SourceTable;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -43,8 +43,26 @@ pub struct FileRef {
 #[derive(Debug, Clone)]
 pub struct UserTable {
     pub file: FileRef,
+    /// The schema the file was read with (WF-089: builds the order table).
+    pub schema: SourceSchema,
+    /// The line table's columns.
     pub columns: Vec<ColumnSpec>,
+    /// The line table.
     pub table: SourceTable,
+}
+
+impl UserTable {
+    /// The columns and records of the table a step reads (WF-089).
+    ///
+    /// # Errors
+    ///
+    /// `TABLE_ORDER_UNAVAILABLE`: the order table of a file without a group column.
+    pub fn pick(
+        &self,
+        grain: Option<TableGrain>,
+    ) -> Result<(Vec<ColumnSpec>, SourceTable), ProfileError> {
+        crate::order_table::select(&self.schema, &self.table, grain)
+    }
 }
 
 /// What a "Đối soát" step gives: the table and how it was built.
@@ -192,7 +210,8 @@ pub fn check_file(
     set: &CriteriaSet,
     input: &UserTable,
 ) -> Result<(Vec<Finding>, Vec<RecordOutcome>), Vec<ProfileError>> {
-    let results = criteria::evaluate(set, &input.columns, &input.table.records)?;
+    let (columns, table) = input.pick(set.table).map_err(|e| vec![e])?;
+    let results = criteria::evaluate(set, &columns, &table.records)?;
     let checked = results
         .into_iter()
         .map(|result| Checked {

@@ -12,17 +12,22 @@ import { formatNumber } from "../lib/format";
 import { messageLines } from "../lib/mapping";
 import {
   COLUMN_TYPES,
+  MAX_COMPUTED,
+  MAX_FORMULA_COLUMNS,
   blankColumn,
   draftProblems,
   emptyDraft,
   fromDefinition,
+  groupValueColumns,
   includedState,
   keyFromLabel,
   mergeInspection,
+  newComputed,
   setAllIncluded,
+  sumColumns,
   toDefinition,
 } from "../lib/sourceSchema";
-import type { ColumnDraft, ReadMode, SchemaDraft } from "../lib/sourceSchema";
+import type { ColumnDraft, ComputedDraft, ReadMode, SchemaDraft } from "../lib/sourceSchema";
 import type {
   ColumnType,
   DefinitionVersion,
@@ -458,6 +463,10 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                       </table>
                     </div>
                   )}
+
+                  {draft.columns.length > 0 && (
+                    <ComputedColumns draft={draft} onChange={(computed) => update({ computed })} />
+                  )}
                 </>
               )}
             </>
@@ -492,6 +501,190 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
         </footer>
       </div>
     </div>
+  );
+}
+
+const columnLabel = (c: ColumnDraft) => c.label.trim() || c.letter.trim() || c.key;
+
+/**
+ * WF-089: "Cột tính theo đơn" — columns computed once per group, built only
+ * from the two allowlisted formulas by picking columns. The Rust core
+ * computes the values when the file is read.
+ */
+function ComputedColumns({ draft, onChange }: { draft: SchemaDraft; onChange: (computed: ComputedDraft[]) => void }) {
+  const grouped = draft.columns.some((c) => c.include && c.groupKey);
+  const set = (index: number, next: ComputedDraft) => onChange(draft.computed.map((c, i) => (i === index ? next : c)));
+  const lines = sumColumns(draft);
+  const money = groupValueColumns(draft, "MONEY");
+  const canAdd = grouped && draft.computed.length < MAX_COMPUTED;
+  return (
+    <section className="schema-computed" aria-label="Cột tính theo đơn">
+      <div className="mapping-file-bar">
+        <span className="aside-label">Cột tính theo đơn</span>
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={!canAdd}
+          onClick={() => onChange([...draft.computed, newComputed(draft, "GROUP_SUM")])}
+        >
+          Thêm tổng theo đơn
+        </button>
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={!canAdd}
+          onClick={() => onChange([...draft.computed, newComputed(draft, "PAYMENT_LABEL")])}
+        >
+          Thêm nhãn phương thức
+        </button>
+      </div>
+      <p className="finding-sub">
+        {grouped
+          ? "Mỗi mã là một dòng của bảng theo đơn; cột tính được tính một lần cho mỗi mã. Giá trị của nhóm khác nhau giữa các dòng hoặc ô không hợp lệ: chưa đủ dữ liệu."
+          : "Chọn một cột ở “Nhóm theo” (ví dụ mã hóa đơn) để thêm cột tính theo đơn."}
+      </p>
+      {draft.computed.map((c, index) => {
+        const f = c.formula;
+        const lineType = f.kind === "GROUP_SUM" ? (draft.columns.find((x) => x.key === f.column)?.type ?? "") : "";
+        const terms = groupValueColumns(draft, lineType);
+        return (
+          <div key={index} className="schema-computed-row" data-testid="computed-column">
+            <label className="audit-field">
+              <span className="aside-label">{f.kind === "GROUP_SUM" ? "Tổng theo đơn" : "Nhãn phương thức"}</span>
+              <input
+                type="text"
+                aria-label="Tên cột tính"
+                value={c.name}
+                maxLength={120}
+                onChange={(event) => set(index, { ...c, name: event.target.value })}
+              />
+            </label>
+            {f.kind === "GROUP_SUM" ? (
+              <div className="reconcile-terms">
+                <span className="finding-sub">Tổng của</span>
+                <Select
+                  aria-label="Cột cộng theo dòng"
+                  value={f.column}
+                  onChange={(event) => set(index, { ...c, formula: { ...f, column: event.target.value, terms: [] } })}
+                >
+                  <option value="">Chọn cột</option>
+                  {lines.map((x) => (
+                    <option key={x.key} value={x.key}>
+                      {columnLabel(x)}
+                    </option>
+                  ))}
+                </Select>
+                {f.terms.map((term, t) => (
+                  <span key={t} className="reconcile-term">
+                    <Select
+                      aria-label="Dấu"
+                      value={term.negate ? "-" : "+"}
+                      onChange={(event) =>
+                        set(index, {
+                          ...c,
+                          formula: {
+                            ...f,
+                            terms: f.terms.map((x, i) => (i === t ? { ...x, negate: event.target.value === "-" } : x)),
+                          },
+                        })
+                      }
+                    >
+                      <option value="+">+</option>
+                      <option value="-">−</option>
+                    </Select>
+                    <Select
+                      aria-label="Cột giá trị của nhóm"
+                      value={term.column}
+                      onChange={(event) =>
+                        set(index, {
+                          ...c,
+                          formula: {
+                            ...f,
+                            terms: f.terms.map((x, i) => (i === t ? { ...x, column: event.target.value } : x)),
+                          },
+                        })
+                      }
+                    >
+                      <option value="">Chọn cột</option>
+                      {terms.map((x) => (
+                        <option key={x.key} value={x.key}>
+                          {columnLabel(x)}
+                        </option>
+                      ))}
+                    </Select>
+                    <button
+                      type="button"
+                      className="link-button"
+                      onClick={() => set(index, { ...c, formula: { ...f, terms: f.terms.filter((_, i) => i !== t) } })}
+                    >
+                      Bỏ
+                    </button>
+                  </span>
+                ))}
+                {f.terms.length < MAX_FORMULA_COLUMNS && terms.length > 0 && (
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() =>
+                      set(index, { ...c, formula: { ...f, terms: [...f.terms, { column: "", negate: true }] } })
+                    }
+                  >
+                    + cột giá trị của nhóm
+                  </button>
+                )}
+                <label className="schema-mode">
+                  <input
+                    type="checkbox"
+                    checked={f.blank_as_zero}
+                    onChange={(event) => set(index, { ...c, formula: { ...f, blank_as_zero: event.target.checked } })}
+                  />
+                  <span className="finding-sub">Ô trống tính là 0</span>
+                </label>
+              </div>
+            ) : (
+              <div className="reconcile-terms">
+                <span className="finding-sub">Từ các cột tiền (giá trị của nhóm):</span>
+                {money.length === 0 && (
+                  <span className="finding-sub">chưa có cột Tiền nào đánh dấu “Giá trị của nhóm”.</span>
+                )}
+                {money.map((x) => (
+                  <label key={x.key} className="schema-mode">
+                    <input
+                      type="checkbox"
+                      aria-label={`Phương thức ${columnLabel(x)}`}
+                      checked={f.columns.includes(x.key)}
+                      onChange={(event) =>
+                        set(index, {
+                          ...c,
+                          formula: {
+                            ...f,
+                            columns: event.target.checked
+                              ? [...f.columns, x.key]
+                              : f.columns.filter((k) => k !== x.key),
+                          },
+                        })
+                      }
+                    />
+                    <span>{columnLabel(x)}</span>
+                  </label>
+                ))}
+                <span className="finding-sub">
+                  Một cột khác 0 → tên cột; nhiều cột → “Nhiều phương thức”; không cột nào → “Không có thanh toán”.
+                </span>
+              </div>
+            )}
+            <button
+              type="button"
+              className="link-button"
+              aria-label={`Bỏ cột tính ${c.name}`}
+              onClick={() => onChange(draft.computed.filter((_, i) => i !== index))}
+            >
+              Bỏ cột tính
+            </button>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 

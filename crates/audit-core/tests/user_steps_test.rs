@@ -276,3 +276,69 @@ fn a_run_follows_the_pinned_version_and_a_rerun_replays_the_old_one() {
         .collect();
     assert_eq!(ao_findings(&again), [("Dòng 2".to_string(), 1)]);
 }
+
+/// WF-089: a reconcile set reading the order table of the lines file runs in
+/// a workflow; a check on its table points at every line of the code.
+#[test]
+fn a_reconcile_on_the_order_table_points_at_every_line_of_the_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let (left, right) = user_workbooks(dir.path());
+    let mut conn = database();
+    common::save_user_definitions(&mut conn);
+    for (kind, key, definition) in [
+        (
+            DefinitionKind::ReconcileSet,
+            "hdct-bc",
+            json!({
+                "name": "HDCT theo đơn ↔ BC",
+                "keys": [{ "left": "invoice", "right": "code", "trim": true, "ignore_case": false }],
+                "left_aggregation": "NONE",
+                "right_aggregation": "SUM_BY_KEY",
+                "left_table": "ORDER",
+                "comparisons": [{ "id": "total", "left": [{ "column": "total" }], "right": [{ "column": "amount" }] }]
+            }),
+        ),
+        (
+            DefinitionKind::CriteriaSet,
+            "one-side",
+            criteria_check(
+                "Có ở hai bên",
+                &json!([{ "id": "c1", "column": "presence", "test": { "op": "IN_LIST", "values": ["BOTH"] } }]),
+            ),
+        ),
+    ] {
+        assert_eq!(
+            definition_store::save_draft(&mut conn, kind, key, &definition, None).unwrap(),
+            2
+        );
+    }
+    let mut workflow = common::user_workflow_definition();
+    workflow["nodes"][3]["params"]["set_version"] = json!(2);
+    workflow["nodes"][5]["params"]["criteria_version"] = json!(2);
+    let key = audit_core::workflow_store::create_workflow(&conn, "Theo đơn", &workflow.to_string())
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
+    let run = run_from_editor(&mut conn, &key, VERSION, DAY, &files).unwrap();
+    assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);
+    let both: BTreeMap<String, (Value, Value)> = run
+        .findings
+        .iter()
+        .filter(|f| f.rule_code == "one-side")
+        .map(|f| {
+            (
+                f.evidence["record"].as_str().unwrap().to_string(),
+                (
+                    f.evidence["sources"][0]["rows"].clone(),
+                    f.evidence["sources"][1]["rows"].clone(),
+                ),
+            )
+        })
+        .collect();
+    assert_eq!(
+        both,
+        BTreeMap::from([
+            ("HD1".to_string(), (json!([2, 3]), json!([3, 4]))),
+            ("HD2".to_string(), (json!([4]), json!([5]))),
+        ])
+    );
+}

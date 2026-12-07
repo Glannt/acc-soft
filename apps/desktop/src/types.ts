@@ -557,6 +557,18 @@ export interface SchemaColumn {
   group_value: boolean;
 }
 
+/** Which table of a file with a group column a step reads (WF-089); absent = LINE. */
+export type TableGrain = "LINE" | "ORDER";
+
+/** A column computed once per group (WF-089, CR-004 §4.3); allowlisted formulas only. */
+export interface ComputedColumnDefinition {
+  key: string;
+  name: string;
+  formula:
+    | { kind: "GROUP_SUM"; column: string; terms: ReconcileTerm[]; blank_as_zero: boolean }
+    | { kind: "PAYMENT_LABEL"; columns: string[] };
+}
+
 /** A source schema as stored in the definition store. */
 export interface SourceSchemaDefinition {
   name: string;
@@ -569,6 +581,8 @@ export interface SourceSchemaDefinition {
   row_filter?: { kind: "PREFIX_IN"; column: string; prefixes: string[] } | { kind: "HAS_VALUE"; column: string };
   columns: SchemaColumn[];
   group_key: string[];
+  /** WF-089: absent in schemas saved before it. */
+  computed_columns?: ComputedColumnDefinition[];
 }
 
 export type DefinitionStatus =
@@ -591,6 +605,8 @@ export interface DefinitionVersion<T> {
   createdAt: string;
   /** Excel file schemas only: every column the file gives (preset columns included). */
   columns?: SchemaColumn[];
+  /** Excel file schemas with a group column: the order table's columns (WF-089). */
+  orderColumns?: SchemaColumn[];
 }
 
 // --- Reconcile sets (WF-077), stored snake_case format ----------------------
@@ -624,6 +640,9 @@ export interface ReconcileSetDefinition {
   left_aggregation: Aggregation;
   right_aggregation: Aggregation;
   comparisons: ReconcileComparison[];
+  /** WF-089: absent = the line table. */
+  left_table?: TableGrain;
+  right_table?: TableGrain;
 }
 
 /** A typed cell as the Rust engine reports it; money is whole VND. */
@@ -725,6 +744,8 @@ export interface CriteriaSetDefinition {
   /** An outcome left out makes no finding; there is no default. */
   severity: Partial<Record<MatchOutcome, Severity>>;
   message: string;
+  /** WF-089: on a file, absent = the line table. */
+  table?: TableGrain;
 }
 
 /** What a check reads in a preview. */

@@ -99,6 +99,8 @@ export function CriteriaModal({
 }: CriteriaModalProps) {
   const [sets, setSets] = useState<Saved[] | null>(null);
   const [columns, setColumns] = useState<SchemaColumn[] | null>(null);
+  // WF-089: the order table's columns of a file with a group column.
+  const [orderColumns, setOrderColumns] = useState<SchemaColumn[] | null>(null);
   const [schemas, setSchemas] = useState<{
     file?: SourceSchemaDefinition;
     left?: SourceSchemaDefinition;
@@ -136,6 +138,7 @@ export function CriteriaModal({
           setSchemas({ file: file.definition });
           found = file.columns ?? file.definition.columns;
           groupKey = file.definition.group_key;
+          setOrderColumns(file.orderColumns?.length ? file.orderColumns : null);
         }
       } else if (source?.kind === "RECONCILE") {
         const set = reconcileSets.find((s) => s.key === source.setKey);
@@ -160,7 +163,7 @@ export function CriteriaModal({
     load().catch((cause) => setErrors(messageLines(cause)));
   }, [criteriaKey, sourceKey]);
 
-  const cols = columns ?? [];
+  const cols = (draft.table === "ORDER" && orderColumns) || columns || [];
   const problems = columns && columns.length > 0 ? criteriaProblems(draft, cols) : [];
   const ready = cols.length > 0;
   const groupValue = new Set(cols.filter((c) => c.group_value).map((c) => c.key));
@@ -301,6 +304,30 @@ export function CriteriaModal({
                   ? `Đọc bảng đối soát ${schemas.set?.name ?? ""} (chỉ đọc, không sửa bảng).`
                   : `Đọc tệp ${schemas.file?.name ?? ""} (${schemas.file?.code ?? ""}).`}
               </p>
+              {!onReconcile && orderColumns && (
+                <fieldset className="schema-modes reconcile-aggregation">
+                  <legend className="aside-label">Bảng của tệp</legend>
+                  {(
+                    [
+                      ["LINE", "Bảng theo dòng hàng", "Mỗi dòng của tệp một dòng."],
+                      ["ORDER", "Bảng theo đơn", "Mỗi mã một dòng, có các cột tính theo đơn."],
+                    ] as const
+                  ).map(([option, label, hint]) => (
+                    <label key={option} className="schema-mode">
+                      <input
+                        type="radio"
+                        name="criteria-table"
+                        checked={draft.table === option}
+                        onChange={() => update({ table: option })}
+                      />
+                      <span>
+                        <strong>{label}</strong>
+                        <span className="finding-sub">{hint}</span>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              )}
               <label className="audit-field">
                 <span className="aside-label">Bộ tiêu chí</span>
                 <Select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>

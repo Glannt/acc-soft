@@ -62,6 +62,7 @@ fn preset(row_filter: Option<RowFilter>, group_key: Vec<String>) -> SourceSchema
         row_filter,
         columns: Vec::new(),
         group_key,
+        computed_columns: Vec::new(),
     }
 }
 

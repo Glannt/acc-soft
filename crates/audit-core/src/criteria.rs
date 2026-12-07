@@ -15,7 +15,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
 
 use import_engine::profile::ProfileError;
-use import_engine::source_schema::{ColumnSpec, ColumnType};
+use import_engine::source_schema::{ColumnSpec, ColumnType, TableGrain};
 use import_engine::source_table::{CellValue, TableRecord, group_of};
 use serde::{Deserialize, Serialize};
 
@@ -294,6 +294,10 @@ pub struct CriteriaSet {
     pub severity: BTreeMap<Outcome, Severity>,
     /// Finding text; neutral wording only.
     pub message: String,
+    /// WF-089: on a file, which of its tables is checked; absent = the line
+    /// table, as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<TableGrain>,
 }
 
 /// One evaluated record (a row, or a group of rows).
@@ -819,7 +823,7 @@ pub fn evaluate(
                     .iter()
                     .map(|c| test_value(&c.test, cell_value(record, &c.column), c.on_missing))
                     .collect();
-                finish(set, vec![record.row], None, truths)
+                finish(set, record.source_rows(), None, truths)
             })
             .collect());
     };
@@ -849,7 +853,7 @@ pub fn evaluate(
         match slot {
             Err(record) => {
                 let truths = vec![Truth::Unknown; set.criteria.len()];
-                results.push(finish(set, vec![record.row], None, truths));
+                results.push(finish(set, record.source_rows(), None, truths));
             }
             Ok(group) => {
                 let lines = &members[&group];
@@ -870,7 +874,7 @@ pub fn evaluate(
                         }
                     })
                     .collect();
-                let rows = lines.iter().map(|r| r.row).collect();
+                let rows = lines.iter().flat_map(|r| r.source_rows()).collect();
                 results.push(finish(set, rows, Some(group), truths));
             }
         }

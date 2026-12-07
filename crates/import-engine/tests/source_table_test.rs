@@ -40,6 +40,7 @@ fn schema(layout: Layout, columns: Vec<ColumnSpec>) -> SourceSchema {
         row_filter: None,
         columns,
         group_key: Vec::new(),
+        computed_columns: Vec::new(),
     }
 }
 

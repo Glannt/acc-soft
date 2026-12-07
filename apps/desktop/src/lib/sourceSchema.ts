@@ -1,7 +1,15 @@
 // WF-073: editing a user-defined Excel file schema (CR-002, ADR-012 §1).
 // Pure helpers; the Rust validator is the authority when saving.
 
-import type { ColumnType, SourceSchemaDefinition, WorkbookColumns } from "../types";
+import type {
+  ColumnType,
+  ComputedColumnDefinition,
+  DefinitionVersion,
+  SchemaColumn,
+  SourceSchemaDefinition,
+  TableGrain,
+  WorkbookColumns,
+} from "../types";
 
 /**
  * Column types in plain words. The app may suggest one (CR-003 Q-2); the user
@@ -35,6 +43,15 @@ export interface ColumnDraft {
   groupValue: boolean;
 }
 
+/**
+ * A computed column per group (WF-089, CR-004 §4.3): only the two allowlisted
+ * formulas, columns picked from lists. The Rust core computes the values.
+ */
+export type ComputedDraft = ComputedColumnDefinition;
+
+export const MAX_COMPUTED = 20;
+export const MAX_FORMULA_COLUMNS = 10;
+
 export interface SchemaDraft {
   /** Definition key (`a-z0-9_-`). */
   key: string;
@@ -46,6 +63,7 @@ export interface SchemaDraft {
   /** `POSITION`: first data row, 1-based. */
   firstDataRow: number;
   columns: ColumnDraft[];
+  computed: ComputedDraft[];
 }
 
 export const emptyDraft = (): SchemaDraft => ({
@@ -56,6 +74,7 @@ export const emptyDraft = (): SchemaDraft => ({
   headerRow: null,
   firstDataRow: 2,
   columns: [],
+  computed: [],
 });
 
 export const blankColumn = (letter = ""): ColumnDraft => ({
@@ -137,6 +156,9 @@ export function toDefinition(draft: SchemaDraft): SourceSchemaDefinition {
       group_value: c.groupValue,
     })),
     group_key: used.filter((c) => c.groupKey).map((c) => c.key.trim()),
+    ...(draft.mode !== "KIOTVIET_DAILY_REPORT" && draft.computed.length > 0
+      ? { computed_columns: draft.computed.map((c) => ({ ...c, key: c.key.trim(), name: c.name.trim() })) }
+      : {}),
   };
 }
 
@@ -162,8 +184,38 @@ export function fromDefinition(key: string, definition: SourceSchemaDefinition):
       groupKey: group.has(c.key),
       groupValue: c.group_value,
     })),
+    computed: definition.computed_columns ?? [],
   };
 }
+
+/** Used line columns a group sum can add up: Tiền / Số lượng, not a group value. */
+export const sumColumns = (draft: SchemaDraft) =>
+  draft.columns.filter((c) => c.include && !c.groupValue && (c.type === "MONEY" || c.type === "QUANTITY"));
+
+/** Used group-value columns of `type` (terms of a sum, or payment columns when MONEY). */
+export const groupValueColumns = (draft: SchemaDraft, type: ColumnType | "") =>
+  draft.columns.filter((c) => c.include && c.groupValue && c.type === type);
+
+/** A new computed column with a key unused by any column. */
+export function newComputed(draft: SchemaDraft, kind: ComputedDraft["formula"]["kind"]): ComputedDraft {
+  const name = kind === "GROUP_SUM" ? "Tổng tiền đơn" : "Phương thức thanh toán";
+  const taken = new Set([...draft.columns.map((c) => c.key.trim()), ...draft.computed.map((c) => c.key)]);
+  const key = keyFromLabel(name, taken);
+  if (kind === "GROUP_SUM") {
+    return { key, name, formula: { kind, column: sumColumns(draft)[0]?.key ?? "", terms: [], blank_as_zero: false } };
+  }
+  return { key, name, formula: { kind, columns: groupValueColumns(draft, "MONEY").map((c) => c.key) } };
+}
+
+/** The columns of the table a step reads: the line table, or the order table (WF-089). */
+export const tableColumns = (schema: DefinitionVersion<SourceSchemaDefinition>, grain: TableGrain): SchemaColumn[] =>
+  grain === "ORDER" && schema.orderColumns
+    ? schema.orderColumns
+    : (schema.columns ?? schema.definition.columns);
+
+/** The table a reconcile side reads when the set has not said: the order table if the file has one. */
+export const defaultGrain = (schema: DefinitionVersion<SourceSchemaDefinition> | null): TableGrain =>
+  schema?.orderColumns?.length ? "ORDER" : "LINE";
 
 /**
  * Applies the columns found in a chosen file (WF-083). A new draft takes the
@@ -239,6 +291,27 @@ export function draftProblems(draft: SchemaDraft): string[] {
     }
     if (used.some((c) => c.groupValue) && !used.some((c) => c.groupKey)) {
       problems.push("Có cột “giá trị của nhóm” nhưng chưa chọn cột nhóm.");
+    }
+    if (draft.computed.length > 0 && !used.some((c) => c.groupKey)) {
+      problems.push("Cột tính theo đơn cần chọn cột nhóm.");
+    }
+    const usedKeys = new Set(keys);
+    for (const c of draft.computed) {
+      const name = c.name.trim() || c.key;
+      if (!c.name.trim()) {
+        problems.push("Có cột tính chưa đặt tên.");
+      }
+      if (usedKeys.has(c.key)) {
+        problems.push(`Cột tính “${name}” trùng khóa với một cột.`);
+      }
+      usedKeys.add(c.key);
+      const f = c.formula;
+      if (f.kind === "GROUP_SUM" && (!f.column || f.terms.some((t) => !t.column))) {
+        problems.push(`Cột tính “${name}”: chọn đủ cột.`);
+      }
+      if (f.kind === "PAYMENT_LABEL" && f.columns.length === 0) {
+        problems.push(`Cột tính “${name}”: chọn ít nhất một cột tiền.`);
+      }
     }
   }
   return problems;

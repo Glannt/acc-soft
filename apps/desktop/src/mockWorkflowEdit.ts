@@ -295,6 +295,9 @@ export async function saveSourceSchema(
   if (definition.layout.kind !== "KIOTVIET_DAILY_REPORT" && definition.columns.length === 0) {
     problems.push("Chưa khai báo cột nào.");
   }
+  if ((definition.computed_columns?.length ?? 0) > 0 && definition.group_key.length === 0) {
+    problems.push("Cột tính theo đơn cần chọn cột nhóm (ví dụ mã hóa đơn).");
+  }
   if (problems.length > 0) {
     throw { code: "DEFINITION_INVALID", message: problems.join("\n") };
   }
@@ -333,7 +336,33 @@ function withColumns(
 ): DefinitionVersion<SourceSchemaDefinition> {
   const columns =
     version.definition.layout.kind === "KIOTVIET_DAILY_REPORT" ? PRESET_COLUMNS : version.definition.columns;
-  return { ...version, columns };
+  const orderColumns = orderColumnsOf(version.definition, columns);
+  return { ...version, columns, ...(orderColumns.length > 0 ? { orderColumns } : {}) };
+}
+
+// shortcut: mirrors SourceSchema::order_columns for the preview only (WF-089);
+// the desktop app gets the list from Rust.
+function orderColumnsOf(definition: SourceSchemaDefinition, columns: SchemaColumn[]): SchemaColumn[] {
+  if (definition.group_key.length === 0) {
+    return [];
+  }
+  return [
+    ...columns
+      .filter((c) => c.group_value || definition.group_key.includes(c.key))
+      .map((c) => ({ ...c, group_value: false })),
+    ...(definition.computed_columns ?? []).map(
+      (c): SchemaColumn => ({
+        key: c.key,
+        label: c.name,
+        type:
+          c.formula.kind === "PAYMENT_LABEL"
+            ? "TEXT"
+            : (columns.find((x) => c.formula.kind === "GROUP_SUM" && x.key === c.formula.column)?.type ?? "MONEY"),
+        required: false,
+        group_value: false,
+      }),
+    ),
+  ];
 }
 
 // --- Reconcile sets (WF-077) ------------------------------------------------

@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use import_engine::profile::ProfileError;
-use import_engine::source_schema::{ColumnSpec, ColumnType};
+use import_engine::source_schema::{ColumnSpec, ColumnType, TableGrain};
 use import_engine::source_table::{CellValue, TableCell, TableRecord};
 use serde::{Deserialize, Serialize};
 
@@ -83,6 +83,12 @@ pub struct ReconcileSet {
     pub right_aggregation: Aggregation,
     #[serde(default)]
     pub comparisons: Vec<Comparison>,
+    /// WF-089: which table of each file is read; absent = the line table,
+    /// as before. The editor proposes `ORDER` for a file with a group column.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_table: Option<TableGrain>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right_table: Option<TableGrain>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -374,8 +380,9 @@ impl Num {
     }
 }
 
-/// Sum of ±terms over the records of one key on one side.
-fn side_value(
+/// Sum of ±terms over the records of one key on one side (also the group
+/// sum of a computed column, WF-089).
+pub(crate) fn side_value(
     records: &[&TableRecord],
     terms: &[Term],
     columns: &[ColumnSpec],
@@ -504,7 +511,7 @@ fn group<'a>(records: &'a [TableRecord], pairs: &[KeyPair], left: bool) -> Group
                 }
                 members.entry(key).or_default().push(record);
             }
-            None => keyless.push(record.row),
+            None => keyless.extend(record.source_rows()),
         }
     }
     (order, members, keyless)
@@ -570,8 +577,8 @@ pub fn reconcile(
             ReconcileRow {
                 key,
                 presence,
-                left_rows: lefts.iter().map(|r| r.row).collect(),
-                right_rows: rights.iter().map(|r| r.row).collect(),
+                left_rows: lefts.iter().flat_map(|r| r.source_rows()).collect(),
+                right_rows: rights.iter().flat_map(|r| r.source_rows()).collect(),
                 left_duplicate,
                 right_duplicate,
                 comparisons,
@@ -721,6 +728,7 @@ impl ReconcileTable {
                 TableRecord {
                     row: position,
                     cells,
+                    group_rows: Vec::new(),
                 }
             })
             .collect()

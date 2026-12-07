@@ -12,6 +12,7 @@ import type {
   Quantifier,
   SchemaColumn,
   Severity,
+  TableGrain,
 } from "../types";
 
 type Operand = "none" | "list" | "value" | "range";
@@ -82,6 +83,8 @@ export interface CriteriaDraft {
   expression: string;
   severity: Partial<Record<MatchOutcome, Severity>>;
   message: string;
+  /** WF-089: on a file with a group column, which table is checked. */
+  table: TableGrain;
 }
 
 export const emptyCriteriaDraft = (groupKey: string[] = []): CriteriaDraft => ({
@@ -94,6 +97,7 @@ export const emptyCriteriaDraft = (groupKey: string[] = []): CriteriaDraft => ({
   expression: "",
   severity: suggestedSeverity("EXPRESSION"),
   message: "",
+  table: "LINE",
 });
 
 export function newCriterion(draft: CriteriaDraft): CriterionDraft {
@@ -255,6 +259,7 @@ export function toCriteriaDefinition(draft: CriteriaDraft, columns: SchemaColumn
       parsed && "expr" in parsed ? { kind: "EXPRESSION", expr: parsed.expr } : { kind: "CLASSIFY" },
     severity: draft.severity,
     message: draft.message.trim(),
+    ...(draft.table === "ORDER" ? { table: "ORDER" as const } : {}),
   };
 }
 
@@ -292,6 +297,7 @@ export function fromCriteriaDefinition(key: string, definition: CriteriaSetDefin
     expression: definition.combination.kind === "EXPRESSION" ? expressionText(definition.combination.expr) : "",
     severity: definition.severity,
     message: definition.message,
+    table: definition.table ?? "LINE",
   };
 }
 
