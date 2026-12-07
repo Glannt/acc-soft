@@ -3686,3 +3686,25 @@ tr.is-flagged {
 .run-results {
   margin: 16px 0;
 }
+
+/* WF-107 (CR-009 §3): header of the run page. */
+.wf-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-bottom: 14px;
+}
+
+.wf-run-head-title h2 {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.wf-run-head-meta {
+  margin-top: 4px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}

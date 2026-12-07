@@ -5,7 +5,7 @@
 | Mã | CR-009 |
 | Ngày | 2026-12-07 |
 | Người yêu cầu | Chủ dự án (kết quả kiểm thử tay CR-007 M4 và góp ý màn xem lần chạy, 07/12/2026) |
-| Trạng thái | `PROPOSED`. Phần B, C: chờ chủ dự án đồng ý plan. Phần A: `BLOCKED`, chờ chọn phương án ở §2.3 |
+| Trạng thái | Phần B `APPROVED` 07/12/2026 ("sửa UI trước") → WF-107 `IN_REVIEW`. Phần A: hoãn, bàn sau (chủ dự án 07/12/2026). Phần C: chờ phần A |
 | Không thay đổi | `spec.md`, `business-rules.md`, `plan.md`, ADR, golden fixtures |
 
 ## 1. Góp ý (tóm tắt)
@@ -47,7 +47,7 @@ Khi đang xem một lần chạy (sau "Chạy… → Mở lần chạy", hoặc 
 | Nút **← Quay lại sơ đồ** ở đầu trang (phím Esc cũng quay lại) | Hàng công cụ: chọn Quy trình / Phiên bản, Sửa, Tạo phiên bản mới, Quy trình mới ▾ |
 | Tên quy trình · vN · ngày bán · trạng thái lần chạy (chỉ đọc) | "Chạy vN…", "So sánh với" |
 | Sơ đồ có đánh dấu kết quả từng bước | |
-| Ngay dưới sơ đồ: các bảng đối soát / so sánh / kết quả của lần chạy. Bấm một bước trên sơ đồ thì cuộn tới bảng của bước đó | |
+| Ngay dưới sơ đồ: các bảng đối soát / so sánh / kết quả của lần chạy (bấm bước → cuộn tới bảng: chưa làm trong WF-107; bấm bước mở ngăn chi tiết như cũ) | |
 | "Chạy lại" và "Lần chạy" khác (đổi qua lại giữa các lần chạy không cần quay lại) | |
 
 - Quay lại thì về đúng quy trình và phiên bản đang xem trước đó.
