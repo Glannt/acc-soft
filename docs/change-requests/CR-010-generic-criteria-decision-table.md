@@ -1,182 +1,250 @@
-# CR-010 — Bộ tiêu chí dùng chung cho nhiều mục đích: thêm cách kiểm tra "Theo bảng" và phép so mẫu ký tự `*`
+# CR-010 — Bộ tiêu chí dùng chung: cách kiểm tra "Theo bảng", phép khớp chữ, danh mục phép toán (so sánh + số học)
 
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã | CR-010 |
-| Ngày | 2026-12-07 |
+| Ngày | 2026-12-07 (sửa lần 1 cùng ngày theo trả lời §7 của chủ dự án) |
 | Người yêu cầu | Chủ dự án (góp ý về WF-105, 07/12/2026) |
-| Trạng thái | `PROPOSED`. Chờ chủ dự án duyệt thiết kế §4 và các quyết định ở §7 |
-| Thay thế | Phần giao diện và định dạng lưu `PREFIX_TABLE` của WF-105 (CR-008 §4.4). Quy tắc DT- / DN- của §4.4 vẫn giữ nguyên ý nghĩa; nó trở thành **một cách dùng** của bảng chung |
-| Không thay đổi | `spec.md`, `business-rules.md`, `plan.md`, ADR, golden fixtures. Không cần migration CSDL (JSON trong `config_definition`, như WF-091 và WF-105) |
+| Trạng thái | `PROPOSED`. Chờ chủ dự án duyệt §4–§6 và các câu hỏi ở §8 |
+| Thay thế | Giao diện và định dạng lưu `PREFIX_TABLE` của WF-105 (CR-008 §4.4). Quy tắc DT- / DN- giữ nguyên ý nghĩa; nó trở thành **một cách dùng** của bảng chung |
+| Không thay đổi | `spec.md`, `business-rules.md`, `plan.md`, ADR, golden fixtures |
 | Hoãn | CR-009 phần A (bấm Lưu có tạo phiên bản mới hay không): bàn sau |
 
 ## 1. Góp ý (tóm tắt)
 
-- Không nên tách "Kiểm tra theo mã nhân viên" thành một cách kiểm tra riêng. Bộ tiêu chí phải phục vụ được nhiều mục đích, càng dynamic càng tốt.
-- Bộ tiêu chí cần làm được ba kiểu: theo từng dòng, theo nhóm, **theo cột**.
-- "Theo cột" giống bảng mã nhân viên, nhưng không cố định "phải khác 0 / phải bằng 0":
-  - Người dùng chọn **cột chính** (ví dụ Nhân viên) và các **cột điều kiện**.
-  - Mỗi cột có kiểu dữ liệu (chữ, số…), và phép so đi theo kiểu dữ liệu.
-  - Với cột chữ: so theo mẫu ký tự của app. `DT-*` = bắt đầu bằng `DT-`, phía sau là gì cũng được. `*-HN` = phía trước là gì cũng được, phải kết thúc bằng `-HN`.
+1. Không tách "Kiểm tra theo mã nhân viên" thành cách kiểm tra riêng. Bộ tiêu chí phải phục vụ nhiều mục đích, dynamic nhất có thể: theo từng dòng, theo nhóm, theo cột.
+2. "Theo cột": người dùng chọn **cột chính** (ví dụ Nhân viên) và các **cột điều kiện**. Mỗi cột có kiểu dữ liệu; phép so đi theo kiểu. Với chữ, có cách khớp mẫu riêng của app.
+3. Trả lời §7 bản đầu (07/12/2026):
+   - Thứ tự dòng: **cần một mục ưu tiên riêng**, không dựa vào vị trí dòng.
+   - Cách khớp mẫu: **app tự thiết kế**, không bắt buộc theo ví dụ `DT-*` / `*-HN`.
+   - "Theo cột" = "Theo bảng": **đúng**.
+   - Phép so: phải có **bảng phép so sánh** (lớn, bé, bằng…) và **bảng phép toán số học** (+, −, ×, ÷). Chủ dự án chưa rõ CSDL đang làm thế nào; xem §6.
 
 ## 2. Vì sao WF-105 đang tách riêng
 
-WF-105 làm sát đúng quyết định CR-008 §4.4: mỗi dòng gồm mẫu, một cột ≠ 0, một cột = 0. Để làm nhanh, giao diện và JSON được dựng theo đúng hình dạng đó.
+WF-105 làm sát đúng CR-008 §4.4 (mẫu, một cột ≠ 0, một cột = 0). Để làm nhanh, giao diện và JSON được dựng theo đúng hình dạng đó. Bên trong, lõi đã dịch bảng đó thành các luật thường (`RULES`): bộ máy vốn là một, chỉ phần nhập liệu bị đóng khung cho một mục đích. CR này mở phần nhập liệu ra.
 
-Bên trong, lõi đã **dịch bảng đó thành các luật thường** (`RULES` dùng `PREFIX_IN`, `HAS_VALUE`, `BETWEEN 0 0`). Bộ máy tiêu chí vốn là một, chỉ phần nhập liệu bị đóng khung cho một mục đích. Góp ý đúng: phải mở phần nhập liệu ra để bảng dùng được cho mọi mục đích.
-
-## 3. Hiện trạng bộ tiêu chí (để đối chiếu)
+## 3. Hiện trạng (để đối chiếu)
 
 | Thành phần | Đang có |
 |---|---|
-| Phạm vi (`grain`) | `ROW` (từng dòng), `GROUP` (nhóm theo cột khóa; tiêu chí trên cột dòng cần "bất kỳ dòng / mọi dòng"). Trên tệp có bảng theo đơn: chọn bảng dòng hoặc bảng theo đơn (`table`) |
-| Tiêu chí (`criteria`) | cột hoặc nhóm cột + phép thử + cách hiểu ô trống (`on_missing`) |
-| Phép thử | chữ / mã: `CONTAINS_KEYWORD`, `EQUALS`, `IN_LIST`, `PREFIX_IN` (chỉ mã). Số: `GT`, `LT`, `BETWEEN`. Mọi kiểu: `HAS_VALUE`, `IS_EMPTY` |
-| Cách kết hợp (`combination`) | `EXPRESSION` (VÀ / HOẶC / KHÔNG), `CLASSIFY`, `RULES` (nhiều luật, mỗi luật có câu và mức độ — WF-091), `PREFIX_TABLE` (WF-105) |
+| Phạm vi | `ROW` (từng dòng); `GROUP` (nhóm theo cột khóa, tiêu chí trên cột dòng cần "bất kỳ dòng / mọi dòng"); trên tệp có bảng theo đơn: bảng dòng hoặc bảng theo đơn |
+| Tiêu chí | cột hoặc nhóm cột + phép thử + cách hiểu ô trống |
+| Phép thử | chữ / mã: chứa từ khóa, bằng, là một trong, bắt đầu bằng (chỉ mã). Số: >, <, trong khoảng. Mọi kiểu: có giá trị, trống. **Chỉ so cột với hằng số**, chưa so cột với cột, chưa có phép tính |
+| Cách kết hợp | biểu thức VÀ / HOẶC / KHÔNG, phân loại, nhiều luật (WF-091), bảng mẫu mã (WF-105) |
 | Logic | ba giá trị: Đúng / Sai / Không xác định; ô không hợp lệ luôn Không xác định |
+| Số | tiền = số nguyên VND; số lượng / % = số thập phân chính xác (số nguyên `i128` + số chữ số lẻ), không dùng số thực dấu phẩy động (`AGENTS.md` §4) |
+| Phép toán lưu ở đâu | **Không có bảng CSDL**. Danh sách phép thử được viết cứng trong mã Rust (enum `Test`, danh sách cho phép, ADR-012 §3). Bộ tiêu chí lưu dạng JSON trong `config_definition` và chỉ nhắc tên phép thử |
 
-## 4. Thiết kế đề xuất
-
-### 4.1. Một bộ tiêu chí, hai cách viết luật
+## 4. Bộ tiêu chí: hai cách viết luật
 
 | Cách kiểm tra | Dùng khi | Lưu (`combination.kind`) |
 |---|---|---|
-| **Theo luật** (đang có) | Mỗi luật là một biểu thức VÀ / HOẶC / KHÔNG trên các tiêu chí | `RULES` (và `EXPRESSION` / `CLASSIFY` cũ) |
-| **Theo bảng** (mới) | Nhiều trường hợp cùng hình dạng: chọn một trường hợp theo giá trị cột chính, rồi kiểm các cột điều kiện | `DECISION_TABLE` |
+| **Theo luật** (đang có) | Mỗi luật là biểu thức VÀ / HOẶC / KHÔNG trên các tiêu chí | `RULES` (và `EXPRESSION` / `CLASSIFY` cũ) |
+| **Theo bảng** (mới) | Nhiều trường hợp cùng hình dạng: chọn trường hợp theo cột chính, rồi kiểm các cột điều kiện | `DECISION_TABLE` |
 
-Cả hai cách dùng chung phạm vi (từng dòng / theo nhóm / bảng theo đơn), cùng danh sách phép thử, cùng logic ba giá trị và cùng cách ghi kết quả (`record_outcome`, `criterion_result`, `audit_finding`). "Kiểm tra theo mã nhân viên" bị bỏ khỏi danh sách cách kiểm tra.
+Cả hai dùng chung phạm vi, danh mục phép toán (§6), logic ba giá trị và cách ghi kết quả (`record_outcome`, `criterion_result`, `audit_finding`). Lựa chọn "Kiểm tra theo mã nhân viên" bị bỏ.
 
-### 4.2. Bảng (DECISION_TABLE)
+### 4.1. Bảng (DECISION_TABLE)
 
 Người dùng khai báo:
 
-1. **Cột chính** (một cột bất kỳ): giá trị của nó chọn dòng bảng áp dụng cho bản ghi.
-2. **Cột điều kiện** (1–10 cột bất kỳ, kiểu gì cũng được). Mỗi cột chọn cách hiểu ô trống: Không xác định / Sai / Đúng, mặc định theo §4.4.
+1. **Cột chính**: một cột bất kỳ. Giá trị của nó chọn dòng bảng nào áp dụng.
+2. **Cột điều kiện**: 1–10 cột. Mỗi cột có thể là một cột của tệp, hoặc một **biểu thức số** của các cột (§6.3, ví dụ `Thực thu + Ghi nợ`). Mỗi cột chọn cách hiểu ô trống (§5.3).
 3. **Dòng bảng** (1–50). Mỗi dòng gồm:
-   - một ô cho cột chính: phép thử để khớp, thường là mẫu `*`;
-   - mỗi cột điều kiện một ô: phép thử bản ghi phải thỏa, hoặc để trống = không xét;
-   - tên trường hợp (ví dụ "Đơn tỉnh"), câu kết quả (câu trung tính, có câu mặc định), mức độ.
-4. **Không khớp dòng nào**: có báo hay không, mức độ (giữ cách WF-105 đã duyệt: mặc định báo, mức Thông tin, tên "Chưa xác định loại").
-5. **Không đủ dữ liệu**: mức độ (giữ như WF-105: mặc định Thông tin, câu "Dữ liệu chưa đủ để kết luận — cần xác minh với chứng từ nguồn").
+   - **Ưu tiên**: số nguyên 1–999, số nhỏ hơn được xét trước. Không được trùng trong một bảng. Khi thêm dòng, app tự đề xuất 10, 20, 30… để còn chỗ chen dòng mới vào giữa.
+   - **Ô cột chính**: một phép khớp (§5) để chọn bản ghi.
+   - **Mỗi ô điều kiện**: phép so sánh + vế phải (hằng số, cột khác hoặc biểu thức), hoặc "— không xét —".
+   - **Tên trường hợp** (ví dụ "Đơn chậm"), **câu kết quả** (trung tính, có câu mặc định), **mức độ**.
+4. **Không khớp dòng nào**: có báo hay không + mức độ. Mặc định báo, mức Thông tin, tên "Chưa xác định loại" (đã duyệt cho WF-105).
+5. **Không đủ dữ liệu**: mức độ, mặc định Thông tin, câu "Dữ liệu chưa đủ để kết luận — cần xác minh với chứng từ nguồn" (đã duyệt cho WF-105).
 
 Cách chạy, cho mỗi bản ghi (dòng hoặc nhóm):
 
-1. Đi từ dòng bảng đầu tới cuối; dòng đầu tiên mà ô cột chính **Đúng** là dòng áp dụng.
+1. Xét các dòng bảng theo **ưu tiên** tăng dần. Dòng đầu tiên có ô cột chính **Đúng** là dòng áp dụng.
    - Ô cột chính **Không xác định** (ô không hợp lệ) → bản ghi "Không đủ dữ liệu", dừng.
-   - Ô cột chính trống → không khớp mẫu nào, trừ khi người dùng viết ô là "trống".
-2. Có dòng áp dụng: mọi ô điều kiện Đúng → **Đạt**. Có ô Sai → **Không đạt**, kèm câu và mức của dòng đó, liệt kê từng cột sai. Không ô nào Sai nhưng có ô Không xác định → **Không đủ dữ liệu**.
-3. Không dòng nào áp dụng → "Chưa xác định loại" nếu bật báo; tắt thì Đạt và không ghi kết quả.
+   - Ô cột chính trống → không khớp, trừ khi phép khớp là "trống".
+2. Có dòng áp dụng:
+   - mọi ô điều kiện Đúng → **Đạt**;
+   - có ô Sai → **Không đạt**, kèm câu và mức của dòng, liệt kê từng ô sai;
+   - không ô nào Sai nhưng có ô Không xác định → **Không đủ dữ liệu**.
+3. Không dòng nào áp dụng → "Chưa xác định loại" nếu bật báo; nếu tắt thì Đạt, không ghi kết quả.
 
-Lõi dịch bảng thành `RULES`, như WF-105 đang làm. Mỗi dòng là một luật: `khớp dòng này VÀ không khớp các dòng trước VÀ KHÔNG(mọi ô điều kiện)`. Vì vậy không cần bộ máy mới, và kết quả từng ô vẫn ghi vào `criterion_result` để biết vì sao một đơn không đạt.
+Kiểm tra khi lưu: ưu tiên không trùng; dòng có ô cột chính bị một dòng ưu tiên cao hơn che hết (§5.4) → cảnh báo "dòng này không bao giờ được dùng". Đây là cảnh báo, vẫn lưu được.
+
+Lõi dịch bảng thành `RULES`. Mỗi dòng là một luật: `khớp dòng này VÀ không khớp các dòng ưu tiên cao hơn VÀ KHÔNG(mọi ô điều kiện)`. Không cần bộ máy đánh giá mới; kết quả từng ô vẫn ghi vào `criterion_result`.
 
 Ví dụ: quy tắc DT- / DN- (CR-008 §4.4) viết bằng bảng:
 
-| Nhân viên (cột chính) | Ghi nợ | Thực thu | Tên | Mức độ |
-|---|---|---|---|---|
-| khớp mẫu `DT-*` | ≠ 0 | = 0 | Đơn chậm | Cảnh báo |
-| khớp mẫu `DN-*` | = 0 | ≠ 0 | Đơn nhanh | Lỗi |
-| *(không khớp dòng nào)* | | | Chưa xác định loại | Thông tin |
+| Ưu tiên | Nhân viên (cột chính) | Ghi nợ | Thực thu | Tên | Mức độ |
+|---|---|---|---|---|---|
+| 10 | bắt đầu bằng `DT-` | ≠ 0 | = 0 | Đơn chậm | Cảnh báo |
+| 20 | bắt đầu bằng `DN-` | = 0 | ≠ 0 | Đơn nhanh | Lỗi |
+| — | *(không khớp dòng nào)* | | | Chưa xác định loại | Thông tin |
 
-Ví dụ khác, cũng dùng chính bảng đó (chỉ minh họa, chưa phải quy tắc được duyệt):
+Ví dụ khác với cột điều kiện là biểu thức (chỉ minh họa, chưa phải quy tắc được duyệt):
 
-| Phương thức (cột chính) | Thực thu | Ghi nợ | Tên |
+| Ưu tiên | Phương thức (cột chính) | `Thực thu + Ghi nợ` | Tên |
 |---|---|---|---|
-| khớp mẫu `*chuyển khoản*` | > 0 | = 0 | CK phải thu đủ |
-| là một trong (TM, Tiền mặt) | ≥ 0 | | Tiền mặt |
+| 10 | chứa `chuyển khoản` | = cột `Tổng tiền đơn` | CK thu + nợ phải bằng tổng đơn |
 
-### 4.3. Phép thử mới
+## 5. Phép khớp chữ (app tự thiết kế)
 
-| Phép thử | Kiểu cột | Ý nghĩa | Lưu |
+### 5.1. Phép khớp
+
+| Phép | Ký hiệu trên giao diện | Ví dụ | Lưu (`op`) |
 |---|---|---|---|
-| **Khớp mẫu** | chữ, mã | Một hoặc nhiều mẫu; đúng khi khớp ít nhất một. `*` = "mọi chuỗi, kể cả rỗng". `DT-*` bắt đầu bằng, `*-HN` kết thúc bằng, `*abc*` có chứa, `DT` đúng bằng. Không phân biệt hoa thường; bỏ khoảng trắng hai đầu ô | `MATCHES { patterns }` |
-| **Bằng / Khác** (số) | tiền, số lượng, % | `= x`, `≠ x` | `NUM_EQ { value }`, `NUM_NE { value }` |
-| **≥ / ≤** (số) | tiền, số lượng, % | bao gồm biên | `GTE { value }`, `LTE { value }` |
-| **Khác** (chữ) | chữ, mã | phủ định của Bằng | `NOT_EQUALS { value }` |
+| Bằng | `=` | `= DT-01` | `TEXT_EQ` |
+| Khác | `≠` | `≠ DT-01` | `TEXT_NE` |
+| Bắt đầu bằng | `bắt đầu` | `bắt đầu DT-` | `STARTS_WITH` |
+| Kết thúc bằng | `kết thúc` | `kết thúc -HN` | `ENDS_WITH` |
+| Chứa | `chứa` | `chứa HN` | `CONTAINS` |
+| Không chứa | `không chứa` | `không chứa test` | `NOT_CONTAINS` |
+| Là một trong | `∈` | `∈ TM, Tiền mặt` | `IN_LIST` (đã có) |
+| Chứa từ khóa (nguyên từ) | `từ khóa` | `từ khóa SALE` | `CONTAINS_KEYWORD` (đã có) |
+| Khớp mẫu | `mẫu` | `mẫu DT-??-*` | `MATCHES` |
+| Có giá trị / Trống | `có` / `trống` | | `HAS_VALUE` / `IS_EMPTY` (đã có) |
 
-- Đây là mẫu `*` của app, **không phải regex**. Regex do người dùng nhập có thể chạy rất lâu và khó đọc; `AGENTS.md` §5 yêu cầu phép thử phải được giới hạn. Mẫu `*` được so bằng thuật toán tuyến tính, tối đa 40 ký tự mỗi mẫu và 20 mẫu mỗi ô.
-- `PREFIX_IN` cũ vẫn chạy cho các bộ đã lưu. Trong giao diện, "Bắt đầu bằng" được thay bằng "Khớp mẫu `X*`".
-- "Khớp mẫu" và các phép số mới cũng dùng được trong cách **Theo luật**, không chỉ trong bảng.
+- Mỗi ô nhận **một hoặc nhiều giá trị**, cách nhau bằng dấu phẩy. Ô đúng khi khớp **ít nhất một** giá trị; riêng `≠` và `không chứa` đúng khi không khớp **giá trị nào**.
+- Mặc định **không phân biệt hoa thường** và **bỏ khoảng trắng hai đầu ô**. Mỗi ô có tùy chọn "Phân biệt hoa thường".
+- **Khớp mẫu** dùng hai ký tự đặc biệt: `*` = mọi chuỗi (kể cả rỗng), `?` = đúng một ký tự. Gõ `\*`, `\?`, `\\` để được ký tự thật.
+  - `DT-*` tương đương "bắt đầu DT-";
+  - `*-HN` tương đương "kết thúc -HN";
+  - `DT-??-*` = "DT-", hai ký tự bất kỳ, "-", rồi gì cũng được.
+- Không dùng regex: regex do người dùng nhập có thể chạy rất lâu và khó đọc (`AGENTS.md` §5). Mẫu được so bằng thuật toán có thời gian chạy giới hạn (tối đa độ dài ô × độ dài mẫu). Giới hạn: mẫu ≤ 40 ký tự, ô ≤ 20 giá trị.
+- `PREFIX_IN` (WF-105) vẫn chạy cho bộ đã lưu. Giao diện hiện nó thành "bắt đầu".
 
-### 4.4. Ô trống — mặc định theo phép thử (khái quát quyết định WF-105 đã duyệt)
+### 5.2. Phép khớp dùng được ở đâu
 
-| Phép thử | Ô trống mặc định |
+Ở cả cột chính và cột điều kiện của bảng, và trong tiêu chí của cách "Theo luật".
+
+### 5.3. Ô trống — mặc định theo phép (khái quát quyết định WF-105 #2 đã duyệt)
+
+| Phép | Ô trống mặc định |
 |---|---|
-| `≠ 0` hoặc "có giá trị" | Sai (đã duyệt WF-105 #2) |
-| `= 0`, các phép so số khác, khớp mẫu, bằng / khác chữ | Không xác định (đã duyệt WF-105 #2; ADR-012 §4) |
-| "trống" | Đúng |
+| `≠ 0`, "có giá trị" | Sai |
+| `trống` | Đúng |
+| mọi phép khác (so số, phép tính có ô trống, khớp chữ) | Không xác định |
 
-Người dùng đổi được cách hiểu ô trống cho từng cột điều kiện, như `on_missing` hiện nay. Ô không hợp lệ luôn Không xác định. Nếu ô kia của cùng dòng đã Sai thì kết quả là Không đạt (đã duyệt WF-105 #3; logic ba giá trị cho ra đúng như vậy).
+Người dùng đổi được cho từng cột điều kiện ("Ô trống là: Không xác định / Sai / Đúng"). Ô không hợp lệ luôn Không xác định. Nếu ô khác của cùng dòng đã Sai thì kết quả là Không đạt (WF-105 #3).
 
-### 4.5. JSON lưu trong `config_definition` (kind `CRITERIA_SET`)
+### 5.4. Cảnh báo dòng bị che
+
+App chỉ cảnh báo khi chắc chắn dòng bị che. Ví dụ: dòng ưu tiên cao hơn là `bắt đầu D`, dòng dưới là `bắt đầu DT-`. Hoặc: dòng trên là `mẫu *`. Các trường hợp không chắc (ví dụ `bắt đầu DT-` và `kết thúc -HN` cùng khớp được `DT-01-HN`) không cảnh báo, và ưu tiên quyết định.
+
+## 6. Danh mục phép toán: phép so sánh và phép tính số học
+
+### 6.1. Phép so sánh
+
+| Mã | Ký hiệu | Tên | Kiểu dùng được |
+|---|---|---|---|
+| `EQ` | `=` | bằng | số, tiền, ngày giờ |
+| `NE` | `≠` | khác | số, tiền, ngày giờ |
+| `GT` | `>` | lớn hơn | số, tiền, ngày giờ |
+| `GTE` | `≥` | lớn hơn hoặc bằng | số, tiền, ngày giờ |
+| `LT` | `<` | nhỏ hơn | số, tiền, ngày giờ |
+| `LTE` | `≤` | nhỏ hơn hoặc bằng | số, tiền, ngày giờ |
+| `BETWEEN` | `[a, b]` | trong khoảng, gồm hai đầu | số, tiền, ngày giờ |
+
+- Vế trái: cột hoặc biểu thức. Vế phải: hằng số, **cột khác** hoặc biểu thức.
+- Hai vế phải cùng loại: tiền với tiền, số với số, ngày với ngày (`AGENTS.md` §7: so đúng loại). So tiền với số lượng → lỗi khi lưu.
+- Các phép thử `GT` / `LT` / `BETWEEN` đang có được giữ nguyên và trở thành trường hợp "vế phải là hằng số".
+
+### 6.2. Phép tính số học
+
+| Mã | Ký hiệu | Tên | Quy tắc kiểu |
+|---|---|---|---|
+| `ADD` | `+` | cộng | tiền + tiền = tiền; số + số = số |
+| `SUB` | `−` | trừ | tiền − tiền = tiền; số − số = số |
+| `MUL` | `×` | nhân | tiền × số = tiền; số × số = số; **không** cho tiền × tiền |
+| `DIV` | `÷` | chia | tiền ÷ số; tiền ÷ tiền = số (tỉ lệ); số ÷ số. **Cần quy tắc làm tròn, xem §8 câu 4** |
+| `ABS` | `|x|` | giá trị tuyệt đối | giữ kiểu |
+
+- Tính bằng số chính xác (số nguyên `i128` + số chữ số lẻ, như `reconcile_tables` đang làm), không dùng số thực dấu phẩy động (`AGENTS.md` §4).
+- Tràn số → Không xác định kèm mã lỗi, không bao giờ cho ra số sai.
+- Chia cho 0 → Không xác định ("Không đủ dữ liệu"), không phải 0.
+- Ô trống trong phép tính → Không xác định, trừ khi người dùng chọn "trống tính là 0" cho cột đó. Lựa chọn này lưu rõ trong định nghĩa; không tự coi trống là 0 (`AGENTS.md` §4.9).
+- Giới hạn: biểu thức sâu tối đa 3 tầng, tối đa 8 toán hạng (`AGENTS.md` §5: biểu thức có giới hạn).
+- Kết quả **không làm tròn** khi chỉ dùng + − ×. Riêng ÷ phải khai báo số chữ số lẻ và cách làm tròn ngay trong biểu thức.
+
+### 6.3. Biểu thức trong JSON
 
 ```json
-{
-  "name": "Loại đơn theo mã nhân viên",
-  "grain": { "kind": "ROW" },
-  "table": "LINE",
-  "criteria": [],
-  "combination": {
-    "kind": "DECISION_TABLE",
-    "key_column": "staff_name",
-    "columns": [
-      { "column": "debt",     "on_missing": null },
-      { "column": "received", "on_missing": null }
-    ],
-    "rows": [
-      { "id": "dt", "name": "Đơn chậm", "severity": "WARNING",
-        "key":   { "op": "MATCHES", "patterns": ["DT-*"] },
-        "cells": { "debt": { "op": "NUM_NE", "value": "0" }, "received": { "op": "NUM_EQ", "value": "0" } },
-        "message": "Nhân viên mã DT-: Ghi nợ cần khác 0 và Thực thu cần bằng 0 — cần kiểm tra" }
-    ],
-    "unmatched": { "report": true, "severity": "INFO" }
-  },
-  "severity": { "INSUFFICIENT_DATA": "INFO" },
-  "message": "Dữ liệu chưa đủ để kết luận — cần xác minh với chứng từ nguồn"
-}
+{ "op": "ADD",
+  "left":  { "column": "received" },
+  "right": { "column": "debt" } }
 ```
 
-- `on_missing: null` = dùng mặc định §4.4.
-- Với phạm vi `GROUP`, mỗi cột điều kiện của bảng dòng có thêm `quantifier` (bất kỳ dòng / mọi dòng), như tiêu chí hiện nay. Cột chính phải là cột khóa nhóm hoặc cột của bảng theo đơn.
+Toán hạng là một trong ba dạng: `{ "column": "…" }`, `{ "const": "12500" }` (luôn là chữ, không dùng số thực), hoặc một biểu thức lồng. Phép chia mang theo `"scale": 2, "rounding": "HALF_UP"`.
 
-### 4.6. Bộ đã lưu
+### 6.4. CSDL — đang làm thế nào, và đề xuất
 
-- Bộ `PREFIX_TABLE` (WF-105) đã lưu: vẫn đọc và chạy đúng như cũ, SHA-256 không đổi. Mở trong modal thì hiện ra dưới dạng bảng chung với cùng nội dung. Lưu lại thì thành phiên bản mới kiểu `DECISION_TABLE`. Phiên bản cũ và các lần chạy cũ giữ nguyên.
-- Bộ `EXPRESSION` / `CLASSIFY` / `RULES`: không đổi.
+**Hiện nay:**
 
-### 4.7. Giao diện (modal Kiểm tra)
+```
+config_definition   (migration 0009, chỉ thêm, không sửa / xóa)
+  kind = 'CRITERIA_SET', def_key, version, definition_json, sha256, author, change_reason, created_at
+  → definition_json chứa cả bộ tiêu chí, nhắc phép thử bằng tên ("op": "GT")
+Danh sách phép thử hợp lệ: viết cứng trong mã Rust (enum Test), không có bảng
+```
 
-- **Phạm vi:** Từng dòng / Theo nhóm (cột khóa) / Bảng theo đơn (như hiện nay).
-- **Cách kiểm tra:** **Theo luật** | **Theo bảng**. Bỏ lựa chọn "Kiểm tra theo mã nhân viên".
-- **Theo bảng:**
-  - Ô chọn **Cột chính**; nút **+ Thêm cột điều kiện**. Mỗi cột là một tiêu đề bảng, kèm kiểu dữ liệu và "Ô trống là…".
-  - Mỗi dòng: ô cột chính (chọn phép thử theo kiểu cột, rồi gõ mẫu, ví dụ `DT-*`), mỗi ô điều kiện (phép thử + giá trị, hoặc "— không xét —"), Tên, Mức độ, Câu kết quả (thu gọn, mở được). Có nút ↑ ↓ đổi thứ tự (thứ tự quyết định dòng nào áp dụng) và nút Bỏ dòng.
-  - Dưới bảng: checkbox "Không khớp dòng nào → báo 'Chưa xác định loại'" + mức độ.
-- **Xem kết quả** (xem trước): như hiện nay; mỗi bản ghi ghi rõ đang theo dòng bảng nào.
-- Gợi ý ngay khi gõ:
-  - mẫu không có `*` → "khớp đúng bằng";
-  - mẫu bị dòng trên che hết (ví dụ `DT-*` nằm dưới `D*`) → cảnh báo "dòng này không bao giờ được dùng".
+**Đề xuất: thêm migration 0013 `operator_catalog`**, là bảng danh mục, chỉ đọc:
 
-## 5. Không làm trong CR này
+```
+operator_catalog
+  code          TEXT PRIMARY KEY      -- 'GT', 'ADD', 'STARTS_WITH', …
+  family        TEXT NOT NULL         -- 'COMPARISON' | 'ARITHMETIC' | 'TEXT_MATCH' | 'PRESENCE'
+  symbol        TEXT NOT NULL         -- '>', '+', 'bắt đầu', …
+  name_vi       TEXT NOT NULL         -- 'lớn hơn', 'cộng', …
+  arity         INTEGER NOT NULL      -- 1 | 2 | 3 (BETWEEN)
+  operand_types TEXT NOT NULL         -- JSON: [["MONEY","MONEY"],["QUANTITY","QUANTITY"],…]
+  result_type   TEXT NOT NULL         -- 'BOOL' cho so sánh / khớp; kiểu số cho phép tính
+  blank_default TEXT NOT NULL         -- 'UNKNOWN' | 'FALSE' | 'TRUE' (§5.3)
+  since_version INTEGER NOT NULL      -- phiên bản app thêm phép này
+  status        TEXT NOT NULL         -- 'ACTIVE' | 'DEPRECATED'
+  -- trigger: không UPDATE / DELETE; phép mới = migration mới (INSERT); bỏ phép = dòng DEPRECATED qua migration mới
+```
+
+Bảng này để làm gì:
+
+- Một nơi duy nhất liệt kê phép nào có, ký hiệu và tên tiếng Việt, dùng cho kiểu cột nào. Giao diện đọc danh sách từ bảng (IPC `list_operators`) thay vì tự viết lại.
+- Kiểm tra khi lưu bộ tiêu chí: mọi `op` phải có trong bảng và đang `ACTIVE`; kiểu toán hạng phải khớp `operand_types`.
+- Khi khởi động, app so bảng với danh sách trong mã Rust; lệch → báo lỗi, không chạy.
+- Phép đã `DEPRECATED` vẫn chạy cho bộ đã lưu (chạy lại cho cùng kết quả), nhưng không chọn được cho bộ mới.
+
+Bảng này **không** chứa công thức hay mã chạy: cách tính của mỗi phép vẫn nằm trong mã Rust đã kiểm thử. Như vậy người dùng hay cấu hình không thể thêm một phép có hành vi tùy ý (`AGENTS.md` §5: chỉ phép trong danh sách cho phép, không chạy mã từ cấu hình).
+
+Kết quả lần chạy không đổi chỗ lưu: `record_outcome`, `criterion_result`, `audit_finding`. Mỗi ô của bảng là một tiêu chí, nên `criterion_result` biết ô nào Đúng / Sai.
+
+## 7. Bộ đã lưu và tương thích
+
+- Bộ `PREFIX_TABLE` (WF-105) đã lưu: vẫn đọc và chạy như cũ, SHA-256 không đổi. Mở trong modal thì hiện dưới dạng bảng chung: ưu tiên 10, 20…, phép `bắt đầu`, ô `≠ 0` / `= 0`. Lưu lại → phiên bản mới kiểu `DECISION_TABLE`. Các lần chạy cũ giữ nguyên (đã duyệt: §8 bản đầu, câu 4).
+- Bộ `EXPRESSION` / `CLASSIFY` / `RULES` và các phép thử cũ: không đổi, SHA-256 không đổi.
+
+## 8. Cần chủ dự án quyết định
+
+1. **Ưu tiên**: số 1–999, nhỏ hơn xét trước, không được trùng; app đề xuất 10, 20, 30…. Đồng ý?
+2. **Phép khớp chữ** như §5.1 (bắt đầu / kết thúc / chứa / mẫu `*` `?` …), mặc định không phân biệt hoa thường. Đồng ý?
+3. **Bảng `operator_catalog`** (migration 0013, chỉ đọc, công thức vẫn trong mã) như §6.4. Duyệt migration 0013?
+4. **Phép chia**: cách làm tròn là quyết định kế toán, app không tự chọn (`AGENTS.md` §4.4–4.5). Đề xuất: mỗi phép chia bắt buộc khai báo số chữ số lẻ (0–6) và cách làm tròn (`HALF_UP` / `HALF_EVEN` / `DOWN`), không có mặc định. Hoặc: chưa làm phép chia trong đợt này.
+5. **"Trống tính là 0"** trong phép tính: cho người dùng chọn từng cột (mặc định tắt = Không xác định), như §6.2. Đồng ý?
+
+## 9. Không làm trong CR này
 
 - Regex đầy đủ.
-- So cột với cột trong ô bảng (ví dụ "Thực thu = Tổng tiền đơn"). Hiện làm được bằng cột tính (WF-089 / WF-092); để CR sau nếu cần.
+- Hàm khác ngoài §6.2 (làm tròn riêng, min / max, ngày cộng ngày…).
 - Danh mục giá trị dùng chung (`VALUE_LIST`, CR-008 §4.1).
 - Bấm Lưu có tạo phiên bản mới hay không (CR-009 phần A).
 
-## 6. Task
+## 10. Task
 
 | Task | Nội dung | Phụ thuộc | Tiêu chí xong |
 |---|---|---|---|
-| WF-109 | Lõi: phép thử `MATCHES` (mẫu `*`, tuyến tính, giới hạn độ dài / số mẫu), `NUM_EQ`, `NUM_NE`, `GTE`, `LTE`, `NOT_EQUALS`; kiểm tra kiểu cột; ô trống theo §4.4 | Duyệt CR-010 | Test lõi: `DT-*`, `*-HN`, `*abc*`, không `*`, hoa thường, khoảng trắng, ô trống / không hợp lệ; mẫu quá dài bị từ chối; bộ cũ không đổi SHA-256 |
-| WF-110 | Lõi: `combination.kind = DECISION_TABLE` (§4.2, §4.5) dịch thành `RULES`; dòng đầu tiên khớp được áp dụng; Chưa xác định loại; Không đủ dữ liệu; phạm vi `ROW` / `GROUP` / bảng theo đơn; `PREFIX_TABLE` cũ đọc được và chuyển sang bảng (§4.6). IPC xem trước trả tên dòng áp dụng | WF-109 | Test lõi: viết lại toàn bộ ca của `staff_prefix_test.rs` bằng bảng cho cùng kết quả; thứ tự dòng; ô "không xét"; nhóm với bất kỳ / mọi dòng; bộ `PREFIX_TABLE` đã lưu chạy như cũ; chạy Tệp Excel → Kiểm tra → Lưu rồi đọc lại |
-| WF-111 | Giao diện: modal Kiểm tra "Theo luật / Theo bảng" (§4.7), thay `StaffPrefixTable`; phép thử mới trong "Theo luật" | WF-110 | Playwright: tạo bảng DT- / DN- như ví dụ §4.2, thêm / bỏ / đổi thứ tự cột và dòng, cảnh báo dòng bị che, mở lại đúng bảng; mở bộ `PREFIX_TABLE` cũ thấy đúng nội dung |
-| WF-112 | Tài liệu: `manual-test-WF-111.md` (đường đi bấm tới bảng, cơ chế, dữ liệu thử DT- / DN- và một ví dụ khác); thay `manual-test-WF-105.md` (đánh dấu thay thế); thay WF-108 | WF-111 | Chủ dự án mở được bảng theo hướng dẫn và kiểm thử tay trên app desktop |
+| WF-113 | Migration 0013 `operator_catalog` (chỉ đọc, có trigger), dữ liệu ban đầu §6.1–6.2 + §5.1 + phép cũ; app kiểm tra bảng khớp danh sách Rust khi khởi động; IPC `list_operators` | Duyệt §8 câu 3 | Test: migration chạy trên CSDL mới và CSDL có dữ liệu; UPDATE / DELETE bị chặn; bảng lệch mã → lỗi rõ ràng |
+| WF-109 | Lõi: phép khớp chữ §5.1 (`TEXT_EQ`, `TEXT_NE`, `STARTS_WITH`, `ENDS_WITH`, `CONTAINS`, `NOT_CONTAINS`, `MATCHES` với `*` `?` `\`), nhiều giá trị mỗi ô, tùy chọn phân biệt hoa thường; ô trống theo §5.3 | WF-113 | Test lõi: từng phép, nhiều giá trị, ký tự thoát, hoa thường, khoảng trắng, ô trống / không hợp lệ; mẫu dài bị từ chối; thời gian so mẫu bị giới hạn; bộ cũ không đổi SHA-256 |
+| WF-114 | Lõi: phép so sánh §6.1 với vế phải là hằng / cột / biểu thức; phép tính §6.2 (số chính xác, kiểu, tràn số, chia 0, trống, giới hạn độ sâu; chia theo §8 câu 4) | WF-113 | Test lõi: bảng kiểu (tiền × tiền bị từ chối…), tràn số, chia 0, trống tính 0 bật / tắt, so cột với cột, test thuộc tính cho + − (giao hoán, kết hợp với số chính xác) |
+| WF-110 | Lõi: `DECISION_TABLE` (§4.1) có ưu tiên, dịch thành `RULES`; cảnh báo dòng bị che (§5.4); `PREFIX_TABLE` cũ đọc / chuyển được (§7); IPC xem trước trả dòng áp dụng | WF-109, WF-114 | Test lõi: viết lại toàn bộ ca `staff_prefix_test.rs` bằng bảng, cho cùng kết quả; ưu tiên; ô "không xét"; nhóm với bất kỳ / mọi dòng; biểu thức trong cột điều kiện; chạy Tệp Excel → Kiểm tra → Lưu rồi đọc lại |
+| WF-111 | Giao diện: modal Kiểm tra "Theo luật / Theo bảng"; cột ưu tiên; ô chọn phép đọc từ `list_operators`; ô biểu thức (chọn cột / hằng + phép tính); thay `StaffPrefixTable`; phép mới dùng được trong "Theo luật" | WF-110 | Playwright: tạo bảng DT- / DN-, thêm / bỏ cột và dòng, đổi ưu tiên, trùng ưu tiên bị chặn, cảnh báo dòng bị che, cột biểu thức `Thực thu + Ghi nợ`, mở lại đúng bảng; mở bộ `PREFIX_TABLE` cũ thấy đúng nội dung |
+| WF-112 | Tài liệu: `manual-test-WF-111.md` (đường đi bấm tới bảng, cơ chế, danh mục phép, dữ liệu thử); thay `manual-test-WF-105.md` và WF-108 | WF-111 | Chủ dự án mở được bảng theo hướng dẫn và kiểm thử tay trên app desktop |
 
-Thứ tự: WF-109 → WF-110 → WF-111 → WF-112. Theo yêu cầu (07/12/2026), lần này chỉ viết spec / plan / task, chưa code và chưa chạy test.
-
-## 7. Cần chủ dự án quyết định
-
-1. **Thứ tự dòng thay cho "cấm chồng mẫu"** (đổi quyết định WF-105 #1 đã duyệt): với mẫu `*` ở cả đầu lẫn cuối (`DT-*`, `*-HN`), không phải lúc nào cũng nói trước được hai mẫu có chồng nhau hay không. Đề xuất: dòng đầu tiên khớp được áp dụng, dòng bị che hết thì cảnh báo. Đồng ý?
-2. **Mẫu chỉ có `*`**, không có `?`, không regex, không cách gõ chữ `*` thật. Đồng ý?
-3. **"Theo cột" = "Theo bảng"**: hiểu "theo cột" là bảng cột chính + cột điều kiện như §4.2, dùng được với cả phạm vi từng dòng và theo nhóm. Đúng ý chưa?
-4. **Bộ `PREFIX_TABLE` cũ**: chuyển sang bảng khi mở và lưu lại (§4.6). Đồng ý, hay muốn giữ chế độ cũ song song?
+Thứ tự: WF-113 → (WF-109, WF-114) → WF-110 → WF-111 → WF-112. Theo yêu cầu (07/12/2026), lần này chỉ viết spec / plan / task, chưa code và chưa chạy test.
