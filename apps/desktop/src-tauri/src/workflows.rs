@@ -11,9 +11,9 @@ use tauri::State;
 use crate::AppState;
 use crate::commands::{CommandError, lock_database};
 use crate::views::{
-    WorkflowEdgeView, WorkflowGraphView, WorkflowInputsView, WorkflowNodeRunView, WorkflowNodeView,
-    WorkflowRunDetailView, WorkflowRunView, WorkflowSourceView, WorkflowSummaryView,
-    WorkflowVersionView,
+    VersionDraftView, WorkflowEdgeView, WorkflowGraphView, WorkflowInputsView, WorkflowNodeRunView,
+    WorkflowNodeView, WorkflowRunDetailView, WorkflowRunView, WorkflowSourceView,
+    WorkflowSummaryView, WorkflowVersionView,
 };
 
 /// Runs shown at most in the run list.
@@ -289,24 +289,73 @@ pub fn check_workflow(definition: serde_json::Value) -> Vec<WorkflowProblemView>
     problems_view(workflow_store::check(&definition.to_string()))
 }
 
-/// Saves a checked definition as a new DRAFT version; it does not run until
-/// activated (WF-020).
+/// "Lưu thành phiên bản": saves a checked definition as a new version
+/// (WF-020); the draft of `base_version`, when given, is then removed (CR-007).
 #[tauri::command]
 pub fn save_workflow_draft(
     key: String,
     definition: serde_json::Value,
     note: Option<String>,
+    base_version: Option<i64>,
     state: State<'_, AppState>,
 ) -> Result<i64, CommandError> {
     let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     let database = lock_database(&state)?;
-    workflow_store::save_draft(
+    let saved = workflow_store::save_draft(
         &database.conn,
         &key,
         &definition.to_string(),
         note.as_deref(),
     )
-    .map_err(|error| store_error(&error))
+    .map_err(|error| store_error(&error))?;
+    if let Some(base) = base_version {
+        workflow_store::discard_version_draft(&database.conn, &key, base)
+            .map_err(|error| store_error(&error))?;
+    }
+    Ok(saved)
+}
+
+/// The working draft of one version (CR-007, WF-101), if any.
+#[tauri::command]
+pub fn get_version_draft(
+    key: String,
+    version: i64,
+    state: State<'_, AppState>,
+) -> Result<Option<VersionDraftView>, CommandError> {
+    let database = lock_database(&state)?;
+    let draft = workflow_store::version_draft(&database.conn, &key, version)
+        .map_err(|error| store_error(&error))?;
+    Ok(draft.map(|draft| VersionDraftView {
+        base_version: draft.base_version,
+        // Stored by save_version_draft from a JSON object; unreadable would be a bug.
+        definition: serde_json::from_str(&draft.definition).unwrap_or(serde_json::Value::Null),
+        updated_at: draft.updated_at,
+    }))
+}
+
+/// "Lưu nháp": overwrites the draft of `version`; no version is made (CR-007).
+#[tauri::command]
+pub fn save_version_draft(
+    key: String,
+    version: i64,
+    definition: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    let database = lock_database(&state)?;
+    workflow_store::save_version_draft(&database.conn, &key, version, &definition.to_string())
+        .map_err(|error| store_error(&error))
+}
+
+/// "Bỏ bản nháp": removes the draft of `version` (CR-007).
+#[tauri::command]
+pub fn discard_version_draft(
+    key: String,
+    version: i64,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    let database = lock_database(&state)?;
+    workflow_store::discard_version_draft(&database.conn, &key, version)
+        .map_err(|error| store_error(&error))
 }
 
 /// Creates a workflow from `definition` (a "Bấm chạy" step for a new one, or

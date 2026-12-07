@@ -281,3 +281,12 @@ pub struct WorkflowRunDetailView {
     pub nodes: Vec<WorkflowNodeRunView>,
     pub graph: WorkflowGraphView,
 }
+
+/// The working draft of one version (CR-007, WF-101).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionDraftView {
+    pub base_version: i64,
+    pub definition: serde_json::Value,
+    pub updated_at: String,
+}

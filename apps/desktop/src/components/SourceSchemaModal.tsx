@@ -483,7 +483,7 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
           </button>
           <button
             type="button"
-            className="button"
+            className="button button-primary"
             disabled={problems.length > 0 || busy !== null || schemas === null || !draft.key.trim()}
             onClick={save}
           >

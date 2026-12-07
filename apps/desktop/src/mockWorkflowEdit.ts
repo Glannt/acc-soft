@@ -22,6 +22,7 @@ import type {
   WorkflowGraph,
   WorkflowProblem,
   WorkflowVersion,
+  VersionDraft,
 } from "./types";
 import orderSeedJson from "./seeds/hdct-bc-theo-don.json";
 
@@ -207,7 +208,26 @@ export async function checkWorkflow(definition: WorkflowDefinition): Promise<Wor
   return problems;
 }
 
-export async function saveWorkflowDraft(key: string, definition: WorkflowDefinition, note: string | null): Promise<number> {
+/** Drafts of the preview by `key@version` (CR-007), like the core's workflow_draft. */
+const drafts = new Map<string, VersionDraft>();
+
+export async function getVersionDraft(key: string, version: number): Promise<VersionDraft | null> {
+  await wait(40);
+  const draft = drafts.get(`${key}@${version}`);
+  return draft ? structuredClone(draft) : null;
+}
+
+export async function saveVersionDraft(key: string, version: number, definition: WorkflowDefinition): Promise<void> {
+  await wait(60);
+  drafts.set(`${key}@${version}`, { baseVersion: version, definition: structuredClone(definition), updatedAt: new Date().toISOString() });
+}
+
+export async function discardVersionDraft(key: string, version: number): Promise<void> {
+  await wait(40);
+  drafts.delete(`${key}@${version}`);
+}
+
+export async function saveWorkflowDraft(key: string, definition: WorkflowDefinition, note: string | null, baseVersion: number | null = null): Promise<number> {
   await wait(120);
   const problems = await checkWorkflow(definition);
   if (problems.length > 0) {
@@ -219,6 +239,9 @@ export async function saveWorkflowDraft(key: string, definition: WorkflowDefinit
     info: { version: next, status: "DRAFT", origin: "USER", sha256: next.toString(16).padStart(64, "0"), note, createdAt: new Date().toISOString() },
     definition: structuredClone(definition),
   });
+  if (baseVersion !== null) {
+    drafts.delete(`${key}@${baseVersion}`);
+  }
   return next;
 }
 

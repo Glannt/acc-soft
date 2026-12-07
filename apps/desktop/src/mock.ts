@@ -395,6 +395,9 @@ export {
   saveReconcileSet,
   saveSourceSchema,
   saveWorkflowDraft,
+  getVersionDraft,
+  saveVersionDraft,
+  discardVersionDraft,
   createWorkflow,
 } from "./mockWorkflowEdit";
 

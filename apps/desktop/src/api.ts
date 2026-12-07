@@ -29,6 +29,7 @@ import type {
   WorkflowRunDetail,
   WorkflowSummary,
   WorkflowVersion,
+  VersionDraft,
 } from "./types";
 
 export const isDesktop =
@@ -181,15 +182,40 @@ export function checkWorkflow(definition: WorkflowDefinition): Promise<WorkflowP
     : mock.checkWorkflow(definition);
 }
 
-/** Saves a checked definition as a new draft version; returns its number. */
+/**
+ * "Lưu thành phiên bản": saves a checked definition as a new version and
+ * returns its number; the draft of `baseVersion`, when given, is removed (CR-007).
+ */
 export function saveWorkflowDraft(
   key: string,
   definition: WorkflowDefinition,
   note: string | null,
+  baseVersion: number | null = null,
 ): Promise<number> {
   return isDesktop
-    ? invoke<number>("save_workflow_draft", { key, definition, note })
-    : mock.saveWorkflowDraft(key, definition, note);
+    ? invoke<number>("save_workflow_draft", { key, definition, note, baseVersion })
+    : mock.saveWorkflowDraft(key, definition, note, baseVersion);
+}
+
+/** The working draft of one version, if any (CR-007, WF-101). */
+export function getVersionDraft(key: string, version: number): Promise<VersionDraft | null> {
+  return isDesktop
+    ? invoke<VersionDraft | null>("get_version_draft", { key, version })
+    : mock.getVersionDraft(key, version);
+}
+
+/** "Lưu nháp": overwrites the draft of `version`; makes no version (CR-007). */
+export function saveVersionDraft(key: string, version: number, definition: WorkflowDefinition): Promise<void> {
+  return isDesktop
+    ? invoke<void>("save_version_draft", { key, version, definition })
+    : mock.saveVersionDraft(key, version, definition);
+}
+
+/** "Bỏ bản nháp": removes the draft of `version` (CR-007). */
+export function discardVersionDraft(key: string, version: number): Promise<void> {
+  return isDesktop
+    ? invoke<void>("discard_version_draft", { key, version })
+    : mock.discardVersionDraft(key, version);
 }
 
 /** Creates a workflow whose v1 draft is `definition`; returns its key (WF-086). */

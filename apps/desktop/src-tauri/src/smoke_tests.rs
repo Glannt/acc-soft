@@ -517,13 +517,40 @@ fn a_workflow_is_edited_and_saved_as_draft_through_ipc() {
     assert_eq!(error["code"], "WORKFLOW_UNCHANGED");
     definition["name"] = json!("Kiểm tra tệp (sửa)");
     definition["nodes"][0]["position"] = json!({ "x": 40, "y": 40 });
+    // CR-007: "Lưu nháp" keeps a draft of v1 without making a version.
+    invoke(
+        &webview,
+        "save_version_draft",
+        json!({ "key": key, "version": 1, "definition": definition }),
+    )
+    .unwrap();
+    let draft = invoke(
+        &webview,
+        "get_version_draft",
+        json!({ "key": key, "version": 1 }),
+    )
+    .unwrap();
+    assert_eq!(draft["baseVersion"], 1);
+    assert_eq!(draft["definition"], definition);
+    let versions = invoke(&webview, "list_workflow_versions", json!({ "key": key })).unwrap();
+    assert_eq!(versions.as_array().map(Vec::len), Some(1), "{versions}");
     let version = invoke(
         &webview,
         "save_workflow_draft",
-        json!({ "key": key, "definition": definition, "note": "  Dời bước  " }),
+        json!({ "key": key, "definition": definition, "note": "  Dời bước  ", "baseVersion": 1 }),
     )
     .unwrap();
     assert_eq!(version, 2);
+    let draft = invoke(
+        &webview,
+        "get_version_draft",
+        json!({ "key": key, "version": 1 }),
+    )
+    .unwrap();
+    assert!(
+        draft.is_null(),
+        "saving as a version removes the draft: {draft}"
+    );
     let versions = invoke(&webview, "list_workflow_versions", json!({ "key": key })).unwrap();
     assert_eq!(versions.as_array().map(Vec::len), Some(2), "{versions}");
 

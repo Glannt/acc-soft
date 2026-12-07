@@ -2597,12 +2597,30 @@ tr.is-flagged {
 
 /* Workflow editing (WF-040, WF-041) -------------------------------------- */
 
-.wf-version-actions {
+/* CR-007: Chạy sits on the canvas it runs. */
+.wf-stage-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 12px;
   align-items: end;
-  margin: -4px 0 16px;
+  margin-bottom: 10px;
+}
+
+/* CR-007: Lưu / Hủy and the note stay in view while editing. */
+.wf-save-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding: 12px 14px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 10px;
+  background: var(--paper-raised);
+  box-shadow: 0 6px 16px -12px rgba(0, 0, 0, 0.35);
+}
+
+.wf-save-hint {
+  flex-basis: 100%;
+  margin: 0;
 }
 
 .wf-compare {

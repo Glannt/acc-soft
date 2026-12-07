@@ -605,7 +605,7 @@ export function CriteriaModal({
                 ))}
                 <button
                   type="button"
-                  className="button"
+                  className="button button-secondary"
                   disabled={paths.slice(0, neededFiles).some((p) => !p) || problems.length > 0 || busy !== null}
                   onClick={runPreview}
                 >
@@ -638,7 +638,7 @@ export function CriteriaModal({
           </button>
           <button
             type="button"
-            className="button"
+            className="button button-primary"
             disabled={!ready || problems.length > 0 || busy !== null || sets === null || !draft.key.trim()}
             onClick={save}
           >

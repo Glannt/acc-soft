@@ -298,6 +298,102 @@ pub fn save_draft(
     Ok(version)
 }
 
+/// The working draft of one version (CR-007, WF-101). Never run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionDraft {
+    pub base_version: i64,
+    pub definition: String,
+    pub updated_at: String,
+}
+
+fn existing_version(
+    conn: &Connection,
+    key: &str,
+    version: i64,
+) -> Result<String, WorkflowStoreError> {
+    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    definition_json(conn, &id, version)?.ok_or(WorkflowStoreError::VersionNotFound)?;
+    Ok(id)
+}
+
+/// The draft kept for `version` of `key`, if any.
+///
+/// # Errors
+///
+/// `WORKFLOW_NOT_FOUND`, `WORKFLOW_VERSION_NOT_FOUND`, or a database error.
+pub fn version_draft(
+    conn: &Connection,
+    key: &str,
+    version: i64,
+) -> Result<Option<VersionDraft>, WorkflowStoreError> {
+    let id = existing_version(conn, key, version)?;
+    Ok(conn
+        .query_row(
+            "SELECT definition_json, updated_at FROM workflow_draft
+             WHERE workflow_id = ?1 AND base_version = ?2",
+            params![id, version],
+            |row| {
+                Ok(VersionDraft {
+                    base_version: version,
+                    definition: row.get(0)?,
+                    updated_at: row.get(1)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// "Lưu nháp": overwrites the draft of `version`. A draft may still have
+/// problems (it is work in progress); it only has to be a JSON object.
+/// The version itself and every run stay as they are.
+///
+/// # Errors
+///
+/// `WORKFLOW_INVALID` when not a JSON object, `WORKFLOW_NOT_FOUND`,
+/// `WORKFLOW_VERSION_NOT_FOUND`, or a database error.
+pub fn save_version_draft(
+    conn: &Connection,
+    key: &str,
+    version: i64,
+    definition: &str,
+) -> Result<(), WorkflowStoreError> {
+    if !matches!(
+        serde_json::from_str::<Value>(definition),
+        Ok(Value::Object(_))
+    ) {
+        return Err(WorkflowStoreError::Invalid(check(definition)));
+    }
+    let id = existing_version(conn, key, version)?;
+    conn.execute(
+        "INSERT INTO workflow_draft (workflow_id, base_version, definition_json, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (workflow_id, base_version)
+         DO UPDATE SET definition_json = excluded.definition_json, updated_at = excluded.updated_at",
+        params![id, version, definition, now_vietnam_iso()],
+    )?;
+    log::info!("workflow version draft saved: key={key} version={version}");
+    Ok(())
+}
+
+/// Removes the draft of `version` (after "Lưu thành phiên bản", or "Bỏ bản
+/// nháp"). No draft is not an error.
+///
+/// # Errors
+///
+/// `WORKFLOW_NOT_FOUND`, `WORKFLOW_VERSION_NOT_FOUND`, or a database error.
+pub fn discard_version_draft(
+    conn: &Connection,
+    key: &str,
+    version: i64,
+) -> Result<(), WorkflowStoreError> {
+    let id = existing_version(conn, key, version)?;
+    conn.execute(
+        "DELETE FROM workflow_draft WHERE workflow_id = ?1 AND base_version = ?2",
+        params![id, version],
+    )?;
+    Ok(())
+}
+
 /// Longest name of a workflow the user creates (WF-FR-015).
 pub const MAX_WORKFLOW_NAME_CHARS: usize = 80;
 

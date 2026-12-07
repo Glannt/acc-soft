@@ -514,7 +514,7 @@ export function TableReconcileModal({
                 </button>
                 <button
                   type="button"
-                  className="button"
+                  className="button button-secondary"
                   disabled={!paths.left || !paths.right || problems.length > 0 || busy !== null}
                   onClick={runPreview}
                 >
@@ -554,7 +554,7 @@ export function TableReconcileModal({
           </button>
           <button
             type="button"
-            className="button"
+            className="button button-primary"
             disabled={!ready || problems.length > 0 || busy !== null || sets === null || !draft.key.trim()}
             onClick={save}
           >

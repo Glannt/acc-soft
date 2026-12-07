@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 
-import { checkWorkflow, createWorkflow, errorMessage, saveWorkflowDraft } from "../api";
+import {
+  checkWorkflow,
+  createWorkflow,
+  discardVersionDraft,
+  errorMessage,
+  saveVersionDraft,
+  saveWorkflowDraft,
+} from "../api";
 import { paramValueText, portLabel, problemText, stepName } from "../lib/plainWorkflow";
 import {
   addNode,
@@ -77,9 +84,15 @@ interface WorkflowEditorProps {
   /** `null` for a new workflow: nothing is stored until the first save (WF-096). */
   workflowKey: string | null;
   catalog: WorkflowCatalog;
-  /** The version the draft starts from. */
+  /** What the editor opens with: the version, or its draft (CR-007). */
   initial: Definition;
+  /** The stored definition of `baseVersion`; "Lưu thành phiên bản" needs a change from it. */
+  saved: Definition;
   baseVersion: number;
+  /** When `initial` is the draft of `baseVersion`: when it was last saved (CR-007). */
+  draftSavedAt: string | null;
+  /** "Tạo phiên bản mới": a copy may be saved as it is (an older version made newest again). */
+  allowUnchanged?: boolean;
   /** The "Kỹ thuật" view (WF-FR-007). */
   technical: { allowed: boolean; on: boolean; setOn: (on: boolean) => void };
   /** The saved version and the workflow's key (new for a first save). */
@@ -111,7 +124,10 @@ export function WorkflowEditor({
   workflowKey,
   catalog,
   initial,
+  saved,
   baseVersion,
+  draftSavedAt,
+  allowUnchanged = false,
   technical,
   onSaved,
   onCancel,
@@ -124,6 +140,9 @@ export function WorkflowEditor({
   const [checking, setChecking] = useState(false);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  // CR-007: the draft as last stored, to tell whether "Lưu nháp" has anything to save.
+  const [draftAt, setDraftAt] = useState<string | null>(draftSavedAt);
+  const [draftStored, setDraftStored] = useState<Definition>(initial);
   const [error, setError] = useState<string | null>(null);
   const [idDraft, setIdDraft] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -230,8 +249,11 @@ export function WorkflowEditor({
   }, [selectedNode?.id]);
 
   // A new workflow (WF-096) can be saved as it is: nothing is stored yet.
-  const unchanged = workflowKey !== null && sameDefinition(definition, initial);
+  const unchanged = workflowKey !== null && !allowUnchanged && sameDefinition(definition, saved);
   const canSave = !unchanged && problems !== null && problems.length === 0 && !checking && !saving;
+  // A draft may still have problems: it is work in progress (CR-007).
+  const draftDirty = !sameDefinition(definition, draftStored);
+  const canSaveDraft = workflowKey !== null && !saving && (draftDirty || (draftAt === null && !sameDefinition(definition, saved)));
 
   const place = (spec: CatalogNode, x?: number, y?: number) => {
     const right = Math.max(0, ...definition.nodes.map((n) => (n.position?.x ?? 0) + 240));
@@ -308,10 +330,45 @@ export function WorkflowEditor({
     setError(null);
     try {
       if (workflowKey) {
-        onSaved(await saveWorkflowDraft(workflowKey, definition, note.trim() || null), workflowKey);
+        onSaved(await saveWorkflowDraft(workflowKey, definition, note.trim() || null, baseVersion), workflowKey);
       } else {
         onSaved(1, await createWorkflow(definition.name, definition));
       }
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveDraft = async () => {
+    if (!workflowKey || !canSaveDraft) {
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await saveVersionDraft(workflowKey, baseVersion, definition);
+      setDraftStored(definition);
+      setDraftAt(new Date().toISOString());
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const discardDraft = async () => {
+    if (!workflowKey || draftAt === null || saving) {
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await discardVersionDraft(workflowKey, baseVersion);
+      setDraftAt(null);
+      setDraftStored(saved);
+      apply(saved);
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -384,6 +441,52 @@ export function WorkflowEditor({
         <div className="notice notice-success" role="status">
           <span className="notice-kicker">Đã lưu</span>
           <span className="notice-body">{savedNotice}</span>
+        </div>
+      )}
+      <div className="wf-save wf-save-sticky" role="group" aria-label="Lưu sơ đồ">
+        <label className="audit-field wf-grow">
+          <span className="aside-label">Ghi chú cho phiên bản</span>
+          <input
+            type="text"
+            value={note}
+            maxLength={300}
+            placeholder="Ví dụ: đổi cách đối soát theo quy định mới"
+            onChange={(event) => setNote(event.target.value)}
+          />
+        </label>
+        {workflowKey !== null && (
+          <button type="button" className="button button-secondary" disabled={!canSaveDraft} onClick={() => void saveDraft()}>
+            Lưu nháp
+          </button>
+        )}
+        <button
+          type="button"
+          className="button button-primary"
+          disabled={!canSave}
+          title={problems && problems.length > 0 ? "Còn vấn đề ở phần Kiểm tra; Lưu nháp để làm tiếp sau." : undefined}
+          onClick={() => void save()}
+        >
+          {saving ? "Đang lưu…" : workflowKey === null ? "Lưu" : "Lưu thành phiên bản"}
+        </button>
+        {draftAt !== null && (
+          <button type="button" className="button button-secondary" disabled={saving} onClick={() => void discardDraft()}>
+            Bỏ bản nháp
+          </button>
+        )}
+        <button type="button" className="button button-secondary" onClick={onCancel}>
+          Hủy
+        </button>
+        <p className="muted wf-hint wf-save-hint">
+          {workflowKey === null
+            ? "Quy trình mới: bấm Lưu để tạo v1; bấm Hủy thì không lưu gì."
+            : `Sửa từ v${baseVersion}. Lưu nháp: giữ bản đang sửa của v${baseVersion}, chưa tạo phiên bản, chưa dùng khi chạy. Lưu thành phiên bản: tạo phiên bản mới; các lần chạy cũ giữ nguyên.`}
+          {draftAt !== null && ` Bản nháp lưu lúc ${new Date(draftAt).toLocaleString("vi-VN")}${draftDirty ? " · có thay đổi chưa lưu" : ""}.`}
+        </p>
+      </div>
+      {error && (
+        <div className="notice notice-error" role="alert">
+          <span className="notice-kicker">Chưa lưu được</span>
+          <span className="notice-body">{error}</span>
         </div>
       )}
       <div className="wf-editor-bar">
@@ -793,8 +896,8 @@ export function WorkflowEditor({
                 sách “Nối tới…” rồi bấm “Nối”.
               </li>
               <li>
-                <strong>Lưu:</strong> chỉ lưu được khi phần “Kiểm tra” không còn vấn đề. Mỗi lần lưu là một phiên bản
-                mới; bấm Chạy… để chạy và lưu kết quả.
+                <strong>Lưu:</strong> “Lưu nháp” giữ bản đang sửa (còn vấn đề vẫn lưu được), không tạo phiên bản.
+                “Lưu thành phiên bản” chỉ được khi phần “Kiểm tra” không còn vấn đề; bấm Chạy… để chạy phiên bản đã lưu.
               </li>
             </ul>
           </div>
@@ -851,35 +954,6 @@ export function WorkflowEditor({
         )}
       </section>
 
-      <div className="wf-save">
-        <label className="audit-field wf-grow">
-          <span className="aside-label">Ghi chú cho phiên bản</span>
-          <input
-            type="text"
-            value={note}
-            maxLength={300}
-            placeholder="Ví dụ: bỏ bước 4 trong lúc chờ quy định trả hàng"
-            onChange={(event) => setNote(event.target.value)}
-          />
-        </label>
-        <button type="button" className="button button-primary" disabled={!canSave} onClick={() => void save()}>
-          {saving ? "Đang lưu…" : "Lưu"}
-        </button>
-        <button type="button" className="button button-secondary" onClick={onCancel}>
-          Hủy
-        </button>
-      </div>
-      <p className="muted wf-hint">
-        {workflowKey === null
-          ? "Quy trình mới: bấm Lưu để tạo v1; bấm Hủy thì không lưu gì."
-          : `Bắt đầu từ v${baseVersion}. Lưu thành phiên bản mới; các lần chạy cũ giữ nguyên.`}
-      </p>
-      {error && (
-        <div className="notice notice-error" role="alert">
-          <span className="notice-kicker">Chưa lưu được</span>
-          <span className="notice-body">{error}</span>
-        </div>
-      )}
     </div>
   );
 }

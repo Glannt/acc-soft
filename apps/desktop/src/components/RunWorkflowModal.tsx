@@ -257,7 +257,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
           <button type="button" className="button button-secondary" onClick={onClose}>
             Đóng
           </button>
-          <button type="button" className="button" disabled={!ready || running} onClick={() => void run()}>
+          <button type="button" className="button button-primary" disabled={!ready || running} onClick={() => void run()}>
             {running ? "Đang chạy…" : "Chạy"}
           </button>
         </footer>

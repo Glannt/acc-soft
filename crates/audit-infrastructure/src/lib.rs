@@ -69,6 +69,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0010_user_rule_results",
         sql: include_str!("../migrations/0010_user_rule_results.sql"),
     },
+    Migration {
+        version: 11,
+        name: "0011_workflow_draft",
+        sql: include_str!("../migrations/0011_workflow_draft.sql"),
+    },
 ];
 
 /// Failure while applying a migration.
