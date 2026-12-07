@@ -519,16 +519,18 @@ pub fn preview_criteria(
             let (schema, side, lines) = read_source(&source)?;
             let (columns, table) =
                 order_table::select(&schema, &lines, set.table).map_err(|e| invalid(vec![e]))?;
-            set.check_columns(&columns).map_err(invalid)?;
+            set.check_columns(&columns, &schema.column_groups)
+                .map_err(invalid)?;
             let results = if table.is_usable() {
-                let rows: Vec<CheckRow> = criteria::evaluate(&set, &columns, &table.records)
-                    .map_err(invalid)?
-                    .into_iter()
-                    .map(|result| CheckRow {
-                        label: file_label(&result),
-                        result,
-                    })
-                    .collect();
+                let rows: Vec<CheckRow> =
+                    criteria::evaluate(&set, &columns, &schema.column_groups, &table.records)
+                        .map_err(invalid)?
+                        .into_iter()
+                        .map(|result| CheckRow {
+                            label: file_label(&result),
+                            result,
+                        })
+                        .collect();
                 Some(rows)
             } else {
                 None
@@ -543,11 +545,11 @@ pub fn preview_criteria(
             let (reconcile_set, left_columns, preview) =
                 build_reconcile(&left, &right, reconcile_set)?;
             let columns = reconcile_set.table_columns(&left_columns);
-            set.check_columns(&columns).map_err(invalid)?;
+            set.check_columns(&columns, &[]).map_err(invalid)?;
             let results = match &preview.table {
                 Some(table) => {
                     let records = table.as_records(&reconcile_set);
-                    let rows: Vec<CheckRow> = criteria::evaluate(&set, &columns, &records)
+                    let rows: Vec<CheckRow> = criteria::evaluate(&set, &columns, &[], &records)
                         .map_err(invalid)?
                         .into_iter()
                         .map(|result| {

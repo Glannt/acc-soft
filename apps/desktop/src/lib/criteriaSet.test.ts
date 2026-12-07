@@ -33,6 +33,7 @@ const lines = [
 const criterion = (id: string, column: string, patch: Partial<CriterionDraft> = {}): CriterionDraft => ({
   id,
   column,
+  group: "",
   op: "HAS_VALUE",
   text: "",
   min: "",

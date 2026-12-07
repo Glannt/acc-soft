@@ -1,7 +1,9 @@
 // WF-075: editing a criteria set ("Kiểm tra", CR-002, ADR-012 §3, §4).
 // Pure helpers; the Rust validator is the authority when saving or previewing.
 
+import { groupNameKey } from "./sourceSchema";
 import type {
+  ColumnGroupDefinition,
   ColumnType,
   CriteriaExpr,
   CriteriaOp,
@@ -35,6 +37,52 @@ export const TESTS: { op: CriteriaOp; label: string; types: ColumnType[]; operan
 ];
 
 export const testsFor = (type: ColumnType | undefined) => (type ? TESTS.filter((t) => t.types.includes(type)) : []);
+/** WF-090: the only tests a column group takes. */
+export const GROUP_TESTS = TESTS.filter((t) => t.op === "HAS_VALUE" || t.op === "IS_EMPTY");
+
+/** Picker value of a group, so groups and columns share one list. */
+const GROUP_TARGET = "group:";
+
+/** Groups of the file schema whose columns are all in the table read (CR-004 §4.5). */
+export const usableGroups = (groups: ColumnGroupDefinition[], columns: SchemaColumn[]) =>
+  groups.filter((g) => g.columns.every((k) => columns.some((c) => c.key === k)));
+
+const findGroup = (groups: ColumnGroupDefinition[], name: string) =>
+  groups.find((g) => groupNameKey(g.name) === groupNameKey(name));
+
+/** A group of whole-group columns is read once per group, without "có dòng nào / mọi dòng". */
+const wholeGroup = (group: ColumnGroupDefinition, columns: SchemaColumn[]) =>
+  group.columns.every((k) => columns.find((c) => c.key === k)?.group_value);
+
+/** The picker value of a criterion: its column key, or its group. */
+export const targetOf = (c: { column: string; group: string }) => (c.group ? GROUP_TARGET + c.group : c.column);
+
+/** The draft fields for a picked column or group; the test is kept when it still applies. */
+export function pickTarget(
+  value: string,
+  op: CriteriaOp,
+  columns: SchemaColumn[],
+): { column: string; group: string; op: CriteriaOp } {
+  if (value.startsWith(GROUP_TARGET)) {
+    return { column: "", group: value.slice(GROUP_TARGET.length), op: op === "IS_EMPTY" ? op : "HAS_VALUE" };
+  }
+  const allowed = testsFor(columns.find((c) => c.key === value)?.type);
+  return { column: value, group: "", op: allowed.some((t) => t.op === op) ? op : (allowed[0]?.op ?? "HAS_VALUE") };
+}
+
+/** Whether a criterion needs "có dòng nào / mọi dòng" in group grain. */
+export function needsQuantifier(
+  c: { column: string; group: string },
+  columns: SchemaColumn[],
+  groups: ColumnGroupDefinition[],
+): boolean {
+  if (c.group) {
+    const group = findGroup(groups, c.group);
+    return !!group && !wholeGroup(group, columns);
+  }
+  return !columns.find((col) => col.key === c.column)?.group_value;
+}
+
 export const operandOf = (op: CriteriaOp): Operand => TESTS.find((t) => t.op === op)?.operand ?? "none";
 
 /** Outcome names per combination; `EXPRESSION` reads true / false / unknown. */
@@ -63,6 +111,8 @@ export function suggestedSeverity(combination: "EXPRESSION" | "CLASSIFY"): Parti
 export interface CriterionDraft {
   id: string;
   column: string;
+  /** WF-090: a column group name; "" = the criterion reads `column`. */
+  group: string;
   op: CriteriaOp;
   /** Keywords, values or prefixes separated by commas; or the single value. */
   text: string;
@@ -106,7 +156,7 @@ export function newCriterion(draft: CriteriaDraft): CriterionDraft {
   while (taken.has(`c${n}`)) {
     n += 1;
   }
-  return { id: `c${n}`, column: "", op: "HAS_VALUE", text: "", min: "", max: "", quantifier: "ANY_LINE", onMissing: "UNKNOWN" };
+  return { id: `c${n}`, column: "", group: "", op: "HAS_VALUE", text: "", min: "", max: "", quantifier: "ANY_LINE", onMissing: "UNKNOWN" };
 }
 
 export const splitList = (text: string) =>
@@ -242,17 +292,21 @@ function idsOf(expr: CriteriaExpr): string[] {
 // --- Draft ↔ definition -----------------------------------------------------
 
 /** The stored definition of a draft whose problems are all fixed. */
-export function toCriteriaDefinition(draft: CriteriaDraft, columns: SchemaColumn[]): CriteriaSetDefinition {
-  const groupValue = new Set(columns.filter((c) => c.group_value).map((c) => c.key));
+export function toCriteriaDefinition(
+  draft: CriteriaDraft,
+  columns: SchemaColumn[],
+  groups: ColumnGroupDefinition[] = [],
+): CriteriaSetDefinition {
   const parsed = draft.combination === "EXPRESSION" ? parseExpression(draft.expression) : null;
   return {
     name: draft.name.trim(),
     grain: draft.grain === "GROUP" ? { kind: "GROUP", key: draft.groupKey } : { kind: "ROW" },
     criteria: draft.criteria.map((c) => ({
       id: c.id.trim(),
-      column: c.column,
+      column: c.group ? "" : c.column,
+      ...(c.group ? { group: c.group } : {}),
       test: testOf(c),
-      ...(draft.grain === "GROUP" && !groupValue.has(c.column) ? { quantifier: c.quantifier } : {}),
+      ...(draft.grain === "GROUP" && needsQuantifier(c, columns, groups) ? { quantifier: c.quantifier } : {}),
       on_missing: c.onMissing,
     })),
     combination:
@@ -285,6 +339,7 @@ export function fromCriteriaDefinition(key: string, definition: CriteriaSetDefin
       return {
         id: c.id,
         column: c.column,
+        group: c.group ?? "",
         op: t.op,
         text,
         min: t.op === "BETWEEN" ? t.min : "",
@@ -305,7 +360,11 @@ export function fromCriteriaDefinition(key: string, definition: CriteriaSetDefin
 const FORBIDDEN = ["gian lận", "chiếm dụng", "khai khống", "vi phạm pháp luật", "kế toán làm sai"];
 
 /** What still blocks saving, in plain words (the full check runs in Rust). */
-export function criteriaProblems(draft: CriteriaDraft, columns: SchemaColumn[]): string[] {
+export function criteriaProblems(
+  draft: CriteriaDraft,
+  columns: SchemaColumn[],
+  groups: ColumnGroupDefinition[] = [],
+): string[] {
   const problems: string[] = [];
   if (!draft.name.trim()) {
     problems.push("Chưa đặt tên bộ tiêu chí.");
@@ -324,6 +383,21 @@ export function criteriaProblems(draft: CriteriaDraft, columns: SchemaColumn[]):
     problems.push("Có hai tiêu chí trùng mã.");
   }
   for (const c of draft.criteria) {
+    if (c.group) {
+      const group = findGroup(usableGroups(groups, columns), c.group);
+      if (!group) {
+        problems.push(`Tiêu chí ${c.id}: nhóm cột “${c.group}” không có trong bảng đang đọc.`);
+      } else if (!GROUP_TESTS.some((t) => t.op === c.op)) {
+        problems.push(`Tiêu chí ${c.id}: nhóm cột chỉ dùng “có giá trị” hoặc “để trống”.`);
+      } else if (
+        draft.grain === "GROUP" &&
+        group.columns.some((k) => columns.find((col) => col.key === k)?.group_value) &&
+        !wholeGroup(group, columns)
+      ) {
+        problems.push(`Tiêu chí ${c.id}: nhóm “${c.group}” trộn cột theo dòng và cột giá trị của nhóm.`);
+      }
+      continue;
+    }
     const column = columns.find((col) => col.key === c.column);
     if (!column) {
       problems.push(`Tiêu chí ${c.id}: chọn cột.`);

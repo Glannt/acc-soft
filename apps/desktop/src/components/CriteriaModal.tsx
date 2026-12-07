@@ -13,16 +13,21 @@ import { fileName, formatNumber } from "../lib/format";
 import type { Tone } from "../lib/format";
 import { messageLines } from "../lib/mapping";
 import {
+  GROUP_TESTS,
   criteriaProblems,
   emptyCriteriaDraft,
   fromCriteriaDefinition,
+  needsQuantifier,
   newCriterion,
   operandOf,
   outcomesFor,
+  pickTarget,
   suggestedSeverity,
+  targetOf,
   testsFor,
   toCriteriaDefinition,
   TESTS,
+  usableGroups,
 } from "../lib/criteriaSet";
 import type { CriteriaDraft, CriterionDraft } from "../lib/criteriaSet";
 import { columnName } from "../lib/reconcileSet";
@@ -164,7 +169,10 @@ export function CriteriaModal({
   }, [criteriaKey, sourceKey]);
 
   const cols = (draft.table === "ORDER" && orderColumns) || columns || [];
-  const problems = columns && columns.length > 0 ? criteriaProblems(draft, cols) : [];
+  // WF-090: column groups of the file schema; a reconciliation table has none.
+  const groups = (!onReconcile && schemas.file?.column_groups) || [];
+  const offeredGroups = usableGroups(groups, cols);
+  const problems = columns && columns.length > 0 ? criteriaProblems(draft, cols, groups) : [];
   const ready = cols.length > 0;
   const groupValue = new Set(cols.filter((c) => c.group_value).map((c) => c.key));
 
@@ -230,7 +238,7 @@ export function CriteriaModal({
     }
     setBusy("preview");
     try {
-      setPreview(await previewCriteria(chosen, toCriteriaDefinition(draft, cols)));
+      setPreview(await previewCriteria(chosen, toCriteriaDefinition(draft, cols, groups)));
       setErrors(null);
     } catch (cause) {
       setErrors(messageLines(cause));
@@ -242,7 +250,7 @@ export function CriteriaModal({
   const save = async () => {
     setBusy("saving");
     try {
-      const result = await saveCriteriaSet(draft.key.trim(), toCriteriaDefinition(draft, cols), null);
+      const result = await saveCriteriaSet(draft.key.trim(), toCriteriaDefinition(draft, cols, groups), null);
       setExistingKey(result.key);
       setErrors(null);
       setSets((all) => [...(all ?? []).filter((s) => s.key !== result.key), result]);
@@ -437,7 +445,7 @@ export function CriteriaModal({
                         onChange={(event) => setCriterion(index, { id: event.target.value.toLowerCase() })}
                       />
                     </label>
-                    {draft.grain === "GROUP" && !onReconcile && column && !groupValue.has(column.key) && (
+                    {draft.grain === "GROUP" && !onReconcile && (column || c.group) && needsQuantifier(c, cols, groups) && (
                       <label className="audit-field">
                         <span className="aside-label">Trong nhóm</span>
                         <Select
@@ -453,21 +461,19 @@ export function CriteriaModal({
                       <span className="aside-label">Cột</span>
                       <Select
                         aria-label={`Cột của tiêu chí ${c.id}`}
-                        value={c.column}
-                        onChange={(event) => {
-                          const next = cols.find((col) => col.key === event.target.value);
-                          const allowed = testsFor(next?.type);
-                          setCriterion(index, {
-                            column: event.target.value,
-                            op: allowed.some((t) => t.op === c.op) ? c.op : (allowed[0]?.op ?? "HAS_VALUE"),
-                          });
-                        }}
+                        value={targetOf(c)}
+                        onChange={(event) => setCriterion(index, pickTarget(event.target.value, c.op, cols))}
                       >
                         <option value="">Chọn cột</option>
                         {cols.map((col) => (
                           <option key={col.key} value={col.key}>
                             {columnName(col)} · {typeLabel(col.type)}
                             {groupValue.has(col.key) ? " · giá trị của nhóm" : ""}
+                          </option>
+                        ))}
+                        {offeredGroups.map((g) => (
+                          <option key={g.name} value={targetOf({ column: "", group: g.name })}>
+                            Nhóm cột: {g.name} · {g.columns.length} cột
                           </option>
                         ))}
                       </Select>
@@ -477,10 +483,10 @@ export function CriteriaModal({
                       <Select
                         aria-label={`Phép thử của tiêu chí ${c.id}`}
                         value={c.op}
-                        disabled={!column}
+                        disabled={!column && !c.group}
                         onChange={(event) => setCriterion(index, { op: event.target.value as CriteriaOp })}
                       >
-                        {testsFor(column?.type).map((t) => (
+                        {(c.group ? GROUP_TESTS : testsFor(column?.type)).map((t) => (
                           <option key={t.op} value={t.op}>
                             {t.label}
                           </option>

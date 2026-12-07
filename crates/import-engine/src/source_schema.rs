@@ -181,6 +181,28 @@ pub struct ComputedColumn {
     pub formula: Formula,
 }
 
+pub const MAX_COLUMN_GROUPS: usize = 20;
+pub const MAX_GROUP_COLUMNS: usize = 20;
+
+/// A named set of the schema's columns (WF-090, CR-004 §4.5, D-5), e.g.
+/// "Giảm giá sản phẩm" = Giảm giá % + Giảm giá. A criterion can test it
+/// with "có giá trị" / "trống" only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ColumnGroup {
+    /// Name shown to the user; also how a criterion refers to the group.
+    pub name: String,
+    pub columns: Vec<String>,
+}
+
+/// How group names are compared: spaces collapsed, case ignored.
+#[must_use]
+pub fn group_name_key(name: &str) -> String {
+    name.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
 /// A user-defined Excel source.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SourceSchema {
@@ -200,6 +222,9 @@ pub struct SourceSchema {
     /// Absent in definitions saved before WF-089.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub computed_columns: Vec<ComputedColumn>,
+    /// WF-090: named column groups. Absent in definitions saved before WF-090.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub column_groups: Vec<ColumnGroup>,
 }
 
 fn problem(code: &'static str, message: String) -> ProfileError {
@@ -381,6 +406,7 @@ impl SourceSchema {
             ));
         }
         self.validate_computed(&mut keys, errors);
+        self.validate_groups(&keys, errors);
         if let Some(filter) = &self.row_filter {
             let (column, prefixes) = match filter {
                 RowFilter::PrefixIn { column, prefixes } => (column, Some(prefixes)),
@@ -500,6 +526,65 @@ impl SourceSchema {
                         ));
                     }
                 }
+            }
+        }
+    }
+
+    fn validate_groups(&self, keys: &HashSet<&str>, errors: &mut Vec<ProfileError>) {
+        if self.column_groups.len() > MAX_COLUMN_GROUPS {
+            errors.push(problem(
+                "SCHEMA_COLUMN_GROUPS_TOO_MANY",
+                format!("Tối đa {MAX_COLUMN_GROUPS} nhóm cột."),
+            ));
+        }
+        let columns: HashSet<String> = self
+            .effective_columns()
+            .into_iter()
+            .map(|c| c.key)
+            .collect();
+        let mut names = HashSet::new();
+        for group in &self.column_groups {
+            let name = group.name.trim();
+            let normalized = group_name_key(name);
+            if name.is_empty() || name.chars().count() > MAX_LABEL_CHARS {
+                errors.push(problem(
+                    "SCHEMA_COLUMN_GROUP_NAME_INVALID",
+                    format!("Tên nhóm cột cần 1–{MAX_LABEL_CHARS} ký tự."),
+                ));
+            } else if !names.insert(normalized.clone()) {
+                errors.push(problem(
+                    "SCHEMA_COLUMN_GROUP_NAME_DUPLICATE",
+                    format!("Tên nhóm cột “{name}” bị trùng."),
+                ));
+            } else if keys.contains(normalized.as_str()) {
+                errors.push(problem(
+                    "SCHEMA_COLUMN_GROUP_NAME_CLASHES_KEY",
+                    format!("Tên nhóm cột “{name}” trùng khóa của một cột."),
+                ));
+            }
+            if group.columns.is_empty() {
+                errors.push(problem(
+                    "SCHEMA_COLUMN_GROUP_EMPTY",
+                    format!("Nhóm cột “{name}” chưa có cột nào."),
+                ));
+            } else if group.columns.len() > MAX_GROUP_COLUMNS {
+                errors.push(problem(
+                    "SCHEMA_COLUMN_GROUP_TOO_LARGE",
+                    format!("Nhóm cột “{name}” có tối đa {MAX_GROUP_COLUMNS} cột."),
+                ));
+            }
+            let distinct: HashSet<&String> = group.columns.iter().collect();
+            if distinct.len() != group.columns.len() {
+                errors.push(problem(
+                    "SCHEMA_COLUMN_GROUP_COLUMN_DUPLICATE",
+                    format!("Nhóm cột “{name}” có một cột chọn hai lần."),
+                ));
+            }
+            for key in group.columns.iter().filter(|k| !columns.contains(*k)) {
+                errors.push(problem(
+                    "SCHEMA_COLUMN_GROUP_COLUMN_UNKNOWN",
+                    format!("Nhóm cột “{name}”: cột “{key}” không có trong danh sách cột."),
+                ));
             }
         }
     }

@@ -76,6 +76,7 @@ fn schema(computed: Vec<ComputedColumn>) -> SourceSchema {
         ],
         group_key: vec!["invoice".into()],
         computed_columns: computed,
+        column_groups: Vec::new(),
     }
 }
 
@@ -486,6 +487,7 @@ fn the_real_3_12_invoice_detail_matches_the_cr004_counts() {
             sum("order_total", "line_total", &[]),
             label("method", &["cash", "card", "wallet", "transfer"]),
         ],
+        column_groups: Vec::new(),
     };
     real.validate().unwrap();
     let (sheet, range) = import_engine::workbook::read_sheet(&path, &real.sheet).unwrap();

@@ -569,6 +569,12 @@ export interface ComputedColumnDefinition {
     | { kind: "PAYMENT_LABEL"; columns: string[] };
 }
 
+/** A named set of a schema's columns (WF-090, CR-004 §4.5, D-5). */
+export interface ColumnGroupDefinition {
+  name: string;
+  columns: string[];
+}
+
 /** A source schema as stored in the definition store. */
 export interface SourceSchemaDefinition {
   name: string;
@@ -583,6 +589,8 @@ export interface SourceSchemaDefinition {
   group_key: string[];
   /** WF-089: absent in schemas saved before it. */
   computed_columns?: ComputedColumnDefinition[];
+  /** WF-090: absent in schemas saved before it. */
+  column_groups?: ColumnGroupDefinition[];
 }
 
 export type DefinitionStatus =
@@ -726,7 +734,10 @@ export type Severity = "ERROR" | "WARNING" | "INFO";
 
 export interface CriterionDefinition {
   id: string;
+  /** Empty when `group` is set. */
   column: string;
+  /** WF-090: a column group of the file schema; only HAS_VALUE / IS_EMPTY. */
+  group?: string;
   test: CriteriaTest;
   quantifier?: Quantifier;
   on_missing: OnMissing;

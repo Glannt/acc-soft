@@ -550,6 +550,7 @@ fn real_schemas() -> (
                 ],
             },
         }],
+        column_groups: Vec::new(),
     };
     let bc = SourceSchema {
         name: "Báo cáo cuối ngày".into(),
@@ -560,6 +561,7 @@ fn real_schemas() -> (
         columns: Vec::new(),
         group_key: Vec::new(),
         computed_columns: Vec::new(),
+        column_groups: Vec::new(),
     };
     (hdct, bc)
 }

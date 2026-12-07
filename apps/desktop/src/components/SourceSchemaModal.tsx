@@ -12,6 +12,7 @@ import { formatNumber } from "../lib/format";
 import { messageLines } from "../lib/mapping";
 import {
   COLUMN_TYPES,
+  MAX_COLUMN_GROUPS,
   MAX_COMPUTED,
   MAX_FORMULA_COLUMNS,
   blankColumn,
@@ -23,11 +24,12 @@ import {
   keyFromLabel,
   mergeInspection,
   newComputed,
+  newGroup,
   setAllIncluded,
   sumColumns,
   toDefinition,
 } from "../lib/sourceSchema";
-import type { ColumnDraft, ComputedDraft, ReadMode, SchemaDraft } from "../lib/sourceSchema";
+import type { ColumnDraft, ComputedDraft, GroupDraft, ReadMode, SchemaDraft } from "../lib/sourceSchema";
 import type {
   ColumnType,
   DefinitionVersion,
@@ -467,6 +469,9 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                   {draft.columns.length > 0 && (
                     <ComputedColumns draft={draft} onChange={(computed) => update({ computed })} />
                   )}
+                  {draft.columns.length > 0 && (
+                    <ColumnGroups draft={draft} onChange={(groups) => update({ groups })} />
+                  )}
                 </>
               )}
             </>
@@ -684,6 +689,77 @@ function ComputedColumns({ draft, onChange }: { draft: SchemaDraft; onChange: (c
           </div>
         );
       })}
+    </section>
+  );
+}
+
+/**
+ * WF-090: "Nhóm cột" — named sets of the used columns (e.g. Giảm giá sản
+ * phẩm = Giảm giá % + Giảm giá). A check can test a group with "có giá trị"
+ * or "để trống" only.
+ */
+function ColumnGroups({ draft, onChange }: { draft: SchemaDraft; onChange: (groups: GroupDraft[]) => void }) {
+  const set = (index: number, next: GroupDraft) => onChange(draft.groups.map((g, i) => (i === index ? next : g)));
+  const used = draft.columns.filter((c) => c.include && c.key.trim());
+  return (
+    <section className="schema-computed" aria-label="Nhóm cột">
+      <div className="mapping-file-bar">
+        <span className="aside-label">Nhóm cột</span>
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={draft.groups.length >= MAX_COLUMN_GROUPS}
+          onClick={() => onChange([...draft.groups, newGroup(draft)])}
+        >
+          Thêm nhóm cột
+        </button>
+      </div>
+      <p className="finding-sub">
+        Gom vài cột thành một nhóm để kiểm tra “có giá trị” (ít nhất một cột có giá trị, số khác 0) hoặc “để trống”.
+        Ô không hợp lệ và không cột nào có giá trị: chưa biết.
+      </p>
+      {draft.groups.map((g, index) => (
+        <div key={index} className="schema-computed-row" data-testid="column-group">
+          <label className="audit-field">
+            <span className="aside-label">Tên nhóm</span>
+            <input
+              type="text"
+              aria-label="Tên nhóm cột"
+              value={g.name}
+              maxLength={120}
+              onChange={(event) => set(index, { ...g, name: event.target.value })}
+            />
+          </label>
+          <div className="reconcile-terms">
+            {used.map((c) => (
+              <label key={c.key} className="schema-mode">
+                <input
+                  type="checkbox"
+                  aria-label={`Nhóm ${g.name}: cột ${columnLabel(c)}`}
+                  checked={g.columns.includes(c.key)}
+                  onChange={(event) =>
+                    set(index, {
+                      ...g,
+                      columns: event.target.checked
+                        ? [...g.columns, c.key]
+                        : g.columns.filter((k) => k !== c.key),
+                    })
+                  }
+                />
+                <span>{columnLabel(c)}</span>
+              </label>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="link-button"
+            aria-label={`Bỏ nhóm cột ${g.name}`}
+            onClick={() => onChange(draft.groups.filter((_, i) => i !== index))}
+          >
+            Bỏ nhóm
+          </button>
+        </div>
+      ))}
     </section>
   );
 }

@@ -626,6 +626,7 @@ fn a_check_reads_the_reconciliation_table_columns() {
     let criterion = |id: &str, column: &str, test: Test| Criterion {
         id: id.into(),
         column: column.into(),
+        group: None,
         test,
         quantifier: None,
         on_missing: OnMissing::Unknown,
@@ -641,7 +642,7 @@ fn a_check_reads_the_reconciliation_table_columns() {
     };
     let id = |id: &str| Expr::Criterion { id: id.into() };
     let outcomes = |set: &CriteriaSet| -> Vec<(String, Outcome)> {
-        evaluate(set, &columns, &records)
+        evaluate(set, &columns, &[], &records)
             .unwrap()
             .into_iter()
             .map(|r| (table.rows[r.rows[0] as usize - 1].key[0].clone(), r.outcome))

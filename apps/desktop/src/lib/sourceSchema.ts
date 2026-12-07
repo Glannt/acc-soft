@@ -2,6 +2,7 @@
 // Pure helpers; the Rust validator is the authority when saving.
 
 import type {
+  ColumnGroupDefinition,
   ColumnType,
   ComputedColumnDefinition,
   DefinitionVersion,
@@ -52,6 +53,15 @@ export type ComputedDraft = ComputedColumnDefinition;
 export const MAX_COMPUTED = 20;
 export const MAX_FORMULA_COLUMNS = 10;
 
+/** A named column group (WF-090, CR-004 §4.5): only tested with “có giá trị” / “trống”. */
+export type GroupDraft = ColumnGroupDefinition;
+
+export const MAX_COLUMN_GROUPS = 20;
+export const MAX_GROUP_COLUMNS = 20;
+
+/** How group names are compared, as in Rust: spaces collapsed, case ignored. */
+export const groupNameKey = (name: string) => name.trim().split(/\s+/).join(" ").toLowerCase();
+
 export interface SchemaDraft {
   /** Definition key (`a-z0-9_-`). */
   key: string;
@@ -64,6 +74,7 @@ export interface SchemaDraft {
   firstDataRow: number;
   columns: ColumnDraft[];
   computed: ComputedDraft[];
+  groups: GroupDraft[];
 }
 
 export const emptyDraft = (): SchemaDraft => ({
@@ -75,6 +86,7 @@ export const emptyDraft = (): SchemaDraft => ({
   firstDataRow: 2,
   columns: [],
   computed: [],
+  groups: [],
 });
 
 export const blankColumn = (letter = ""): ColumnDraft => ({
@@ -159,6 +171,9 @@ export function toDefinition(draft: SchemaDraft): SourceSchemaDefinition {
     ...(draft.mode !== "KIOTVIET_DAILY_REPORT" && draft.computed.length > 0
       ? { computed_columns: draft.computed.map((c) => ({ ...c, key: c.key.trim(), name: c.name.trim() })) }
       : {}),
+    ...(draft.mode !== "KIOTVIET_DAILY_REPORT" && draft.groups.length > 0
+      ? { column_groups: draft.groups.map((g) => ({ name: g.name.trim(), columns: g.columns })) }
+      : {}),
   };
 }
 
@@ -185,6 +200,7 @@ export function fromDefinition(key: string, definition: SourceSchemaDefinition):
       groupValue: c.group_value,
     })),
     computed: definition.computed_columns ?? [],
+    groups: definition.column_groups ?? [],
   };
 }
 
@@ -205,6 +221,16 @@ export function newComputed(draft: SchemaDraft, kind: ComputedDraft["formula"]["
     return { key, name, formula: { kind, column: sumColumns(draft)[0]?.key ?? "", terms: [], blank_as_zero: false } };
   }
   return { key, name, formula: { kind, columns: groupValueColumns(draft, "MONEY").map((c) => c.key) } };
+}
+
+/** A new, empty column group with an unused name. */
+export function newGroup(draft: SchemaDraft): GroupDraft {
+  const taken = new Set(draft.groups.map((g) => groupNameKey(g.name)));
+  let n = draft.groups.length + 1;
+  while (taken.has(groupNameKey(`Nhóm cột ${n}`))) {
+    n += 1;
+  }
+  return { name: `Nhóm cột ${n}`, columns: [] };
 }
 
 /** The columns of the table a step reads: the line table, or the order table (WF-089). */
@@ -313,6 +339,36 @@ export function draftProblems(draft: SchemaDraft): string[] {
         problems.push(`Cột tính “${name}”: chọn ít nhất một cột tiền.`);
       }
     }
+    groupProblems(draft, usedKeys, problems);
   }
   return problems;
+}
+
+function groupProblems(draft: SchemaDraft, keys: Set<string>, problems: string[]) {
+  if (draft.groups.length > MAX_COLUMN_GROUPS) {
+    problems.push(`Tối đa ${MAX_COLUMN_GROUPS} nhóm cột.`);
+  }
+  const used = new Map(draft.columns.filter((c) => c.include).map((c) => [c.key.trim(), c]));
+  const names = new Set<string>();
+  for (const g of draft.groups) {
+    const name = g.name.trim();
+    const key = groupNameKey(name);
+    if (!name) {
+      problems.push("Có nhóm cột chưa đặt tên.");
+    } else if (names.has(key)) {
+      problems.push(`Tên nhóm cột “${name}” bị trùng.`);
+    } else if (keys.has(key)) {
+      problems.push(`Tên nhóm cột “${name}” trùng khóa của một cột.`);
+    }
+    names.add(key);
+    if (g.columns.length === 0) {
+      problems.push(`Nhóm cột “${name}” chưa có cột nào.`);
+    } else if (g.columns.length > MAX_GROUP_COLUMNS) {
+      problems.push(`Nhóm cột “${name}” có tối đa ${MAX_GROUP_COLUMNS} cột.`);
+    }
+    const missing = g.columns.filter((k) => !used.has(k));
+    if (missing.length > 0) {
+      problems.push(`Nhóm cột “${name}”: cột ${missing.join(", ")} không còn được dùng.`);
+    }
+  }
 }

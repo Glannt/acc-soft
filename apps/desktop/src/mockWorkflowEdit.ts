@@ -298,6 +298,13 @@ export async function saveSourceSchema(
   if ((definition.computed_columns?.length ?? 0) > 0 && definition.group_key.length === 0) {
     problems.push("Cột tính theo đơn cần chọn cột nhóm (ví dụ mã hóa đơn).");
   }
+  // shortcut: only the unknown-column check of WF-090 groups; Rust checks the rest.
+  const keys = new Set(definition.columns.map((c) => c.key));
+  for (const group of definition.column_groups ?? []) {
+    if (group.columns.length === 0 || group.columns.some((k) => !keys.has(k))) {
+      problems.push(`Nhóm cột “${group.name}”: chọn cột có trong danh sách cột.`);
+    }
+  }
   if (problems.length > 0) {
     throw { code: "DEFINITION_INVALID", message: problems.join("\n") };
   }
@@ -550,6 +557,13 @@ export async function saveCriteriaSet(
   await wait(120);
   if (definition.criteria.length === 0) {
     throw { code: "DEFINITION_INVALID", message: "Cần 1–50 tiêu chí." };
+  }
+  const groupTest = definition.criteria.find((c) => c.group && c.test.op !== "HAS_VALUE" && c.test.op !== "IS_EMPTY");
+  if (groupTest) {
+    throw {
+      code: "DEFINITION_INVALID",
+      message: `Tiêu chí “${groupTest.id}”: nhóm cột chỉ dùng phép thử “có giá trị” hoặc “trống”.`,
+    };
   }
   const versions = criteriaSets.get(key) ?? [];
   const newest = versions[versions.length - 1];

@@ -211,7 +211,7 @@ pub fn check_file(
     input: &UserTable,
 ) -> Result<(Vec<Finding>, Vec<RecordOutcome>), Vec<ProfileError>> {
     let (columns, table) = input.pick(set.table).map_err(|e| vec![e])?;
-    let results = criteria::evaluate(set, &columns, &table.records)?;
+    let results = criteria::evaluate(set, &columns, &input.schema.column_groups, &table.records)?;
     let checked = results
         .into_iter()
         .map(|result| Checked {
@@ -242,7 +242,7 @@ pub fn check_reconciled(
     input: &UserReconciled,
 ) -> Result<(Vec<Finding>, Vec<RecordOutcome>), Vec<ProfileError>> {
     let records = input.table.as_records(&input.definition);
-    let results = criteria::evaluate(set, &input.columns, &records)?;
+    let results = criteria::evaluate(set, &input.columns, &[], &records)?;
     let checked = results
         .into_iter()
         .map(|result| {
