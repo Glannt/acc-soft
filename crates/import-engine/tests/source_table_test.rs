@@ -412,6 +412,79 @@ fn position_columns_with_a_row_filter_count_what_they_leave_out() {
     );
     assert_eq!(table.filtered_rows, 2);
     assert_eq!(table.header_row, None);
+    // WF-088: the positions of the rows left out, as many as the count, no values.
+    let filtered = table
+        .issues
+        .iter()
+        .find(|i| i.code == "ROW_FILTERED")
+        .expect("reported");
+    assert_eq!(filtered.rows, vec![3, 5]);
+    assert_eq!(filtered.rows.len(), table.filtered_rows);
+    assert!(!filtered.blocking);
+    assert_eq!(filtered.column.as_deref(), Some("code"));
+    assert!(!filtered.message.contains("Tổng") && !filtered.message.contains("TH3"));
+    assert!(table.is_usable());
+}
+
+#[test]
+fn has_value_filter_lists_the_header_rows_it_leaves_out() {
+    let range = sheet(&[
+        &[s("Mã"), s("Tiền")],
+        &[s("HD1"), Data::Int(100)],
+        &[Data::Empty, Data::Int(300)],
+        &[s("HD2"), Data::Int(50)],
+        &[Data::Empty, Data::Int(7)],
+    ]);
+    let mut header = schema(
+        Layout::Header { header_row: None },
+        vec![
+            by_label("code", "Mã", ColumnType::Code, false),
+            by_label("amount", "Tiền", ColumnType::Money, false),
+        ],
+    );
+    header.row_filter = Some(RowFilter::HasValue {
+        column: "code".into(),
+    });
+    let table = read_table(&range, "S", &header);
+    assert_eq!(
+        table.records.iter().map(|r| r.row).collect::<Vec<_>>(),
+        [2, 4]
+    );
+    let filtered = table
+        .issues
+        .iter()
+        .find(|i| i.code == "ROW_FILTERED")
+        .expect("reported");
+    assert_eq!(filtered.rows, vec![3, 5]);
+    assert_eq!(table.filtered_rows, filtered.rows.len());
+}
+
+#[test]
+fn a_schema_without_a_filter_is_unchanged() {
+    use sha2::{Digest, Sha256};
+    let range = sheet(&[
+        &[s("Mã"), s("Tiền")],
+        &[s("HD1"), Data::Int(100)],
+        &[Data::Empty, Data::Int(300)],
+    ]);
+    let plain = schema(
+        Layout::Header { header_row: None },
+        vec![
+            by_label("code", "Mã", ColumnType::Code, false),
+            by_label("amount", "Tiền", ColumnType::Money, false),
+        ],
+    );
+    // The stored text (and so its SHA-256) has no filter key, as before WF-088.
+    let text = serde_json::to_value(&plain).unwrap().to_string();
+    assert!(!text.contains("row_filter"));
+    let back: SourceSchema = serde_json::from_str(&text).unwrap();
+    let again = serde_json::to_value(&back).unwrap().to_string();
+    assert_eq!(Sha256::digest(&text), Sha256::digest(&again));
+    let table = read_table(&range, "S", &plain);
+    assert_eq!(table.records.len(), 2);
+    assert_eq!(table.filtered_rows, 0);
+    assert!(table.issues.iter().all(|i| i.code != "ROW_FILTERED"));
+    assert_eq!(table, read_table(&range, "S", &back));
 }
 
 #[test]

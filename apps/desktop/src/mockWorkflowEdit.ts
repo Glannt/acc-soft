@@ -447,8 +447,21 @@ export async function previewSourceTable(source: {
 }): Promise<ReconcilePreviewSide> {
   await wait(120);
   const fileName = source.path.split(/[\\/]/).pop() ?? source.path;
+  // WF-088: sample positions of rows the filter leaves out, listed like Rust does.
+  const filter = source.schema.row_filter;
+  const filtered = filter
+    ? [
+        {
+          code: "ROW_FILTERED",
+          blocking: false,
+          column: filter.column,
+          rows: [6, 9],
+          message: "2 dòng không thỏa điều kiện “Chỉ giữ dòng” nên không đưa vào đối soát.",
+        },
+      ]
+    : [];
   if (source.schema.layout.kind !== "KIOTVIET_DAILY_REPORT") {
-    return { fileName, sheet: "Sheet1", records: 4, issues: [] };
+    return { fileName, sheet: "Sheet1", records: 4, issues: filtered };
   }
   const note = (code: string, rows: number[], message: string) => ({ code, blocking: false, column: null, rows, message });
   return {
@@ -462,6 +475,7 @@ export async function previewSourceTable(source: {
         [14, 15, 90, 300],
         "4 dòng tổng / tiêu đề nhóm thanh toán không đưa vào đối soát; chứng từ bên dưới nhận cột “Nhóm thanh toán”.",
       ),
+      ...filtered,
     ],
   };
 }

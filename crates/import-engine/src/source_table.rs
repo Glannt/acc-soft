@@ -276,13 +276,15 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
                 Ok(read) => {
                     table.header_row = read.header_row;
                     report_excluded(&mut table, &read.excluded);
+                    let mut filtered = Vec::new();
                     for record in read.records {
                         if keep(schema.row_filter.as_ref(), &record.cells) {
                             table.records.push(record);
                         } else {
-                            table.filtered_rows += 1;
+                            filtered.push(record.row);
                         }
                     }
+                    report_filtered(&mut table, schema.row_filter.as_ref(), filtered);
                 }
                 Err(message) => {
                     table
@@ -339,6 +341,7 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
     if !table.is_usable() {
         return table;
     }
+    let mut filtered = Vec::new();
     for row in first_data_row..=end_row {
         let mut cells = BTreeMap::new();
         let mut blank = true;
@@ -370,9 +373,10 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
                 group_rows: Vec::new(),
             });
         } else {
-            table.filtered_rows += 1;
+            filtered.push(row + 1);
         }
     }
+    report_filtered(&mut table, schema.row_filter.as_ref(), filtered);
     report_cells(&mut table, &schema.columns);
     check_groups(&mut table, schema, &schema.columns);
     table
@@ -409,6 +413,28 @@ fn report_excluded(table: &mut SourceTable, excluded: &[(Excluded, u32)]) {
             table.issues.push(found);
         }
     }
+}
+
+/// WF-088: rows the row filter left out — count and positions, never values. Not blocking.
+fn report_filtered(table: &mut SourceTable, filter: Option<&RowFilter>, rows: Vec<u32>) {
+    table.filtered_rows = rows.len();
+    let Some(filter) = filter.filter(|_| !rows.is_empty()) else {
+        return;
+    };
+    let column = match filter {
+        RowFilter::PrefixIn { column, .. } | RowFilter::HasValue { column } => column.clone(),
+    };
+    let mut found = issue(
+        "ROW_FILTERED",
+        false,
+        Some(column),
+        format!(
+            "{} dòng không thỏa điều kiện “Chỉ giữ dòng” nên không đưa vào đối soát.",
+            rows.len()
+        ),
+    );
+    found.rows = rows;
+    table.issues.push(found);
 }
 
 /// WF-087: documents under no payment group are kept with the group unknown.

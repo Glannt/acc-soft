@@ -62,6 +62,73 @@ export const MAX_GROUP_COLUMNS = 20;
 /** How group names are compared, as in Rust: spaces collapsed, case ignored. */
 export const groupNameKey = (name: string) => name.trim().split(/\s+/).join(" ").toLowerCase();
 
+/**
+ * "Chỉ giữ dòng" (WF-088, CR-004 §4.2): the core `row_filter`, one of its two
+ * forms. Turned off, the fields stay so turning it on again restores them.
+ */
+export interface FilterDraft {
+  on: boolean;
+  kind: "PREFIX_IN" | "HAS_VALUE";
+  column: string;
+  /** `PREFIX_IN`: prefixes separated by commas, e.g. `HD, CHHD`. */
+  prefixes: string;
+}
+
+export const MAX_PREFIXES = 50;
+
+export const FILTER_KINDS: { kind: FilterDraft["kind"]; label: string }[] = [
+  { kind: "PREFIX_IN", label: "bắt đầu bằng" },
+  { kind: "HAS_VALUE", label: "có giá trị" },
+];
+
+export const offFilter = (): FilterDraft => ({ on: false, kind: "PREFIX_IN", column: "", prefixes: "" });
+
+/** The prefixes typed, trimmed, empty ones dropped. */
+export const prefixList = (text: string) =>
+  text
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+
+type RowFilter = NonNullable<SourceSchemaDefinition["row_filter"]>;
+
+/** The stored filter of a draft; `undefined` when it is off. */
+export function rowFilterOf(filter: FilterDraft): RowFilter | undefined {
+  if (!filter.on) {
+    return undefined;
+  }
+  return filter.kind === "HAS_VALUE"
+    ? { kind: "HAS_VALUE", column: filter.column }
+    : { kind: "PREFIX_IN", column: filter.column, prefixes: prefixList(filter.prefixes) };
+}
+
+/** The draft of a stored filter (off when there is none). */
+export const filterDraftOf = (filter: RowFilter | undefined): FilterDraft =>
+  filter
+    ? {
+        on: true,
+        kind: filter.kind,
+        column: filter.column,
+        prefixes: filter.kind === "PREFIX_IN" ? filter.prefixes.join(", ") : "",
+      }
+    : offFilter();
+
+/**
+ * Columns the filter can test: the used columns, or the preset columns of
+ * the end-of-day report (from a stored schema, Rust gives them).
+ */
+export function filterColumns(draft: SchemaDraft, presetColumns: SchemaColumn[]): { key: string; label: string }[] {
+  const options =
+    draft.mode === "KIOTVIET_DAILY_REPORT"
+      ? presetColumns.map((c) => ({ key: c.key, label: c.label ?? c.key }))
+      : draft.columns.filter((c) => c.include && c.key.trim()).map((c) => ({ key: c.key.trim(), label: columnName(c) }));
+  // A stored filter column the list does not know stays shown, so it is never dropped silently.
+  const current = draft.filter.column;
+  return current && !options.some((o) => o.key === current) ? [...options, { key: current, label: current }] : options;
+}
+
+const columnName = (c: ColumnDraft) => c.label.trim() || c.letter.trim() || c.key.trim();
+
 export interface SchemaDraft {
   /** Definition key (`a-z0-9_-`). */
   key: string;
@@ -75,6 +142,7 @@ export interface SchemaDraft {
   columns: ColumnDraft[];
   computed: ComputedDraft[];
   groups: GroupDraft[];
+  filter: FilterDraft;
 }
 
 export const emptyDraft = (): SchemaDraft => ({
@@ -87,6 +155,7 @@ export const emptyDraft = (): SchemaDraft => ({
   columns: [],
   computed: [],
   groups: [],
+  filter: offFilter(),
 });
 
 export const blankColumn = (letter = ""): ColumnDraft => ({
@@ -153,11 +222,14 @@ export function toDefinition(draft: SchemaDraft): SourceSchemaDefinition {
         ? { kind: "POSITION", first_data_row: draft.firstDataRow }
         : { kind: "KIOTVIET_DAILY_REPORT" };
   const used = draft.mode === "KIOTVIET_DAILY_REPORT" ? [] : draft.columns.filter((c) => c.include);
+  const rowFilter = rowFilterOf(draft.filter);
   return {
     name: draft.name.trim(),
     code: draft.code.trim().toUpperCase(),
     sheet: { kind: "FIRST" },
     layout,
+    // Off: no key at all, so a schema without a filter keeps its stored text and SHA-256.
+    ...(rowFilter ? { row_filter: rowFilter } : {}),
     columns: used.map((c) => ({
       key: c.key.trim(),
       ...(draft.mode === "HEADER" || c.label.trim() ? { label: c.label.trim() } : {}),
@@ -201,6 +273,7 @@ export function fromDefinition(key: string, definition: SourceSchemaDefinition):
     })),
     computed: definition.computed_columns ?? [],
     groups: definition.column_groups ?? [],
+    filter: filterDraftOf(definition.row_filter),
   };
 }
 
@@ -340,8 +413,25 @@ export function draftProblems(draft: SchemaDraft): string[] {
       }
     }
     groupProblems(draft, usedKeys, problems);
+    if (draft.filter.on && draft.filter.column && !new Set(keys).has(draft.filter.column)) {
+      problems.push(`Chỉ giữ dòng: cột “${draft.filter.column}” không còn được dùng.`);
+    }
   }
+  filterProblems(draft.filter, problems);
   return problems;
+}
+
+function filterProblems(filter: FilterDraft, problems: string[]) {
+  if (!filter.on) {
+    return;
+  }
+  if (!filter.column) {
+    problems.push("Chỉ giữ dòng: chọn cột.");
+  }
+  const count = prefixList(filter.prefixes).length;
+  if (filter.kind === "PREFIX_IN" && (count === 0 || count > MAX_PREFIXES)) {
+    problems.push(`Chỉ giữ dòng: nhập 1–${MAX_PREFIXES} tiền tố, cách nhau bởi dấu phẩy.`);
+  }
 }
 
 function groupProblems(draft: SchemaDraft, keys: Set<string>, problems: string[]) {

@@ -12,12 +12,14 @@ import { formatNumber } from "../lib/format";
 import { messageLines } from "../lib/mapping";
 import {
   COLUMN_TYPES,
+  FILTER_KINDS,
   MAX_COLUMN_GROUPS,
   MAX_COMPUTED,
   MAX_FORMULA_COLUMNS,
   blankColumn,
   draftProblems,
   emptyDraft,
+  filterColumns,
   fromDefinition,
   groupValueColumns,
   includedState,
@@ -29,11 +31,12 @@ import {
   sumColumns,
   toDefinition,
 } from "../lib/sourceSchema";
-import type { ColumnDraft, ComputedDraft, GroupDraft, ReadMode, SchemaDraft } from "../lib/sourceSchema";
+import type { ColumnDraft, ComputedDraft, FilterDraft, GroupDraft, ReadMode, SchemaDraft } from "../lib/sourceSchema";
 import type {
   ColumnType,
   DefinitionVersion,
   ReconcilePreviewSide,
+  SchemaColumn,
   SourceSchemaDefinition,
   WorkbookColumns,
 } from "../types";
@@ -474,6 +477,16 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                   )}
                 </>
               )}
+
+              {(draft.mode === "KIOTVIET_DAILY_REPORT" || draft.columns.length > 0) && (
+                <RowFilterSection
+                  draft={draft}
+                  presetColumns={
+                    schemas.find((s) => s.definition.layout.kind === "KIOTVIET_DAILY_REPORT" && s.columns)?.columns ?? []
+                  }
+                  onChange={(filter) => update({ filter })}
+                />
+              )}
             </>
           )}
 
@@ -760,6 +773,82 @@ function ColumnGroups({ draft, onChange }: { draft: SchemaDraft; onChange: (grou
           </button>
         </div>
       ))}
+    </section>
+  );
+}
+
+/**
+ * WF-088: "Chỉ giữ dòng" — the core row filter, in its two forms only. Rows
+ * left out are listed with their positions when the file is read.
+ */
+function RowFilterSection({
+  draft,
+  presetColumns,
+  onChange,
+}: {
+  draft: SchemaDraft;
+  presetColumns: SchemaColumn[];
+  onChange: (filter: FilterDraft) => void;
+}) {
+  const f = draft.filter;
+  const set = (patch: Partial<FilterDraft>) => onChange({ ...f, ...patch });
+  return (
+    <section className="schema-computed" aria-label="Chỉ giữ dòng">
+      <div className="mapping-file-bar">
+        <label className="schema-mode">
+          <input
+            type="checkbox"
+            aria-label="Bật “Chỉ giữ dòng”"
+            checked={f.on}
+            onChange={(event) => set({ on: event.target.checked })}
+          />
+          <span className="aside-label">Chỉ giữ dòng</span>
+        </label>
+      </div>
+      <p className="finding-sub">
+        {f.on
+          ? "Dòng không thỏa điều kiện không đưa vào đối soát; khi đọc tệp, số dòng và vị trí các dòng đó được liệt kê."
+          : "Đang tắt: mọi dòng có số liệu đều được đọc. Bật để chỉ giữ dòng thỏa một điều kiện, ví dụ loại dòng tổng."}
+      </p>
+      {f.on && (
+        <div className="reconcile-terms">
+          <span className="finding-sub">Cột</span>
+          <Select aria-label="Cột lọc dòng" value={f.column} onChange={(event) => set({ column: event.target.value })}>
+            <option value="">Chọn cột</option>
+            {filterColumns(draft, presetColumns).map((c) => (
+              <option key={c.key} value={c.key}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+          <Select
+            aria-label="Điều kiện lọc dòng"
+            value={f.kind}
+            onChange={(event) => set({ kind: event.target.value as FilterDraft["kind"] })}
+          >
+            {FILTER_KINDS.map((k) => (
+              <option key={k.kind} value={k.kind}>
+                {k.label}
+              </option>
+            ))}
+          </Select>
+          {f.kind === "PREFIX_IN" && (
+            <input
+              type="text"
+              aria-label="Tiền tố cần giữ"
+              value={f.prefixes}
+              maxLength={500}
+              placeholder="HD, CHHD"
+              onChange={(event) => set({ prefixes: event.target.value })}
+            />
+          )}
+          <span className="finding-sub">
+            {f.kind === "PREFIX_IN"
+              ? "Không phân biệt hoa thường; nhiều tiền tố cách nhau bởi dấu phẩy."
+              : "Giữ dòng mà ô ở cột này không trống."}
+          </span>
+        </div>
+      )}
     </section>
   );
 }
