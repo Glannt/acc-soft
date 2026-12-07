@@ -1020,6 +1020,15 @@ fn a_criteria_set_previews_on_a_file_and_on_a_reconciliation_table_through_ipc()
         ]
     );
     assert_eq!(on_table["sides"].as_array().map(Vec::len), Some(2));
+    // WF-093: each record points at the source rows of its key on both sides.
+    assert_eq!(
+        on_table["results"][0]["sources"][0]["fileName"],
+        "hdct.xlsx"
+    );
+    assert_eq!(on_table["results"][0]["sources"][0]["rows"], json!([2, 3]));
+    assert_eq!(on_table["results"][0]["sources"][1]["fileName"], "bc.xlsx");
+    assert_eq!(on_table["results"][0]["sources"][1]["rows"], json!([3, 4]));
+    assert_eq!(on_file["results"][1]["sources"][0]["rows"], json!([3]));
 }
 
 #[test]
@@ -1306,4 +1315,142 @@ fn update_order_seed_in_app_data() {
         "workflow {key} v{version}: reconcile v{}, check v{}",
         set["version"], check["version"]
     );
+}
+
+// WF-093: a stored run gives its reconciliation table (Trái / Phải / Chênh
+// lệch, source rows) and its checks by record, without reading the files.
+#[test]
+fn a_stored_run_gives_its_result_tables_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let (left_path, right_path) = reconcile_workbooks(dir.path());
+    let definitions = [
+        (
+            "save_source_schema",
+            "hdct",
+            json!({
+                "name": "Hóa đơn chi tiết", "code": "HDCT",
+                "sheet": { "kind": "FIRST" },
+                "layout": { "kind": "HEADER", "header_row": null },
+                "columns": [
+                    { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
+                    { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY", "group_value": true }
+                ],
+                "group_key": ["invoice"]
+            }),
+        ),
+        (
+            "save_source_schema",
+            "bc",
+            json!({
+                "name": "Báo cáo", "code": "BC",
+                "sheet": { "kind": "FIRST" },
+                "layout": { "kind": "POSITION", "first_data_row": 3 },
+                "columns": [
+                    { "key": "code", "letter": "B", "type": "CODE", "required": true },
+                    { "key": "amount", "letter": "C", "type": "MONEY" }
+                ],
+                "group_key": []
+            }),
+        ),
+        (
+            "save_reconcile_set",
+            "hdct_bc",
+            json!({
+                "name": "HDCT ↔ BC",
+                "keys": [{ "left": "invoice", "right": "code", "trim": true, "ignore_case": false }],
+                "left_aggregation": "SUM_BY_KEY",
+                "right_aggregation": "SUM_BY_KEY",
+                "comparisons": [{ "id": "total", "left": [{ "column": "total" }], "right": [{ "column": "amount" }] }]
+            }),
+        ),
+        (
+            "save_criteria_set",
+            "lech",
+            json!({
+                "name": "Đơn lệch",
+                "grain": { "kind": "ROW" },
+                "criteria": [{ "id": "c1", "column": "total_diff", "test": { "op": "GT", "value": "0" } }],
+                "combination": { "kind": "RULES", "rules": [{
+                    "id": "r1", "name": "Lệch tổng", "expr": { "op": "CRITERION", "id": "c1" },
+                    "message": "Chênh lệch cần kiểm tra", "severity": "ERROR"
+                }] },
+                "severity": {},
+                "message": "Chênh lệch cần kiểm tra"
+            }),
+        ),
+    ];
+    for (command, key, definition) in definitions {
+        invoke(
+            &webview,
+            command,
+            json!({ "key": key, "definition": definition, "reason": null }),
+        )
+        .unwrap_or_else(|e| panic!("{key}: {e}"));
+    }
+    let workflow = json!({
+        "schema_version": 1,
+        "name": "Đối soát",
+        "nodes": [
+            { "id": "start", "type": "trigger.manual", "params": {}, "position": { "x": 0, "y": 0 } },
+            { "id": "lines", "type": "source.excel", "params": { "schema": "hdct", "schema_version": 1 }, "position": { "x": 200, "y": 0 } },
+            { "id": "report", "type": "source.excel", "params": { "schema": "bc", "schema_version": 1 }, "position": { "x": 200, "y": 200 } },
+            { "id": "pair", "type": "reconcile.tables", "params": { "set": "hdct_bc", "set_version": 1 }, "position": { "x": 400, "y": 0 } },
+            { "id": "check", "type": "check.criteria", "params": { "criteria": "lech", "criteria_version": 1 }, "position": { "x": 600, "y": 0 } },
+            { "id": "save", "type": "output.store_run", "params": {}, "position": { "x": 800, "y": 0 } }
+        ],
+        "edges": [
+            { "from": { "node": "start", "port": "start" }, "to": { "node": "lines", "port": "start" } },
+            { "from": { "node": "start", "port": "start" }, "to": { "node": "report", "port": "start" } },
+            { "from": { "node": "lines", "port": "table" }, "to": { "node": "pair", "port": "left" } },
+            { "from": { "node": "report", "port": "table" }, "to": { "node": "pair", "port": "right" } },
+            { "from": { "node": "pair", "port": "table" }, "to": { "node": "check", "port": "reconcile" } },
+            { "from": { "node": "check", "port": "findings" }, "to": { "node": "save", "port": "findings" } }
+        ]
+    });
+    let key = invoke(
+        &webview,
+        "create_workflow",
+        json!({ "name": "Đối soát", "definition": workflow }),
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    let run = invoke(
+        &webview,
+        "run_workflow_from_editor",
+        json!({
+            "key": key, "version": 1, "date": "2026-12-03",
+            "files": { "lines": left_path, "report": right_path }
+        }),
+    )
+    .unwrap();
+    assert_eq!(run["status"], "COMPLETED", "{run}");
+    let run_id = run["auditRunId"].as_str().unwrap();
+
+    let results = invoke(&webview, "load_run_results", json!({ "runId": run_id })).unwrap();
+    let reconciles = results["reconciles"].as_array().unwrap();
+    assert_eq!(reconciles.len(), 1, "{results}");
+    assert_eq!(reconciles[0]["nodeId"], "pair");
+    assert_eq!(reconciles[0]["setKey"], "hdct_bc");
+    assert_eq!(reconciles[0]["left"]["fileName"], "hdct.xlsx");
+    assert_eq!(reconciles[0]["right"]["name"], "Báo cáo");
+    // HD2: 300 000 − 280 000, as the preview gives it.
+    let hd2 = &reconciles[0]["table"]["rows"][1];
+    assert_eq!(hd2["key"], json!(["HD2"]));
+    assert_eq!(
+        hd2["comparisons"][0]["difference"],
+        json!({ "kind": "MONEY", "value": 20000 })
+    );
+    assert_eq!(hd2["left_rows"], json!([4]));
+
+    let checks = results["checks"].as_array().unwrap();
+    assert_eq!(checks.len(), 1, "{results}");
+    assert_eq!(checks[0]["record"], "HD2");
+    assert_eq!(
+        checks[0]["failedRules"][0]["message"],
+        "Chênh lệch cần kiểm tra"
+    );
+    assert_eq!(checks[0]["sources"][0]["rows"], json!([4]));
+
+    let missing = invoke(&webview, "load_run_results", json!({ "runId": "nope" })).unwrap_err();
+    assert_eq!(missing["code"], "AUDIT_RUN_NOT_FOUND", "{missing}");
 }

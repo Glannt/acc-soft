@@ -19,6 +19,7 @@ use tauri::State;
 
 use crate::AppState;
 use crate::commands::{CommandError, lock_database};
+use crate::workflows::EditorSourceView;
 
 /// One stored version of a definition.
 #[derive(Debug, Serialize)]
@@ -487,6 +488,17 @@ pub struct CheckRow {
     pub label: String,
     #[serde(flatten)]
     pub result: RecordResult,
+    /// WF-093: the file, sheet and source rows of the record on each file
+    /// read (on a reconciliation table: the key's rows on both sides).
+    pub sources: Vec<EditorSourceView>,
+}
+
+fn side_source(side: &PreviewSide, rows: Vec<u32>) -> EditorSourceView {
+    EditorSourceView {
+        file_name: side.file_name.clone(),
+        sheet: side.sheet.clone(),
+        rows,
+    }
 }
 
 /// A check run on sample files, not stored (WF-075). `results` is `None`
@@ -528,6 +540,7 @@ pub fn preview_criteria(
                         .into_iter()
                         .map(|result| CheckRow {
                             label: file_label(&result),
+                            sources: vec![side_source(&side, result.rows.clone())],
                             result,
                         })
                         .collect();
@@ -553,14 +566,31 @@ pub fn preview_criteria(
                         .map_err(invalid)?
                         .into_iter()
                         .map(|result| {
-                            // A record's row is its position in the reconciliation table.
-                            let label = result
+                            // A record's rows are positions in the reconciliation table.
+                            let keyed: Vec<_> = result
                                 .rows
+                                .iter()
+                                .filter_map(|row| table.rows.get((*row as usize).saturating_sub(1)))
+                                .collect();
+                            let label = keyed
                                 .first()
-                                .and_then(|row| table.rows.get((*row as usize).saturating_sub(1)))
                                 .map(|row| row.key.join(" · "))
                                 .unwrap_or_default();
-                            CheckRow { label, result }
+                            let sources = vec![
+                                side_source(
+                                    &preview.left,
+                                    keyed.iter().flat_map(|r| r.left_rows.clone()).collect(),
+                                ),
+                                side_source(
+                                    &preview.right,
+                                    keyed.iter().flat_map(|r| r.right_rows.clone()).collect(),
+                                ),
+                            ];
+                            CheckRow {
+                                label,
+                                result,
+                                sources,
+                            }
                         })
                         .collect();
                     Some(rows)

@@ -13,6 +13,7 @@ import {
   rerunWorkflowRun,
   getVersionDraft,
 } from "../api";
+import { RunResultTables } from "./ResultTable";
 import { RunFindings } from "./RunFindings";
 import { RunWorkflowModal } from "./RunWorkflowModal";
 import { diffLines, paramValueText } from "../lib/plainWorkflow";
@@ -1134,6 +1135,7 @@ export function WorkflowTab() {
             </div>
           )}
 
+          {auditRun && <RunResultTables key={`results-${auditRun.id}`} runId={auditRun.id} />}
           {auditRun && (
             <RunFindings
               key={auditRun.id}

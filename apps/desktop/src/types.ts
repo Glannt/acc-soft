@@ -796,6 +796,8 @@ export interface CheckRow {
   rules?: [string, Truth][];
   outcome: MatchOutcome;
   severity: Severity | null;
+  /** WF-093: file, sheet and source rows of the record on each file read. */
+  sources?: { fileName: string; sheet: string; rows: number[] }[];
 }
 
 /** A check run on sample files, not stored. */
@@ -874,4 +876,35 @@ export interface VersionDraft {
   baseVersion: number;
   definition: WorkflowDefinition;
   updatedAt: string;
+}
+
+// --- Result tables of a stored run (WF-093) --------------------------------
+
+/** A "Đối soát" step's table as stored with its run. */
+export interface RunReconcile {
+  nodeId: string;
+  setKey: string;
+  setVersion: number;
+  left: { fileName: string; sheet: string; name: string };
+  right: { fileName: string; sheet: string; name: string };
+  table: ReconcileTableData;
+}
+
+/** A user check's finding on one record, with its failing rules. */
+export interface RunCheck {
+  findingId: string;
+  ruleCode: string;
+  title: string;
+  message: string;
+  severity: Severity;
+  outcome: MatchOutcome | null;
+  record: string | null;
+  failedRules: { id: string; name: string; message: string; severity: string }[];
+  sources: { fileName: string; sheet: string; rows: number[] }[];
+}
+
+/** What a stored run shows in its result tables; empty lists for an older run. */
+export interface RunResults {
+  reconciles: RunReconcile[];
+  checks: RunCheck[];
 }

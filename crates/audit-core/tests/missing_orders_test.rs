@@ -13,7 +13,7 @@ use audit_core::definition_store::{self, DefinitionKind};
 use audit_core::reconcile_tables::{
     Aggregation, KeyPair, MissingReport, ReconcileSet, Side, reconcile,
 };
-use audit_core::repository::load_run;
+use audit_core::repository::{load_reconcile_results, load_run};
 use audit_core::user_steps::{DefRef, FileRef, UserReconciled, missing_findings};
 use audit_core::workflow_store::{check_with_definitions, create_workflow, run_from_editor};
 use audit_core::{Finding, Severity};
@@ -477,5 +477,53 @@ fn a_set_that_starts_reporting_after_the_save_fails_the_run_step() {
     assert_eq!(
         count("SELECT COUNT(*) FROM audit_finding WHERE rule_code = 'ao'"),
         1
+    );
+}
+
+/// WF-093: the reconciliation table is stored once with the run, though
+/// both the reconcile step and a check on it carry it to the store; it keeps
+/// each comparison's values and the source rows on both sides. An older run
+/// without the table loads an empty list.
+#[test]
+fn the_reconcile_table_is_stored_once_with_its_values_and_source_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let (left, right) = common::user_workbooks(dir.path());
+    let mut conn = common::database();
+    save_missing_set(&mut conn);
+    let key = create_workflow(&conn, "Đơn thiếu", &missing_workflow(true).to_string())
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
+    let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files).unwrap();
+    let run_id = run.audit_run_id.unwrap();
+
+    let tables = load_reconcile_results(&conn, &run_id).unwrap();
+    assert_eq!(tables.len(), 1, "one table per reconcile step");
+    let stored = &tables[0];
+    assert_eq!(
+        (
+            stored.node_id.as_str(),
+            stored.def_key.as_str(),
+            stored.def_version
+        ),
+        ("pair", "hdct-bc", 2)
+    );
+    assert!(stored.left["file_name"].is_string() && stored.left["sheet"].is_string());
+    assert!(stored.right["sha256"].is_string());
+    let rows = stored.table["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 4, "one row per key");
+    let only_right = rows
+        .iter()
+        .find(|row| row["presence"] == "RIGHT_ONLY")
+        .unwrap();
+    assert_eq!(only_right["key"], json!(["CHHD9"]));
+    assert_eq!(only_right["right_rows"], json!([6]));
+    let both = rows.iter().find(|row| row["presence"] == "BOTH").unwrap();
+    let comparison = &both["comparisons"][0];
+    assert_eq!(comparison["id"], "total");
+    assert!(comparison["left"]["kind"].is_string() && comparison["truth"].is_string());
+
+    assert_eq!(
+        load_reconcile_results(&conn, "no-such-run").unwrap(),
+        vec![]
     );
 }

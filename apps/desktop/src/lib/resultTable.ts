@@ -1,0 +1,186 @@
+// WF-093 (CR-004 §4.6, D-4, P-5): the result table shown in the Đối soát /
+// Kiểm tra previews and in a stored run. Pure helpers: every value comes from
+// the Rust core as given; nothing here computes money or decides a match.
+
+import type { Tone } from "./format";
+import type { CheckRow, CriteriaSetDefinition, MatchOutcome, ReconcileRow, Severity, Truth } from "../types";
+
+/** A key's or record's outcome as the core gives it. */
+export const OUTCOME: Record<MatchOutcome, { label: string; tone: Tone }> = {
+  FULL_MATCH: { label: "Full Match", tone: "teal" },
+  PARTIAL_MATCH: { label: "Partial Match", tone: "amber" },
+  NO_MATCH: { label: "No Match", tone: "danger" },
+  INSUFFICIENT_DATA: { label: "Không đủ dữ liệu", tone: "muted" },
+};
+
+/** How a cell shows a truth: colour (tone) and always a symbol and words too. */
+export interface Mark {
+  symbol: "✓" | "✗" | "?";
+  tone: Tone;
+  label: string;
+}
+
+const MARKS: Record<Truth, Mark> = {
+  TRUE: { symbol: "✓", tone: "teal", label: "Khớp" },
+  FALSE: { symbol: "✗", tone: "danger", label: "Lệch" },
+  UNKNOWN: { symbol: "?", tone: "muted", label: "Chưa đủ dữ liệu" },
+};
+
+/** A comparison's truth as a cell: ✓ khớp, ✗ lệch, ? chưa đủ dữ liệu. */
+export const truthMark = (truth: Truth): Mark => MARKS[truth];
+
+/** A rule of a check: its expression true means the record fails it (WF-091). */
+export function ruleMark(truth: Truth): Mark {
+  if (truth === "TRUE") {
+    return { symbol: "✗", tone: "danger", label: "Không đạt" };
+  }
+  return truth === "FALSE" ? { symbol: "✓", tone: "teal", label: "Đạt" } : MARKS.UNKNOWN;
+}
+
+/**
+ * A checked record as a whole: ? when data was missing, ✗ when it made a
+ * finding (a severity), ✓ otherwise.
+ */
+export function checkMark(outcome: MatchOutcome | null, severity: Severity | null): Mark {
+  if (outcome === "INSUFFICIENT_DATA") {
+    return MARKS.UNKNOWN;
+  }
+  return severity ? { symbol: "✗", tone: "danger", label: "Cần kiểm tra" } : { symbol: "✓", tone: "teal", label: "Đạt" };
+}
+
+export interface ReconcileFilter {
+  /** Only keys with a ✗ (in the chosen comparison, if any). */
+  mismatchOnly: boolean;
+  /** One comparison id, or `null` for all. */
+  comparison: string | null;
+  /** Only keys found in one file. */
+  oneSided: boolean;
+  /** Only keys repeated on a side. */
+  duplicates: boolean;
+}
+
+export const NO_FILTER: ReconcileFilter = { mismatchOnly: false, comparison: null, oneSided: false, duplicates: false };
+
+/** The comparisons a row shows under the filter. */
+export const shownComparisons = (row: ReconcileRow, filter: ReconcileFilter) =>
+  filter.comparison === null ? row.comparisons : row.comparisons.filter((c) => c.id === filter.comparison);
+
+/** A key with at least one comparison the core found false (✗). */
+export const isMismatch = (row: ReconcileRow, comparison: string | null = null) =>
+  row.comparisons.some((c) => c.truth === "FALSE" && (comparison === null || c.id === comparison));
+
+export const isDuplicate = (row: ReconcileRow) => row.left_duplicate || row.right_duplicate;
+
+/** Rows kept by every filter that is on (they combine with "and"). */
+export function filterRows(rows: ReconcileRow[], filter: ReconcileFilter): ReconcileRow[] {
+  return rows.filter(
+    (row) =>
+      (!filter.mismatchOnly || isMismatch(row, filter.comparison)) &&
+      (!filter.oneSided || row.presence !== "BOTH") &&
+      (!filter.duplicates || isDuplicate(row)),
+  );
+}
+
+/** Where a row is: "Cả hai", "Chỉ HDCT" or "Chỉ BC". */
+export function presenceLabel(row: ReconcileRow, leftCode: string, rightCode: string): string {
+  return row.presence === "BOTH" ? "Cả hai" : row.presence === "LEFT_ONLY" ? `Chỉ ${leftCode}` : `Chỉ ${rightCode}`;
+}
+
+/** File, sheet and source rows of a record (WF-089 provenance). */
+export interface SourceRef {
+  fileName: string;
+  sheet: string;
+  rows: number[];
+}
+
+/** "a.xlsx · trang Sheet1 · dòng 2, 3"; "không có dòng" when the key is absent there. */
+export function sourceLine(source: SourceRef): string {
+  const rows = source.rows.length > 0 ? `dòng ${source.rows.join(", ")}` : "không có dòng";
+  return `${source.fileName} · trang ${source.sheet} · ${rows}`;
+}
+
+/** One failing rule (or the set's message for a set without rules). */
+export interface FailedRule {
+  name: string;
+  message: string;
+}
+
+/** A criterion or rule result shown in its own column (preview only). */
+export interface CheckTruth {
+  name: string;
+  text: string;
+  /** Rules only: a rule true means the record fails it. */
+  mark: Mark | null;
+}
+
+/** One checked record, from a preview row or a stored finding. */
+export interface CheckItem {
+  label: string;
+  outcome: MatchOutcome | null;
+  severity: Severity | null;
+  failed: FailedRule[];
+  sources: SourceRef[];
+  truths?: CheckTruth[];
+}
+
+const TRUTH_WORDS: Record<Truth, string> = { TRUE: "Đúng", FALSE: "Sai", UNKNOWN: "Chưa biết" };
+
+/**
+ * A preview row as a check item: each failing rule with its own message
+ * (WF-091), or the set's message when a set without rules flags the record.
+ */
+export function checkItemFromPreview(row: CheckRow, definition: CriteriaSetDefinition): CheckItem {
+  const rules = definition.combination.kind === "RULES" ? definition.combination.rules : [];
+  const ruleTruths = row.rules ?? [];
+  const failed = ruleTruths
+    .filter(([, truth]) => truth === "TRUE")
+    .map(([id]) => {
+      const rule = rules.find((r) => r.id === id);
+      return { name: rule?.name ?? id, message: rule?.message ?? "" };
+    });
+  return {
+    label: row.label,
+    outcome: row.outcome,
+    severity: row.severity,
+    failed: failed.length === 0 && row.severity ? [{ name: "", message: definition.message }] : failed,
+    sources: row.sources ?? [],
+    truths: [
+      ...row.criteria.map(([id, truth]) => ({ name: id, text: TRUTH_WORDS[truth], mark: null })),
+      ...ruleTruths.map(([id, truth]) => ({ name: `Luật ${id}`, text: ruleMark(truth).label, mark: ruleMark(truth) })),
+    ],
+  };
+}
+
+const SEVERITY_ORDER: Record<Severity, number> = { ERROR: 3, WARNING: 2, INFO: 1 };
+
+/**
+ * One row per order: records with the same label (two checks on one order)
+ * become one, with every failing rule and every source row, the most severe
+ * severity, and "?" if any part lacked data. Order of first appearance.
+ */
+export function groupChecks(items: CheckItem[]): CheckItem[] {
+  const groups = new Map<string, CheckItem>();
+  for (const item of items) {
+    const seen = groups.get(item.label);
+    if (!seen) {
+      groups.set(item.label, { ...item, failed: [...item.failed], sources: item.sources.map((s) => ({ ...s })) });
+      continue;
+    }
+    seen.failed.push(...item.failed.filter((f) => !seen.failed.some((g) => g.name === f.name && g.message === f.message)));
+    for (const source of item.sources) {
+      const same = seen.sources.find((s) => s.fileName === source.fileName && s.sheet === source.sheet);
+      if (same) {
+        same.rows = [...new Set([...same.rows, ...source.rows])].sort((a, b) => a - b);
+      } else {
+        seen.sources.push({ ...source });
+      }
+    }
+    if (item.severity && (!seen.severity || SEVERITY_ORDER[item.severity] > SEVERITY_ORDER[seen.severity])) {
+      seen.severity = item.severity;
+    }
+    if (item.outcome === "INSUFFICIENT_DATA") {
+      seen.outcome = "INSUFFICIENT_DATA";
+    }
+  }
+  return [...groups.values()];
+}

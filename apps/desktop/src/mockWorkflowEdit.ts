@@ -480,6 +480,8 @@ export async function previewReconcile(
     ["HD2", "BOTH", 300_000, 280_000],
     ["HD3", "LEFT_ONLY", 150_000, null],
     ["CHHD9", "RIGHT_ONLY", null, 100_000],
+    // WF-093: on both files, blank on the right and repeated there; always "?" so the other counts stay.
+    ["HD4", "BOTH", 200_000, null],
   ];
   // WF-092: a text comparison's stand-in values, per sample row.
   const labels: [string | null, string | null][] = [
@@ -487,6 +489,7 @@ export async function previewReconcile(
     ["CK", "TM"],
     ["TM", null],
     [null, "Ví"],
+    ["TM", null],
   ];
   const side = (path: string) => ({
     fileName: path.split(/[\\/]/).pop() ?? path,
@@ -540,9 +543,10 @@ export async function previewReconcile(
           key: [key],
           presence,
           left_rows: l === null ? [] : [index + 2],
-          right_rows: r === null ? [] : [index + 3],
+          // HD4 repeats on the right: never collapsed into a match (as Rust).
+          right_rows: key === "HD4" ? [index + 3, index + 4] : r === null ? [] : [index + 3],
           left_duplicate: false,
-          right_duplicate: false,
+          right_duplicate: key === "HD4" && definition.right_aggregation === "NONE",
           comparisons,
           outcome,
         };
@@ -641,6 +645,7 @@ export async function reconcileTableColumns(
 export async function previewCriteria(input: CheckInput, definition: CriteriaSetDefinition): Promise<CheckPreview> {
   await wait(150);
   const files = input.kind === "FILE" ? [input.source.path] : [input.left.path, input.right.path];
+  const fileOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
   const labels = input.kind === "FILE" ? ["Dòng 2", "Dòng 3", "Dòng 4", "Dòng 5"] : ["HD1", "HD2", "HD3", "CHHD9"];
   const patterns: ("TRUE" | "FALSE" | "UNKNOWN")[] = ["TRUE", "FALSE", "UNKNOWN", "FALSE"];
   return {
@@ -661,6 +666,8 @@ export async function previewCriteria(input: CheckInput, definition: CriteriaSet
         ...(rules.length > 0 ? { rules: rules.map((r) => [r.id, truth] as [string, typeof truth]) } : {}),
         outcome,
         severity,
+        // WF-093: the record's source rows on each file (stand-in numbers).
+        sources: files.map((path, side) => ({ fileName: fileOf(path), sheet: "Sheet1", rows: [index + 2 + side] })),
       };
     }),
   };

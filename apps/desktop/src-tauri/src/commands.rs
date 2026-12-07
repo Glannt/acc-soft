@@ -165,7 +165,7 @@ fn day_view(day: audit_core::workflow_store::DayRun) -> AuditRunView {
     view
 }
 
-fn review_error(error: &ReviewError) -> CommandError {
+pub(crate) fn review_error(error: &ReviewError) -> CommandError {
     let message = match error {
         ReviewError::RunNotFound => "Không tìm thấy lần đối soát này.".to_string(),
         ReviewError::FindingNotFound => "Không tìm thấy kết quả đối soát này.".to_string(),

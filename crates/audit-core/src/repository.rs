@@ -21,7 +21,7 @@ use crate::rules::{
     KeywordError, POLICY_VERSION, SaleKeywords, check_discounts, check_returns, reconcile_with,
     validate_keywords,
 };
-use crate::user_steps::RecordOutcome;
+use crate::user_steps::{FileRef, RecordOutcome, UserReconciled};
 
 /// A completed audit of one business day.
 #[derive(Debug, Clone)]
@@ -278,7 +278,7 @@ pub fn run_audit(conn: &mut Connection, date: &str) -> Result<AuditRun, AuditErr
             })
             .collect(),
     };
-    store(conn, &run, &[])?;
+    store(conn, &run, &[], &[])?;
 
     let errors = run
         .findings
@@ -453,12 +453,14 @@ pub(crate) fn load_daily(
     Ok(documents)
 }
 
-/// Stores a run, its findings and the per-record outcomes of user-defined
-/// steps (`record_outcome`, `criterion_result`) in one transaction.
+/// Stores a run, its findings, the per-record outcomes of user-defined
+/// steps (`record_outcome`, `criterion_result`) and their reconciliation
+/// tables (`reconcile_result`, WF-093) in one transaction.
 pub(crate) fn store(
     conn: &mut Connection,
     run: &AuditRun,
     outcomes: &[RecordOutcome],
+    tables: &[&UserReconciled],
 ) -> rusqlite::Result<()> {
     let tx = conn.transaction()?;
     tx.execute(
@@ -511,7 +513,84 @@ pub(crate) fn store(
         )?;
     }
     store_outcomes(&tx, run, outcomes)?;
+    for table in tables {
+        let file = |file: &FileRef, name: &str| {
+            json!({
+                "file_name": file.file_name,
+                "sha256": file.sha256,
+                "sheet": file.sheet,
+                "schema": file.schema,
+                "name": name,
+            })
+            .to_string()
+        };
+        tx.execute(
+            "INSERT INTO reconcile_result (audit_run_id, node_id, def_key, def_version, def_sha256,
+                                           left_file, right_file, table_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                run.id,
+                table.node,
+                table.set.key,
+                table.set.version,
+                table.set.sha256,
+                file(&table.left, &table.left_name),
+                file(&table.right, &table.right_name),
+                json!(table.table).to_string(),
+            ],
+        )?;
+    }
     tx.commit()
+}
+
+/// A reconciliation table stored with a run (WF-093), as JSON: the same shape
+/// a preview returns, so a stored run is shown without reading the files.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredReconcile {
+    pub node_id: String,
+    pub def_key: String,
+    pub def_version: i64,
+    /// File name, SHA-256, sheet, schema and schema name of each side.
+    pub left: Value,
+    pub right: Value,
+    pub table: Value,
+}
+
+/// The reconciliation tables of a run, in step order of storing; empty for a
+/// run stored before WF-093 or without a "Đối soát" step.
+///
+/// # Errors
+///
+/// A database error, or stored JSON that no longer parses.
+pub fn load_reconcile_results(
+    conn: &Connection,
+    run_id: &str,
+) -> rusqlite::Result<Vec<StoredReconcile>> {
+    let mut statement = conn.prepare(
+        "SELECT node_id, def_key, def_version, left_file, right_file, table_json
+         FROM reconcile_result WHERE audit_run_id = ?1 ORDER BY rowid",
+    )?;
+    let parse = |index: usize, text: String| {
+        serde_json::from_str::<Value>(&text).map_err(|error| {
+            rusqlite::Error::FromSqlConversionFailure(
+                index,
+                rusqlite::types::Type::Text,
+                error.into(),
+            )
+        })
+    };
+    statement
+        .query_map([run_id], |row| {
+            Ok(StoredReconcile {
+                node_id: row.get(0)?,
+                def_key: row.get(1)?,
+                def_version: row.get(2)?,
+                left: parse(3, row.get(3)?)?,
+                right: parse(4, row.get(4)?)?,
+                table: parse(5, row.get(5)?)?,
+            })
+        })?
+        .collect()
 }
 
 /// `record_outcome` and `criterion_result` rows of a run (WF-078). A user

@@ -74,6 +74,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0011_workflow_draft",
         sql: include_str!("../migrations/0011_workflow_draft.sql"),
     },
+    Migration {
+        version: 12,
+        name: "0012_reconcile_result",
+        sql: include_str!("../migrations/0012_reconcile_result.sql"),
+    },
 ];
 
 /// Failure while applying a migration.

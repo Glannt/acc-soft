@@ -33,6 +33,7 @@ import {
 } from "../lib/criteriaSet";
 import type { CriteriaDraft, CriterionDraft, RuleDraft } from "../lib/criteriaSet";
 import { columnName } from "../lib/reconcileSet";
+import { checkItemFromPreview } from "../lib/resultTable";
 import { COLUMN_TYPES, keyFromLabel } from "../lib/sourceSchema";
 import type {
   CheckInput,
@@ -40,17 +41,16 @@ import type {
   CriteriaOp,
   CriteriaSetDefinition,
   DefinitionVersion,
-  MatchOutcome,
   OnMissing,
   Quantifier,
   ReconcileSetDefinition,
   SchemaColumn,
   Severity,
   SourceSchemaDefinition,
-  Truth,
 } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
+import { CheckResultTable } from "./ResultTable";
 import { TableIssues } from "./TableIssues";
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
@@ -66,17 +66,8 @@ const SEVERITY: { value: Severity; label: string; tone: Tone }[] = [
   { value: "INFO", label: "Thông tin", tone: "accent" },
 ];
 
-const TRUTH: Record<Truth, string> = { TRUE: "Đúng", FALSE: "Sai", UNKNOWN: "Chưa biết" };
-
-const OUTCOME_LABEL: Record<MatchOutcome, string> = {
-  FULL_MATCH: "Full Match",
-  PARTIAL_MATCH: "Partial Match",
-  NO_MATCH: "No Match",
-  INSUFFICIENT_DATA: "Không đủ dữ liệu",
-};
-
-// shortcut: the preview draws the first 500 records only; add paging if real files need more on screen.
-const PREVIEW_ROWS = 500;
+/** A preview with the definition it ran (the draft may change afterwards). */
+type Previewed = CheckPreview & { definition: CriteriaSetDefinition };
 
 const typeLabel = (type: SchemaColumn["type"]) => COLUMN_TYPES.find((t) => t.type === type)?.label ?? type;
 
@@ -119,7 +110,7 @@ export function CriteriaModal({
   const [keyTouched, setKeyTouched] = useState(false);
   const [existingKey, setExistingKey] = useState<string | null>(null);
   const [paths, setPaths] = useState<(string | null)[]>([null, null]);
-  const [preview, setPreview] = useState<CheckPreview | null>(null);
+  const [preview, setPreview] = useState<Previewed | null>(null);
   const [busy, setBusy] = useState<"preview" | "saving" | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
   const close = useRef<HTMLButtonElement>(null);
@@ -243,7 +234,8 @@ export function CriteriaModal({
     }
     setBusy("preview");
     try {
-      setPreview(await previewCriteria(chosen, toCriteriaDefinition(draft, cols, groups)));
+      const definition = toCriteriaDefinition(draft, cols, groups);
+      setPreview({ ...(await previewCriteria(chosen, definition)), definition });
       setErrors(null);
     } catch (cause) {
       setErrors(messageLines(cause));
@@ -771,10 +763,8 @@ export function CriteriaModal({
   );
 }
 
-function CheckPreviewTable({ preview }: { preview: CheckPreview }) {
+function CheckPreviewTable({ preview }: { preview: Previewed }) {
   const results = preview.results;
-  const ids = results?.[0]?.criteria.map(([id]) => id) ?? [];
-  const ruleIds = results?.[0]?.rules?.map(([id]) => id) ?? [];
   const counts = new Map<string, number>();
   for (const row of results ?? []) {
     const key = row.severity ?? "NONE";
@@ -800,46 +790,7 @@ function CheckPreviewTable({ preview }: { preview: CheckPreview }) {
             ))}
             <Badge tone="muted">Không báo: {formatNumber(counts.get("NONE") ?? 0)}</Badge>
           </p>
-          <div className="table-frame">
-            <table>
-              <thead>
-                <tr>
-                  <th>Dòng / nhóm</th>
-                  {ids.map((id) => (
-                    <th key={id}>{id}</th>
-                  ))}
-                  {ruleIds.map((id) => (
-                    <th key={"rule-" + id}>Luật {id}</th>
-                  ))}
-                  <th>Kết quả</th>
-                  <th>Mức độ</th>
-                </tr>
-              </thead>
-              <tbody>
-                {results.slice(0, PREVIEW_ROWS).map((row, index) => {
-                  const severity = SEVERITY.find((s) => s.value === row.severity);
-                  return (
-                    <tr key={index}>
-                      <td title={`Dòng nguồn: ${row.rows.join(", ")}`}>{row.label}</td>
-                      {row.criteria.map(([id, truth]) => (
-                        <td key={id}>{TRUTH[truth]}</td>
-                      ))}
-                      {(row.rules ?? []).map(([id, truth]) => (
-                        <td key={"rule-" + id}>{TRUTH[truth]}</td>
-                      ))}
-                      <td>{OUTCOME_LABEL[row.outcome]}</td>
-                      <td>{severity ? <Badge tone={severity.tone}>{severity.label}</Badge> : "—"}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          {results.length > PREVIEW_ROWS && (
-            <p className="finding-sub">
-              Đang hiện {formatNumber(PREVIEW_ROWS)} / {formatNumber(results.length)} kết quả.
-            </p>
-          )}
+          <CheckResultTable items={results.map((row) => checkItemFromPreview(row, preview.definition))} />
         </>
       )}
     </div>

@@ -64,6 +64,9 @@ pub struct FindingSet {
     pub outcomes: Vec<RecordOutcome>,
     /// A user-defined check produced this set (it needs no invoice batch).
     pub user_steps: bool,
+    /// WF-093: reconciliation tables behind these outcomes, stored with the
+    /// run so its result table shows Trái / Phải / Chênh lệch.
+    pub tables: Vec<UserReconciled>,
 }
 
 impl FindingSet {
@@ -71,6 +74,7 @@ impl FindingSet {
         self.findings.extend(other.findings.iter().cloned());
         self.outcomes.extend(other.outcomes.iter().cloned());
         self.user_steps |= other.user_steps;
+        self.tables.extend(other.tables.iter().cloned());
     }
 }
 
@@ -398,6 +402,7 @@ impl AuditHandler<'_> {
             findings,
             outcomes,
             user_steps: true,
+            tables: vec![reconciled.clone()],
             ..FindingSet::default()
         });
         Ok(done(
@@ -417,17 +422,19 @@ impl AuditHandler<'_> {
             DefinitionKind::CriteriaSet,
             ("criteria", "criteria_version"),
         )?;
-        let (records_in, checked, mut outcomes) =
+        let (records_in, checked, mut outcomes, tables) =
             match (inputs.one("table"), inputs.one("reconcile")) {
                 (Some(Data::Table(table)), None) => (
                     table.table.records.len(),
                     user_steps::check_file(&node.id, &criteria_ref, &set, table),
+                    Vec::new(),
                     Vec::new(),
                 ),
                 (None, Some(Data::Reconciled(reconciled))) => (
                     reconciled.table.rows.len(),
                     user_steps::check_reconciled(&node.id, &criteria_ref, &set, reconciled),
                     reconcile_outcomes(reconciled),
+                    vec![(**reconciled).clone()],
                 ),
                 _ => return failed("NODE_INPUT_INVALID"),
             };
@@ -440,6 +447,7 @@ impl AuditHandler<'_> {
                 findings,
                 outcomes,
                 user_steps: true,
+                tables,
                 ..FindingSet::default()
             },
             records_in,
@@ -475,6 +483,13 @@ impl AuditHandler<'_> {
                 outcomes.push(o.clone());
             }
         }
+        // WF-093: one table per reconcile step, however many checks read it.
+        let mut tables: Vec<&UserReconciled> = Vec::new();
+        for table in &set.tables {
+            if !tables.iter().any(|t| t.node == table.node) {
+                tables.push(table);
+            }
+        }
         let run = AuditRun {
             id: Uuid::new_v4().to_string(),
             business_date: self.request.date.clone(),
@@ -494,7 +509,7 @@ impl AuditHandler<'_> {
                 })
                 .collect(),
         };
-        db(repository::store(self.conn, &run, &outcomes))?;
+        db(repository::store(self.conn, &run, &outcomes, &tables))?;
         let errors = run
             .findings
             .iter()

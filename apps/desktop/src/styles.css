@@ -3648,3 +3648,41 @@ tr.is-flagged {
   padding-top: 8px;
   border-top: 1px solid var(--rule);
 }
+
+/* WF-093: result table — colour plus a symbol (✓ / ✗ / ?), never colour alone */
+.result-table .data-toolbar {
+  margin: 6px 0;
+}
+
+.result-cell.result-teal {
+  background: var(--teal-wash);
+  color: var(--teal);
+}
+
+.result-cell.result-danger {
+  background: var(--danger-wash);
+  color: var(--danger);
+}
+
+.result-cell.result-muted {
+  background: var(--paper-deep);
+  color: var(--ink-soft);
+}
+
+.result-mark {
+  font-weight: 700;
+}
+
+.result-sources td {
+  background: var(--paper-deep);
+}
+
+.result-sources ul,
+.result-rules {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.run-results {
+  margin: 16px 0;
+}

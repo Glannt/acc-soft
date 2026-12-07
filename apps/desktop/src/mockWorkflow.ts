@@ -13,6 +13,7 @@ import type {
   WorkflowVersion,
 } from "./types";
 import * as edit from "./mockWorkflowEdit";
+import { SEEDED_RUN_ID, seededAuditRun } from "./mockRunResults";
 
 const KEY = "daily-audit-ledger";
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -156,10 +157,41 @@ export async function listWorkflows(): Promise<WorkflowSummary[]> {
   await wait(40);
   edit.seed(graph);
   await edit.seedOrderWorkflow();
+  seedOrderRun();
   const active = edit.find(KEY, null);
   return [
     { key: KEY, name: active?.definition.name ?? graph.name, activeVersion: active?.info.version ?? null },
     ...edit.createdWorkflows(),
+  ];
+}
+
+/** WF-093: the seeded run of the order-grain workflow, logged once. */
+function seedOrderRun(): void {
+  const order = edit.createdWorkflows().find((w) => w.name === "Đối soát theo đơn (HDCT ↔ BC)");
+  const found = order && edit.find(order.key, 1);
+  if (!order || !found || log.some((entry) => entry.run.auditRunId === SEEDED_RUN_ID)) {
+    return;
+  }
+  log = [
+    ...log,
+    {
+      run: {
+        id: "mock-workflow-run-order-grain",
+        key: order.key,
+        version: 1,
+        businessDate: seededAuditRun.businessDate,
+        trigger: "manual",
+        status: "COMPLETED",
+        startedAt: seededAuditRun.startedAt,
+        completedAt: seededAuditRun.startedAt,
+        auditRunId: SEEDED_RUN_ID,
+        rerunOf: null,
+        rerunnable: false,
+      },
+      inputs: null,
+      nodes: [],
+      graph: edit.graphOf(order.key, found),
+    },
   ];
 }
 
