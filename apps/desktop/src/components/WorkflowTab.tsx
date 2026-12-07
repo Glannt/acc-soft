@@ -48,9 +48,6 @@ import { WorkflowDiagram } from "./WorkflowDiagram";
 import { WorkflowEditor } from "./WorkflowEditor";
 import { Select } from "./Select";
 
-const DEFAULT_KEY = "daily-audit-ledger";
-// CR-005: the fixed built-in workflows are hidden; they go with the old tabs (WF-094, WF-099).
-const FIXED_WORKFLOWS = new Set(["daily-audit-ledger", "daily-audit-files"]);
 /** How long a success notice stays (owner, 05/12/2026). */
 const NOTICE_MS = 3000;
 
@@ -80,7 +77,8 @@ function sideOf(graph: WorkflowGraph): Side {
  */
 export function WorkflowTab() {
   const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
-  const [key, setKey] = useState(DEFAULT_KEY);
+  // Empty until the list says which workflow opens first (WF-096: there may be none).
+  const [key, setKey] = useState("");
   const [versions, setVersions] = useState<WorkflowVersion[]>([]);
   const [version, setVersion] = useState<number | null>(null);
   const [graph, setGraph] = useState<WorkflowGraph | null>(null);
@@ -146,19 +144,19 @@ export function WorkflowTab() {
     (async () => {
       setLoading(true);
       try {
-        const [nextWorkflows, nextVersions] = await Promise.all([
-          listWorkflows(),
-          listWorkflowVersions(key),
-          loadRuns(key),
-        ]);
-        if (!cancelled) {
-          const own = nextWorkflows.filter((w) => !FIXED_WORKFLOWS.has(w.key));
-          setWorkflows(own);
-          // shortcut: with no workflow of the user's, the fixed one stays on screen until WF-099.
-          if (FIXED_WORKFLOWS.has(key) && own.length > 0) {
-            setKey(own[0].key);
-            return;
+        const nextWorkflows = await listWorkflows();
+        if (!key) {
+          if (!cancelled) {
+            setWorkflows(nextWorkflows);
+            if (nextWorkflows.length > 0) {
+              setKey(nextWorkflows[0].key);
+            }
           }
+          return;
+        }
+        const [nextVersions] = await Promise.all([listWorkflowVersions(key), loadRuns(key)]);
+        if (!cancelled) {
+          setWorkflows(nextWorkflows);
           setVersions(nextVersions);
           setError(null);
         }
@@ -309,6 +307,9 @@ export function WorkflowTab() {
   const schemaVersion = catalog?.schemaVersion ?? 1;
   // Version actions apply to the version on screen, not to a run's version.
   const viewed = !detail ? graph : null;
+  // CR-005: a version with a step no longer in the catalog stays viewable only (its old runs too).
+  const removedStep =
+    viewed && catalog ? viewed.nodes.some((node) => !catalog.nodes.some((spec) => spec.kind === node.kind)) : false;
 
   const diff = useMemo(
     () =>
@@ -511,7 +512,7 @@ export function WorkflowTab() {
             }}
             disabled={loading}
           >
-            {(workflows.length > 0 ? workflows : [{ key: DEFAULT_KEY, name: "…", activeVersion: null }]).map(
+            {(workflows.length > 0 ? workflows : [{ key: "", name: loading ? "…" : "Chưa có quy trình", activeVersion: null }]).map(
               (item) => (
                 <option key={item.key} value={item.key}>
                   {item.name}
@@ -633,15 +634,20 @@ export function WorkflowTab() {
 
       {viewed && (
         <div className="wf-version-actions">
-          <button type="button" className="button button-primary" onClick={startEdit} disabled={!catalog}>
+          <button type="button" className="button button-primary" onClick={startEdit} disabled={!catalog || removedStep}>
             Sửa
           </button>
-          <button type="button" className="button button-secondary" onClick={() => setRunOpen(true)}>
+          <button type="button" className="button button-secondary" onClick={() => setRunOpen(true)} disabled={removedStep}>
             Chạy…
           </button>
-          <button type="button" className="button button-secondary" onClick={() => void duplicate()} disabled={acting}>
+          <button type="button" className="button button-secondary" onClick={() => void duplicate()} disabled={acting || removedStep}>
             Tạo phiên bản mới
           </button>
+          {removedStep && (
+            <span className="finding-sub">
+              Phiên bản này có bước không còn trong danh mục: chỉ xem được sơ đồ và các lần chạy cũ.
+            </span>
+          )}
           <label className="audit-field wf-compare">
             <span className="aside-label">So sánh với</span>
             <Select

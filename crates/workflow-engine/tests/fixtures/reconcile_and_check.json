@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "name": "Đối soát hai tệp",
+  "nodes": [
+    { "id": "start", "type": "trigger.manual" },
+    { "id": "f1", "type": "source.excel", "params": { "schema": "hdct" } },
+    { "id": "f2", "type": "source.excel", "params": { "schema": "bc" } },
+    { "id": "rec", "type": "reconcile.tables", "params": { "set": "hdct_bc" } },
+    { "id": "chk_rec", "type": "check.criteria", "params": { "criteria": "reconcile" } },
+    { "id": "chk_file", "type": "check.criteria", "params": { "criteria": "lines" } },
+    { "id": "merge", "type": "flow.merge_findings" },
+    { "id": "save", "type": "output.store_run" }
+  ],
+  "edges": [
+    { "from": { "node": "start", "port": "start" }, "to": { "node": "f1", "port": "start" } },
+    { "from": { "node": "start", "port": "start" }, "to": { "node": "f2", "port": "start" } },
+    { "from": { "node": "f1", "port": "table" }, "to": { "node": "rec", "port": "left" } },
+    { "from": { "node": "f2", "port": "table" }, "to": { "node": "rec", "port": "right" } },
+    { "from": { "node": "rec", "port": "table" }, "to": { "node": "chk_rec", "port": "reconcile" } },
+    { "from": { "node": "f1", "port": "table" }, "to": { "node": "chk_file", "port": "table" } },
+    { "from": { "node": "chk_rec", "port": "findings" }, "to": { "node": "merge", "port": "findings" } },
+    { "from": { "node": "chk_file", "port": "findings" }, "to": { "node": "merge", "port": "findings" } },
+    { "from": { "node": "merge", "port": "findings" }, "to": { "node": "save", "port": "findings" } }
+  ]
+}

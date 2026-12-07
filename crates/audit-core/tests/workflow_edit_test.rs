@@ -1,153 +1,150 @@
-//! WF-040/041: a workflow edited in the app is checked before it is saved
-//! (graph rules + what the Đối soát tab needs from its workflow), steps may
-//! be renamed, and a rename of the workflow is a new version.
+//! WF-040/041: a workflow edited in the app is checked before it is saved,
+//! steps may be renamed, and a rename of the workflow is a new version.
+//! WF-094 (CR-005): a step kind outside the catalog is refused.
 
 mod common;
 
-use audit_core::repository::AuditError;
-use audit_core::workflow_store::{
-    BUILTIN_LEDGER, activate, check, ensure_builtin_workflows, list_workflows, run_day, save_draft,
-};
-use common::database;
-use serde_json::{Value, json};
-use workflow_engine::template::{DAILY_AUDIT, DAILY_AUDIT_LEDGER};
+use std::collections::BTreeMap;
 
-fn ledger() -> Value {
-    serde_json::from_str(DAILY_AUDIT_LEDGER).unwrap()
-}
+use audit_core::workflow_store::{WorkflowStoreError, check, graph, run_from_editor, save_draft};
+use common::{database, user_files, user_workbooks, user_workflow, user_workflow_definition};
+use serde_json::{Value, json};
+use workflow_engine::execute::RunStatus;
+
+const DAY: &str = "2026-12-03";
 
 fn codes(problems: &[workflow_engine::WorkflowError]) -> Vec<&str> {
     problems.iter().map(|p| p.code).collect()
 }
 
 #[test]
-fn the_built_in_workflows_pass_the_check_for_their_place() {
+fn a_workflow_of_the_catalog_steps_passes_the_check() {
     assert_eq!(
-        codes(&check(BUILTIN_LEDGER, DAILY_AUDIT_LEDGER)),
+        codes(&check(&user_workflow_definition().to_string())),
         Vec::<&str>::new()
-    );
-    // The file-based template is fine elsewhere, not as the Đối soát workflow.
-    assert_eq!(
-        codes(&check("daily-audit-files", DAILY_AUDIT)),
-        Vec::<&str>::new()
-    );
-    let problems = check(BUILTIN_LEDGER, DAILY_AUDIT);
-    assert!(
-        codes(&problems).contains(&"WORKFLOW_LEDGER_FILES"),
-        "{problems:?}"
-    );
-    assert!(codes(&problems).contains(&"WORKFLOW_LEDGER_NO_INVOICES"));
-    assert!(
-        problems.iter().any(|p| p.node.is_some()),
-        "located at a step"
-    );
-}
-
-#[test]
-fn a_ledger_workflow_must_be_started_by_the_button_and_read_invoices() {
-    let mut folder = ledger();
-    folder["nodes"][0]["type"] = json!("trigger.folder");
-    folder["nodes"][0]["params"] = json!({ "folder": "C:/KiotViet" });
-    let problems = check(BUILTIN_LEDGER, &folder.to_string());
-    assert_eq!(codes(&problems), ["WORKFLOW_LEDGER_TRIGGER"]);
-    assert_eq!(problems[0].node.as_deref(), Some("start"));
-
-    let mut no_invoices = ledger();
-    for node in no_invoices["nodes"].as_array_mut().unwrap() {
-        if node["id"] == "invoices" {
-            node["params"]["file"] = json!("daily_report");
-        }
-    }
-    let problems = check(BUILTIN_LEDGER, &no_invoices.to_string());
-    assert!(
-        codes(&problems).contains(&"WORKFLOW_LEDGER_NO_INVOICES"),
-        "{problems:?}"
     );
 }
 
 #[test]
 fn graph_errors_come_with_their_step_or_connection() {
-    let mut broken = ledger();
+    let mut broken = user_workflow_definition();
     broken["edges"].as_array_mut().unwrap().push(json!({
-        "from": { "node": "daily", "port": "data" },
-        "to": { "node": "step1_sale", "port": "invoices" }
+        "from": { "node": "lines", "port": "table" },
+        "to": { "node": "save", "port": "findings" }
     }));
-    let problems = check(BUILTIN_LEDGER, &broken.to_string());
+    let problems = check(&broken.to_string());
     assert!(problems.iter().any(|p| p.edge.is_some()), "{problems:?}");
-    assert_eq!(
-        codes(&check(BUILTIN_LEDGER, "{")),
-        ["WORKFLOW_SCHEMA_INVALID"]
-    );
+    assert_eq!(codes(&check("{")), ["WORKFLOW_SCHEMA_INVALID"]);
 }
 
 #[test]
-fn an_incompatible_draft_is_not_saved() {
-    let conn = database();
-    ensure_builtin_workflows(&conn).unwrap();
-    let error = save_draft(&conn, BUILTIN_LEDGER, DAILY_AUDIT, None).unwrap_err();
+fn a_draft_with_a_removed_step_is_not_saved() {
+    let mut conn = database();
+    let key = user_workflow(&mut conn);
+    let mut old = user_workflow_definition();
+    old["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "step1_sale", "type": "rule.dg06_sale_line_discount", "params": {} }));
+
+    let problems = check(&old.to_string());
+    let error = save_draft(&conn, &key, &old.to_string(), None).unwrap_err();
+    let WorkflowStoreError::Invalid(details) = &error else {
+        panic!("{error:?}");
+    };
     assert_eq!(error.code(), "WORKFLOW_INVALID");
-    assert!(
-        error
-            .details()
-            .iter()
-            .any(|d| d.code == "WORKFLOW_LEDGER_FILES")
+    assert_eq!(details, &problems);
+    let unknown = details
+        .iter()
+        .find(|d| d.code == "NODE_TYPE_UNKNOWN")
+        .unwrap_or_else(|| panic!("{details:?}"));
+    assert_eq!(unknown.node.as_deref(), Some("step1_sale"));
+    assert_eq!(
+        audit_core::workflow_store::versions(&conn, &key)
+            .unwrap()
+            .len(),
+        1,
+        "nothing was stored"
     );
+}
+
+/// Each finding without its random id.
+fn found(run: &audit_core::workflow_store::EditorRun) -> Vec<(String, Value)> {
+    let mut rows: Vec<_> = run
+        .findings
+        .iter()
+        .map(|f| (f.rule_code.clone(), f.evidence["record"].clone()))
+        .collect();
+    rows.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+    rows
 }
 
 #[test]
 fn renamed_steps_and_a_renamed_workflow_still_run_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    let (left, right) = user_workbooks(dir.path());
     let mut conn = database();
-    ensure_builtin_workflows(&conn).unwrap();
-    let mut renamed = ledger();
-    renamed["name"] = json!("Đối soát ngày — bản của cửa hàng");
+    let key = user_workflow(&mut conn);
+    let before = run_from_editor(&mut conn, &key, 1, DAY, &user_files(&left, &right)).unwrap();
+    assert_eq!(before.status, RunStatus::Completed, "{:?}", before.nodes);
+
+    let mut renamed = user_workflow_definition();
+    renamed["name"] = json!("Kiểm tra tệp Excel — bản của cửa hàng");
     for node in renamed["nodes"].as_array_mut().unwrap() {
-        if node["id"] == "invoices" {
+        if node["id"] == "lines" {
             node["id"] = json!("hoa_don");
         }
     }
     for edge in renamed["edges"].as_array_mut().unwrap() {
         for end in ["from", "to"] {
-            if edge[end]["node"] == "invoices" {
+            if edge[end]["node"] == "lines" {
                 edge[end]["node"] = json!("hoa_don");
             }
         }
     }
-    let version = save_draft(&conn, BUILTIN_LEDGER, &renamed.to_string(), Some("Đổi tên")).unwrap();
-    activate(&conn, BUILTIN_LEDGER, version, None).unwrap();
+    let version = save_draft(&conn, &key, &renamed.to_string(), Some("Đổi tên")).unwrap();
+    assert_eq!(version, 2);
+    assert_eq!(
+        graph(&conn, &key, Some(version)).unwrap().name,
+        "Kiểm tra tệp Excel — bản của cửa hàng"
+    );
 
-    let ledger_info = list_workflows(&conn)
-        .unwrap()
-        .into_iter()
-        .find(|w| w.key == BUILTIN_LEDGER)
-        .unwrap();
-    assert_eq!(ledger_info.name, "Đối soát ngày — bản của cửa hàng");
-    assert_eq!(ledger_info.active_version, Some(version));
-
-    // Nothing imported: still the "import the invoice detail first" error,
-    // found by the step's parameter, not its id.
-    match run_day(&mut conn, "2026-12-03") {
-        Err(AuditError::MissingInvoiceDetail { date }) => assert_eq!(date, "2026-12-03"),
-        other => panic!("{:?}", other.map(|day| day.workflow_run_id)),
-    }
+    // The file goes to the step by its new id.
+    let files: BTreeMap<_, _> = [
+        ("hoa_don".to_string(), left.clone()),
+        ("report".to_string(), right.clone()),
+    ]
+    .into();
+    let after = run_from_editor(&mut conn, &key, version, DAY, &files).unwrap();
+    assert_eq!(after.status, RunStatus::Completed, "{:?}", after.nodes);
+    assert_eq!(found(&after), found(&before));
 }
 
 #[test]
 fn the_same_definition_written_differently_is_not_a_new_version() {
-    let conn = database();
-    ensure_builtin_workflows(&conn).unwrap();
-    // What the editor sends back: compact, positions as 220.0, keys reordered.
-    let mut same = ledger();
+    let mut conn = database();
+    let key = user_workflow(&mut conn);
+    let stored: String = conn
+        .query_row(
+            "SELECT definition_json FROM workflow_version v JOIN workflow w ON w.id = v.workflow_id \
+             WHERE w.key = ?1",
+            [&key],
+            |row| row.get(0),
+        )
+        .unwrap();
+    // What the editor sends back: positions as 220.0, keys reordered.
+    let mut same: Value = serde_json::from_str(&stored).unwrap();
     for node in same["nodes"].as_array_mut().unwrap() {
         let x = node["position"]["x"].as_f64().unwrap();
         let y = node["position"]["y"].as_f64().unwrap();
         node["position"] = json!({ "y": y, "x": x });
     }
     let text = serde_json::to_string(&same).unwrap();
-    assert_ne!(text, DAILY_AUDIT_LEDGER);
-    let error = save_draft(&conn, BUILTIN_LEDGER, &text, None).unwrap_err();
+    assert_ne!(text, stored);
+    let error = save_draft(&conn, &key, &text, None).unwrap_err();
     assert_eq!(error.code(), "WORKFLOW_UNCHANGED");
 
     same["nodes"][0]["position"]["x"] = json!(10.0);
     let moved = serde_json::to_string(&same).unwrap();
-    assert_eq!(save_draft(&conn, BUILTIN_LEDGER, &moved, None).unwrap(), 2);
+    assert_eq!(save_draft(&conn, &key, &moved, None).unwrap(), 2);
 }

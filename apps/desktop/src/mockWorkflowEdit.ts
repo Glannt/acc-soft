@@ -33,13 +33,6 @@ const fixed = (name: string, type: WorkflowDataType, required = true, many = fal
   required,
   many,
 });
-const byFile = (name: string, required: boolean): CatalogPort => ({ name, data: { kind: "by_file" }, required, many: false });
-const fileParam = {
-  name: "file",
-  label: "Loại tệp",
-  kind: { kind: "choice" as const, options: ["daily_report", "invoice_detail", "return_detail"] },
-  required: true,
-};
 const version = (name: string, label: string) => ({ name, label, kind: { kind: "version" as const }, required: false });
 const start = [fixed("start", "SIGNAL", false)];
 const findingsOut = [fixed("findings", "FINDINGS", false)];
@@ -59,20 +52,10 @@ export const catalog: WorkflowCatalog = {
   sourceCodes: { DAILY_SUMMARY: "BC", INVOICE_DETAIL: "HDCT", RETURN_DETAIL: "HDTH" },
   nodes: [
     spec("trigger.manual", "Bấm chạy", "Người dùng bấm “Chạy đối soát”.", [], start),
-    spec("trigger.folder", "Theo thư mục", "Chạy khi thư mục có đủ tệp cùng ngày.", [], start, [
-      { name: "folder", label: "Thư mục", kind: { kind: "text", max: 260 }, required: true },
-    ]),
-    spec("source.daily_report", "Tệp báo cáo cuối ngày ({BC})", "Tệp báo cáo cuối ngày ({BC}) được chọn hoặc tìm thấy trong thư mục.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)]),
-    spec("source.invoice_detail", "Tệp hóa đơn chi tiết ({HDCT})", "Tệp hóa đơn chi tiết ({HDCT}) được chọn hoặc tìm thấy trong thư mục.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)]),
-    spec("source.return_detail", "Tệp hóa đơn trả hàng ({HDTH})", "Danh sách chi tiết trả hàng ({HDTH}) xuất từ KiotViet, mỗi dòng một sản phẩm trả.", [fixed("start", "SIGNAL")], [fixed("file", "SOURCE_FILE", false)], [], "RESERVED"),
     spec("source.excel", "Tệp Excel", "Tệp Excel bạn tự khai báo cột (CR-002). Đọc theo khai báo đã lưu; nối vào bước Đối soát.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false)], [
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
     ]),
-    spec("source.ledger", "Dữ liệu đã nhập", "Dữ liệu đã có trong sổ cho ngày bán.", [fixed("start", "SIGNAL")], [byFile("data", false)], [fileParam]),
-    spec("import.validate", "Kiểm tra tệp", "Kiểm tra tiêu đề, kiểu dữ liệu, ngày.", [fixed("file", "SOURCE_FILE")], [fixed("file", "SOURCE_FILE", false), fixed("report", "VALIDATION_REPORT", false)], [fileParam]),
-    spec("import.map_columns", "Đọc cột theo cấu hình", "Đọc tệp theo cấu hình cột.", [fixed("file", "SOURCE_FILE")], [byFile("data", false)], [fileParam, version("profile_version", "Phiên bản cấu hình cột")]),
-    spec("import.persist", "Ghi vào sổ", "Ghi dữ liệu đã đọc vào sổ.", [byFile("data", true)], [byFile("data", false)], [fileParam]),
     spec("reconcile.tables", "Đối soát", "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false)], [
       { name: "set", label: "Cấu hình đối soát", kind: { kind: "text", max: 64 }, required: true },
       version("set_version", "Phiên bản cấu hình đối soát"),
@@ -81,17 +64,8 @@ export const catalog: WorkflowCatalog = {
       { name: "criteria", label: "Bộ tiêu chí", kind: { kind: "text", max: 64 }, required: true },
       version("criteria_version", "Phiên bản bộ tiêu chí"),
     ]),
-    spec("rule.dg06_sale_line_discount", "Bước 1 · SALE không giảm giá", "Sản phẩm có từ khóa SALE thì không được giảm giá thêm trên dòng.", [fixed("invoices", "INVOICE_DETAIL")], findingsOut, [version("keyword_version", "Phiên bản từ khóa SALE")]),
-    spec("rule.dg01_stacked_discount", "Bước 1 · Không giảm hai lần", "Mỗi hóa đơn chỉ được giảm ở dòng sản phẩm hoặc ở tổng hóa đơn, không cả hai.", [fixed("invoices", "INVOICE_DETAIL")], findingsOut),
-    spec("rule.bc_reconcile", "Bước 2 · {HDCT} ↔ {BC}", "Ghép hóa đơn chi tiết ({HDCT}) với báo cáo cuối ngày ({BC}) theo mã hóa đơn, rồi so các khoản tiền theo cấu hình đối soát.", [fixed("daily", "DAILY_REPORT"), fixed("invoices", "INVOICE_DETAIL")], findingsOut, [version("profile_version", "Phiên bản quy tắc so sánh")]),
-    spec("rule.return_reconcile", "Bước 3 · {HDTH} ↔ {BC}", "So hóa đơn trả hàng ({HDTH}) với báo cáo cuối ngày ({BC}): mã phiếu trả, khách hàng, tiền hàng trả, tiền trả khách.", [fixed("daily", "DAILY_REPORT"), fixed("returns", "RETURN_DETAIL")], findingsOut, [version("profile_version", "Phiên bản quy tắc so sánh")], "RESERVED"),
-    spec("rule.return_pairing", "Bước 4 · Ghép đơn trả với đơn bán", "Trong báo cáo cuối ngày ({BC}), ghép mỗi đơn trả với một đơn bán cùng khách, cùng nhân viên, tiền cộng lại bằng 0.", [fixed("daily", "DAILY_REPORT")], findingsOut, [version("profile_version", "Phiên bản quy tắc so sánh")]),
     spec("flow.merge_findings", "Gộp kết quả", "Gộp kết quả của nhiều bước.", [fixed("findings", "FINDINGS", true, true)], findingsOut),
-    spec("flow.if_findings", "Rẽ nhánh theo kết quả", "Có kết quả thì đi nhánh “có”.", [fixed("findings", "FINDINGS")], [...findingsOut, fixed("yes", "SIGNAL", false), fixed("no", "SIGNAL", false)], [
-      { name: "min_severity", label: "Từ mức", kind: { kind: "choice", options: ["ERROR", "WARNING", "INFO"] }, required: false },
-    ]),
     spec("output.store_run", "Lưu lần đối soát", "Lưu kết quả để xác minh.", [fixed("findings", "FINDINGS")], findingsOut),
-    spec("output.export_excel", "Xuất Excel", "Xuất kết quả ra tệp Excel vào thư mục kết quả đã chọn. Chức năng này chưa có trong bản hiện tại.", [fixed("findings", "FINDINGS")], [], [], "RESERVED"),
   ],
   dataTypes: [
     { type: "SOURCE_FILE", label: "Tệp nguồn" },
@@ -199,7 +173,7 @@ export async function getWorkflowCatalog(): Promise<WorkflowCatalog> {
   return structuredClone(catalog);
 }
 
-export async function checkWorkflow(key: string, definition: WorkflowDefinition): Promise<WorkflowProblem[]> {
+export async function checkWorkflow(definition: WorkflowDefinition): Promise<WorkflowProblem[]> {
   await wait(60);
   const problems: WorkflowProblem[] = [];
   const ids = new Set<string>();
@@ -221,9 +195,6 @@ export async function checkWorkflow(key: string, definition: WorkflowDefinition)
         problems.push({ code: count === 0 ? "WORKFLOW_INPUT_UNCONNECTED" : "WORKFLOW_INPUT_CHOICE_AMBIGUOUS", message: `Bước “${node.id}” cần nối đúng một cổng vào.`, node: node.id, edge: null });
       }
     }
-    if (key === "daily-audit-ledger" && (node.type.startsWith("import.") || (node.type.startsWith("source.") && node.type !== "source.ledger"))) {
-      problems.push({ code: "WORKFLOW_LEDGER_FILES", message: "Quy trình của tab Đối soát đọc dữ liệu đã nhập.", node: node.id, edge: null });
-    }
   }
   definition.edges.forEach((edge, index) => {
     if (!ids.has(edge.from.node) || !ids.has(edge.to.node)) {
@@ -238,7 +209,7 @@ export async function checkWorkflow(key: string, definition: WorkflowDefinition)
 
 export async function saveWorkflowDraft(key: string, definition: WorkflowDefinition, note: string | null): Promise<number> {
   await wait(120);
-  const problems = await checkWorkflow(key, definition);
+  const problems = await checkWorkflow(definition);
   if (problems.length > 0) {
     throw { code: "WORKFLOW_INVALID", message: problems.map((p) => p.message).join(" ") };
   }

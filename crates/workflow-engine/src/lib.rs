@@ -7,7 +7,6 @@
 pub mod catalog;
 pub mod execute;
 pub mod model;
-pub mod template;
 mod validate;
 
 pub use model::{Edge, Node, PortRef, Workflow};

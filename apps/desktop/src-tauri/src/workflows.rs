@@ -130,14 +130,13 @@ fn inputs_view(inputs: RunInputs) -> WorkflowInputsView {
     }
 }
 
-/// Every stored workflow; built-in ones are stored first if missing.
+/// Every stored workflow.
 #[tauri::command]
 pub fn list_workflows(
     state: State<'_, AppState>,
 ) -> Result<Vec<WorkflowSummaryView>, CommandError> {
     let database = lock_database(&state)?;
-    workflow_store::ensure_builtin_workflows(&database.conn)
-        .and_then(|()| workflow_store::list_workflows(&database.conn))
+    workflow_store::list_workflows(&database.conn)
         .map(|workflows| {
             workflows
                 .into_iter()
@@ -160,8 +159,6 @@ pub fn get_workflow_graph(
     state: State<'_, AppState>,
 ) -> Result<WorkflowGraphView, CommandError> {
     let database = lock_database(&state)?;
-    workflow_store::ensure_builtin_workflows(&database.conn)
-        .map_err(|error| CommandError::database("Không đọc được workflow", &error))?;
     workflow_store::graph(&database.conn, &key, version)
         .map(graph_view)
         .map_err(|error| store_error(&error))
@@ -288,8 +285,8 @@ fn problems_view(problems: Vec<workflow_engine::WorkflowError>) -> Vec<WorkflowP
 
 /// Checks a definition being edited without saving it. Empty = can be saved.
 #[tauri::command]
-pub fn check_workflow(key: String, definition: serde_json::Value) -> Vec<WorkflowProblemView> {
-    problems_view(workflow_store::check(&key, &definition.to_string()))
+pub fn check_workflow(definition: serde_json::Value) -> Vec<WorkflowProblemView> {
+    problems_view(workflow_store::check(&definition.to_string()))
 }
 
 /// Saves a checked definition as a new DRAFT version; it does not run until
@@ -323,21 +320,6 @@ pub fn create_workflow(
 ) -> Result<String, CommandError> {
     let database = lock_database(&state)?;
     workflow_store::create_workflow(&database.conn, &name, &definition.to_string())
-        .map_err(|error| store_error(&error))
-}
-
-/// Makes a saved version the one the Đối soát tab runs; the previous one
-/// retires. History is kept.
-#[tauri::command]
-pub fn activate_workflow_version(
-    key: String,
-    version: i64,
-    note: Option<String>,
-    state: State<'_, AppState>,
-) -> Result<(), CommandError> {
-    let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
-    let database = lock_database(&state)?;
-    workflow_store::activate(&database.conn, &key, version, note.as_deref())
         .map_err(|error| store_error(&error))
 }
 

@@ -55,28 +55,11 @@
           "description": "Loại bước trong danh mục đóng (crates/workflow-engine/src/catalog.rs).",
           "enum": [
             "trigger.manual",
-            "trigger.folder",
-            "source.daily_report",
-            "source.invoice_detail",
-            "source.return_detail",
             "source.excel",
-            "source.ledger",
-            "import.validate",
-            "import.duplicate_check",
-            "import.map_columns",
-            "import.persist",
             "reconcile.tables",
             "check.criteria",
-            "rule.dg06_sale_line_discount",
-            "rule.dg01_stacked_discount",
-            "rule.bc_reconcile",
-            "rule.return_reconcile",
-            "rule.return_pairing",
             "flow.merge_findings",
-            "flow.if_findings",
-            "output.store_run",
-            "output.export_excel",
-            "output.notify_local"
+            "output.store_run"
           ]
         },
         "params": {

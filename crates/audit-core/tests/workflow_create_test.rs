@@ -4,12 +4,10 @@
 mod common;
 
 use audit_core::workflow_store::{
-    BUILTIN_LEDGER, VersionStatus, create_workflow, ensure_builtin_workflows, list_workflows,
-    versions,
+    VersionStatus, WorkflowStoreError, create_workflow, list_workflows, versions,
 };
-use common::database;
+use common::{database, user_workflow, user_workflow_definition};
 use serde_json::{Value, json};
-use workflow_engine::template::DAILY_AUDIT_LEDGER;
 
 fn empty(name: &str) -> String {
     json!({
@@ -41,13 +39,15 @@ fn an_empty_workflow_starts_as_a_draft_v1() {
 
 #[test]
 fn a_clone_copies_the_version_and_leaves_the_original_alone() {
-    let conn = database();
-    ensure_builtin_workflows(&conn).unwrap();
-    let before = versions(&conn, BUILTIN_LEDGER).unwrap();
+    let mut conn = database();
+    let source = user_workflow(&mut conn);
+    let before = versions(&conn, &source).unwrap();
+    let original = user_workflow_definition();
 
-    let key = create_workflow(&conn, "Bản sao đối soát", DAILY_AUDIT_LEDGER).unwrap();
+    let key = create_workflow(&conn, "Bản sao đối soát", &original.to_string()).unwrap();
 
-    assert_eq!(versions(&conn, BUILTIN_LEDGER).unwrap(), before);
+    assert_ne!(key, source);
+    assert_eq!(versions(&conn, &source).unwrap(), before);
     let copy = versions(&conn, &key).unwrap();
     assert_eq!(copy.len(), 1);
     let stored: String = conn
@@ -59,7 +59,6 @@ fn a_clone_copies_the_version_and_leaves_the_original_alone() {
         )
         .unwrap();
     let stored: Value = serde_json::from_str(&stored).unwrap();
-    let original: Value = serde_json::from_str(DAILY_AUDIT_LEDGER).unwrap();
     // Same steps; the definition's name follows the new workflow.
     assert_eq!(stored["nodes"], original["nodes"]);
     assert_eq!(stored["name"], "Bản sao đối soát");
@@ -77,4 +76,28 @@ fn bad_names_and_definitions_are_refused_with_stable_codes() {
     assert_eq!(code("đối soát a", &empty("b")), "WORKFLOW_NAME_TAKEN");
     assert_eq!(code("Đối soát B", "{"), "WORKFLOW_INVALID");
     assert_eq!(list_workflows(&conn).unwrap().len(), 1);
+}
+
+/// WF-094 (CR-005): a step kind the catalog no longer lists cannot be
+/// brought back by creating or cloning a workflow.
+#[test]
+fn a_definition_with_a_removed_step_is_not_created() {
+    let conn = database();
+    let mut old: Value = serde_json::from_str(&empty("x")).unwrap();
+    old["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "step2_reconcile", "type": "rule.bc_reconcile", "params": {} }));
+
+    let error = create_workflow(&conn, "Bản cũ", &old.to_string()).unwrap_err();
+    let WorkflowStoreError::Invalid(problems) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(error.code(), "WORKFLOW_INVALID");
+    let unknown = problems
+        .iter()
+        .find(|p| p.code == "NODE_TYPE_UNKNOWN")
+        .unwrap_or_else(|| panic!("{problems:?}"));
+    assert_eq!(unknown.node.as_deref(), Some("step2_reconcile"));
+    assert_eq!(list_workflows(&conn).unwrap(), Vec::new());
 }

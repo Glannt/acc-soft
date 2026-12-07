@@ -3,7 +3,7 @@
 //! Builds the app on Tauri's mock runtime with the *same* command list as the
 //! real shell, opens a real SQLite file in a temporary app-data directory, and
 //! drives the commands through the IPC layer the React UI uses:
-//! startup → status → validate → import → list → repeated import refused.
+//! startup → status → create a workflow → run it → view → verify (CR-005).
 //! Nothing here needs a network connection.
 
 use std::path::Path;
@@ -99,73 +99,114 @@ fn invoice_workbook(dir: &Path, name: &str) -> String {
     path.display().to_string()
 }
 
+/// Saves a file schema and a keyword check, then creates a workflow from the
+/// CR-005 kinds (Bấm chạy → Tệp Excel → Kiểm tra → Lưu lần đối soát);
+/// returns its key. Its v1 runs on `reconcile_workbooks`' invoice lines.
+fn create_file_check_workflow(webview: &WebviewWindow<MockRuntime>) -> String {
+    let schema = json!({
+        "name": "Hóa đơn chi tiết", "code": "HDCT",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [
+            { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
+            { "key": "item", "label": "Tên hàng", "type": "TEXT" }
+        ],
+        "group_key": []
+    });
+    invoke(
+        webview,
+        "save_source_schema",
+        json!({ "key": "hdct", "definition": schema, "reason": null }),
+    )
+    .unwrap();
+    let criteria = json!({
+        "name": "Có áo",
+        "grain": { "kind": "ROW" },
+        "criteria": [{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["áo"] } }],
+        "combination": { "kind": "EXPRESSION", "expr": { "op": "CRITERION", "id": "c1" } },
+        "severity": { "FULL_MATCH": "WARNING" },
+        "message": "Cần xác minh với chứng từ nguồn"
+    });
+    invoke(
+        webview,
+        "save_criteria_set",
+        json!({ "key": "ao", "definition": criteria, "reason": null }),
+    )
+    .unwrap();
+    let workflow = json!({
+        "schema_version": 1,
+        "name": "Kiểm tra tệp",
+        "nodes": [
+            { "id": "start", "type": "trigger.manual", "params": {}, "position": { "x": 0, "y": 0 } },
+            { "id": "lines", "type": "source.excel", "params": { "schema": "hdct", "schema_version": 1 }, "position": { "x": 200, "y": 0 } },
+            { "id": "check", "type": "check.criteria", "params": { "criteria": "ao", "criteria_version": 1 }, "position": { "x": 400, "y": 0 } },
+            { "id": "save", "type": "output.store_run", "params": {}, "position": { "x": 600, "y": 0 } }
+        ],
+        "edges": [
+            { "from": { "node": "start", "port": "start" }, "to": { "node": "lines", "port": "start" } },
+            { "from": { "node": "lines", "port": "table" }, "to": { "node": "check", "port": "table" } },
+            { "from": { "node": "check", "port": "findings" }, "to": { "node": "save", "port": "findings" } }
+        ]
+    });
+    invoke(
+        webview,
+        "create_workflow",
+        json!({ "name": "Kiểm tra tệp", "definition": workflow }),
+    )
+    .unwrap()
+    .as_str()
+    .unwrap()
+    .to_string()
+}
+
+// WF-096: a fresh ledger has no workflow; creating one stores exactly one
+// workflow with its v1.
 #[test]
-fn the_app_starts_offline_and_runs_the_import_journey_through_ipc() {
+fn the_app_starts_offline_with_no_workflow_until_one_is_created_through_ipc() {
     let data_dir = tempfile::tempdir().unwrap();
-    let files = tempfile::tempdir().unwrap();
     let (_app, webview) = app(data_dir.path());
 
-    // Startup: an empty, migrated ledger.
+    // Startup: an empty, migrated ledger and no built-in workflow.
     let status = invoke(&webview, "app_status", json!({})).unwrap();
     assert_eq!(status["invoices"], 0);
     assert_eq!(status["importBatches"], 0);
+    let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
+    assert_eq!(workflows, json!([]));
 
-    // Validate before import.
-    let path = invoice_workbook(files.path(), "HOA DON NGAY 3.12.26.xlsx");
-    let report = invoke(&webview, "validate_invoice_detail", json!({ "path": path })).unwrap();
-    assert_eq!(report["importable"], true, "{report}");
-    assert_eq!(report["dataRows"], 2);
-    assert_eq!(report["fileDate"], "2026-12-03");
-
-    // Import.
-    let outcome = invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
-    assert_eq!(outcome["rowCount"], 2);
-    assert_eq!(outcome["periodFrom"], "2026-12-03");
-    assert!(outcome["completedAt"].as_str().unwrap().ends_with("+07:00"));
-
-    // Read back through the list commands the ledger tab uses.
-    let invoices = invoke(
+    let definition = json!({
+        "schema_version": 1,
+        "name": "x",
+        "nodes": [{ "id": "start", "type": "trigger.manual" }],
+        "edges": []
+    });
+    let key = invoke(
         &webview,
-        "list_invoices",
-        json!({ "query": "", "limit": 200, "offset": 0 }),
+        "create_workflow",
+        json!({ "name": "Đối soát ngày", "definition": definition }),
     )
     .unwrap();
-    assert_eq!(invoices.as_array().unwrap().len(), 2);
-    let batches = invoke(&webview, "list_import_batches", json!({})).unwrap();
-    assert_eq!(batches[0]["status"], "COMPLETED");
-    let daily = invoke(
-        &webview,
-        "list_daily_summary",
-        json!({ "query": "", "limit": 200, "offset": 0 }),
-    )
-    .unwrap();
-    assert_eq!(daily.as_array().unwrap().len(), 0);
-
-    // The same file again: refused with a stable code, nothing written.
-    let again = invoke(&webview, "validate_invoice_detail", json!({ "path": path })).unwrap();
-    assert_eq!(again["importable"], false);
-    assert_eq!(again["issues"][0]["code"], "DUPLICATE_FILE");
-    let error = invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap_err();
-    assert_eq!(error["code"], "IMPORT_VALIDATION_FAILED", "{error}");
-    let status = invoke(&webview, "app_status", json!({})).unwrap();
-    assert_eq!(status["importBatches"], 1);
+    let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
+    assert_eq!(workflows.as_array().map(Vec::len), Some(1), "{workflows}");
+    assert_eq!(workflows[0]["key"], key);
+    assert_eq!(workflows[0]["name"], "Đối soát ngày");
+    let versions = invoke(&webview, "list_workflow_versions", json!({ "key": key })).unwrap();
+    assert_eq!(versions.as_array().map(Vec::len), Some(1), "{versions}");
+    assert_eq!(versions[0]["version"], 1);
 }
 
 #[test]
-fn reopening_the_ledger_keeps_imported_data() {
+fn reopening_the_ledger_keeps_created_workflows() {
     let data_dir = tempfile::tempdir().unwrap();
-    let files = tempfile::tempdir().unwrap();
-    let path = invoice_workbook(files.path(), "HOA DON NGAY 3.12.26.xlsx");
-    {
+    let key = {
         let (_app, webview) = app(data_dir.path());
-        invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
-    }
+        create_file_check_workflow(&webview)
+    };
 
     // A second start on the same app-data directory sees the same ledger.
     let (_app, webview) = app(data_dir.path());
-    let status = invoke(&webview, "app_status", json!({})).unwrap();
-    assert_eq!(status["invoices"], 2);
-    assert_eq!(status["importBatches"], 1);
+    let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
+    assert_eq!(workflows.as_array().map(Vec::len), Some(1), "{workflows}");
+    assert_eq!(workflows[0]["key"], key.as_str());
 }
 
 #[test]
@@ -181,79 +222,28 @@ fn a_remote_origin_cannot_call_the_commands() {
     // not reach the ledger even if it were loaded into the window.
     let data_dir = tempfile::tempdir().unwrap();
     let (_app, webview) = app(data_dir.path());
-    for cmd in ["app_status", "list_invoices", "import_invoice_detail"] {
+    for cmd in ["app_status", "list_workflows", "run_workflow_from_editor"] {
         let result = invoke_from(&webview, "https://example.com", cmd, json!({ "path": "x" }));
         assert!(result.is_err(), "{cmd} must be refused for a remote origin");
     }
 }
 
-fn sale_discount_workbook(dir: &Path) -> String {
-    use rust_xlsxwriter::{ExcelDateTime, Format, Workbook};
-
-    let mut workbook = Workbook::new();
-    let sheet = workbook.add_worksheet();
-    let headers = [
-        "Mã hóa đơn",
-        "Thời gian",
-        "Tổng tiền hàng",
-        "Giảm giá hóa đơn",
-        "Khách cần trả",
-        "Khách đã trả",
-        "Tên hàng",
-        "Số lượng",
-        "Đơn giá",
-        "Giảm giá %",
-        "Giảm giá",
-        "Thành tiền",
-    ];
-    for (col, header) in headers.iter().enumerate() {
-        sheet
-            .write_string(0, u16::try_from(col).unwrap(), *header)
-            .unwrap();
-    }
-    let time = ExcelDateTime::parse_from_str("2026-12-03 09:15:00").unwrap();
-    let date_format = Format::new().set_num_format("dd/mm/yyyy hh:mm:ss");
-    sheet.write_string(1, 0, "HD9").unwrap();
-    sheet
-        .write_datetime_with_format(1, 1, &time, &date_format)
-        .unwrap();
-    for (col, value) in [(2, 95_000.0), (3, 0.0), (4, 95_000.0), (5, 95_000.0)] {
-        sheet.write_number(1, col, value).unwrap();
-    }
-    sheet.write_string(1, 6, "Kem dưỡng SALE").unwrap();
-    for (col, value) in [
-        (7, 1.0),
-        (8, 100_000.0),
-        (9, 5.0),
-        (10, 5_000.0),
-        (11, 95_000.0),
-    ] {
-        sheet.write_number(1, col, value).unwrap();
-    }
-    let path = dir.join("HOA DON NGAY 3.12.26.xlsx");
-    workbook.save(&path).unwrap();
-    path.display().to_string()
-}
-
+// WF-021, WF-030/031: a user workflow's run is logged, read and re-run.
 #[test]
-fn the_audit_runs_for_an_imported_day_through_ipc() {
-    let data_dir = tempfile::tempdir().unwrap();
-    let files = tempfile::tempdir().unwrap();
-    let (_app, webview) = app(data_dir.path());
-    let path = sale_discount_workbook(files.path());
-    invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
+fn a_user_workflow_run_is_logged_read_and_rerun_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let (left_path, _) = reconcile_workbooks(dir.path());
+    let key = create_file_check_workflow(&webview);
 
-    let days = invoke(&webview, "list_business_days", json!({})).unwrap();
-    assert_eq!(days[0]["date"], "2026-12-03", "{days}");
-    assert_eq!(days[0]["invoiceFile"], "HOA DON NGAY 3.12.26.xlsx");
-    assert_eq!(days[0]["dailyFile"], Value::Null);
-
-    let run = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap();
-    assert_eq!(run["businessDate"], "2026-12-03");
-    // WF-014: run through the ledger workflow; no report imported → PARTIAL.
-    assert_eq!(run["workflowStatus"], "PARTIAL");
-    assert_eq!(run["workflowVersion"], 1);
-    assert!(run["workflowRunId"].is_string());
+    let run = invoke(
+        &webview,
+        "run_workflow_from_editor",
+        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": left_path } }),
+    )
+    .unwrap();
+    assert_eq!(run["status"], "COMPLETED", "{run}");
+    assert!(run["workflowRunId"].is_string(), "{run}");
 
     // WF-021: re-running the logged run gives the same findings.
     let again = invoke(
@@ -262,6 +252,7 @@ fn the_audit_runs_for_an_imported_day_through_ipc() {
         json!({ "workflowRunId": run["workflowRunId"] }),
     )
     .unwrap();
+    assert_eq!(again["workflowVersion"], 1);
     assert_eq!(
         again["findings"].as_array().unwrap().len(),
         run["findings"].as_array().unwrap().len()
@@ -275,55 +266,30 @@ fn the_audit_runs_for_an_imported_day_through_ipc() {
     .unwrap_err();
     assert_eq!(error["code"], "WORKFLOW_RUN_NOT_FOUND");
 
-    let versions = invoke(
-        &webview,
-        "list_workflow_versions",
-        json!({ "key": "daily-audit-ledger" }),
-    )
-    .unwrap();
-    assert_eq!(versions[0]["status"], "ACTIVE");
-    assert_eq!(versions[0]["origin"], "BUILTIN");
-
-    // WF-030/031: the Workflow tab reads the diagram, the run log and one run.
-    let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
-    assert!(
-        workflows
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|w| w["key"] == "daily-audit-ledger" && w["activeVersion"] == 1),
-        "{workflows}"
-    );
+    // WF-030/031: the diagram, the run log and one run.
     let graph = invoke(
         &webview,
         "get_workflow_graph",
-        json!({ "key": "daily-audit-ledger" }),
+        json!({ "key": key, "version": 1 }),
     )
     .unwrap();
-    assert_eq!(graph["version"]["status"], "ACTIVE");
-    let reconcile = graph["nodes"]
+    let check = graph["nodes"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|n| n["id"] == "step2_reconcile")
+        .find(|n| n["id"] == "check")
         .unwrap();
-    assert_eq!(reconcile["isRule"], true);
-    assert!(reconcile["x"].is_number());
+    assert_eq!(check["kind"], "check.criteria");
     assert!(graph["edges"][0]["dataLabel"].is_string());
     let error = invoke(
         &webview,
         "get_workflow_graph",
-        json!({ "key": "daily-audit-ledger", "version": 99 }),
+        json!({ "key": key, "version": 99 }),
     )
     .unwrap_err();
     assert_eq!(error["code"], "WORKFLOW_VERSION_NOT_FOUND");
 
-    let runs = invoke(
-        &webview,
-        "list_workflow_runs",
-        json!({ "key": "daily-audit-ledger" }),
-    )
-    .unwrap();
+    let runs = invoke(&webview, "list_workflow_runs", json!({ "key": key })).unwrap();
     assert_eq!(runs[0]["id"], again["workflowRunId"]);
     assert_eq!(runs[0]["rerunOf"], run["workflowRunId"]);
     assert_eq!(runs[0]["rerunnable"], true);
@@ -333,27 +299,15 @@ fn the_audit_runs_for_an_imported_day_through_ipc() {
         json!({ "workflowRunId": run["workflowRunId"] }),
     )
     .unwrap();
-    assert_eq!(detail["run"]["status"], "PARTIAL");
-    let sale = detail["nodes"]
+    assert_eq!(detail["run"]["status"], "COMPLETED");
+    let step = detail["nodes"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|n| n["nodeId"] == "step1_sale")
-        .unwrap();
-    assert_eq!(sale["ruleCodes"], json!(["DG06"]));
-    let skipped = detail["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|n| n["nodeId"] == "step2_reconcile")
-        .unwrap();
-    assert_eq!(skipped["status"], "SKIPPED");
-    assert_eq!(skipped["skipKind"], "UPSTREAM_FAILED");
-    assert_eq!(skipped["skipNode"], "daily");
-    assert_eq!(
-        detail["inputs"]["sources"][0]["fileName"],
-        "HOA DON NGAY 3.12.26.xlsx"
-    );
+        .find(|n| n["nodeId"] == "check")
+        .unwrap_or_else(|| panic!("{detail}"));
+    assert_eq!(step["status"], "SUCCEEDED", "{detail}");
+    assert_eq!(step["ruleCodes"], json!(["ao"]));
     let error = invoke(
         &webview,
         "get_workflow_run",
@@ -361,55 +315,47 @@ fn the_audit_runs_for_an_imported_day_through_ipc() {
     )
     .unwrap_err();
     assert_eq!(error["code"], "WORKFLOW_RUN_NOT_FOUND");
-    assert_eq!(run["errorCount"], 1, "{run}");
-    let sale = run["findings"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|finding| finding["ruleCode"] == "DG06")
+}
+
+// WF-098: chạy → xem → xác minh.
+#[test]
+fn a_user_workflow_run_is_loaded_and_its_finding_verified_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let (left_path, _) = reconcile_workbooks(dir.path());
+    let key = create_file_check_workflow(&webview);
+
+    let run = invoke(
+        &webview,
+        "run_workflow_from_editor",
+        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": left_path } }),
+    )
+    .unwrap();
+    let audit_run_id = run["auditRunId"]
+        .as_str()
         .unwrap_or_else(|| panic!("{run}"));
-    assert_eq!(sale["invoiceCode"], "HD9");
-    assert_eq!(sale["detailRows"], json!([2]));
-    assert_eq!(sale["productName"], "Kem dưỡng SALE");
-    assert_eq!(sale["severity"], "ERROR");
-}
 
-#[test]
-fn the_audit_rejects_a_malformed_date_and_a_day_without_data() {
-    let data_dir = tempfile::tempdir().unwrap();
-    let (_app, webview) = app(data_dir.path());
-
-    let error = invoke(&webview, "run_audit", json!({ "date": "03/12/2026" })).unwrap_err();
-    assert_eq!(error["code"], "INVALID_INPUT", "{error}");
-
-    let error = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap_err();
-    assert_eq!(error["code"], "AUDIT_INVOICE_DETAIL_MISSING", "{error}");
-}
-
-#[test]
-fn findings_are_reviewed_reopened_and_keywords_versioned_through_ipc() {
-    let data_dir = tempfile::tempdir().unwrap();
-    let files = tempfile::tempdir().unwrap();
-    let (_app, webview) = app(data_dir.path());
-    let path = sale_discount_workbook(files.path());
-    invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
-
-    let run = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap();
-    assert_eq!(run["keywordSetVersion"], 1);
-    let finding = run["findings"][0].clone();
+    // APP-014: the stored run is reopened without running the rules again.
+    let loaded = invoke(&webview, "load_audit_run", json!({ "runId": audit_run_id })).unwrap();
+    assert_eq!(loaded["businessDate"], "2026-12-03");
+    assert_eq!(
+        loaded["findings"].as_array().map(Vec::len),
+        Some(1),
+        "{loaded}"
+    );
+    let finding = loaded["findings"][0].clone();
     assert_eq!(finding["status"], "OPEN");
+    assert_eq!(finding["origin"], "USER_DEFINED");
     let finding_id = finding["id"].as_str().unwrap().to_string();
 
-    // APP-010: detail with the bill and its lines.
+    // APP-010: the detail with its run.
     let detail = invoke(
         &webview,
         "get_finding_detail",
         json!({ "findingId": finding_id }),
     )
     .unwrap();
-    assert_eq!(detail["bill"]["code"], "HD9", "{detail}");
-    assert_eq!(detail["bill"]["lines"][0]["productName"], "Kem dưỡng SALE");
-    assert_eq!(detail["run"]["policyVersion"], "CR-001/1");
+    assert_eq!(detail["run"]["id"], audit_run_id, "{detail}");
 
     // APP-011/012: closing needs a note; the history is kept.
     let error = invoke(
@@ -429,7 +375,7 @@ fn findings_are_reviewed_reopened_and_keywords_versioned_through_ipc() {
     let updated = invoke(
         &webview,
         "set_finding_status",
-        json!({ "findingId": finding_id, "status": "RESOLVED", "note": "Đã sửa trên KiotViet" }),
+        json!({ "findingId": finding_id, "status": "RESOLVED", "note": "Đã đối chiếu chứng từ" }),
     )
     .unwrap();
     assert_eq!(updated["status"], "RESOLVED");
@@ -440,142 +386,13 @@ fn findings_are_reviewed_reopened_and_keywords_versioned_through_ipc() {
     )
     .unwrap();
     assert_eq!(detail["events"][0]["toStatus"], "RESOLVED");
-    assert_eq!(detail["events"][0]["note"], "Đã sửa trên KiotViet");
+    assert_eq!(detail["events"][0]["note"], "Đã đối chiếu chứng từ");
 
-    // APP-014: the run is listed and reopened with the new status.
-    let runs = invoke(&webview, "list_audit_runs", json!({ "date": "2026-12-03" })).unwrap();
-    assert_eq!(runs[0]["id"], run["id"]);
-    assert_eq!(runs[0]["openCount"], 0);
-    let reopened = invoke(&webview, "load_audit_run", json!({ "runId": run["id"] })).unwrap();
+    // Reopened with the new status.
+    let reopened = invoke(&webview, "load_audit_run", json!({ "runId": audit_run_id })).unwrap();
     assert_eq!(reopened["findings"][0]["status"], "RESOLVED");
-
-    // AC-DG-001: keywords are versioned; invalid lists are refused.
-    let keywords = invoke(&webview, "get_sale_keywords", json!({})).unwrap();
-    assert_eq!(keywords["active"]["keywords"], json!(["SALE"]));
-    let error = invoke(
-        &webview,
-        "save_sale_keywords",
-        json!({ "keywords": ["SALE", "sale"], "note": null }),
-    )
-    .unwrap_err();
-    assert_eq!(error["code"], "KEYWORD_DUPLICATE", "{error}");
-    let saved = invoke(
-        &webview,
-        "save_sale_keywords",
-        json!({ "keywords": ["SALE", "xả kho"], "note": "Thêm xả kho" }),
-    )
-    .unwrap();
-    assert_eq!(saved["active"]["version"], 2);
-    assert_eq!(saved["active"]["keywords"], json!(["SALE", "XẢ KHO"]));
-    assert_eq!(saved["history"].as_array().unwrap().len(), 2);
 }
 
-#[test]
-fn the_mapping_is_read_checked_and_versioned_through_ipc() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let (_app, webview) = app(dir.path());
-
-    let mapping = invoke(&webview, "get_mapping", json!({})).unwrap();
-    // 0005 added customer/staff/time to the end-of-day profile (v2).
-    assert_eq!(mapping["daily"]["active"]["version"], 2);
-    for kind in ["invoice", "reconcile", "sourceCodes"] {
-        assert_eq!(mapping[kind]["active"]["version"], 1, "{kind}");
-    }
-    // 0008: the standard returns export (40 columns) and the file codes.
-    assert_eq!(mapping["returns"]["active"]["version"], 2);
-    assert_eq!(
-        mapping["returns"]["active"]["definition"]["fields"]["discount_amount"],
-        "Giảm giá phiếu trả"
-    );
-    assert_eq!(
-        mapping["sourceCodes"]["active"]["definition"]["codes"]["RETURN_DETAIL"],
-        "HDTH"
-    );
-    assert_eq!(
-        mapping["catalog"]["sourceKinds"].as_array().map(Vec::len),
-        Some(3)
-    );
-    assert_eq!(
-        mapping["daily"]["active"]["definition"]["codeColumn"],
-        json!(null)
-    );
-    assert_eq!(mapping["daily"]["active"]["definition"]["code_column"], "B");
-    assert_eq!(
-        mapping["reconcile"]["active"]["definition"]["pairs"][3]["code"],
-        "BC05"
-    );
-    assert!(
-        mapping["catalog"]["invoiceFields"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|field| field["key"] == "invoice_code" && field["required"] == true)
-    );
-    assert_eq!(
-        mapping["catalog"]["reservedCodes"],
-        json!(["BC01", "DG01", "DG06", "RT01"])
-    );
-
-    // A draft is checked against a file before it is saved.
-    let path = invoice_workbook(dir.path(), "HOA DON NGAY 3.12.26.xlsx");
-    let mut draft = mapping["invoice"]["active"]["definition"].clone();
-    draft["fields"]["invoice_code"] = json!("Mã HĐ");
-    let report = invoke(
-        &webview,
-        "check_with_mapping",
-        json!({ "kind": "INVOICE_DETAIL", "path": path, "definition": draft }),
-    )
-    .unwrap();
-    assert_eq!(report["importable"], false);
-    assert_eq!(report["issues"][0]["code"], "HEADER_MISSING");
-
-    // Invalid pairs are refused with each reason.
-    let mut pairs = mapping["reconcile"]["active"]["definition"].clone();
-    pairs["pairs"][0]["code"] = json!("DG01");
-    let error = invoke(
-        &webview,
-        "save_mapping",
-        json!({ "kind": "RECONCILE", "definition": pairs, "note": null }),
-    )
-    .unwrap_err();
-    assert_eq!(error["code"], "PROFILE_INVALID");
-    assert!(error["message"].as_str().unwrap().contains("DG01"));
-
-    // A definition that does not even fit the shape is refused too.
-    let error = invoke(
-        &webview,
-        "save_mapping",
-        json!({ "kind": "RECONCILE", "definition": { "pairs": 3 }, "note": null }),
-    )
-    .unwrap_err();
-    assert_eq!(error["code"], "PROFILE_INVALID");
-
-    let mut pairs = mapping["reconcile"]["active"]["definition"].clone();
-    pairs["pairs"][3]["enabled"] = json!(false);
-    let saved = invoke(
-        &webview,
-        "save_mapping",
-        json!({ "kind": "RECONCILE", "definition": pairs, "note": "Tắt BC05" }),
-    )
-    .unwrap();
-    assert_eq!(saved["reconcile"]["active"]["version"], 2);
-    assert_eq!(saved["reconcile"]["active"]["note"], "Tắt BC05");
-    assert_eq!(saved["reconcile"]["history"].as_array().unwrap().len(), 2);
-
-    invoke(&webview, "import_invoice_detail", json!({ "path": path })).unwrap();
-    let run = invoke(&webview, "run_audit", json!({ "date": "2026-12-03" })).unwrap();
-    assert_eq!(run["reconcileProfileVersion"], 2);
-
-    let error = invoke(
-        &webview,
-        "save_mapping",
-        json!({ "kind": "RETURNS", "definition": {}, "note": null }),
-    )
-    .unwrap_err();
-    assert_eq!(error["code"], "INVALID_INPUT");
-}
-
-/// Turns the diagram the Workflow tab reads back into a stored definition.
 fn definition_of(graph: &Value) -> Value {
     let nodes: Vec<Value> = graph["nodes"]
         .as_array()
@@ -654,10 +471,10 @@ fn a_new_workflow_is_created_and_listed_through_ipc() {
 }
 
 #[test]
-fn a_workflow_is_edited_saved_as_draft_and_activated_through_ipc() {
+fn a_workflow_is_edited_and_saved_as_draft_through_ipc() {
     let dir = tempfile::tempdir().unwrap();
     let (_app, webview) = app(dir.path());
-    let key = "daily-audit-ledger";
+    let key = create_file_check_workflow(&webview);
 
     // WF-040: the editor reads the closed catalog with typed ports.
     let catalog = invoke(&webview, "get_workflow_catalog", json!({})).unwrap();
@@ -665,7 +482,7 @@ fn a_workflow_is_edited_saved_as_draft_and_activated_through_ipc() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|n| n["kind"] == "rule.bc_reconcile")
+        .find(|n| n["kind"] == "reconcile.tables")
         .unwrap_or_else(|| panic!("{catalog}"));
     assert!(reconcile["inputs"].as_array().is_some_and(|p| p.len() == 2));
     assert!(
@@ -675,12 +492,17 @@ fn a_workflow_is_edited_saved_as_draft_and_activated_through_ipc() {
     );
     assert_eq!(catalog["sourceCodes"]["INVOICE_DETAIL"], "HDCT");
 
-    let graph = invoke(&webview, "get_workflow_graph", json!({ "key": key })).unwrap();
+    let graph = invoke(
+        &webview,
+        "get_workflow_graph",
+        json!({ "key": key, "version": 1 }),
+    )
+    .unwrap();
     let mut definition = definition_of(&graph);
     let problems = invoke(
         &webview,
         "check_workflow",
-        json!({ "key": key, "definition": definition }),
+        json!({ "definition": definition }),
     )
     .unwrap();
     assert_eq!(problems, json!([]));
@@ -693,7 +515,7 @@ fn a_workflow_is_edited_saved_as_draft_and_activated_through_ipc() {
     )
     .unwrap_err();
     assert_eq!(error["code"], "WORKFLOW_UNCHANGED");
-    definition["name"] = json!("Đối soát ngày (sửa)");
+    definition["name"] = json!("Kiểm tra tệp (sửa)");
     definition["nodes"][0]["position"] = json!({ "x": 40, "y": 40 });
     let version = invoke(
         &webview,
@@ -702,24 +524,19 @@ fn a_workflow_is_edited_saved_as_draft_and_activated_through_ipc() {
     )
     .unwrap();
     assert_eq!(version, 2);
-    let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
-    assert_eq!(workflows[0]["activeVersion"], 1, "a draft does not run");
+    let versions = invoke(&webview, "list_workflow_versions", json!({ "key": key })).unwrap();
+    assert_eq!(versions.as_array().map(Vec::len), Some(2), "{versions}");
 
-    // A ledger workflow may not read files: refused with a located problem.
+    // A kind outside the CR-005 catalog: refused with a located problem.
     let mut broken = definition.clone();
     broken["nodes"][0]["type"] = json!("trigger.folder");
-    let problems = invoke(
-        &webview,
-        "check_workflow",
-        json!({ "key": key, "definition": broken }),
-    )
-    .unwrap();
+    let problems = invoke(&webview, "check_workflow", json!({ "definition": broken })).unwrap();
     assert!(
         problems
             .as_array()
             .unwrap()
             .iter()
-            .any(|p| p["code"] == "WORKFLOW_LEDGER_TRIGGER" && p["node"].is_string()),
+            .any(|p| p["code"] == "NODE_TYPE_UNKNOWN" && p["node"].is_string()),
         "{problems}"
     );
     let error = invoke(
@@ -729,62 +546,6 @@ fn a_workflow_is_edited_saved_as_draft_and_activated_through_ipc() {
     )
     .unwrap_err();
     assert_eq!(error["code"], "WORKFLOW_INVALID");
-
-    // WF-020/041: activating the draft retires v1 and renames the workflow.
-    invoke(
-        &webview,
-        "activate_workflow_version",
-        json!({ "key": key, "version": 2, "note": "Dùng bản sửa" }),
-    )
-    .unwrap();
-    let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
-    let ledger = workflows
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|w| w["key"] == key)
-        .unwrap();
-    assert_eq!(ledger["activeVersion"], 2);
-    assert_eq!(ledger["name"], "Đối soát ngày (sửa)");
-    let error = invoke(
-        &webview,
-        "activate_workflow_version",
-        json!({ "key": key, "version": 9 }),
-    )
-    .unwrap_err();
-    assert_eq!(error["code"], "WORKFLOW_VERSION_NOT_FOUND");
-}
-
-#[test]
-fn the_header_row_of_a_workbook_is_read_without_data_values() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let (_app, webview) = app(dir.path());
-    let files = tempfile::tempdir().expect("files dir");
-    let path = invoice_workbook(files.path(), "HOA DON NGAY 3.12.26.xlsx");
-
-    let headers = invoke(&webview, "read_workbook_headers", json!({ "path": path })).unwrap();
-    assert_eq!(headers["fileName"], "HOA DON NGAY 3.12.26.xlsx");
-    assert_eq!(headers["headerRow"], 1);
-    assert_eq!(
-        headers["columns"][0],
-        json!({ "column": "A", "label": "Mã hóa đơn" })
-    );
-    assert_eq!(headers["columns"].as_array().map(Vec::len), Some(5));
-    assert!(
-        !headers.to_string().contains("HD1"),
-        "no data value: {headers}"
-    );
-
-    let missing = invoke(
-        &webview,
-        "read_workbook_headers",
-        json!({ "path": files.path().join("none.xlsx") }),
-    )
-    .unwrap_err();
-    assert!(
-        missing.to_string().contains("Không đọc được tệp"),
-        "{missing}"
-    );
 }
 
 #[test]
@@ -1240,64 +1001,14 @@ fn a_workflow_with_excel_steps_runs_and_is_stored_from_a_draft_through_ipc() {
     let (_app, webview) = app(dir.path());
     let (left_path, _) = reconcile_workbooks(dir.path());
 
-    let schema = json!({
-        "name": "Hóa đơn chi tiết", "code": "HDCT",
-        "sheet": { "kind": "FIRST" },
-        "layout": { "kind": "HEADER", "header_row": null },
-        "columns": [
-            { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
-            { "key": "item", "label": "Tên hàng", "type": "TEXT" }
-        ],
-        "group_key": []
-    });
-    invoke(
-        &webview,
-        "save_source_schema",
-        json!({ "key": "hdct", "definition": schema, "reason": null }),
-    )
-    .unwrap();
-    let criteria = json!({
-        "name": "Có áo",
-        "grain": { "kind": "ROW" },
-        "criteria": [{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["áo"] } }],
-        "combination": { "kind": "EXPRESSION", "expr": { "op": "CRITERION", "id": "c1" } },
-        "severity": { "FULL_MATCH": "WARNING" },
-        "message": "Cần xác minh với chứng từ nguồn"
-    });
-    invoke(
-        &webview,
-        "save_criteria_set",
-        json!({ "key": "ao", "definition": criteria, "reason": null }),
-    )
-    .unwrap();
-    invoke(&webview, "list_workflows", json!({})).unwrap();
-    let workflow = json!({
-        "schema_version": 1,
-        "name": "Kiểm tra tệp",
-        "nodes": [
-            { "id": "start", "type": "trigger.manual", "params": {} },
-            { "id": "lines", "type": "source.excel", "params": { "schema": "hdct", "schema_version": 1 } },
-            { "id": "check", "type": "check.criteria", "params": { "criteria": "ao", "criteria_version": 1 } },
-            { "id": "save", "type": "output.store_run", "params": {} }
-        ],
-        "edges": [
-            { "from": { "node": "start", "port": "start" }, "to": { "node": "lines", "port": "start" } },
-            { "from": { "node": "lines", "port": "table" }, "to": { "node": "check", "port": "table" } },
-            { "from": { "node": "check", "port": "findings" }, "to": { "node": "save", "port": "findings" } }
-        ]
-    });
-    let version = invoke(
-        &webview,
-        "save_workflow_draft",
-        json!({ "key": "daily-audit-files", "definition": workflow }),
-    )
-    .unwrap();
+    let key = create_file_check_workflow(&webview);
+    let version = 1;
 
     let run = invoke(
         &webview,
         "run_workflow_from_editor",
         json!({
-            "key": "daily-audit-files", "version": version, "date": "2026-12-03",
+            "key": key, "version": version, "date": "2026-12-03",
             "files": { "lines": left_path }
         }),
     )
@@ -1317,7 +1028,7 @@ fn a_workflow_with_excel_steps_runs_and_is_stored_from_a_draft_through_ipc() {
     let bad_date = invoke(
         &webview,
         "run_workflow_from_editor",
-        json!({ "key": "daily-audit-files", "version": version, "date": "3/12", "files": {} }),
+        json!({ "key": key, "version": version, "date": "3/12", "files": {} }),
     )
     .unwrap_err();
     assert_eq!(bad_date["code"], "INVALID_INPUT", "{bad_date}");

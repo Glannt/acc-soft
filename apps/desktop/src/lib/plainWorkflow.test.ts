@@ -6,21 +6,23 @@ import type { Side } from "./plainWorkflow";
 import type { DefNode, DefinitionDiff } from "./workflowEditor";
 
 const nodes: DefNode[] = [
-  { id: "invoices", type: "source.ledger", params: { file: "invoice_detail" } },
-  { id: "dg01_stacked_discount", type: "rule.dg01_stacked_discount", params: {} },
+  { id: "invoices", type: "source.excel", params: { schema: "hdct" } },
+  { id: "rec", type: "reconcile.tables", params: {} },
   { id: "save", type: "output.store_run", params: {} },
 ];
 
 describe("names instead of codes", () => {
-  it("names a step by its label and the file it reads", () => {
-    expect(stepName(nodes[0]!, catalog)).toBe("Dữ liệu đã nhập · Chi tiết hóa đơn");
+  it("names a step by its label", () => {
+    expect(stepName(nodes[0]!, catalog)).toBe("Tệp Excel");
+    expect(stepName({ type: "source.excel", params: { file: "invoice_detail" } }, catalog)).toBe("Tệp Excel · Chi tiết hóa đơn");
     expect(stepName(nodes[2]!, catalog)).not.toContain("store_run");
   });
 
   it("names a port by the data that travels on it", () => {
-    expect(portLabel(nodes[1]!, "invoices", catalog)).toBe("Chi tiết hóa đơn");
-    expect(portLabel(nodes[1]!, "findings", catalog)).toBe("Kết quả đối soát");
-    expect(portLabel({ type: "source.ledger", params: {} }, "data", catalog)).toBe("Dữ liệu theo loại tệp");
+    expect(portLabel(nodes[1]!, "left", catalog)).toBe("Bảng từ tệp Excel (bên trái)");
+    expect(portLabel(nodes[1]!, "table", catalog)).toBe("Bảng đối soát");
+    expect(portLabel(nodes[2]!, "findings", catalog)).toBe("Kết quả đối soát");
+    expect(portLabel(nodes[1]!, "zzz", catalog)).toBe("zzz");
   });
 
   it("reads parameter values in words", () => {
@@ -74,28 +76,28 @@ describe("problemText", () => {
     const text = problemText(
       {
         code: "WORKFLOW_INPUT_UNCONNECTED",
-        message: "Bước “dg01_stacked_discount” chưa được nối vào cổng “invoices”.",
-        node: "dg01_stacked_discount",
+        message: "Bước “rec” chưa được nối vào cổng “left”.",
+        node: "rec",
         edge: null,
       },
       nodes,
       catalog,
     );
-    expect(text).toBe("Bước “Bước 1 · Không giảm hai lần” chưa được nối vào cổng “Chi tiết hóa đơn”.");
+    expect(text).toBe("Bước “Đối soát” chưa được nối vào cổng “Bảng từ tệp Excel (bên trái)”.");
   });
 
   it("reads a port at the start of a sentence too", () => {
     const text = problemText(
       {
         code: "EDGE_TARGET_SINGLE",
-        message: "Cổng “invoices” của bước “dg01_stacked_discount” chỉ nhận một cạnh.",
-        node: "dg01_stacked_discount",
+        message: "Cổng “left” của bước “rec” chỉ nhận một cạnh.",
+        node: "rec",
         edge: null,
       },
       nodes,
       catalog,
     );
-    expect(text).toBe("Cổng “Chi tiết hóa đơn” của bước “Bước 1 · Không giảm hai lần” chỉ nhận một đường nối.");
+    expect(text).toBe("Cổng “Bảng từ tệp Excel (bên trái)” của bước “Đối soát” chỉ nhận một đường nối.");
   });
 
   it("calls an edge a connection and leaves unknown words alone", () => {

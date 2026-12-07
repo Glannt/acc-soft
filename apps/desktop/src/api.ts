@@ -6,7 +6,6 @@ import { catalogWithCodes, graphWithCodes } from "./lib/sourceCodes";
 import type {
   AppStatus,
   AuditRun,
-  BusinessDay,
   DefinitionVersion,
   EditorRun,
   SourceSchemaDefinition,
@@ -20,19 +19,8 @@ import type {
   SchemaColumn,
   Finding,
   FindingDetail,
-  KeywordSet,
   ReviewStatus,
-  RunSummary,
-  DailySummaryRow,
-  ImportBatch,
-  ImportKind,
-  ImportOutcome,
-  InvoiceRow,
-  Mapping,
-  ProfileKind,
-  ValidationReport,
   WorkbookColumns,
-  WorkbookHeaders,
   WorkflowCatalog,
   WorkflowDefinition,
   WorkflowGraph,
@@ -46,45 +34,16 @@ import type {
 export const isDesktop =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-const validateCommandFor: Record<ImportKind, string> = {
-  daily: "validate_daily_summary",
-  invoices: "validate_invoice_detail",
-};
-
-const commandFor: Record<ImportKind, string> = {
-  daily: "import_daily_summary",
-  invoices: "import_invoice_detail",
-};
-
 export { errorCode, errorMessage } from "./lib/errors";
 
 export function getStatus(): Promise<AppStatus> {
   return isDesktop ? invoke<AppStatus>("app_status") : mock.getStatus();
 }
 
-export function listDailySummary(query = ""): Promise<DailySummaryRow[]> {
-  return isDesktop
-    ? invoke<DailySummaryRow[]>("list_daily_summary", { query, limit: 200, offset: 0 })
-    : mock.listDailySummary(query);
-}
-
-export function listInvoices(query = ""): Promise<InvoiceRow[]> {
-  return isDesktop
-    ? invoke<InvoiceRow[]>("list_invoices", { query, limit: 200, offset: 0 })
-    : mock.listInvoices(query);
-}
-
-export function listImportBatches(): Promise<ImportBatch[]> {
-  return isDesktop ? invoke<ImportBatch[]>("list_import_batches") : mock.listImportBatches();
-}
-
-/** Which file a picker asks for: an import, a sample for a definition, or a file to run. */
-export type WorkbookKind = ImportKind | "returns" | "excel" | "file";
+/** Which file a picker asks for: a sample for a definition, or a file to run. */
+export type WorkbookKind = "excel" | "file";
 
 const dialogTitles: Record<WorkbookKind, string> = {
-  daily: "Chọn báo cáo cuối ngày",
-  invoices: "Chọn chi tiết hóa đơn",
-  returns: "Chọn danh sách trả hàng",
   excel: "Chọn tệp Excel",
   file: "Chọn tệp Excel",
 };
@@ -131,34 +90,6 @@ export async function chooseWorkbook(kind: WorkbookKind): Promise<string | null>
   return selected;
 }
 
-export function importWorkbook(kind: ImportKind, path: string): Promise<ImportOutcome> {
-  return isDesktop
-    ? invoke<ImportOutcome>(commandFor[kind], { path })
-    : mock.importWorkbook(kind, path);
-}
-
-/** Checks a workbook without writing anything (DATA-010). */
-export function validateWorkbook(kind: ImportKind, path: string): Promise<ValidationReport> {
-  return isDesktop
-    ? invoke<ValidationReport>(validateCommandFor[kind], { path })
-    : mock.validateWorkbook(kind, path);
-}
-
-/** Business days that have imported data, newest first. */
-export function listBusinessDays(): Promise<BusinessDay[]> {
-  return isDesktop ? invoke<BusinessDay[]>("list_business_days") : mock.listBusinessDays();
-}
-
-/** Runs the CR-001 audit for one business day (YYYY-MM-DD) and stores it. */
-export function runAudit(date: string): Promise<AuditRun> {
-  return isDesktop ? invoke<AuditRun>("run_audit", { date }) : mock.runAudit(date);
-}
-
-/** Stored runs of one business day, newest first (APP-014). */
-export function listAuditRuns(date: string): Promise<RunSummary[]> {
-  return isDesktop ? invoke<RunSummary[]>("list_audit_runs", { date }) : mock.listAuditRuns(date);
-}
-
 /** Re-opens a stored run without running the rules again. */
 export function loadAuditRun(runId: string): Promise<AuditRun> {
   return isDesktop ? invoke<AuditRun>("load_audit_run", { runId }) : mock.loadAuditRun(runId);
@@ -180,44 +111,6 @@ export function setFindingStatus(
   return isDesktop
     ? invoke<Finding>("set_finding_status", { findingId, status, note })
     : mock.setFindingStatus(findingId, status, note);
-}
-
-/** Active SALE keywords and every earlier version (AC-DG-001). */
-export function getSaleKeywords(): Promise<KeywordSet> {
-  return isDesktop ? invoke<KeywordSet>("get_sale_keywords") : mock.getSaleKeywords();
-}
-
-export function saveSaleKeywords(keywords: string[], note: string | null): Promise<KeywordSet> {
-  return isDesktop
-    ? invoke<KeywordSet>("save_sale_keywords", { keywords, note })
-    : mock.saveSaleKeywords(keywords, note);
-}
-
-/** Every mapping profile with history, plus the field catalog (WF-003). */
-export function getMapping(): Promise<Mapping> {
-  return isDesktop ? invoke<Mapping>("get_mapping") : mock.getMapping();
-}
-
-/** Saves a new version of one profile; earlier imports and runs keep theirs. */
-export function saveMapping(
-  kind: ProfileKind,
-  definition: unknown,
-  note: string | null,
-): Promise<Mapping> {
-  return isDesktop
-    ? invoke<Mapping>("save_mapping", { kind, definition, note })
-    : mock.saveMapping(kind, definition, note);
-}
-
-/** Checks a workbook with a draft source profile, before saving it. */
-export function checkWithMapping(
-  kind: ProfileKind,
-  path: string,
-  definition: unknown,
-): Promise<ValidationReport> {
-  return isDesktop
-    ? invoke<ValidationReport>("check_with_mapping", { kind, path, definition })
-    : mock.checkWithMapping(kind, path, definition);
 }
 
 /** Runs a logged workflow run again with exactly what it used (WF-021). */
@@ -274,13 +167,6 @@ export async function getWorkflowCatalog(): Promise<WorkflowCatalog> {
   return catalogWithCodes(await rawCatalog());
 }
 
-/** Header labels and column letters of a workbook's first sheet; no data values. */
-export function readWorkbookHeaders(path: string): Promise<WorkbookHeaders> {
-  return isDesktop
-    ? invoke<WorkbookHeaders>("read_workbook_headers", { path })
-    : mock.readWorkbookHeaders(path);
-}
-
 /** The columns of a chosen workbook with suggested types (WF-082, CR-003). */
 export function inspectWorkbookColumns(path: string): Promise<WorkbookColumns> {
   return isDesktop
@@ -289,10 +175,10 @@ export function inspectWorkbookColumns(path: string): Promise<WorkbookColumns> {
 }
 
 /** Checks a definition being edited without saving it; empty = can be saved. */
-export function checkWorkflow(key: string, definition: WorkflowDefinition): Promise<WorkflowProblem[]> {
+export function checkWorkflow(definition: WorkflowDefinition): Promise<WorkflowProblem[]> {
   return isDesktop
-    ? invoke<WorkflowProblem[]>("check_workflow", { key, definition })
-    : mock.checkWorkflow(key, definition);
+    ? invoke<WorkflowProblem[]>("check_workflow", { definition })
+    : mock.checkWorkflow(definition);
 }
 
 /** Saves a checked definition as a new draft version; returns its number. */
