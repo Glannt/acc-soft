@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 
-import { checkWorkflow, errorMessage, saveWorkflowDraft } from "../api";
+import { checkWorkflow, createWorkflow, errorMessage, saveWorkflowDraft } from "../api";
 import { paramValueText, portLabel, problemText, stepName } from "../lib/plainWorkflow";
 import {
   addNode,
@@ -81,14 +81,16 @@ function checkSource(definition: Definition, node: string): CheckSource | null {
 }
 
 interface WorkflowEditorProps {
-  workflowKey: string;
+  /** `null` for a new workflow: nothing is stored until the first save (WF-096). */
+  workflowKey: string | null;
   catalog: WorkflowCatalog;
   /** The version the draft starts from. */
   initial: Definition;
   baseVersion: number;
   /** The "Kỹ thuật" view (WF-FR-007). */
   technical: { allowed: boolean; on: boolean; setOn: (on: boolean) => void };
-  onSaved: (version: number) => void;
+  /** The saved version and the workflow's key (new for a first save). */
+  onSaved: (version: number, key: string) => void;
   onCancel: () => void;
 }
 
@@ -193,7 +195,8 @@ export function WorkflowEditor({
     setChecking(true);
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      checkWorkflow(workflowKey, definition)
+      // The key only matters for the built-in workflow; a new one has none yet.
+      checkWorkflow(workflowKey ?? "new", definition)
         .then((next) => {
           if (!cancelled) {
             setProblems(next);
@@ -234,7 +237,8 @@ export function WorkflowEditor({
     setIdDraft(selectedNode?.id ?? "");
   }, [selectedNode?.id]);
 
-  const unchanged = sameDefinition(definition, initial);
+  // A new workflow (WF-096) can be saved as it is: nothing is stored yet.
+  const unchanged = workflowKey !== null && sameDefinition(definition, initial);
   const canSave = !unchanged && problems !== null && problems.length === 0 && !checking && !saving;
 
   const place = (spec: CatalogNode, x?: number, y?: number) => {
@@ -321,8 +325,11 @@ export function WorkflowEditor({
     setSaving(true);
     setError(null);
     try {
-      const version = await saveWorkflowDraft(workflowKey, definition, note.trim() || null);
-      onSaved(version);
+      if (workflowKey) {
+        onSaved(await saveWorkflowDraft(workflowKey, definition, note.trim() || null), workflowKey);
+      } else {
+        onSaved(1, await createWorkflow(definition.name, definition));
+      }
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -882,7 +889,7 @@ export function WorkflowEditor({
         ) : (
           problems && (
             <p className="muted">
-              Không có vấn đề. {unchanged ? "Chưa có thay đổi nào." : "Có thể lưu thành bản nháp."}
+              Không có vấn đề. {unchanged ? "Chưa có thay đổi nào." : "Có thể lưu."}
             </p>
           )
         )}
@@ -890,7 +897,7 @@ export function WorkflowEditor({
 
       <div className="wf-save">
         <label className="audit-field wf-grow">
-          <span className="aside-label">Ghi chú cho bản nháp</span>
+          <span className="aside-label">Ghi chú cho phiên bản</span>
           <input
             type="text"
             value={note}
@@ -900,14 +907,16 @@ export function WorkflowEditor({
           />
         </label>
         <button type="button" className="button button-primary" disabled={!canSave} onClick={() => void save()}>
-          {saving ? "Đang lưu…" : "Lưu bản nháp"}
+          {saving ? "Đang lưu…" : "Lưu"}
         </button>
         <button type="button" className="button button-secondary" onClick={onCancel}>
-          Bỏ, không lưu
+          Hủy
         </button>
       </div>
       <p className="muted wf-hint">
-        Bắt đầu từ v{baseVersion}. Lưu thành phiên bản mới; các lần chạy cũ giữ nguyên.
+        {workflowKey === null
+          ? "Quy trình mới: bấm Lưu để tạo v1; bấm Hủy thì không lưu gì."
+          : `Bắt đầu từ v${baseVersion}. Lưu thành phiên bản mới; các lần chạy cũ giữ nguyên.`}
       </p>
       {error && (
         <div className="notice notice-error" role="alert">

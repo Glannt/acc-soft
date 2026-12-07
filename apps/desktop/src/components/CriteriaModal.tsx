@@ -80,6 +80,8 @@ interface CriteriaModalProps {
   source: CheckSource | null;
   onSaved: (saved: Saved) => void;
   onClose: () => void;
+  /** Drawn inside the settings dialog instead of as its own dialog. */
+  embedded?: boolean;
 }
 
 /**
@@ -87,7 +89,14 @@ interface CriteriaModalProps {
  * input's columns, a combination, severities (Q-5 switch) and a neutral
  * message; a preview runs it on sample files without storing anything.
  */
-export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose }: CriteriaModalProps) {
+export function CriteriaModal({
+  stepTitle,
+  criteriaKey,
+  source,
+  onSaved,
+  onClose,
+  embedded = false,
+}: CriteriaModalProps) {
   const [sets, setSets] = useState<Saved[] | null>(null);
   const [columns, setColumns] = useState<SchemaColumn[] | null>(null);
   const [schemas, setSchemas] = useState<{
@@ -247,21 +256,25 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
     : [`Tệp mẫu ${schemas.file?.code ?? ""}…`];
 
   return (
-    <div className="wf-modal-layer">
+    <div className={embedded ? "settings-embed" : "wf-modal-layer"}>
       <div
-        className="wf-modal wf-modal-wide"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="wf-criteria-title"
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onClose();
-          }
-        }}
+        className={embedded ? "settings-embed-inner" : "wf-modal wf-modal-wide"}
+        role={embedded ? undefined : "dialog"}
+        aria-modal={embedded ? undefined : true}
+        aria-labelledby={embedded ? undefined : "wf-criteria-title"}
+        onKeyDown={
+          embedded
+            ? undefined
+            : (event) => {
+                event.stopPropagation();
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  onClose();
+                }
+              }
+        }
       >
-        <header className="wf-modal-head">
+        {!embedded && <header className="wf-modal-head">
           <div>
             <p className="eyebrow">Bộ tiêu chí kiểm tra</p>
             <h3 id="wf-criteria-title">{stepTitle}</h3>
@@ -269,7 +282,7 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
           <button ref={close} type="button" className="wf-close" aria-label="Đóng bộ tiêu chí" onClick={onClose}>
             ×
           </button>
-        </header>
+        </header>}
 
         <div className="wf-modal-body">
           {!columns && !errors && <p className="muted">Đang tải…</p>}
