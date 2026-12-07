@@ -136,6 +136,9 @@ const stepCodes: Record<string, string> = {
   PROFILE_CORRUPT: "Cấu hình đã lưu bị hỏng",
   FILE_UNREADABLE: "Không đọc được tệp",
   DATABASE_ERROR: "Lỗi đọc/ghi sổ cục bộ",
+  // WF-104: the set used reports one-sided keys, but this version does not store them.
+  FINDINGS_NOT_STORED:
+    "Cấu hình đối soát đang bật báo đơn chỉ có ở một tệp, nhưng cổng “Kết quả” của bước chưa nối tới “Lưu lần đối soát” trong phiên bản quy trình này",
 };
 
 export function stepCodeText(code: string | null): string | null {

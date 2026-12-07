@@ -28,6 +28,7 @@ use import_engine::source_table::{CellValue, TableCell, TableRecord};
 use serde::{Deserialize, Serialize};
 
 use crate::criteria::{Outcome, Truth};
+use crate::finding::Severity;
 
 pub const MAX_KEYS: usize = 5;
 pub const MAX_COMPARISONS: usize = 20;
@@ -108,6 +109,30 @@ pub struct ReconcileSet {
     pub left_table: Option<TableGrain>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub right_table: Option<TableGrain>,
+    /// WF-104 (CR-008 §3): report keys found on one side only. Absent = off,
+    /// as before (old sets read and hash unchanged).
+    #[serde(default, skip_serializing_if = "MissingReport::is_off")]
+    pub missing: MissingReport,
+}
+
+/// WF-104: which one-sided keys a reconcile step reports, each side with the
+/// severity the user chose; `None` = that side is not reported.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingReport {
+    /// Keys on the left only (`LEFT_ONLY`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_only: Option<Severity>,
+    /// Keys on the right only (`RIGHT_ONLY`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right_only: Option<Severity>,
+}
+
+impl MissingReport {
+    /// Nothing is reported.
+    #[must_use]
+    pub const fn is_off(&self) -> bool {
+        self.left_only.is_none() && self.right_only.is_none()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

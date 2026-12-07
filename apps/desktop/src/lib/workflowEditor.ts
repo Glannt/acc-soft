@@ -307,3 +307,24 @@ export function sameDefinition(a: Definition, b: Definition): boolean {
   return canonical(a) === canonical(b);
 }
 
+
+/**
+ * WF-104: the `findings` port of `node` leads to a "Lưu lần đối soát" step.
+ * Only for the browser preview's check; the Rust validator decides.
+ */
+export function findingsReachStore(definition: Definition, node: string): boolean {
+  const seen = new Set<string>();
+  const queue = definition.edges.filter((e) => e.from.node === node && e.from.port === "findings").map((e) => e.to.node);
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    if (definition.nodes.some((n) => n.id === id && n.type === "output.store_run")) {
+      return true;
+    }
+    queue.push(...definition.edges.filter((e) => e.from.node === id).map((e) => e.to.node));
+  }
+  return false;
+}

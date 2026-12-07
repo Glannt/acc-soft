@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_MISSING_SEVERITY,
   amountColumns,
   missingColumnsHint,
   cellText,
@@ -9,6 +10,7 @@ import {
   keyColumns,
   newComparison,
   newTextComparison,
+  oneSidedCounts,
   setProblems,
   textColumns,
   toSetDefinition,
@@ -194,5 +196,49 @@ describe("missingColumnsHint (WF-084)", () => {
     expect(missingColumnsHint("BC", [col("tien", "MONEY")])).toBeNull();
     expect(missingColumnsHint("BC", [])).toContain("cột để ghép và cột Tiền hoặc Số lượng để so");
     expect(missingColumnsHint("HDCT", [col("ma", "CODE"), col("sl", "QUANTITY")])).toBeNull();
+  });
+});
+
+describe("WF-104: báo đơn chỉ có ở một tệp", () => {
+  const base = {
+    ...emptySetDraft(),
+    key: "s",
+    name: "HDCT ↔ BC",
+    keys: [{ left: "invoice", right: "code", trim: true, ignoreCase: false }],
+    leftAggregation: "NONE" as const,
+    rightAggregation: "SUM_BY_KEY" as const,
+  };
+
+  it("writes nothing while both sides are off, so older sets keep their content", () => {
+    expect(toSetDefinition(base)).not.toHaveProperty("missing");
+    expect(fromSetDefinition("s", toSetDefinition(base))).toMatchObject({ missingLeft: null, missingRight: null });
+  });
+
+  it("starts a ticked side at Cảnh báo and keeps the severity chosen", () => {
+    expect(DEFAULT_MISSING_SEVERITY).toBe("WARNING");
+    const stored = toSetDefinition({ ...base, missingLeft: "ERROR", missingRight: null });
+    expect(stored.missing).toEqual({ left_only: "ERROR" });
+    expect(toSetDefinition(fromSetDefinition("s", stored))).toEqual(stored);
+    const both = toSetDefinition({ ...base, missingLeft: "INFO", missingRight: "WARNING" });
+    expect(both.missing).toEqual({ left_only: "INFO", right_only: "WARNING" });
+  });
+
+  it("counts keys found on one side only, never keyless rows", () => {
+    const row = (key: string, presence: "BOTH" | "LEFT_ONLY" | "RIGHT_ONLY") => ({
+      key: [key],
+      presence,
+      left_rows: [],
+      right_rows: [],
+      left_duplicate: false,
+      right_duplicate: false,
+      comparisons: [],
+      outcome: "INSUFFICIENT_DATA" as const,
+    });
+    const table = {
+      rows: [row("HD1", "BOTH"), row("HD3", "LEFT_ONLY"), row("CHHD9", "RIGHT_ONLY"), row("CHHD8", "RIGHT_ONLY")],
+      keyless_left: [7, 8],
+      keyless_right: [9],
+    };
+    expect(oneSidedCounts(table)).toEqual({ leftOnly: 1, rightOnly: 2 });
   });
 });

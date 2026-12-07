@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 use workflow_engine::catalog::{CATALOG, DataType, NodeStatus};
-use workflow_engine::{WorkflowError, validate_json};
+use workflow_engine::{WorkflowError, findings_reach_store, validate_json};
 
 /// start → f1, f2 (`source.excel`) → rec → `chk_rec`; f1 → `chk_file`;
 /// both checks → merge → save.
@@ -386,6 +386,33 @@ fn a_check_whose_findings_are_not_stored_is_refused_with_its_node() {
     assert_eq!(
         found,
         vec![("FINDINGS_NOT_STORED", Some("chk_file".to_string()))]
+    );
+}
+
+/// WF-104: the reconcile step's findings port is optional; once connected it
+/// must reach “Lưu lần đối soát”.
+#[test]
+fn a_reconcile_findings_port_is_optional_and_must_reach_the_store() {
+    let old = validate_json(&base().to_string()).unwrap();
+    assert!(!findings_reach_store(&old.workflow, "rec"));
+
+    let mut stored = base();
+    push_edge(&mut stored, ("rec", "findings"), ("merge", "findings"));
+    let stored = validate_json(&stored.to_string()).unwrap();
+    assert!(findings_reach_store(&stored.workflow, "rec"));
+
+    let mut dead_end = base();
+    dead_end["nodes"].as_array_mut().unwrap().push(json!({
+        "id": "dead", "type": "flow.merge_findings", "params": {}, "position": { "x": 0, "y": 0 }
+    }));
+    push_edge(&mut dead_end, ("rec", "findings"), ("dead", "findings"));
+    let found: Vec<(&str, Option<String>)> = errors(&dead_end)
+        .into_iter()
+        .map(|e| (e.code, e.node))
+        .collect();
+    assert_eq!(
+        found,
+        vec![("FINDINGS_NOT_STORED", Some("rec".to_string())),]
     );
 }
 

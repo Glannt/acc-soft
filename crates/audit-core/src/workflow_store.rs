@@ -11,10 +11,11 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use workflow_engine::execute::{NodeRun, RunStatus};
-use workflow_engine::{ValidatedWorkflow, WorkflowError, validate_json};
+use workflow_engine::{ValidatedWorkflow, WorkflowError, findings_reach_store, validate_json};
 
-use crate::definition_store::RunMode;
+use crate::definition_store::{self, DefinitionKind, RunMode};
 use crate::finding::Finding;
+use crate::reconcile_tables::ReconcileSet;
 use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
 use crate::workflow::{Data, DayRequest, ExcelInput, FindingSet, Used, WorkflowRun, run_workflow};
 use import_engine::time::now_vietnam_iso;
@@ -253,6 +254,51 @@ pub fn check(definition: &str) -> Vec<WorkflowError> {
     validate_json(definition).err().unwrap_or_default()
 }
 
+/// [`check`], plus what needs the stored definitions (WF-104): a
+/// reconcile step whose set reports one-sided keys must send its
+/// `findings` port to "Lưu lần đối soát" (`FINDINGS_NOT_STORED`). The set
+/// read is the pinned version, else the newest; an unknown set is left to
+/// the run, which reports it.
+#[must_use]
+pub fn check_with_definitions(conn: &Connection, definition: &str) -> Vec<WorkflowError> {
+    let validated = match validate_json(definition) {
+        Ok(validated) => validated,
+        Err(problems) => return problems,
+    };
+    let workflow = &validated.workflow;
+    workflow
+        .nodes
+        .iter()
+        .filter(|node| node.kind == "reconcile.tables")
+        .filter(|node| {
+            let Some(key) = node.params.get("set").and_then(Value::as_str) else {
+                return false;
+            };
+            let version = node.params.get("set_version").and_then(Value::as_i64);
+            definition_store::resolve_for_run(
+                conn,
+                DefinitionKind::ReconcileSet,
+                key,
+                version,
+                RunMode::Trial,
+            )
+            .ok()
+            .and_then(|stored| serde_json::from_value::<ReconcileSet>(stored.definition).ok())
+            .is_some_and(|set| !set.missing.is_off())
+        })
+        .filter(|node| !findings_reach_store(workflow, &node.id))
+        .map(|node| WorkflowError {
+            code: "FINDINGS_NOT_STORED",
+            message: format!(
+                "Bước “{}” đang bật báo đơn chỉ có ở một tệp, nhưng cổng “Kết quả” chưa nối tới “Lưu lần đối soát”, nên các kết quả này sẽ không xem lại được.",
+                node.id
+            ),
+            node: Some(node.id.clone()),
+            edge: None,
+        })
+        .collect()
+}
+
 /// Saves `definition` as a new DRAFT version of `key`; it does not run until
 /// activated.
 ///
@@ -266,7 +312,7 @@ pub fn save_draft(
     definition: &str,
     note: Option<&str>,
 ) -> Result<i64, WorkflowStoreError> {
-    let problems = check(definition);
+    let problems = check_with_definitions(conn, definition);
     if !problems.is_empty() {
         return Err(WorkflowStoreError::Invalid(problems));
     }
@@ -430,7 +476,7 @@ pub fn create_workflow(
         _ => definition.to_string(),
     };
     let key = format!("user-{}", Uuid::new_v4().simple());
-    let problems = check(&definition);
+    let problems = check_with_definitions(conn, &definition);
     if !problems.is_empty() {
         return Err(WorkflowStoreError::Invalid(problems));
     }

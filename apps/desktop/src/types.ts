@@ -653,6 +653,8 @@ export interface ReconcileSetDefinition {
   /** WF-089: absent = the line table. */
   left_table?: TableGrain;
   right_table?: TableGrain;
+  /** WF-104: report keys found on one side only, with the severity chosen; absent = off. */
+  missing?: { left_only?: FindingSeverity; right_only?: FindingSeverity };
 }
 
 /** A typed cell as the Rust engine reports it; money is whole VND. */

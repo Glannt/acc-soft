@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 
 import { chooseWorkbook, listReconcileSets, listSourceSchemas, previewReconcile, saveReconcileSet } from "../api";
+import { severityLabels } from "../lib/audit";
 import { fileName, formatNumber } from "../lib/format";
 import type { Tone } from "../lib/format";
 import { messageLines } from "../lib/mapping";
 import {
+  DEFAULT_MISSING_SEVERITY,
   MAX_COMPARISONS,
   MAX_KEYS,
   MAX_TERMS,
@@ -17,6 +19,7 @@ import {
   keyColumns,
   newComparison,
   newTextComparison,
+  oneSidedCounts,
   setProblems,
   textColumns,
   toSetDefinition,
@@ -26,6 +29,7 @@ import { defaultGrain, keyFromLabel, tableColumns } from "../lib/sourceSchema";
 import type {
   Aggregation,
   DefinitionVersion,
+  FindingSeverity,
   MatchOutcome,
   ReconcilePreview,
   ReconcileRow,
@@ -118,6 +122,8 @@ export function TableReconcileModal({
   const rightColumns: SchemaColumn[] = right ? tableColumns(right, rightGrain) : [];
   const definition = () => toSetDefinition({ ...draft, leftTable: leftGrain, rightTable: rightGrain });
   const leftCode = left?.definition.code ?? "trái";
+  const leftName = left?.definition.name ?? leftCode;
+  const rightName = right?.definition.name ?? "phải";
   const rightCode = right?.definition.code ?? "phải";
   const problems = left && right ? setProblems(draft, leftColumns, rightColumns) : [];
   const ready = Boolean(left && right);
@@ -574,6 +580,46 @@ export function TableReconcileModal({
                 </div>
               )}
 
+              <h4 className="reconcile-heading">Đơn chỉ có ở một tệp</h4>
+              <p className="finding-sub">
+                Khi chạy, mỗi mã chỉ thấy ở một tệp thành một kết quả cần xác minh với chứng từ nguồn (dòng trống cột
+                khóa không tính). Nối cổng “Kết quả” của bước này tới “Lưu lần đối soát”.
+              </p>
+              {(
+                [
+                  ["left", leftName, rightName, draft.missingLeft],
+                  ["right", rightName, leftName, draft.missingRight],
+                ] as const
+              ).map(([side, found, absent, severity]) => {
+                const setSeverity = (next: FindingSeverity | null) =>
+                  update(side === "left" ? { missingLeft: next } : { missingRight: next });
+                return (
+                  <div key={side} className="reconcile-key-row" data-testid={`missing-${side}`}>
+                    <label className="reconcile-check">
+                      <input
+                        type="checkbox"
+                        checked={severity !== null}
+                        onChange={(event) => setSeverity(event.target.checked ? DEFAULT_MISSING_SEVERITY : null)}
+                      />
+                      Báo đơn có ở {found} nhưng không có ở {absent}
+                    </label>
+                    {severity && (
+                      <Select
+                        aria-label={`Mức độ khi đơn chỉ có ở ${found}`}
+                        value={severity}
+                        onChange={(event) => setSeverity(event.target.value as FindingSeverity)}
+                      >
+                        {(Object.keys(severityLabels) as FindingSeverity[]).map((level) => (
+                          <option key={level} value={level}>
+                            {severityLabels[level]}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </div>
+                );
+              })}
+
               <h4 className="reconcile-heading">Xem bảng đối soát trên tệp mẫu</h4>
               <div className="mapping-file-bar">
                 <button type="button" className="button button-secondary" onClick={() => choose("left")}>
@@ -654,6 +700,7 @@ function PreviewTable({ preview, leftCode, rightCode, presenceText }: PreviewTab
   for (const row of table?.rows ?? []) {
     counts.set(row.outcome, (counts.get(row.outcome) ?? 0) + 1);
   }
+  const oneSided = table ? oneSidedCounts(table) : null;
   return (
     <div className="reconcile-preview">
       <p className="finding-sub">
@@ -672,6 +719,12 @@ function PreviewTable({ preview, leftCode, rightCode, presenceText }: PreviewTab
               </Badge>
             ))}
           </p>
+          {oneSided && (
+            <p className="finding-sub" data-testid="one-sided-counts">
+              Mã chỉ có ở {leftCode}: {formatNumber(oneSided.leftOnly)} · chỉ có ở {rightCode}:{" "}
+              {formatNumber(oneSided.rightOnly)}
+            </p>
+          )}
           {(table.keyless_left.length > 0 || table.keyless_right.length > 0) && (
             <p className="finding-sub">
               Dòng trống hoặc không hợp lệ ở cột khóa, không ghép: {leftCode} {formatNumber(table.keyless_left.length)} · {rightCode}{" "}

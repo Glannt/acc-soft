@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::criteria::{self, CriteriaSet, Outcome, RecordResult, Truth};
 use crate::definition_store::DefinitionKind;
 use crate::finding::{Finding, Severity};
-use crate::reconcile_tables::{ReconcileSet, ReconcileTable};
+use crate::reconcile_tables::{Presence, ReconcileSet, ReconcileTable};
 
 /// `evidence.origin` of a finding made by a user-defined check.
 pub const USER_DEFINED: &str = "USER_DEFINED";
@@ -76,6 +76,9 @@ pub struct UserReconciled {
     pub table: ReconcileTable,
     pub left: FileRef,
     pub right: FileRef,
+    /// Schema names of the two files, as messages name them (WF-104).
+    pub left_name: String,
+    pub right_name: String,
 }
 
 /// One record's outcome in a check or reconcile step (`record_outcome`), with
@@ -123,6 +126,74 @@ pub fn reconcile_outcomes(input: &UserReconciled) -> Vec<RecordOutcome> {
             has_finding: false,
         })
         .collect()
+}
+
+/// WF-104 (CR-008 §3): one finding per key found on one side only, for each
+/// side the set reports, with the outcomes of every row (those reported carry
+/// the severity and their finding). Keyless rows are not keys and are never
+/// reported; a duplicate key on both sides is `BOTH`, not reported here.
+/// Neutral wording (AGENTS.md §7–8): a missing row is not proof of a missing
+/// document.
+#[must_use]
+pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutcome>) {
+    let report = &input.definition.missing;
+    let mut findings = Vec::new();
+    let mut outcomes = reconcile_outcomes(input);
+    for (row, outcome) in input.table.rows.iter().zip(&mut outcomes) {
+        let (severity, reason, found, absent, file, rows) = match row.presence {
+            Presence::LeftOnly => (
+                report.left_only,
+                "LEFT_ONLY",
+                &input.left_name,
+                &input.right_name,
+                &input.left,
+                &row.left_rows,
+            ),
+            Presence::RightOnly => (
+                report.right_only,
+                "RIGHT_ONLY",
+                &input.right_name,
+                &input.left_name,
+                &input.right,
+                &row.right_rows,
+            ),
+            Presence::Both => continue,
+        };
+        let Some(severity) = severity else { continue };
+        let label = row.key.join(" · ");
+        findings.push(Finding {
+            rule_code: input.set.key.clone(),
+            severity,
+            title: format!("{} · Chỉ có ở {found}", input.definition.name),
+            message: format!(
+                "Đơn {label} có ở {found} nhưng không thấy ở {absent} — cần xác minh với chứng từ nguồn"
+            ),
+            invoice_code: None,
+            daily_rows: Vec::new(),
+            detail_rows: Vec::new(),
+            product_name: None,
+            expected: None,
+            actual: None,
+            difference: None,
+            evidence: json!({
+                "origin": USER_DEFINED,
+                "node": input.node,
+                "reconcile_set": input.set,
+                "reason_code": reason,
+                "presence": reason,
+                "found_in": found,
+                "missing_in": absent,
+                "key": row.key,
+                "outcome": row.outcome,
+                "record": label,
+                "record_ref": outcome.record_ref,
+                "sources": [source(file, rows)],
+            }),
+        });
+        outcome.severity = Some(severity);
+        outcome.has_finding = true;
+    }
+    (findings, outcomes)
 }
 
 fn source(file: &FileRef, rows: &[u32]) -> Value {

@@ -6,7 +6,9 @@ import { keyFromLabel } from "./sourceSchema";
 import type {
   Aggregation,
   CellValue,
+  FindingSeverity,
   ReconcileSetDefinition,
+  ReconcileTableData,
   SchemaColumn,
   TableGrain,
 } from "../types";
@@ -45,7 +47,13 @@ export interface SetDraft {
   /** WF-089: `null` = not chosen; the editor uses the order table when the file has one. */
   leftTable: TableGrain | null;
   rightTable: TableGrain | null;
+  /** WF-104: report keys only on the left / right file; `null` = not reported. */
+  missingLeft: FindingSeverity | null;
+  missingRight: FindingSeverity | null;
 }
+
+/** WF-104 (CR-008 §3): the severity a newly ticked side starts with; the user may change it. */
+export const DEFAULT_MISSING_SEVERITY: FindingSeverity = "WARNING";
 
 export const MAX_KEYS = 5;
 export const MAX_COMPARISONS = 20;
@@ -60,6 +68,8 @@ export const emptySetDraft = (): SetDraft => ({
   comparisons: [],
   leftTable: null,
   rightTable: null,
+  missingLeft: null,
+  missingRight: null,
 });
 
 /** Columns that can be a match key: every column (WF-092); Tiền / Số lượng match by their number. */
@@ -136,6 +146,15 @@ export function toSetDefinition(draft: SetDraft): ReconcileSetDefinition {
     // The line table is the default: only ORDER is written, so older sets keep their content.
     ...(draft.leftTable === "ORDER" ? { left_table: "ORDER" as const } : {}),
     ...(draft.rightTable === "ORDER" ? { right_table: "ORDER" as const } : {}),
+    // WF-104: written only when a side is on, so older sets keep their content.
+    ...(draft.missingLeft || draft.missingRight
+      ? {
+          missing: {
+            ...(draft.missingLeft ? { left_only: draft.missingLeft } : {}),
+            ...(draft.missingRight ? { right_only: draft.missingRight } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -156,6 +175,8 @@ export function fromSetDefinition(key: string, definition: ReconcileSetDefinitio
     })),
     leftTable: definition.left_table ?? "LINE",
     rightTable: definition.right_table ?? "LINE",
+    missingLeft: definition.missing?.left_only ?? null,
+    missingRight: definition.missing?.right_only ?? null,
   };
 }
 
@@ -199,6 +220,14 @@ export function setProblems(draft: SetDraft, left: SchemaColumn[], right: Schema
     }
   }
   return problems;
+}
+
+/** WF-104: keys found on one side only in a preview table (keyless rows are not keys). */
+export function oneSidedCounts(table: ReconcileTableData): { leftOnly: number; rightOnly: number } {
+  return {
+    leftOnly: table.rows.filter((row) => row.presence === "LEFT_ONLY").length,
+    rightOnly: table.rows.filter((row) => row.presence === "RIGHT_ONLY").length,
+  };
 }
 
 /** A cell of the reconciliation table in words; never a guessed value. */

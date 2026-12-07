@@ -110,6 +110,7 @@ describe("step wording", () => {
   it("explains known codes and leaves unknown ones as codes", () => {
     expect(stepCodeText("LEDGER_DAY_NOT_IMPORTED")).toBe("Chưa nhập tệp này cho ngày bán");
     expect(stepCodeText("SOMETHING_NEW")).toBeNull();
+    expect(stepCodeText("FINDINGS_NOT_STORED")).toContain("Lưu lần đối soát");
     expect(stepCodeText(null)).toBeNull();
   });
 

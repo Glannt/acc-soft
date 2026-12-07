@@ -639,3 +639,50 @@ fn the_real_3_12_files_reconcile_with_a_text_comparison_and_a_money_key() {
         table.keyless_right.len(),
     );
 }
+
+/// WF-104 (CR-008 §5): counts only, for the manual check; no expectation is
+/// set on them (no approved number).
+#[test]
+#[ignore = "needs samples/local/HOA DON NGAY 3.12.26.xlsx and BAO CAO CUOI NGAY 3.12.26.xls"]
+fn the_real_3_12_files_count_keys_on_one_side_only() {
+    use audit_core::order_table::select;
+    use import_engine::source_schema::TableGrain;
+    use import_engine::source_table::read_table;
+    use import_engine::workbook::read_sheet;
+
+    let (hdct, bc) = real_schemas();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/local");
+    let (sheet, range) = read_sheet(&root.join("HOA DON NGAY 3.12.26.xlsx"), &hdct.sheet).unwrap();
+    let lines = read_table(&range, &sheet, &hdct);
+    let (left_columns, orders) = select(&hdct, &lines, Some(TableGrain::Order)).unwrap();
+    let (sheet, range) =
+        read_sheet(&root.join("BAO CAO CUOI NGAY 3.12.26.xls"), &bc.sheet).unwrap();
+    let report = read_table(&range, &sheet, &bc);
+    let right_columns = bc.effective_columns();
+    let set = parse(
+        r#"{"name":"HDCT theo đơn ↔ BC","keys":[{"left":"invoice","right":"document_code","trim":true,"ignore_case":false}],"left_aggregation":"NONE","right_aggregation":"SUM_BY_KEY","left_table":"ORDER","comparisons":[],"missing":{"left_only":"WARNING","right_only":"WARNING"}}"#,
+    );
+    let table = reconcile(
+        &set,
+        Side {
+            columns: &left_columns,
+            records: &orders.records,
+        },
+        Side {
+            columns: &right_columns,
+            records: &report.records,
+        },
+    )
+    .unwrap();
+    let count = |presence: Presence| table.rows.iter().filter(|r| r.presence == presence).count();
+    eprintln!(
+        "missing: orders={} keys={} both={} left_only={} right_only={} keyless_left={} keyless_right={}",
+        orders.records.len(),
+        table.rows.len(),
+        count(Presence::Both),
+        count(Presence::LeftOnly),
+        count(Presence::RightOnly),
+        table.keyless_left.len(),
+        table.keyless_right.len(),
+    );
+}

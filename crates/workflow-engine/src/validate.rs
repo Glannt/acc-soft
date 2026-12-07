@@ -408,6 +408,36 @@ fn reachable(graph: &Graph<'_>, count: usize, from: impl IntoIterator<Item = usi
     seen
 }
 
+/// The nodes the `findings` port of `node` feeds.
+fn findings_targets(workflow: &Workflow, graph: &Graph<'_>, node: &str) -> Vec<usize> {
+    workflow
+        .edges
+        .iter()
+        .filter(|e| e.from.node == node && e.from.port == "findings")
+        .filter_map(|e| graph.index.get(e.to.node.as_str()).copied())
+        .collect()
+}
+
+/// WF-104: the `findings` port of `node` leads to a store step.
+#[must_use]
+pub fn findings_reach_store(workflow: &Workflow, node: &str) -> bool {
+    let mut errors = Vec::new();
+    let mut graph = check_nodes(workflow, &mut errors);
+    check_edges(workflow, &mut graph, &mut errors);
+    let starts = findings_targets(workflow, &graph, node);
+    if starts.is_empty() {
+        return false;
+    }
+    let seen = reachable(&graph, workflow.nodes.len(), starts);
+    workflow.nodes.iter().enumerate().any(|(i, n)| {
+        seen[i]
+            && graph
+                .specs
+                .get(n.id.as_str())
+                .is_some_and(|s| NodeSpec::is_store(s))
+    })
+}
+
 fn check_graph(workflow: &Workflow, graph: &Graph<'_>, errors: &mut Vec<WorkflowError>) {
     let id_of = |i: usize| workflow.nodes[i].id.as_str();
     let spec_of = |i: usize| graph.specs.get(id_of(i)).copied();
@@ -461,11 +491,22 @@ fn check_graph(workflow: &Workflow, graph: &Graph<'_>, errors: &mut Vec<Workflow
     }
 
     // Owner 07/12/2026: a check step's findings must reach the store, as rule steps' did.
-    for &rule in declared
-        .iter()
-        .filter(|&&i| spec_of(i).is_some_and(|spec| spec.kind == "check.criteria"))
-    {
-        let downstream = reachable(graph, count, [rule]);
+    // WF-104: so must a reconcile step's findings port once it is connected
+    // (whether its set reports anything is checked where sets are read:
+    // `audit_core::workflow_store::check_with_definitions`).
+    for &rule in &declared {
+        let starts: Vec<usize> = match spec_of(rule).map(|spec| spec.kind) {
+            Some("check.criteria") => vec![rule],
+            Some("reconcile.tables") => {
+                let targets = findings_targets(workflow, graph, id_of(rule));
+                if targets.is_empty() {
+                    continue;
+                }
+                targets
+            }
+            _ => continue,
+        };
+        let downstream = reachable(graph, count, starts);
         let stored = declared
             .iter()
             .any(|&i| downstream[i] && spec_of(i).is_some_and(NodeSpec::is_store));

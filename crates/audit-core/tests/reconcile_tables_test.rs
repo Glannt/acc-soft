@@ -121,6 +121,7 @@ fn set(left: Aggregation, right: Aggregation, comparisons: Vec<Comparison>) -> R
         comparisons,
         left_table: None,
         right_table: None,
+        missing: audit_core::reconcile_tables::MissingReport::default(),
     }
 }
 

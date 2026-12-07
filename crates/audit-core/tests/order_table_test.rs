@@ -438,6 +438,7 @@ fn a_reconcile_on_the_order_table_keeps_every_source_row_of_the_code() {
         }],
         left_table: Some(TableGrain::Order),
         right_table: None,
+        missing: audit_core::reconcile_tables::MissingReport::default(),
     };
     let result = reconcile(
         &set,

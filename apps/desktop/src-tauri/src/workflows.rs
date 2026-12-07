@@ -284,9 +284,17 @@ fn problems_view(problems: Vec<workflow_engine::WorkflowError>) -> Vec<WorkflowP
 }
 
 /// Checks a definition being edited without saving it. Empty = can be saved.
+/// WF-104: also reads the reconcile sets its steps use.
 #[tauri::command]
-pub fn check_workflow(definition: serde_json::Value) -> Vec<WorkflowProblemView> {
-    problems_view(workflow_store::check(&definition.to_string()))
+pub fn check_workflow(
+    definition: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<Vec<WorkflowProblemView>, CommandError> {
+    let database = lock_database(&state)?;
+    Ok(problems_view(workflow_store::check_with_definitions(
+        &database.conn,
+        &definition.to_string(),
+    )))
 }
 
 /// "Lưu thành phiên bản": saves a checked definition as a new version

@@ -25,6 +25,7 @@ import type {
   VersionDraft,
 } from "./types";
 import orderSeedJson from "./seeds/hdct-bc-theo-don.json";
+import { findingsReachStore } from "./lib/workflowEditor";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -57,7 +58,7 @@ export const catalog: WorkflowCatalog = {
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
     ]),
-    spec("reconcile.tables", "Đối soát", "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false)], [
+    spec("reconcile.tables", "Đối soát", "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng. Cổng Kết quả (tùy chọn): các đơn chỉ có ở một tệp, khi cấu hình bật báo.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false), fixed("findings", "FINDINGS", false)], [
       { name: "set", label: "Cấu hình đối soát", kind: { kind: "text", max: 64 }, required: true },
       version("set_version", "Phiên bản cấu hình đối soát"),
     ]),
@@ -202,6 +203,20 @@ export async function checkWorkflow(definition: WorkflowDefinition): Promise<Wor
       problems.push({ code: "WORKFLOW_EDGE_UNKNOWN_NODE", message: "Đường nối tới bước không có.", node: null, edge: index });
     }
   });
+  // WF-104: like the Rust check, a set that reports one-sided keys needs its findings port stored.
+  for (const node of definition.nodes.filter((n) => n.type === "reconcile.tables")) {
+    const versions = reconcileSets.get(String(node.params.set ?? "")) ?? [];
+    const pinned = node.params.set_version;
+    const set = versions.find((v) => v.version === pinned) ?? versions[versions.length - 1];
+    if (set?.definition.missing && !findingsReachStore(definition, node.id)) {
+      problems.push({
+        code: "FINDINGS_NOT_STORED",
+        message: `Bước “${node.id}” đang bật báo đơn chỉ có ở một tệp, nhưng cổng “Kết quả” chưa nối tới “Lưu lần đối soát”, nên các kết quả này sẽ không xem lại được.`,
+        node: node.id,
+        edge: null,
+      });
+    }
+  }
   if (!definition.name.trim()) {
     problems.push({ code: "WORKFLOW_NAME_EMPTY", message: "Workflow cần có tên.", node: null, edge: null });
   }

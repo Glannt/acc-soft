@@ -226,13 +226,17 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "reconcile.tables",
         label: "Đối soát",
-        description: "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng.",
+        description: "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng. Cổng Kết quả (tùy chọn): các đơn chỉ có ở một tệp, khi cấu hình bật báo.",
         status: NodeStatus::Available,
         inputs: &[
             input("left", DataType::SourceTable),
             input("right", DataType::SourceTable),
         ],
-        outputs: &[output("table", DataType::ReconcileTable)],
+        // WF-104: `findings` is optional; old workflows leave it unconnected.
+        outputs: &[
+            output("table", DataType::ReconcileTable),
+            output("findings", DataType::Findings),
+        ],
         params: &[
             ParamSpec {
                 name: "set",
