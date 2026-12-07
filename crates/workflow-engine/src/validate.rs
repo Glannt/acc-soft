@@ -460,9 +460,10 @@ fn check_graph(workflow: &Workflow, graph: &Graph<'_>, errors: &mut Vec<Workflow
         }
     }
 
+    // Owner 07/12/2026: a check step's findings must reach the store, as rule steps' did.
     for &rule in declared
         .iter()
-        .filter(|&&i| spec_of(i).is_some_and(NodeSpec::is_rule))
+        .filter(|&&i| spec_of(i).is_some_and(|spec| spec.kind == "check.criteria"))
     {
         let downstream = reachable(graph, count, [rule]);
         let stored = declared

@@ -370,6 +370,25 @@ fn a_check_step_takes_exactly_one_input() {
     assert_eq!(at_check(&both), vec!["INPUT_CHOICE_AMBIGUOUS"]);
 }
 
+/// Owner 07/12/2026: a check step whose findings never reach “Lưu lần đối soát” is refused.
+#[test]
+fn a_check_whose_findings_are_not_stored_is_refused_with_its_node() {
+    assert!(validate_json(&base().to_string()).is_ok());
+    let mut workflow = base();
+    workflow["edges"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|e| !(e["from"]["node"] == "chk_file" && e["to"]["node"] == "merge"));
+    let found: Vec<(&str, Option<String>)> = errors(&workflow)
+        .into_iter()
+        .map(|e| (e.code, e.node))
+        .collect();
+    assert_eq!(
+        found,
+        vec![("FINDINGS_NOT_STORED", Some("chk_file".to_string()))]
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Catalog
 // ---------------------------------------------------------------------------
