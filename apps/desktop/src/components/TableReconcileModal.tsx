@@ -16,7 +16,9 @@ import {
   fromSetDefinition,
   keyColumns,
   newComparison,
+  newTextComparison,
   setProblems,
+  textColumns,
   toSetDefinition,
 } from "../lib/reconcileSet";
 import type { ComparisonDraft, KeyDraft, SetDraft, TermDraft } from "../lib/reconcileSet";
@@ -248,14 +250,17 @@ export function TableReconcileModal({
     terms: TermDraft[],
     columns: SchemaColumn[],
     code: string,
+    text: boolean,
   ) => {
     const setTerms = (next: TermDraft[]) => setComparison(index, { [side]: next });
+    // A text comparison is one column per side, no sign (WF-092).
+    const options = text ? textColumns(columns) : amountColumns(columns);
     return (
       <div className="reconcile-terms">
         <span className="aside-label">{code}</span>
         {terms.map((term, t) => (
           <span key={t} className="reconcile-term">
-            <Select
+            {!text && <Select
               aria-label="Dấu"
               value={term.negate ? "-" : "+"}
               onChange={(event) =>
@@ -264,14 +269,14 @@ export function TableReconcileModal({
             >
               <option value="+">+</option>
               <option value="-">−</option>
-            </Select>
+            </Select>}
             <Select
               aria-label={`Cột ${code}`}
               value={term.column}
               onChange={(event) => setTerms(terms.map((x, i) => (i === t ? { ...x, column: event.target.value } : x)))}
             >
               <option value="">Chọn cột</option>
-              {amountColumns(columns).map((c) => (
+              {options.map((c) => (
                 <option key={c.key} value={c.key}>
                   {columnName(c)}
                 </option>
@@ -289,7 +294,7 @@ export function TableReconcileModal({
             )}
           </span>
         ))}
-        {terms.length < MAX_TERMS && (
+        {!text && terms.length < MAX_TERMS && (
           <button
             type="button"
             className="link-button"
@@ -486,10 +491,11 @@ export function TableReconcileModal({
               <h4 className="reconcile-heading">Phép so</h4>
               <p className="finding-sub">
                 Mỗi phép so: tổng các cột bên {leftCode} so với tổng các cột bên {rightCode}, phải bằng nhau đúng
-                từng đồng (chênh lệch cho phép: 0). Chênh lệch = {leftCode} − {rightCode}.
+                từng đồng (chênh lệch cho phép: 0). Chênh lệch = {leftCode} − {rightCode}. Phép so chữ: một cột Chữ / Mã
+                mỗi bên, Trái = Phải; ô trống hoặc không hợp lệ là chưa biết.
               </p>
               {draft.comparisons.map((c, index) => (
-                <div key={index} className="reconcile-comparison">
+                <div key={index} className="reconcile-comparison" data-testid="reconcile-comparison">
                   <label className="audit-field">
                     <span className="aside-label">Mã phép so</span>
                     <input
@@ -499,17 +505,41 @@ export function TableReconcileModal({
                       onChange={(event) => setComparison(index, { id: event.target.value.toLowerCase() })}
                     />
                   </label>
-                  {termsField(index, "left", c.left, leftColumns, leftCode)}
+                  {c.text && <span className="aside-label">Phép so chữ</span>}
+                  {termsField(index, "left", c.left, leftColumns, leftCode, c.text !== null)}
                   <span aria-hidden="true">=</span>
-                  {termsField(index, "right", c.right, rightColumns, rightCode)}
-                  <label className="reconcile-check">
-                    <input
-                      type="checkbox"
-                      checked={c.blankAsZero}
-                      onChange={(event) => setComparison(index, { blankAsZero: event.target.checked })}
-                    />
-                    Ô trống tính là 0
-                  </label>
+                  {termsField(index, "right", c.right, rightColumns, rightCode, c.text !== null)}
+                  {c.text ? (
+                    <>
+                      <label className="reconcile-check">
+                        <input
+                          type="checkbox"
+                          checked={c.text.trim}
+                          onChange={(event) => setComparison(index, { text: { ...c.text!, trim: event.target.checked } })}
+                        />
+                        Bỏ khoảng trắng hai đầu
+                      </label>
+                      <label className="reconcile-check">
+                        <input
+                          type="checkbox"
+                          checked={c.text.ignoreCase}
+                          onChange={(event) =>
+                            setComparison(index, { text: { ...c.text!, ignoreCase: event.target.checked } })
+                          }
+                        />
+                        Không phân biệt hoa thường
+                      </label>
+                    </>
+                  ) : (
+                    <label className="reconcile-check">
+                      <input
+                        type="checkbox"
+                        checked={c.blankAsZero}
+                        onChange={(event) => setComparison(index, { blankAsZero: event.target.checked })}
+                      />
+                      Ô trống tính là 0
+                    </label>
+                  )}
                   <button
                     type="button"
                     className="link-button"
@@ -520,15 +550,28 @@ export function TableReconcileModal({
                 </div>
               ))}
               {draft.comparisons.length < MAX_COMPARISONS && (
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  onClick={() =>
-                    update({ comparisons: [...draft.comparisons, newComparison(draft, leftColumns, rightColumns)] })
-                  }
-                >
-                  Thêm phép so
-                </button>
+                <div className="mapping-file-bar">
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() =>
+                      update({ comparisons: [...draft.comparisons, newComparison(draft, leftColumns, rightColumns)] })
+                    }
+                  >
+                    Thêm phép so
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() =>
+                      update({
+                        comparisons: [...draft.comparisons, newTextComparison(draft, leftColumns, rightColumns)],
+                      })
+                    }
+                  >
+                    Thêm phép so chữ
+                  </button>
+                </div>
               )}
 
               <h4 className="reconcile-heading">Xem bảng đối soát trên tệp mẫu</h4>
@@ -631,7 +674,7 @@ function PreviewTable({ preview, leftCode, rightCode, presenceText }: PreviewTab
           </p>
           {(table.keyless_left.length > 0 || table.keyless_right.length > 0) && (
             <p className="finding-sub">
-              Dòng trống cột khóa, không ghép: {leftCode} {formatNumber(table.keyless_left.length)} · {rightCode}{" "}
+              Dòng trống hoặc không hợp lệ ở cột khóa, không ghép: {leftCode} {formatNumber(table.keyless_left.length)} · {rightCode}{" "}
               {formatNumber(table.keyless_right.length)}.
             </p>
           )}

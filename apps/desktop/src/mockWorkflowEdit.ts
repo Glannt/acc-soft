@@ -459,6 +459,13 @@ export async function previewReconcile(
     ["HD3", "LEFT_ONLY", 150_000, null],
     ["CHHD9", "RIGHT_ONLY", null, 100_000],
   ];
+  // WF-092: a text comparison's stand-in values, per sample row.
+  const labels: [string | null, string | null][] = [
+    ["TM", "tm "],
+    ["CK", "TM"],
+    ["TM", null],
+    [null, "Ví"],
+  ];
   const side = (path: string) => ({
     fileName: path.split(/[\\/]/).pop() ?? path,
     sheet: "Sheet1",
@@ -470,13 +477,34 @@ export async function previewReconcile(
     right: side(right.path),
     table: {
       rows: sample.map(([key, presence, l, r], index) => {
-        const comparisons = definition.comparisons.map((c) => ({
-          id: c.id,
-          left: l === null ? missing : money(l),
-          right: r === null ? missing : money(r),
-          difference: l !== null && r !== null ? money(l - r) : null,
-          truth: (l === null || r === null ? "UNKNOWN" : l === r ? "TRUE" : "FALSE") as "TRUE" | "FALSE" | "UNKNOWN",
-        }));
+        const comparisons = definition.comparisons.map((c) => {
+          if (c.text) {
+            const options = c.text;
+            const norm = (v: string) => {
+              const t = options.trim ? v.trim() : v;
+              return options.ignore_case ? t.toUpperCase() : t;
+            };
+            const [a, b] = labels[index];
+            const cell = (v: string | null) => (v === null ? missing : { kind: "TEXT" as const, value: v });
+            return {
+              id: c.id,
+              left: cell(a),
+              right: cell(b),
+              difference: null,
+              truth: (a === null || b === null ? "UNKNOWN" : norm(a) === norm(b) ? "TRUE" : "FALSE") as
+                | "TRUE"
+                | "FALSE"
+                | "UNKNOWN",
+            };
+          }
+          return {
+            id: c.id,
+            left: l === null ? missing : money(l),
+            right: r === null ? missing : money(r),
+            difference: l !== null && r !== null ? money(l - r) : null,
+            truth: (l === null || r === null ? "UNKNOWN" : l === r ? "TRUE" : "FALSE") as "TRUE" | "FALSE" | "UNKNOWN",
+          };
+        });
         const truths = comparisons.map((c) => c.truth);
         const outcome =
           truths.includes("UNKNOWN") || truths.length === 0
@@ -560,12 +588,20 @@ export async function reconcileTableColumns(
     ),
     col("presence", "Có ở", "CODE"),
     col("outcome", "Kết quả", "CODE"),
-    ...definition.comparisons.flatMap((c) => [
-      col(`${c.id}_left`, `${c.id} · trái`, "MONEY"),
-      col(`${c.id}_right`, `${c.id} · phải`, "MONEY"),
-      col(`${c.id}_diff`, `${c.id} · chênh lệch`, "MONEY"),
-      col(`${c.id}_result`, `${c.id} · kết quả`, "CODE"),
-    ]),
+    ...definition.comparisons.flatMap((c) =>
+      c.text
+        ? [
+            col(`${c.id}_left`, `${c.id} · trái`, "TEXT"),
+            col(`${c.id}_right`, `${c.id} · phải`, "TEXT"),
+            col(`${c.id}_result`, `${c.id} · kết quả`, "CODE"),
+          ]
+        : [
+            col(`${c.id}_left`, `${c.id} · trái`, "MONEY"),
+            col(`${c.id}_right`, `${c.id} · phải`, "MONEY"),
+            col(`${c.id}_diff`, `${c.id} · chênh lệch`, "MONEY"),
+            col(`${c.id}_result`, `${c.id} · kết quả`, "CODE"),
+          ],
+    ),
   ];
 }
 

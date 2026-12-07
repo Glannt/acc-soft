@@ -632,6 +632,8 @@ export interface ReconcileComparison {
   right: ReconcileTerm[];
   /** What a blank counts as; default unknown. */
   blank_as: "UNKNOWN" | "ZERO";
+  /** WF-092: present = text comparison, one text / code column per side; absent = sum comparison. */
+  text?: { trim: boolean; ignore_case: boolean };
 }
 
 export interface ReconcileSetDefinition {

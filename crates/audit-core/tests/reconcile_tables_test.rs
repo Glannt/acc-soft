@@ -103,6 +103,7 @@ fn comparison(id: &str, left: Vec<Term>, right: Vec<Term>) -> Comparison {
         left,
         right,
         blank_as: BlankAs::Unknown,
+        text: None,
     }
 }
 
@@ -530,8 +531,8 @@ fn definitions_are_checked_against_both_tables() {
     let codes: Vec<&str> = errors.iter().map(|e| e.code).collect();
     assert_eq!(
         codes,
+        // WF-092: a money key column is accepted (no RECONCILE_KEY_TYPE_INVALID).
         vec![
-            "RECONCILE_KEY_TYPE_INVALID",
             "COMPARISON_TYPES_MIXED",
             "COMPARISON_TYPE_INVALID",
             "RECONCILE_COLUMN_UNKNOWN",

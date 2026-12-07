@@ -433,6 +433,7 @@ fn a_reconcile_on_the_order_table_keeps_every_source_row_of_the_code() {
                 negate: false,
             }],
             blank_as: BlankAs::Unknown,
+            text: None,
         }],
         left_table: Some(TableGrain::Order),
         right_table: None,
