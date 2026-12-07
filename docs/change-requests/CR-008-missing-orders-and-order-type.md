@@ -110,6 +110,14 @@ Kiểm tra trên tệp **báo cáo cuối ngày**, theo **mẫu mã người bá
 
 Đã đếm trên mẫu 3.12 (chỉ đếm, không in tên): dòng HD có Thực thu / Ghi nợ luôn là số (0 hoặc dương), không ô trống. Cột Người bán (`staff_name`) **không có giá trị nào bắt đầu bằng DT- hay DN-**. Chủ dự án (07/12/2026): mã nằm ở cột **Nhân viên** của báo cáo cuối ngày, dữ liệu hiện chưa đồng bộ mã; người dùng tự chọn cột và tự nhập mẫu trong modal Kiểm tra. Vì vậy test dùng fixture tổng hợp; trên mẫu 3.12 mọi đơn sẽ là "Chưa xác định loại" cho tới khi dữ liệu có mã.
 
+Chủ dự án duyệt cách xử lý mặc định của WF-105 (07/12/2026, "Accept all 5"):
+
+1. Hai mẫu chồng nhau (mẫu này là phần đầu của mẫu kia, ví dụ `DT` và `DT-1`) → không cho lưu.
+2. Ô trống ở cột "phải khác 0" → không đạt; ô trống ở cột "phải bằng 0" → "Dữ liệu chưa đủ để kết luận".
+3. Ô không hợp lệ → chưa đủ dữ liệu, trừ khi cột còn lại đã không đạt.
+4. Chưa đủ dữ liệu → mặc định mức Thông tin, câu "Dữ liệu chưa đủ để kết luận — cần xác minh với chứng từ nguồn".
+5. Mức độ của từng dòng mẫu không có mặc định (người dùng chọn); "Chưa xác định loại" mặc định mức Thông tin.
+
 ## 5. Task
 
 | Task | Nội dung | Tiêu chí xong |
