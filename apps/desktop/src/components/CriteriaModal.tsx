@@ -33,6 +33,7 @@ import {
 } from "../lib/criteriaSet";
 import type { CriteriaDraft, CriterionDraft, RuleDraft } from "../lib/criteriaSet";
 import { columnName } from "../lib/reconcileSet";
+import { emptyPrefixTable } from "../lib/staffPrefix";
 import { checkItemFromPreview } from "../lib/resultTable";
 import { COLUMN_TYPES, keyFromLabel } from "../lib/sourceSchema";
 import type {
@@ -51,6 +52,7 @@ import type {
 import { Badge } from "./Badge";
 import { Select } from "./Select";
 import { CheckResultTable } from "./ResultTable";
+import { StaffPrefixTable } from "./StaffPrefixTable";
 import { TableIssues } from "./TableIssues";
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
@@ -199,6 +201,18 @@ export function CriteriaModal({
   const setCombination = (combination: CriteriaDraft["combination"]) =>
     update(suggest ? { combination, severity: suggestedSeverity(combination) } : { combination });
 
+  // WF-105: a prefix table checks each row; its message is the "không đủ dữ liệu" text.
+  const setPrefixMode = (on: boolean) =>
+    update(
+      on
+        ? {
+            prefixTable: draft.prefixTable ?? emptyPrefixTable(),
+            grain: "ROW",
+            message: draft.message || "Dữ liệu chưa đủ để kết luận — cần xác minh với chứng từ nguồn",
+          }
+        : { prefixTable: null },
+    );
+
   const toggleSuggest = (on: boolean) => {
     setSuggest(on);
     update({ severity: on ? suggestedSeverity(draft.combination) : {} });
@@ -235,7 +249,12 @@ export function CriteriaModal({
     setBusy("preview");
     try {
       const definition = toCriteriaDefinition(draft, cols, groups);
-      setPreview({ ...(await previewCriteria(chosen, definition)), definition });
+      const result = await previewCriteria(chosen, definition);
+      // WF-105: a prefix table's results name the rules it compiles into.
+      const shown: CriteriaSetDefinition = result.rules
+        ? { ...definition, combination: { kind: "RULES", rules: result.rules } }
+        : definition;
+      setPreview({ ...result, definition: shown });
       setErrors(null);
     } catch (cause) {
       setErrors(messageLines(cause));
@@ -375,6 +394,37 @@ export function CriteriaModal({
                 </label>
               </div>
 
+              <fieldset className="schema-modes reconcile-aggregation">
+                <legend className="aside-label">Cách kiểm tra</legend>
+                {(
+                  [
+                    [false, "Theo tiêu chí", "Tiêu chí, cách kết hợp và luật tự khai báo."],
+                    [true, "Kiểm tra theo mã nhân viên", "Bảng mẫu mã: cột phải khác 0, cột phải bằng 0."],
+                  ] as const
+                ).map(([on, label, hint]) => (
+                  <label key={label} className="schema-mode">
+                    <input
+                      type="radio"
+                      name="criteria-mode"
+                      checked={!!draft.prefixTable === on}
+                      onChange={() => setPrefixMode(on)}
+                    />
+                    <span>
+                      <strong>{label}</strong>
+                      <span className="finding-sub">{hint}</span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+
+              {draft.prefixTable ? (
+                <StaffPrefixTable
+                  table={draft.prefixTable}
+                  columns={cols}
+                  onChange={(prefixTable) => update({ prefixTable })}
+                />
+              ) : (
+                <>
               {!onReconcile && (
                 <>
                   <h4 className="reconcile-heading">Cấp độ kiểm tra</h4>
@@ -582,6 +632,8 @@ export function CriteriaModal({
                   />
                 </label>
               )}
+                </>
+              )}
 
               <h4 className="reconcile-heading">Mức độ</h4>
               <label className="reconcile-check">
@@ -589,7 +641,10 @@ export function CriteriaModal({
                 Gợi ý mức độ
               </label>
               <div className="criteria-severity">
-                {outcomesFor(draft.combination, draft.rules.length > 0).map(({ outcome, label }) => (
+                {(draft.prefixTable
+                  ? [{ outcome: "INSUFFICIENT_DATA" as const, label: "Không đủ dữ liệu" }]
+                  : outcomesFor(draft.combination, draft.rules.length > 0)
+                ).map(({ outcome, label }) => (
                   <label key={outcome} className="audit-field">
                     <span className="aside-label">{label}</span>
                     <Select
@@ -626,7 +681,7 @@ export function CriteriaModal({
                 />
               </label>
 
-              {draft.combination === "EXPRESSION" && (
+              {draft.combination === "EXPRESSION" && !draft.prefixTable && (
                 <>
                   <h4 className="reconcile-heading">Luật</h4>
                   <p className="finding-sub">

@@ -336,7 +336,14 @@ pub fn check_file(
             result,
         })
         .collect();
-    Ok(finish(node, criteria, set, None, checked))
+    // WF-105: a prefix table reports its compiled rules.
+    Ok(finish(
+        node,
+        criteria,
+        &set.compiled(&columns),
+        None,
+        checked,
+    ))
 }
 
 /// Runs a criteria set on a reconciliation table (read-only, Q-3). Each
@@ -376,5 +383,6 @@ pub fn check_reconciled(
             }
         })
         .collect();
-    Ok(finish(node, criteria, set, Some(&input.set), checked))
+    let set = set.compiled(&input.columns);
+    Ok(finish(node, criteria, &set, Some(&input.set), checked))
 }

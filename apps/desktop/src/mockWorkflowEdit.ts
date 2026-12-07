@@ -357,6 +357,7 @@ const PRESET_COLUMNS: SchemaColumn[] = [
   { key: "discount_amount", label: "Giảm giá", type: "MONEY", required: false, group_value: false },
   { key: "paid_amount", label: "Thực thu", type: "MONEY", required: false, group_value: false },
   { key: "debt_amount", label: "Ghi nợ", type: "MONEY", required: false, group_value: false },
+  { key: "staff_name", label: "Nhân viên", type: "TEXT", required: false, group_value: false },
   { key: "payment_group", label: "Nhóm thanh toán", type: "TEXT", required: false, group_value: false },
 ];
 
@@ -595,7 +596,11 @@ export async function saveCriteriaSet(
   reason: string | null,
 ): Promise<DefinitionVersion<CriteriaSetDefinition>> {
   await wait(120);
-  if (definition.criteria.length === 0) {
+  if (definition.combination.kind === "PREFIX_TABLE") {
+    if (definition.combination.rows.length === 0) {
+      throw { code: "DEFINITION_INVALID", message: "Cần 1–50 dòng mẫu." };
+    }
+  } else if (definition.criteria.length === 0) {
     throw { code: "DEFINITION_INVALID", message: "Cần 1–50 tiêu chí." };
   }
   const groupTest = definition.criteria.find((c) => c.group && c.test.op !== "HAS_VALUE" && c.test.op !== "IS_EMPTY");
@@ -669,6 +674,9 @@ export async function previewCriteria(input: CheckInput, definition: CriteriaSet
   const fileOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
   const labels = input.kind === "FILE" ? ["Dòng 2", "Dòng 3", "Dòng 4", "Dòng 5"] : ["HD1", "HD2", "HD3", "CHHD9"];
   const patterns: ("TRUE" | "FALSE" | "UNKNOWN")[] = ["TRUE", "FALSE", "UNKNOWN", "FALSE"];
+  if (definition.combination.kind === "PREFIX_TABLE") {
+    return prefixPreview(files, labels, definition, definition.combination);
+  }
   return {
     sides: files.map((path) => ({ fileName: path.split(/[\\/]/).pop() ?? path, sheet: "Sheet1", records: 4, issues: [] })),
     results: labels.map((label, index) => {
@@ -689,6 +697,56 @@ export async function previewCriteria(input: CheckInput, definition: CriteriaSet
         severity,
         // WF-093: the record's source rows on each file (stand-in numbers).
         sources: files.map((path, side) => ({ fileName: fileOf(path), sheet: "Sheet1", rows: [index + 2 + side] })),
+      };
+    }),
+  };
+}
+
+// shortcut: mirrors CriteriaSet::compiled (rule ids, names, messages) for the browser preview only;
+// the desktop app gets them from Rust.
+function prefixPreview(
+  files: string[],
+  labels: string[],
+  definition: CriteriaSetDefinition,
+  table: Extract<CriteriaSetDefinition["combination"], { kind: "PREFIX_TABLE" }>,
+): CheckPreview {
+  const rules = [
+    ...table.rows.map((row, i) => ({
+      id: `m${i + 1}`,
+      name: `Mẫu ${row.prefix}`,
+      expr: { op: "CRITERION" as const, id: `m${i + 1}` },
+      message: `Nhân viên mã ${row.prefix}: ${row.non_zero} cần khác 0 và ${row.zero} cần bằng 0 — cần kiểm tra`,
+      severity: row.severity,
+    })),
+    ...(table.unmatched.report
+      ? [
+          {
+            id: "chua_xac_dinh",
+            name: "Chưa xác định loại",
+            expr: { op: "CRITERION" as const, id: "chua_xac_dinh" },
+            message: "Chưa xác định loại: Nhân viên không khớp mẫu mã nào — cần kiểm tra",
+            severity: table.unmatched.severity,
+          },
+        ]
+      : []),
+  ];
+  const fileOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
+  // Record n fails rule n (if any); the last record lacks data.
+  return {
+    sides: files.map((path) => ({ fileName: fileOf(path), sheet: "Sheet1", records: labels.length, issues: [] })),
+    rules,
+    results: labels.map((label, index) => {
+      const unknown = index === labels.length - 1;
+      const failing = unknown ? undefined : rules[index];
+      return {
+        label,
+        rows: [index + 2],
+        group: null,
+        criteria: [],
+        rules: rules.map((r) => [r.id, unknown ? "UNKNOWN" : r === failing ? "TRUE" : "FALSE"] as [string, "TRUE" | "FALSE" | "UNKNOWN"]),
+        outcome: unknown ? "INSUFFICIENT_DATA" : failing ? "FULL_MATCH" : "NO_MATCH",
+        severity: unknown ? (definition.severity.INSUFFICIENT_DATA ?? null) : (failing?.severity ?? null),
+        sources: files.map((path) => ({ fileName: fileOf(path), sheet: "Sheet1", rows: [index + 2] })),
       };
     }),
   };

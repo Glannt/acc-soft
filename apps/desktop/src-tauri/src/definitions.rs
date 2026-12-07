@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use audit_core::criteria::{self, CriteriaSet, RecordResult};
+use audit_core::criteria::{self, Combination, CriteriaSet, RecordResult, Rule};
 use audit_core::definition_store::{self, DefinitionError, DefinitionKind, StoredDefinition};
 use audit_core::order_table;
 use audit_core::reconcile_tables::{self, ReconcileSet, ReconcileTable, Side};
@@ -508,6 +508,18 @@ fn side_source(side: &PreviewSide, rows: Vec<u32>) -> EditorSourceView {
 pub struct CheckPreview {
     pub sides: Vec<PreviewSide>,
     pub results: Option<Vec<CheckRow>>,
+    /// WF-105: the rules a prefix table compiles into (names and messages of
+    /// the rule ids in `results`); empty for any other set.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<Rule>,
+}
+
+fn prefix_rules(set: &CriteriaSet, columns: &[ColumnSpec]) -> Vec<Rule> {
+    if matches!(set.combination, Combination::PrefixTable { .. }) {
+        set.compiled(columns).rules().to_vec()
+    } else {
+        Vec::new()
+    }
 }
 
 fn file_label(result: &RecordResult) -> String {
@@ -526,7 +538,7 @@ pub fn preview_criteria(
 ) -> Result<CheckPreview, CommandError> {
     let set: CriteriaSet = parse(definition, "Bộ tiêu chí")?;
     set.validate().map_err(invalid)?;
-    let (sides, results) = match input {
+    let (sides, results, rules) = match input {
         CheckInput::File { source } => {
             let (schema, side, lines) = read_source(&source)?;
             let (columns, table) =
@@ -548,7 +560,7 @@ pub fn preview_criteria(
             } else {
                 None
             };
-            (vec![side], results)
+            (vec![side], results, prefix_rules(&set, &columns))
         }
         CheckInput::Reconcile {
             left,
@@ -597,11 +609,16 @@ pub fn preview_criteria(
                 }
                 None => None,
             };
-            (vec![preview.left, preview.right], results)
+            let rules = prefix_rules(&set, &columns);
+            (vec![preview.left, preview.right], results, rules)
         }
     };
     if let Some(rows) = &results {
         log::info!("criteria preview: records={}", rows.len());
     }
-    Ok(CheckPreview { sides, results })
+    Ok(CheckPreview {
+        sides,
+        results,
+        rules,
+    })
 }

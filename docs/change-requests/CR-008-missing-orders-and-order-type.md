@@ -5,7 +5,7 @@
 | Mã | CR-008 |
 | Ngày | 2026-12-07 |
 | Người yêu cầu | Chủ dự án (góp ý review 07/12/2026) |
-| Trạng thái | Phần A `APPROVED` 07/12/2026 (yêu cầu trực tiếp: "báo các đơn không có, cấu hình trong đối soát bằng checkbox") → WF-104. Phần B `PROPOSED` — chờ chủ dự án duyệt thiết kế và cung cấp quy tắc phân loại |
+| Trạng thái | Phần A `APPROVED` 07/12/2026 (yêu cầu trực tiếp: "báo các đơn không có, cấu hình trong đối soát bằng checkbox") → WF-104. Phần B `APPROVED` 07/12/2026 theo §4.4 (bảng mẫu mã nhân viên, không cần migration) → WF-105 |
 | Không thay đổi | `spec.md`, `business-rules.md`, `plan.md`, ADR, golden fixtures. Phần B là cấu hình của người dùng, không phải quy tắc kế toán |
 
 ## 1. Góp ý (tóm tắt)
@@ -94,9 +94,25 @@ Riêng tư: tên người bán là dữ liệu cá nhân của nhân viên → c
 2. Cột Người bán lấy từ tệp nào (báo cáo cuối ngày có cột người bán / nhân viên; hóa đơn chi tiết cũng có — đọc từ mẫu khi làm, không đoán).
 3. Duyệt thiết kế 4.1–4.2 (danh mục giá trị + cột phân loại) hay muốn cách khác.
 
+### 4.4. Quyết định của chủ dự án (07/12/2026) — thay ví dụ ở 4.1
+
+Kiểm tra trên tệp **báo cáo cuối ngày**, theo **mẫu mã người bán** do người dùng nhập:
+
+| Mẫu (bắt đầu bằng, không phân biệt hoa thường) | Cột phải khác 0 | Cột phải bằng 0 |
+|---|---|---|
+| `DT-` | Ghi nợ | Thực thu |
+| `DN-` | Thực thu | Ghi nợ |
+
+- Người dùng tự nhập mẫu và chọn cột (không viết cứng DT / DN).
+- Đơn có người bán không khớp mẫu nào → kết quả riêng "Chưa xác định loại" (mức Thông tin).
+- Có xét trả hàng hay không do bộ lọc "Chỉ giữ dòng" của tệp quyết định (WF-088).
+- Nhóm thanh toán (Khác / TM / CK / Ví) đọc từ mục của báo cáo cuối ngày — đã có (WF-087, cột `payment_group`).
+
+Đã đếm trên mẫu 3.12 (chỉ đếm, không in tên): dòng HD có Thực thu / Ghi nợ luôn là số (0 hoặc dương), không ô trống. Cột Người bán (`staff_name`) **không có giá trị nào bắt đầu bằng DT- hay DN-**. Chủ dự án (07/12/2026): mã nằm ở cột **Nhân viên** của báo cáo cuối ngày, dữ liệu hiện chưa đồng bộ mã; người dùng tự chọn cột và tự nhập mẫu trong modal Kiểm tra. Vì vậy test dùng fixture tổng hợp; trên mẫu 3.12 mọi đơn sẽ là "Chưa xác định loại" cho tới khi dữ liệu có mã.
+
 ## 5. Task
 
 | Task | Nội dung | Tiêu chí xong |
 |---|---|---|
 | WF-104 | Phần A: checkbox báo đơn chỉ có ở một tệp + mức độ; cổng ra Kết quả của bước Đối soát | Test lõi: LEFT_ONLY / RIGHT_ONLY → đúng số kết quả, kèm dòng nguồn; dòng không mã không bị báo; bộ cũ không đổi. Playwright: bật checkbox trong modal Đối soát. Kiểm thử tay với mẫu 3.12 (HDCT 301 đơn; ghi lại số mã chỉ có ở BC và chỉ có ở HDCT) |
-| WF-105 | Phần B (sau khi duyệt): `VALUE_LIST`, cột tính `CLASSIFY` | Theo quyết định ở 4.3 |
+| WF-105 | Phần B theo §4.4: bộ tiêu chí kiểu bảng mẫu mã (`PREFIX_TABLE`) trong modal Kiểm tra; không migration (JSON trong `config_definition`) | Test lõi: DT- / DN- đạt / không đạt / chưa đủ dữ liệu, không khớp mẫu → "Chưa xác định loại", không phân biệt hoa thường, ô không hợp lệ; bộ cũ không đổi. Playwright: thêm / sửa / bỏ dòng mẫu. Kiểm thử tay |

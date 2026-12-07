@@ -16,6 +16,9 @@ const columnRow = (page: Page, label: string) =>
 
 /** The house Select opens its own list; pick like a user does. */
 async function pick(page: Page, select: Locator, option: string | RegExp) {
+  // Scroll first and let the scroll event fire: a scroll arriving after the list opens closes it.
+  await select.scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise(requestAnimationFrame));
   await select.click();
   await page
     .getByRole("listbox")

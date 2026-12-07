@@ -24,7 +24,18 @@
 //! unknown); its severity is the most severe of the failing rules. A set
 //! saved before (one expression + message + severity) is read and evaluated
 //! exactly as before: it is the one-rule case.
+//!
+//! WF-105 (CR-008 §4.4): a set may be a **prefix table**
+//! (`combination.kind = PREFIX_TABLE`): a staff column and rows of
+//! (prefix, column that must be ≠ 0, column that must be = 0, severity). It is
+//! stored as that table and compiled, when evaluated, into a `RULES` set of
+//! existing tests: per row, `PREFIX_IN` on the staff column (a blank staff
+//! cell is "no match"), `HAS_VALUE` on the ≠ 0 column (a blank is not ≠ 0)
+//! and `BETWEEN 0 0` on the = 0 column (a blank is unknown). Prefixes may not
+//! overlap, so at most one row matches a record. An optional rule reports a
+//! record whose staff value matches no prefix ("Chưa xác định loại").
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
 
@@ -45,6 +56,11 @@ pub const MAX_LIST_VALUES: usize = 100;
 pub const MAX_GROUP_KEYS: usize = 5;
 /// WF-091: rules in one set (AGENTS.md §5 limit).
 pub const MAX_RULES: usize = 20;
+/// WF-105: rows of a prefix table, and characters of one prefix.
+pub const MAX_PREFIX_ROWS: usize = 50;
+pub const MAX_PREFIX_CHARS: usize = 40;
+/// WF-105: id of the compiled rule for a record that matches no prefix.
+pub const UNMATCHED_RULE: &str = "chua_xac_dinh";
 const MAX_CHILDREN: usize = 50;
 const MAX_ID_CHARS: usize = 20;
 const MAX_NAME_CHARS: usize = 80;
@@ -318,6 +334,29 @@ pub enum Combination {
     /// `severity` covers the other outcomes only (`NO_MATCH`,
     /// `INSUFFICIENT_DATA`); its `message` is their finding text.
     Rules { rules: Vec<Rule> },
+    /// WF-105: a table of staff-code prefixes; see the module docs.
+    PrefixTable {
+        staff_column: String,
+        rows: Vec<PrefixRow>,
+        unmatched: Unmatched,
+    },
+}
+
+/// WF-105: one row of a prefix table. A record whose staff value starts with
+/// `prefix` (trimmed, ignoring case) passes when `non_zero` ≠ 0 and `zero` = 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrefixRow {
+    pub prefix: String,
+    pub non_zero: String,
+    pub zero: String,
+    pub severity: Severity,
+}
+
+/// WF-105: whether a record matching no prefix gives a finding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unmatched {
+    pub report: bool,
+    pub severity: Severity,
 }
 
 /// A user-defined criteria set.
@@ -452,7 +491,15 @@ impl CriteriaSet {
                 format!("Tên bộ tiêu chí cần 1–{MAX_NAME_CHARS} ký tự."),
             ));
         }
-        if self.criteria.is_empty() || self.criteria.len() > MAX_CRITERIA {
+        if matches!(self.combination, Combination::PrefixTable { .. }) {
+            // The table compiles into its own criteria; none are declared.
+            if !self.criteria.is_empty() {
+                errors.push(problem(
+                    "PREFIX_TABLE_CRITERIA_UNEXPECTED",
+                    "Bảng mẫu mã không khai báo tiêu chí riêng.".to_string(),
+                ));
+            }
+        } else if self.criteria.is_empty() || self.criteria.len() > MAX_CRITERIA {
             errors.push(problem(
                 "CRITERIA_COUNT_INVALID",
                 format!("Cần 1–{MAX_CRITERIA} tiêu chí."),
@@ -474,6 +521,9 @@ impl CriteriaSet {
             Combination::Expression { expr } => check_bounded_expr(expr, &ids, &mut errors),
             Combination::Rules { rules } => self.validate_rules(rules, &ids, &mut errors),
             Combination::Classify => {}
+            Combination::PrefixTable {
+                staff_column, rows, ..
+            } => self.validate_prefix_table(staff_column, rows, &mut errors),
         }
         check_message(
             &self.message,
@@ -532,6 +582,178 @@ impl CriteriaSet {
                 errors,
             );
         }
+    }
+
+    fn validate_prefix_table(
+        &self,
+        staff_column: &str,
+        rows: &[PrefixRow],
+        errors: &mut Vec<ProfileError>,
+    ) {
+        if !matches!(self.grain, Grain::Row) {
+            errors.push(problem(
+                "PREFIX_TABLE_GRAIN_INVALID",
+                "Bảng mẫu mã xét từng dòng.".to_string(),
+            ));
+        }
+        if self.severity.contains_key(&Outcome::FullMatch)
+            || self.severity.contains_key(&Outcome::NoMatch)
+        {
+            errors.push(problem(
+                "PREFIX_TABLE_SEVERITY_UNEXPECTED",
+                "Bảng mẫu mã: mức độ khi không đạt đặt ở từng dòng; chỉ chọn thêm mức độ khi không đủ dữ liệu.".to_string(),
+            ));
+        }
+        if rows.is_empty() || rows.len() > MAX_PREFIX_ROWS {
+            errors.push(problem(
+                "PREFIX_TABLE_ROWS_INVALID",
+                format!("Cần 1–{MAX_PREFIX_ROWS} dòng mẫu."),
+            ));
+        }
+        if staff_column.trim().is_empty()
+            || rows
+                .iter()
+                .any(|r| r.non_zero.trim().is_empty() || r.zero.trim().is_empty())
+        {
+            errors.push(problem(
+                "PREFIX_TABLE_COLUMN_MISSING",
+                "Bảng mẫu mã: chọn cột nhân viên và hai cột của mỗi dòng.".to_string(),
+            ));
+        }
+        let mut seen: Vec<String> = Vec::new();
+        for row in rows {
+            let prefix = row.prefix.trim();
+            if prefix.is_empty() || prefix.chars().count() > MAX_PREFIX_CHARS {
+                errors.push(problem(
+                    "PREFIX_TABLE_PREFIX_INVALID",
+                    format!("Mẫu mã cần 1–{MAX_PREFIX_CHARS} ký tự."),
+                ));
+                continue;
+            }
+            // Same comparison as PREFIX_IN: trimmed, upper case.
+            let upper = prefix.to_uppercase();
+            if seen.contains(&upper) {
+                errors.push(problem(
+                    "PREFIX_TABLE_PREFIX_DUPLICATE",
+                    format!("Mẫu “{prefix}” bị trùng."),
+                ));
+            } else if let Some(other) = seen
+                .iter()
+                .find(|s| s.starts_with(&upper) || upper.starts_with(s.as_str()))
+            {
+                errors.push(problem(
+                    "PREFIX_TABLE_PREFIX_OVERLAP",
+                    format!("Mẫu “{prefix}” và “{other}” chồng nhau: một mã khớp cả hai."),
+                ));
+            }
+            seen.push(upper);
+            if !row.non_zero.trim().is_empty() && row.non_zero == row.zero {
+                errors.push(problem(
+                    "PREFIX_TABLE_SAME_COLUMN",
+                    format!(
+                        "Mẫu “{prefix}”: cột phải khác 0 và cột phải bằng 0 cần là hai cột khác nhau."
+                    ),
+                ));
+            }
+        }
+    }
+
+    /// WF-105: a prefix table as the `RULES` set it evaluates as; any other
+    /// set as it is. `columns` name the columns in the finding text.
+    #[must_use]
+    pub fn compiled(&self, columns: &[ColumnSpec]) -> Cow<'_, Self> {
+        let Combination::PrefixTable {
+            staff_column,
+            rows,
+            unmatched,
+        } = &self.combination
+        else {
+            return Cow::Borrowed(self);
+        };
+        let label = |key: &str| {
+            columns
+                .iter()
+                .find(|c| c.key == key)
+                .and_then(|c| c.label.clone().or_else(|| c.letter.clone()))
+                .unwrap_or_else(|| key.to_string())
+        };
+        let criterion = |id: &str, column: &str, test: Test, on_missing: OnMissing| Criterion {
+            id: id.to_string(),
+            column: column.to_string(),
+            group: None,
+            test,
+            quantifier: None,
+            on_missing,
+        };
+        let leaf = |id: &str| Expr::Criterion { id: id.to_string() };
+        let staff = label(staff_column);
+        let mut criteria = Vec::new();
+        let mut rules = Vec::new();
+        let mut matched = Vec::new();
+        for (index, row) in rows.iter().enumerate() {
+            let id = format!("m{}", index + 1);
+            let prefix = row.prefix.trim();
+            let (non_zero, zero) = (format!("{id}_khac_0"), format!("{id}_bang_0"));
+            let prefixes = vec![prefix.to_string()];
+            // A blank staff cell matches no prefix.
+            criteria.push(criterion(
+                &id,
+                staff_column,
+                Test::PrefixIn { prefixes },
+                OnMissing::False,
+            ));
+            criteria.push(criterion(
+                &non_zero,
+                &row.non_zero,
+                Test::HasValue,
+                OnMissing::Unknown,
+            ));
+            let zero_test = Test::Between {
+                min: "0".into(),
+                max: "0".into(),
+            };
+            criteria.push(criterion(&zero, &row.zero, zero_test, OnMissing::Unknown));
+            let pass = Expr::And {
+                items: vec![leaf(&non_zero), leaf(&zero)],
+            };
+            rules.push(Rule {
+                id: id.clone(),
+                name: format!("Mẫu {prefix}"),
+                expr: Expr::And {
+                    items: vec![
+                        leaf(&id),
+                        Expr::Not {
+                            item: Box::new(pass),
+                        },
+                    ],
+                },
+                message: format!(
+                    "{staff} mã {prefix}: {} cần khác 0 và {} cần bằng 0 — cần kiểm tra",
+                    label(&row.non_zero),
+                    label(&row.zero)
+                ),
+                severity: row.severity,
+            });
+            matched.push(leaf(&id));
+        }
+        if unmatched.report {
+            rules.push(Rule {
+                id: UNMATCHED_RULE.to_string(),
+                name: "Chưa xác định loại".to_string(),
+                expr: Expr::Not {
+                    item: Box::new(Expr::Or { items: matched }),
+                },
+                message: format!(
+                    "Chưa xác định loại: {staff} không khớp mẫu mã nào — cần kiểm tra"
+                ),
+                severity: unmatched.severity,
+            });
+        }
+        Cow::Owned(Self {
+            criteria,
+            combination: Combination::Rules { rules },
+            ..self.clone()
+        })
     }
 
     /// WF-091: the rules of a multi-rule set; empty otherwise.
@@ -647,6 +869,12 @@ impl CriteriaSet {
     ) -> Result<(), Vec<ProfileError>> {
         let mut errors = Vec::new();
         let find = |key: &str| columns.iter().find(|c| c.key == key);
+        if let Combination::PrefixTable {
+            staff_column, rows, ..
+        } = &self.combination
+        {
+            check_prefix_columns(staff_column, rows, columns, &mut errors);
+        }
         if let Grain::Group { key } = &self.grain {
             for column in key {
                 if find(column).is_none() {
@@ -784,6 +1012,47 @@ impl CriteriaSet {
                 format!(
                     "Tiêu chí “{}”: chọn “có dòng nào” hoặc “mọi dòng” cho nhóm cột theo dòng.",
                     criterion.id
+                ),
+            ));
+        }
+    }
+}
+
+/// WF-105: the staff column is text / code, the others money / number.
+fn check_prefix_columns(
+    staff_column: &str,
+    rows: &[PrefixRow],
+    columns: &[ColumnSpec],
+    errors: &mut Vec<ProfileError>,
+) {
+    let find = |key: &str| columns.iter().find(|c| c.key == key);
+    let wanted = std::iter::once((staff_column, false)).chain(
+        rows.iter()
+            .flat_map(|r| [(r.non_zero.as_str(), true), (r.zero.as_str(), true)]),
+    );
+    for (key, numeric) in wanted {
+        let Some(column) = find(key) else {
+            errors.push(problem(
+                "PREFIX_TABLE_COLUMN_UNKNOWN",
+                format!("Bảng mẫu mã: cột “{key}” không có trong bảng."),
+            ));
+            continue;
+        };
+        let fits = if numeric {
+            column.data_type.is_numeric()
+        } else {
+            matches!(column.data_type, ColumnType::Text | ColumnType::Code)
+        };
+        if !fits {
+            errors.push(problem(
+                "PREFIX_TABLE_COLUMN_TYPE",
+                format!(
+                    "Bảng mẫu mã: cột “{key}” cần là {}.",
+                    if numeric {
+                        "cột tiền / số"
+                    } else {
+                        "cột chữ / mã"
+                    }
                 ),
             ));
         }
@@ -1046,6 +1315,7 @@ fn finish(
             }
             Outcome::of_expression(any)
         }
+        Combination::PrefixTable { .. } => unreachable!("evaluate compiles a prefix table first"),
     };
     let severity = failing.or_else(|| set.severity.get(&outcome).copied());
     RecordResult {
@@ -1077,6 +1347,8 @@ pub fn evaluate(
 ) -> Result<Vec<RecordResult>, Vec<ProfileError>> {
     set.validate()?;
     set.check_columns(columns, groups)?;
+    let compiled = set.compiled(columns);
+    let set = compiled.as_ref();
     // The columns each criterion reads (checked above to exist).
     let reads: Vec<Vec<&str>> = set
         .criteria

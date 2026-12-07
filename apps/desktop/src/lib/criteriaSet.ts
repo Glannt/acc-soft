@@ -2,6 +2,8 @@
 // Pure helpers; the Rust validator is the authority when saving or previewing.
 
 import { groupNameKey } from "./sourceSchema";
+import { fromPrefixCombination, prefixTableProblems, toPrefixCombination } from "./staffPrefix";
+import type { PrefixTableDraft } from "./staffPrefix";
 import type {
   ColumnGroupDefinition,
   ColumnType,
@@ -159,6 +161,8 @@ export interface CriteriaDraft {
   rules: RuleDraft[];
   /** WF-089: on a file with a group column, which table is checked. */
   table: TableGrain;
+  /** WF-105: "Kiểm tra theo mã nhân viên"; `null` = a set of criteria. */
+  prefixTable: PrefixTableDraft | null;
 }
 
 export const emptyCriteriaDraft = (groupKey: string[] = []): CriteriaDraft => ({
@@ -173,6 +177,7 @@ export const emptyCriteriaDraft = (groupKey: string[] = []): CriteriaDraft => ({
   message: "",
   rules: [],
   table: "LINE",
+  prefixTable: null,
 });
 
 /** A new rule with the next free id (`r2`, `r3`…). */
@@ -332,6 +337,19 @@ export function toCriteriaDefinition(
   columns: SchemaColumn[],
   groups: ColumnGroupDefinition[] = [],
 ): CriteriaSetDefinition {
+  if (draft.prefixTable) {
+    // WF-105: stored as the table; one row per record, no criteria of its own.
+    const { INSUFFICIENT_DATA } = draft.severity;
+    return {
+      name: draft.name.trim(),
+      grain: { kind: "ROW" },
+      criteria: [],
+      combination: toPrefixCombination(draft.prefixTable),
+      severity: INSUFFICIENT_DATA ? { INSUFFICIENT_DATA } : {},
+      message: draft.message.trim(),
+      ...(draft.table === "ORDER" ? { table: "ORDER" as const } : {}),
+    };
+  }
   const parsed = draft.combination === "EXPRESSION" ? parseExpression(draft.expression) : null;
   const expr = parsed && "expr" in parsed ? parsed.expr : null;
   const { FULL_MATCH: first, ...others } = draft.severity;
@@ -409,6 +427,7 @@ export function fromCriteriaDefinition(key: string, definition: CriteriaSetDefin
     }),
     ...fromCombination(definition),
     table: definition.table ?? "LINE",
+    prefixTable: definition.combination.kind === "PREFIX_TABLE" ? fromPrefixCombination(definition.combination) : null,
   };
 }
 
@@ -419,7 +438,7 @@ function fromCombination(
   const c = definition.combination;
   if (c.kind !== "RULES") {
     return {
-      combination: c.kind,
+      combination: c.kind === "PREFIX_TABLE" ? "EXPRESSION" : c.kind,
       expression: c.kind === "EXPRESSION" ? expressionText(c.expr) : "",
       severity: definition.severity,
       message: definition.message,
@@ -454,6 +473,9 @@ export function criteriaProblems(
   const problems: string[] = [];
   if (!draft.name.trim()) {
     problems.push("Chưa đặt tên bộ tiêu chí.");
+  }
+  if (draft.prefixTable) {
+    return [...problems, ...prefixTableProblems(draft.prefixTable, columns), ...messageProblems(draft.message, "")];
   }
   if (draft.grain === "GROUP" && draft.groupKey.length === 0) {
     problems.push("Chọn cột nhóm, ví dụ Mã hóa đơn.");
@@ -519,14 +541,7 @@ export function criteriaProblems(
       }
     }
   };
-  const messageProblem = (text: string, prefix: string) => {
-    const message = text.trim().toLowerCase();
-    if (!message) {
-      problems.push(`${prefix}Chưa nhập câu thông báo.`);
-    } else if (FORBIDDEN.some((word) => message.includes(word))) {
-      problems.push(`${prefix}Câu thông báo cần trung tính, ví dụ “Chênh lệch cần kiểm tra”.`);
-    }
-  };
+  const messageProblem = (text: string, prefix: string) => problems.push(...messageProblems(text, prefix));
   if (draft.combination === "EXPRESSION") {
     expressionProblem(draft.expression, "");
   }
@@ -539,6 +554,16 @@ export function criteriaProblems(
     }
   }
   return problems;
+}
+
+function messageProblems(text: string, prefix: string): string[] {
+  const message = text.trim().toLowerCase();
+  if (!message) {
+    return [`${prefix}Chưa nhập câu thông báo.`];
+  }
+  return FORBIDDEN.some((word) => message.includes(word))
+    ? [`${prefix}Câu thông báo cần trung tính, ví dụ “Chênh lệch cần kiểm tra”.`]
+    : [];
 }
 
 /** WF-091: rule names, ids, count and severities (expressions and messages are checked above). */

@@ -765,6 +765,14 @@ export interface CriteriaRule {
   severity: Severity;
 }
 
+/** WF-105: a record whose staff value starts with `prefix` needs `non_zero` ≠ 0 and `zero` = 0. */
+export interface PrefixRow {
+  prefix: string;
+  non_zero: string;
+  zero: string;
+  severity: Severity;
+}
+
 export interface CriteriaSetDefinition {
   name: string;
   grain: { kind: "ROW" } | { kind: "GROUP"; key: string[] };
@@ -773,7 +781,9 @@ export interface CriteriaSetDefinition {
     | { kind: "EXPRESSION"; expr: CriteriaExpr }
     | { kind: "CLASSIFY" }
     /** WF-091: fails when at least one rule is true; `severity` then has no FULL_MATCH. */
-    | { kind: "RULES"; rules: CriteriaRule[] };
+    | { kind: "RULES"; rules: CriteriaRule[] }
+    /** WF-105: staff-code prefixes; `criteria` is empty, `severity` has INSUFFICIENT_DATA only. */
+    | { kind: "PREFIX_TABLE"; staff_column: string; rows: PrefixRow[]; unmatched: { report: boolean; severity: Severity } };
   /** An outcome left out makes no finding; there is no default. */
   severity: Partial<Record<MatchOutcome, Severity>>;
   message: string;
@@ -810,6 +820,8 @@ export interface CheckPreview {
   sides: ReconcilePreviewSide[];
   /** `null` when a file has a blocking issue. */
   results: CheckRow[] | null;
+  /** WF-105: the rules a prefix table compiles into (names and messages of the `results` rule ids). */
+  rules?: CriteriaRule[];
 }
 
 /** One step of a run started from the editor (WF-078): codes and counts only. */
