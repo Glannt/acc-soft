@@ -223,7 +223,16 @@ Chủ dự án chọn (06/12/2026): Q-1 gỡ 2 quy trình mẫu cố định và
 |---|---|---|---|
 | WF-106 | Nút Lưu không tạo phiên bản (phương án A1 / A2 / A3, CR-009 §2.3) | Chủ dự án chọn phương án | — **BLOCKED** 07/12/2026: chờ chọn phương án |
 | WF-107 | Màn xem lần chạy: "← Quay lại sơ đồ" + Esc; ẩn hàng công cụ; chỉ tên quy trình, phiên bản, sơ đồ, bảng của lần chạy (CR-009 §3) | — | — **IN_REVIEW** 07/12/2026: `WorkflowTab.tsx` (`runView` khi có lần chạy đang xem: đầu trang = ← Quay lại sơ đồ, tên quy trình, vN · ngày bán · giờ chạy · trạng thái, nút Kỹ thuật; ẩn tiêu đề "Quy trình", hàng công cụ, "Chạy vN…", "So sánh với"; Esc đóng danh sách lần chạy / ngăn chi tiết bước trước rồi mới rời trang). Bấm bước → cuộn tới bảng: chưa làm, bấm bước vẫn mở ngăn chi tiết như cũ. Playwright `apps/desktop/e2e/run-view.e2e.ts` (3 test). Kiểm thử tay: `docs/testing/manual-test-WF-107.md` |
-| WF-108 | `manual-test-WF-105.md`: đường đi bấm tới bảng mẫu, phần cơ chế (CR-009 §4) | WF-106 | — **PROPOSED** |
+| WF-108 | `manual-test-WF-105.md`: đường đi bấm tới bảng mẫu, phần cơ chế (CR-009 §4) | WF-106 | — **SUPERSEDED** 07/12/2026 bởi WF-112 (CR-010) |
+
+### W14 — Bộ tiêu chí dùng chung: "Theo bảng" + mẫu `*` (CR-010, đề xuất 07/12/2026)
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
+|---|---|---|---|
+| WF-109 | Phép thử `MATCHES` (mẫu `*`), `NUM_EQ`, `NUM_NE`, `GTE`, `LTE`, `NOT_EQUALS`; ô trống mặc định theo phép thử (CR-010 §4.3–4.4) | Duyệt CR-010 | — **PROPOSED** |
+| WF-110 | `combination.kind = DECISION_TABLE` (cột chính + cột điều kiện + dòng có thứ tự) dịch thành `RULES`; `PREFIX_TABLE` cũ đọc / chuyển được (CR-010 §4.2, §4.5–4.6) | WF-109 | — **PROPOSED** |
+| WF-111 | Modal Kiểm tra: "Theo luật / Theo bảng", thay `StaffPrefixTable` (CR-010 §4.7) | WF-110 | — **PROPOSED** |
+| WF-112 | Tài liệu kiểm thử tay của bảng; thay `manual-test-WF-105.md` và WF-108 | WF-111 | — **PROPOSED** |
 
 ## 4. Thứ tự đề xuất
 
