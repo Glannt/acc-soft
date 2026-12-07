@@ -89,6 +89,16 @@ test("adds a group sum and a payment label, removes one, and saves them", async 
   const label = computedRows(page).nth(1);
   await expect(label.getByLabel("Phương thức Tiền mặt")).toBeChecked();
   await label.getByLabel("Phương thức Giảm giá hóa đơn").uncheck();
+  await expect(label.getByLabel("Nhãn Giảm giá hóa đơn")).toHaveCount(0);
+  // Typed output labels (07/12/2026); blank = the column name.
+  await expect(label.getByLabel("Nhãn Thẻ")).toHaveAttribute("placeholder", "Thẻ");
+  await label.getByLabel("Nhãn Tiền mặt").fill("TM");
+  await label.getByLabel("Nhãn Thẻ").fill("tm");
+  await expect(modal(page).getByText("Cột tính “Phương thức thanh toán”: hai cột cùng ra nhãn “tm”.")).toBeVisible();
+  await expect(modal(page).getByRole("button", { name: "Lưu phiên bản mới" })).toBeDisabled();
+  await label.getByLabel("Nhãn Thẻ").fill("Nhiều phương thức");
+  await expect(modal(page).getByText(/nhãn “Nhiều phương thức” trùng kết quả cố định/)).toBeVisible();
+  await label.getByLabel("Nhãn Thẻ").fill("");
 
   // A third one, then removed.
   await modal(page).getByRole("button", { name: "Thêm tổng theo đơn" }).click();
@@ -112,6 +122,8 @@ test("adds a group sum and a payment label, removes one, and saves them", async 
   await expect(computedRows(page).first().getByLabel("Cột giá trị của nhóm")).toHaveValue("giam_gia_hoa_don");
   await expect(computedRows(page).nth(1).getByLabel("Phương thức Giảm giá hóa đơn")).not.toBeChecked();
   await expect(computedRows(page).nth(1).getByLabel("Phương thức Thẻ")).toBeChecked();
+  await expect(computedRows(page).nth(1).getByLabel("Nhãn Tiền mặt")).toHaveValue("TM");
+  await expect(computedRows(page).nth(1).getByLabel("Nhãn Thẻ")).toHaveValue("");
 
   // Removing both and saving gives a schema without computed columns.
   await computedRows(page).first().getByRole("button", { name: /^Bỏ cột tính/ }).click();

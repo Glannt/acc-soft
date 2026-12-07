@@ -548,6 +548,7 @@ fn real_schemas() -> (
                     "wallet".into(),
                     "transfer".into(),
                 ],
+                labels: std::collections::BTreeMap::new(),
             },
         }],
         column_groups: Vec::new(),
@@ -684,5 +685,78 @@ fn the_real_3_12_files_count_keys_on_one_side_only() {
         count(Presence::RightOnly),
         table.keyless_left.len(),
         table.keyless_right.len(),
+    );
+}
+
+/// Owner decision 07/12/2026: the payment label with typed per-column labels
+/// (the BC short codes). Prints the BC group codes with their counts and the
+/// text comparison's counts; no expectation is set on them (no approved
+/// number).
+#[test]
+#[ignore = "needs samples/local/HOA DON NGAY 3.12.26.xlsx and BAO CAO CUOI NGAY 3.12.26.xls"]
+fn the_real_3_12_files_compare_typed_payment_labels_with_the_bc_group() {
+    use audit_core::order_table::select;
+    use import_engine::source_schema::{Formula, TableGrain};
+    use import_engine::source_table::read_table;
+    use import_engine::workbook::read_sheet;
+
+    let (mut hdct, bc) = real_schemas();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/local");
+    let (sheet, range) =
+        read_sheet(&root.join("BAO CAO CUOI NGAY 3.12.26.xls"), &bc.sheet).unwrap();
+    let report = read_table(&range, &sheet, &bc);
+    let mut groups = std::collections::BTreeMap::<String, usize>::new();
+    for record in &report.records {
+        let group = match record.cells.get("payment_group").map(|c| &c.value) {
+            Some(CellValue::Text(text)) => text.clone(),
+            other => format!("<{other:?}>"),
+        };
+        *groups.entry(group).or_default() += 1;
+    }
+    eprintln!("BC payment_group: {groups:?}");
+
+    if let Formula::PaymentLabel { labels, .. } = &mut hdct.computed_columns[0].formula {
+        for (key, label) in [
+            ("cash", "TM"),
+            ("transfer", "CK"),
+            ("wallet", "Ví"),
+            ("card", "Thẻ"),
+        ] {
+            labels.insert(key.into(), label.into());
+        }
+    }
+    assert!(hdct.validate().is_ok());
+    let (sheet, range) = read_sheet(&root.join("HOA DON NGAY 3.12.26.xlsx"), &hdct.sheet).unwrap();
+    let lines = read_table(&range, &sheet, &hdct);
+    let (left_columns, orders) = select(&hdct, &lines, Some(TableGrain::Order)).unwrap();
+    let right_columns = bc.effective_columns();
+    let text = parse(
+        r#"{"name":"Nhóm thanh toán","keys":[{"left":"invoice","right":"document_code","trim":true,"ignore_case":false}],"left_aggregation":"NONE","right_aggregation":"SUM_BY_KEY","comparisons":[{"id":"pttt","left":[{"column":"method"}],"right":[{"column":"payment_group"}],"text":{"trim":true,"ignore_case":true}}]}"#,
+    );
+    let table = reconcile(
+        &text,
+        Side {
+            columns: &left_columns,
+            records: &orders.records,
+        },
+        Side {
+            columns: &right_columns,
+            records: &report.records,
+        },
+    )
+    .unwrap();
+    let count = |truth: Truth| {
+        table
+            .rows
+            .iter()
+            .filter(|r| r.comparisons[0].truth == truth)
+            .count()
+    };
+    eprintln!(
+        "labelled text: keys={} true={} false={} unknown={}",
+        table.rows.len(),
+        count(Truth::True),
+        count(Truth::False),
+        count(Truth::Unknown),
     );
 }

@@ -39,4 +39,14 @@ Chuẩn bị: mở app desktop (`npm --prefix apps/desktop run tauri dev`). Có 
 | M7 | Truy vết dòng nguồn | Chạy quy trình với 2 tệp mẫu → mở một kết quả của đơn nhiều dòng (vd. đơn có nhiều dòng hàng) | Phần nguồn liệt kê **mọi** dòng Excel của mã đó, đúng tệp và trang tính | ☐ Đạt ☐ Không |
 | M8 | Không có giá trị ô trong log | Sau M4–M7, mở log của app | Log chỉ có số đếm / mã lỗi; không có mã hóa đơn, số tiền, tên khách | ☐ Đạt ☐ Không |
 
+## Bổ sung 07/12/2026: nhãn tùy chỉnh theo cột (Nhãn phương thức)
+
+Tự động: `order_table_test.rs` (nhãn tùy chỉnh được xuất ra, cột không đặt nhãn giữ tên cột, định nghĩa cũ giữ nguyên SHA-256, các lỗi `SCHEMA_COMPUTED_LABEL_INVALID` / `_DUPLICATE` / `_RESERVED` / `_COLUMN_UNKNOWN`); Vitest `computedColumns.test.ts`; Playwright `source-computed-columns.e2e.ts` (gõ nhãn, nhãn trùng / nhãn cố định khóa nút Lưu, mở lại thấy nhãn). Chạy tay mẫu 3.12 (`--ignored`): nhóm thanh toán trong BC là TM, CK, Ví, Khác (không có Thẻ).
+
+| # | Việc làm (todo) | Đầu vào | Mong đợi | Kết quả |
+|---|---|---|---|---|
+| M9 | Đặt nhãn cho từng cột tiền | Mở khai báo M1 → ở "Nhãn phương thức", ô "Nhãn" cạnh mỗi cột đã chọn: Tiền mặt = TM, Chuyển khoản = CK, Ví = Ví, Thẻ = Thẻ → Lưu | Ô trống hiện tên cột làm gợi ý; lưu được phiên bản mới | ☐ Đạt ☐ Không |
+| M10 | Nhãn không hợp lệ bị chặn | Trong M9 gõ lần lượt: Thẻ = "tm"; Thẻ = "Nhiều phương thức" | Cuối modal báo "hai cột cùng ra nhãn" / "trùng kết quả cố định", nút Lưu bị khóa; xóa nhãn thì hết lỗi | ☐ Đạt ☐ Không |
+| M11 | Chạy lại phép so chữ | Modal Đối soát: khóa Mã hóa đơn ↔ Mã chứng từ, phép so chữ Phương thức thanh toán ↔ Nhóm thanh toán (bỏ khoảng trắng, không phân biệt hoa thường) → 2 tệp mẫu 3.12 → Xem trước | Ghi lại số đúng / sai / chưa biết: đúng ___ sai ___ chưa biết ___ (chạy tay lõi ngày 07/12/2026: 238 / 61 / 10; trước khi đặt nhãn: 69 / 230 / 10). Các đơn "Khác" trong BC không có cột tương ứng — cần chủ dự án xem | ☐ Đạt ☐ Không |
+
 Ghi chú khi báo lỗi: chụp màn hình (che tên / số điện thoại khách hàng), ghi số bước (M1…), phiên bản khai báo; **không** gửi tệp Excel thật.

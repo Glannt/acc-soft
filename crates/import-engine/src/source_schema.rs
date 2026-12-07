@@ -5,7 +5,7 @@
 //! Column types are declared by the user, never guessed. A cell that does not
 //! fit its type is *invalid*: never turned into zero or blank.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -159,9 +159,15 @@ pub enum Formula {
         blank_as_zero: bool,
     },
     /// The payment method from group-value money columns: exactly one
-    /// non-zero → that column's name; several → [`LABEL_MANY`]; none →
-    /// [`LABEL_NONE`]; an invalid cell → unknown.
-    PaymentLabel { columns: Vec<String> },
+    /// non-zero → that column's label in `labels`, else its name; several →
+    /// [`LABEL_MANY`]; none → [`LABEL_NONE`]; an invalid cell → unknown.
+    PaymentLabel {
+        columns: Vec<String>,
+        /// Output label per chosen column key, typed by the user (owner
+        /// decision 07/12/2026). Absent in definitions saved before it.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        labels: BTreeMap<String, String>,
+    },
 }
 
 /// Label of a group paid through several of the chosen columns.
@@ -169,6 +175,8 @@ pub const LABEL_MANY: &str = "Nhiều phương thức";
 /// Label of a group none of the chosen columns paid.
 pub const LABEL_NONE: &str = "Không có thanh toán";
 pub const MAX_COMPUTED: usize = 20;
+/// Longest output label of a payment column.
+pub const MAX_PAYMENT_LABEL_CHARS: usize = 40;
 pub const MAX_FORMULA_COLUMNS: usize = 10;
 
 /// A column computed once per group, shown in the order table (WF-089).
@@ -251,6 +259,59 @@ pub fn column_index(letter: &str) -> Option<u32> {
         index = index * 26 + (u32::from(c) - u32::from('A') + 1);
     }
     (index <= 16_384).then(|| index - 1)
+}
+
+/// Labels of a `PAYMENT_LABEL`: each for a chosen column, 1–40 characters,
+/// never one of the fixed outputs, and no two outputs alike (case ignored),
+/// counting the column name of a column without a label.
+fn validate_payment_labels(
+    name: &str,
+    chosen: &[String],
+    labels: &BTreeMap<String, String>,
+    columns: &[ColumnSpec],
+    errors: &mut Vec<ProfileError>,
+) {
+    for key in labels.keys().filter(|k| !chosen.contains(k)) {
+        errors.push(problem(
+            "SCHEMA_COMPUTED_LABEL_COLUMN_UNKNOWN",
+            format!("Cột tính “{name}”: nhãn cho cột “{key}” không nằm trong các cột đã chọn."),
+        ));
+    }
+    let fixed = [LABEL_MANY.to_lowercase(), LABEL_NONE.to_lowercase()];
+    let mut seen = HashSet::new();
+    for key in chosen {
+        let output = match labels.get(key).map(|l| l.trim()) {
+            None => columns
+                .iter()
+                .find(|c| &c.key == key)
+                .and_then(|c| c.label.as_deref())
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .unwrap_or(key)
+                .to_string(),
+            Some(label) if label.is_empty() || label.chars().count() > MAX_PAYMENT_LABEL_CHARS => {
+                errors.push(problem(
+                    "SCHEMA_COMPUTED_LABEL_INVALID",
+                    format!("Cột tính “{name}”: nhãn của cột “{key}” cần 1–{MAX_PAYMENT_LABEL_CHARS} ký tự."),
+                ));
+                continue;
+            }
+            Some(label) if fixed.contains(&label.to_lowercase()) => {
+                errors.push(problem(
+                    "SCHEMA_COMPUTED_LABEL_RESERVED",
+                    format!("Cột tính “{name}”: nhãn “{label}” trùng kết quả cố định “{LABEL_MANY}” / “{LABEL_NONE}”."),
+                ));
+                continue;
+            }
+            Some(label) => label.to_string(),
+        };
+        if !seen.insert(output.to_lowercase()) && !labels.is_empty() {
+            errors.push(problem(
+                "SCHEMA_COMPUTED_LABEL_DUPLICATE",
+                format!("Cột tính “{name}”: hai cột cùng ra nhãn “{output}”."),
+            ));
+        }
+    }
 }
 
 impl SourceSchema {
@@ -508,7 +569,10 @@ impl SourceSchema {
                         ));
                     }
                 }
-                Formula::PaymentLabel { columns: chosen } => {
+                Formula::PaymentLabel {
+                    columns: chosen,
+                    labels,
+                } => {
                     let distinct: HashSet<&String> = chosen.iter().collect();
                     let bad = chosen.is_empty()
                         || chosen.len() > MAX_FORMULA_COLUMNS
@@ -525,6 +589,7 @@ impl SourceSchema {
                             ),
                         ));
                     }
+                    validate_payment_labels(name, chosen, labels, &columns, errors);
                 }
             }
         }

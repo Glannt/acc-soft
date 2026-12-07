@@ -241,7 +241,14 @@ export function toDefinition(draft: SchemaDraft): SourceSchemaDefinition {
     })),
     group_key: used.filter((c) => c.groupKey).map((c) => c.key.trim()),
     ...(draft.mode !== "KIOTVIET_DAILY_REPORT" && draft.computed.length > 0
-      ? { computed_columns: draft.computed.map((c) => ({ ...c, key: c.key.trim(), name: c.name.trim() })) }
+      ? {
+          computed_columns: draft.computed.map((c) => ({
+            ...c,
+            key: c.key.trim(),
+            name: c.name.trim(),
+            formula: c.formula.kind === "PAYMENT_LABEL" ? cleanLabels(c.formula) : c.formula,
+          })),
+        }
       : {}),
     ...(draft.mode !== "KIOTVIET_DAILY_REPORT" && draft.groups.length > 0
       ? { column_groups: draft.groups.map((g) => ({ name: g.name.trim(), columns: g.columns })) }
@@ -294,6 +301,52 @@ export function newComputed(draft: SchemaDraft, kind: ComputedDraft["formula"]["
     return { key, name, formula: { kind, column: sumColumns(draft)[0]?.key ?? "", terms: [], blank_as_zero: false } };
   }
   return { key, name, formula: { kind, columns: groupValueColumns(draft, "MONEY").map((c) => c.key) } };
+}
+
+export const MAX_PAYMENT_LABEL_CHARS = 40;
+/** Fixed outputs of a payment label; a typed label may not take them. */
+export const PAYMENT_LABEL_FIXED = ["Nhiều phương thức", "Không có thanh toán"];
+type PaymentFormula = Extract<ComputedDraft["formula"], { kind: "PAYMENT_LABEL" }>;
+
+/** Sets the output label of payment column `key`; blank clears it (the column name is used). */
+export function withPaymentLabel(formula: PaymentFormula, key: string, label: string): PaymentFormula {
+  const { [key]: _, ...rest } = formula.labels ?? {};
+  const labels = label === "" ? rest : { ...rest, [key]: label };
+  const { labels: __, ...plain } = formula;
+  return Object.keys(labels).length > 0 ? { ...plain, labels } : plain;
+}
+
+/** Trimmed labels of the chosen columns only; no `labels` key when none, so an old definition saves as before. */
+function cleanLabels(formula: PaymentFormula): PaymentFormula {
+  const { labels: _, ...plain } = formula;
+  const labels = Object.fromEntries(
+    Object.entries(formula.labels ?? {})
+      .map(([key, label]) => [key, label.trim()] as const)
+      .filter(([key, label]) => label !== "" && formula.columns.includes(key)),
+  );
+  return Object.keys(labels).length > 0 ? { ...plain, labels } : plain;
+}
+
+/** Problems of the typed labels, as the core checks them (blank = the column name). */
+function paymentLabelProblems(draft: SchemaDraft, name: string, formula: PaymentFormula, problems: string[]) {
+  const labels = cleanLabels(formula).labels ?? {};
+  if (Object.keys(labels).length === 0) {
+    return;
+  }
+  const fixed = PAYMENT_LABEL_FIXED.map((x) => x.toLowerCase());
+  const seen = new Set<string>();
+  for (const key of formula.columns) {
+    const column = draft.columns.find((c) => c.key === key);
+    const output = labels[key] ?? (column?.label.trim() || key);
+    if (key in labels && [...output].length > MAX_PAYMENT_LABEL_CHARS) {
+      problems.push(`Cột tính “${name}”: nhãn “${output}” dài quá ${MAX_PAYMENT_LABEL_CHARS} ký tự.`);
+    } else if (key in labels && fixed.includes(output.toLowerCase())) {
+      problems.push(`Cột tính “${name}”: nhãn “${output}” trùng kết quả cố định.`);
+    } else if (seen.has(output.toLowerCase())) {
+      problems.push(`Cột tính “${name}”: hai cột cùng ra nhãn “${output}”.`);
+    }
+    seen.add(output.toLowerCase());
+  }
 }
 
 /** A new, empty column group with an unused name. */
@@ -410,6 +463,9 @@ export function draftProblems(draft: SchemaDraft): string[] {
       }
       if (f.kind === "PAYMENT_LABEL" && f.columns.length === 0) {
         problems.push(`Cột tính “${name}”: chọn ít nhất một cột tiền.`);
+      }
+      if (f.kind === "PAYMENT_LABEL") {
+        paymentLabelProblems(draft, name, f, problems);
       }
     }
     groupProblems(draft, usedKeys, problems);

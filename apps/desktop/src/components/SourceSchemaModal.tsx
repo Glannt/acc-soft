@@ -22,6 +22,8 @@ import {
   filterColumns,
   fromDefinition,
   groupValueColumns,
+  MAX_PAYMENT_LABEL_CHARS,
+  withPaymentLabel,
   includedState,
   keyFromLabel,
   mergeInspection,
@@ -666,28 +668,42 @@ function ComputedColumns({ draft, onChange }: { draft: SchemaDraft; onChange: (c
                   <span className="finding-sub">chưa có cột Tiền nào đánh dấu “Giá trị của nhóm”.</span>
                 )}
                 {money.map((x) => (
-                  <label key={x.key} className="schema-mode">
-                    <input
-                      type="checkbox"
-                      aria-label={`Phương thức ${columnLabel(x)}`}
-                      checked={f.columns.includes(x.key)}
-                      onChange={(event) =>
-                        set(index, {
-                          ...c,
-                          formula: {
-                            ...f,
-                            columns: event.target.checked
-                              ? [...f.columns, x.key]
-                              : f.columns.filter((k) => k !== x.key),
-                          },
-                        })
-                      }
-                    />
-                    <span>{columnLabel(x)}</span>
-                  </label>
+                  <span key={x.key} className="reconcile-term">
+                    <label className="schema-mode">
+                      <input
+                        type="checkbox"
+                        aria-label={`Phương thức ${columnLabel(x)}`}
+                        checked={f.columns.includes(x.key)}
+                        onChange={(event) =>
+                          set(index, {
+                            ...c,
+                            formula: {
+                              ...f,
+                              columns: event.target.checked
+                                ? [...f.columns, x.key]
+                                : f.columns.filter((k) => k !== x.key),
+                            },
+                          })
+                        }
+                      />
+                      <span>{columnLabel(x)}</span>
+                    </label>
+                    {f.columns.includes(x.key) && (
+                      <input
+                        type="text"
+                        aria-label={`Nhãn ${columnLabel(x)}`}
+                        placeholder={columnLabel(x)}
+                        value={f.labels?.[x.key] ?? ""}
+                        maxLength={MAX_PAYMENT_LABEL_CHARS}
+                        onChange={(event) =>
+                          set(index, { ...c, formula: withPaymentLabel(f, x.key, event.target.value) })
+                        }
+                      />
+                    )}
+                  </span>
                 ))}
                 <span className="finding-sub">
-                  Một cột khác 0 → tên cột; nhiều cột → “Nhiều phương thức”; không cột nào → “Không có thanh toán”.
+                  Một cột khác 0 → nhãn của cột (để trống: tên cột); nhiều cột → “Nhiều phương thức”; không cột nào → “Không có thanh toán”.
                 </span>
               </div>
             )}

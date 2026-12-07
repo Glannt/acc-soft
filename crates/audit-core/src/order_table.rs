@@ -121,13 +121,18 @@ fn formula_value(
             };
             side_value(group_lines, &all, columns, Aggregation::SumByKey, blank_as)
         }
-        Formula::PaymentLabel { columns: chosen } => {
+        Formula::PaymentLabel {
+            columns: chosen,
+            labels,
+        } => {
             let named: Vec<(String, TableCell)> = chosen
                 .iter()
                 .filter_map(|key| columns.iter().find(|s| &s.key == key))
                 .map(|spec| {
                     (
-                        shown_name(spec),
+                        labels
+                            .get(&spec.key)
+                            .map_or_else(|| shown_name(spec), |l| l.trim().to_string()),
                         group_cell(group_lines, &spec.key, first_row),
                     )
                 })

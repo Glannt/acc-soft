@@ -313,6 +313,13 @@ export async function saveSourceSchema(
   if ((definition.computed_columns?.length ?? 0) > 0 && definition.group_key.length === 0) {
     problems.push("Cột tính theo đơn cần chọn cột nhóm (ví dụ mã hóa đơn).");
   }
+  // shortcut: payment labels checked only for blank / over 40 characters; Rust checks the rest.
+  for (const c of definition.computed_columns ?? []) {
+    const labels = c.formula.kind === "PAYMENT_LABEL" ? Object.values(c.formula.labels ?? {}) : [];
+    if (labels.some((l) => !l.trim() || [...l.trim()].length > 40)) {
+      problems.push(`Cột tính “${c.name}”: nhãn cần 1–40 ký tự.`);
+    }
+  }
   // shortcut: only the unknown-column check of WF-090 groups; Rust checks the rest.
   const keys = new Set(definition.columns.map((c) => c.key));
   for (const group of definition.column_groups ?? []) {

@@ -51,6 +51,7 @@ fn label(key: &str, columns: &[&str]) -> ComputedColumn {
         name: "Phương thức".into(),
         formula: Formula::PaymentLabel {
             columns: columns.iter().map(|c| (*c).to_string()).collect(),
+            labels: BTreeMap::new(),
         },
     }
 }
@@ -309,6 +310,114 @@ fn the_payment_label_names_one_method_many_or_none_and_is_unknown_on_an_invalid_
     assert_eq!(
         schema.order_columns().last().unwrap().data_type,
         ColumnType::Text
+    );
+}
+
+/// `label` with user-typed output labels.
+fn labelled(columns: &[&str], labels: &[(&str, &str)]) -> ComputedColumn {
+    let mut computed = label("method", columns);
+    if let Formula::PaymentLabel { labels: map, .. } = &mut computed.formula {
+        for (key, text) in labels {
+            map.insert((*key).into(), (*text).into());
+        }
+    }
+    computed
+}
+
+#[test]
+fn a_typed_payment_label_replaces_the_column_name_and_others_keep_it() {
+    let schema = schema(vec![labelled(
+        &["cash", "card", "transfer"],
+        &[("cash", " TM "), ("transfer", "CK")],
+    )]);
+    assert!(schema.validate().is_ok());
+    let lines = table(vec![
+        line(2, "CASH", &[("cash", money(10_000))]),
+        line(3, "CARD", &[("card", money(10_000))]),
+        line(4, "BANK", &[("transfer", money(10_000))]),
+        line(5, "MANY", &[("cash", money(1)), ("transfer", money(1))]),
+        line(6, "NONE", &[("cash", money(0))]),
+    ]);
+    let orders = order_table(&schema, &lines).unwrap();
+    let text = |s: &str| CellValue::Text(s.into());
+    assert_eq!(value(&orders, "CASH", "method"), &text("TM"));
+    assert_eq!(value(&orders, "CARD", "method"), &text("Thẻ"));
+    assert_eq!(value(&orders, "BANK", "method"), &text("CK"));
+    assert_eq!(value(&orders, "MANY", "method"), &text(LABEL_MANY));
+    assert_eq!(value(&orders, "NONE", "method"), &text(LABEL_NONE));
+}
+
+#[test]
+fn payment_labels_are_refused_when_blank_long_alike_reserved_or_unchosen() {
+    let codes = |labels: &[(&str, &str)]| -> Vec<&'static str> {
+        schema(vec![labelled(&["cash", "card", "transfer"], labels)])
+            .validate()
+            .err()
+            .unwrap_or_default()
+            .iter()
+            .map(|e| e.code)
+            .collect()
+    };
+    assert_eq!(codes(&[("cash", "  ")]), ["SCHEMA_COMPUTED_LABEL_INVALID"]);
+    assert_eq!(
+        codes(&[("cash", &"x".repeat(41))]),
+        ["SCHEMA_COMPUTED_LABEL_INVALID"]
+    );
+    assert!(
+        codes(&[("cash", &"ư".repeat(40))]).is_empty(),
+        "40 characters, not bytes"
+    );
+    assert_eq!(
+        codes(&[("cash", "TM"), ("card", "tm")]),
+        ["SCHEMA_COMPUTED_LABEL_DUPLICATE"]
+    );
+    // Alike the name of a column left without a label.
+    assert_eq!(
+        codes(&[("cash", "THẺ")]),
+        ["SCHEMA_COMPUTED_LABEL_DUPLICATE"]
+    );
+    assert_eq!(
+        codes(&[("cash", "nhiều phương thức")]),
+        ["SCHEMA_COMPUTED_LABEL_RESERVED"]
+    );
+    assert_eq!(
+        codes(&[("cash", LABEL_NONE)]),
+        ["SCHEMA_COMPUTED_LABEL_RESERVED"]
+    );
+    assert_eq!(
+        codes(&[("discount", "GG")]),
+        ["SCHEMA_COMPUTED_LABEL_COLUMN_UNKNOWN"]
+    );
+}
+
+#[test]
+fn a_payment_label_without_labels_saves_as_before_and_labels_round_trip() {
+    use sha2::{Digest, Sha256};
+    let old = json!({ "kind": "PAYMENT_LABEL", "columns": ["cash", "card"] });
+    let parsed: Formula = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(
+        parsed,
+        Formula::PaymentLabel {
+            columns: vec!["cash".into(), "card".into()],
+            labels: BTreeMap::new()
+        }
+    );
+    let text = old.to_string();
+    let again = serde_json::to_value(&parsed).unwrap().to_string();
+    assert_eq!(
+        Sha256::digest(&text),
+        Sha256::digest(&again),
+        "stored hash unchanged"
+    );
+
+    let labelled = labelled(&["cash", "card"], &[("cash", "TM")]).formula;
+    let text = serde_json::to_string(&labelled).unwrap();
+    assert!(text.contains(r#""labels":{"cash":"TM"}"#), "{text}");
+    let back: Formula = serde_json::from_str(&text).unwrap();
+    assert_eq!(back, labelled);
+    assert_eq!(
+        Sha256::digest(&text),
+        Sha256::digest(serde_json::to_string(&back).unwrap())
     );
 }
 

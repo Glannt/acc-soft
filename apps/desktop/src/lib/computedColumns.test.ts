@@ -13,6 +13,7 @@ import {
   groupValueColumns,
   newComputed,
   sumColumns,
+  withPaymentLabel,
   tableColumns,
   toDefinition,
 } from "./sourceSchema";
@@ -99,6 +100,49 @@ describe("computed columns (WF-089)", () => {
     };
     expect(draftProblems(unpicked)).toEqual(["Cột tính “Tổng tiền đơn”: chọn ít nhất một cột tiền."]);
     expect(draftProblems({ ...draft, computed: [sum] })).toEqual([]);
+  });
+});
+
+describe("payment labels per column (07/12/2026)", () => {
+  const withLabels = (labels: Record<string, string>): SchemaDraft => {
+    const draft = invoice();
+    const pay = newComputed(draft, "PAYMENT_LABEL");
+    return { ...draft, computed: [{ ...pay, formula: { kind: "PAYMENT_LABEL", columns: ["discount", "cash"], labels } }] };
+  };
+
+  it("sets and clears a label; no labels key when none is left", () => {
+    const f = { kind: "PAYMENT_LABEL" as const, columns: ["cash"] };
+    const set = withPaymentLabel(f, "cash", "TM");
+    expect(set).toEqual({ ...f, labels: { cash: "TM" } });
+    expect(withPaymentLabel(set, "cash", "")).toEqual(f);
+  });
+
+  it("stores trimmed labels of chosen columns, reads them back, and stores none for an old formula", () => {
+    const stored = toDefinition(withLabels({ cash: " TM ", discount: "  ", note: "X" }));
+    expect(stored.computed_columns?.[0].formula).toEqual({
+      kind: "PAYMENT_LABEL",
+      columns: ["discount", "cash"],
+      labels: { cash: "TM" },
+    });
+    expect(fromDefinition("hdct", stored).computed).toEqual(stored.computed_columns);
+    expect(JSON.stringify(toDefinition(withLabels({})).computed_columns)).not.toContain("labels");
+  });
+
+  it("blocks labels that are too long, reserved or alike (case ignored, column names included)", () => {
+    expect(draftProblems(withLabels({ cash: "TM" }))).toEqual([]);
+    const name = "Phương thức thanh toán";
+    expect(draftProblems(withLabels({ cash: "x".repeat(41) }))).toEqual([
+      `Cột tính “${name}”: nhãn “${"x".repeat(41)}” dài quá 40 ký tự.`,
+    ]);
+    expect(draftProblems(withLabels({ cash: "không có thanh toán" }))).toEqual([
+      `Cột tính “${name}”: nhãn “không có thanh toán” trùng kết quả cố định.`,
+    ]);
+    expect(draftProblems(withLabels({ discount: "TM", cash: "tm" }))).toEqual([
+      `Cột tính “${name}”: hai cột cùng ra nhãn “tm”.`,
+    ]);
+    expect(draftProblems(withLabels({ cash: "GIẢM GIÁ HÓA ĐƠN" }))).toEqual([
+      `Cột tính “${name}”: hai cột cùng ra nhãn “GIẢM GIÁ HÓA ĐƠN”.`,
+    ]);
   });
 });
 

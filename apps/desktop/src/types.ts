@@ -566,7 +566,12 @@ export interface ComputedColumnDefinition {
   name: string;
   formula:
     | { kind: "GROUP_SUM"; column: string; terms: ReconcileTerm[]; blank_as_zero: boolean }
-    | { kind: "PAYMENT_LABEL"; columns: string[] };
+    | {
+        kind: "PAYMENT_LABEL";
+        columns: string[];
+        /** Output label per chosen column key (07/12/2026); absent = the column name. */
+        labels?: Record<string, string>;
+      };
 }
 
 /** A named set of a schema's columns (WF-090, CR-004 §4.5, D-5). */
