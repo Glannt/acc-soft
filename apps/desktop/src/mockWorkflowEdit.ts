@@ -580,6 +580,9 @@ export async function saveCriteriaSet(
       message: `Tiêu chí “${groupTest.id}”: nhóm cột chỉ dùng phép thử “có giá trị” hoặc “trống”.`,
     };
   }
+  if (definition.combination.kind === "RULES" && definition.combination.rules.length === 0) {
+    throw { code: "DEFINITION_INVALID", message: "Cần 1–20 luật." };
+  }
   const versions = criteriaSets.get(key) ?? [];
   const newest = versions[versions.length - 1];
   if (newest && JSON.stringify(newest.definition) === JSON.stringify(definition)) {
@@ -646,13 +649,18 @@ export async function previewCriteria(input: CheckInput, definition: CriteriaSet
       const truth = patterns[index];
       const outcome =
         truth === "UNKNOWN" ? "INSUFFICIENT_DATA" : truth === "TRUE" ? "FULL_MATCH" : "NO_MATCH";
+      // WF-091: every rule takes the pattern's truth; a failing record takes the most severe rule.
+      const rules = definition.combination.kind === "RULES" ? definition.combination.rules : [];
+      const ranked = (["ERROR", "WARNING", "INFO"] as const).find((s) => rules.some((r) => r.severity === s));
+      const severity = rules.length > 0 && outcome === "FULL_MATCH" ? (ranked ?? null) : (definition.severity[outcome] ?? null);
       return {
         label,
         rows: [index + 2],
         group: null,
         criteria: definition.criteria.map((c) => [c.id, truth] as [string, typeof truth]),
+        ...(rules.length > 0 ? { rules: rules.map((r) => [r.id, truth] as [string, typeof truth]) } : {}),
         outcome,
-        severity: definition.severity[outcome] ?? null,
+        severity,
       };
     }),
   };

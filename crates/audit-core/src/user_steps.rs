@@ -231,11 +231,60 @@ fn finish(
             .map(|(id, truth)| (id.clone(), json!(truth)))
             .collect();
         if let Some(severity) = item.result.severity {
+            // WF-091: one finding per record; it lists each failing rule with
+            // its own message and severity (record severity = the most severe).
+            let failed: Vec<&criteria::Rule> = set
+                .rules()
+                .iter()
+                .zip(&item.result.rules)
+                .filter(|(_, (_, truth))| *truth == Truth::True)
+                .map(|(rule, _)| rule)
+                .collect();
+            let mut evidence = json!({
+                "origin": USER_DEFINED,
+                "node": node,
+                "criteria_set": criteria,
+                "reconcile_set": reconcile,
+                "outcome": item.result.outcome,
+                "record": item.label,
+                "record_ref": item.record_ref,
+                "criteria": truths,
+                "sources": item.sources,
+            });
+            if !item.result.rules.is_empty() {
+                let rules: serde_json::Map<String, Value> = item
+                    .result
+                    .rules
+                    .iter()
+                    .map(|(id, truth)| (id.clone(), json!(truth)))
+                    .collect();
+                evidence["rules"] = Value::Object(rules);
+                evidence["failed_rules"] = json!(
+                    failed
+                        .iter()
+                        .map(|r| json!({
+                            "id": r.id,
+                            "name": r.name,
+                            "message": r.message,
+                            "severity": r.severity,
+                        }))
+                        .collect::<Vec<_>>()
+                );
+            }
+            let message = if failed.is_empty() {
+                set.message.clone()
+            } else {
+                failed
+                    .iter()
+                    .map(|r| r.message.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            };
             findings.push(Finding {
                 rule_code: criteria.key.clone(),
                 severity,
                 title: set.name.clone(),
-                message: set.message.clone(),
+                message,
                 invoice_code: None,
                 daily_rows: Vec::new(),
                 detail_rows: Vec::new(),
@@ -243,17 +292,7 @@ fn finish(
                 expected: None,
                 actual: None,
                 difference: None,
-                evidence: json!({
-                    "origin": USER_DEFINED,
-                    "node": node,
-                    "criteria_set": criteria,
-                    "reconcile_set": reconcile,
-                    "outcome": item.result.outcome,
-                    "record": item.label,
-                    "record_ref": item.record_ref,
-                    "criteria": truths,
-                    "sources": item.sources,
-                }),
+                evidence,
             });
         }
         outcomes.push(RecordOutcome {

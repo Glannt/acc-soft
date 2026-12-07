@@ -43,6 +43,16 @@ export function optionsFrom(children: ReactNode): SelectOption[] {
   });
 }
 
+/**
+ * Whether a scroll of `target` moves the trigger, so the placed list must close.
+ * A text field that scrolls its own text back when it loses focus does not
+ * (WF-091: the list opened and closed at once after typing a long message).
+ */
+export function movesTrigger(target: EventTarget | null, trigger: Node | null): boolean {
+  const node = target as Partial<Node> | null;
+  return !!trigger && typeof node?.contains === "function" && node.contains(trigger);
+}
+
 type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange" | "value" | "multiple" | "size"> & {
   value: string | number;
   /** Same shape as a native change event, so call sites read `event.target.value`. */
@@ -114,7 +124,7 @@ export function Select({ value, onChange, children, disabled, onKeyDown, ...rest
     };
     // The list is placed once; scrolling the page or a modal closes it.
     const scrolled = (event: Event) => {
-      if (!list.current?.contains(event.target as Node)) {
+      if (movesTrigger(event.target, trigger.current)) {
         setOpen(false);
       }
     };

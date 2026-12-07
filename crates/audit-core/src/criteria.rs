@@ -16,6 +16,14 @@
 //! value when at least one of its columns has one (Kleene OR of each
 //! column's `HAS_VALUE`), so an invalid column with no other value makes it
 //! unknown. `IS_EMPTY` is its negation.
+//!
+//! WF-091 (CR-004 §4.5, D-6, P-4): a set may combine its criteria into
+//! several **rules** (`combination.kind = RULES`), each with its own
+//! expression, message and severity. A record fails when at least one rule
+//! is true (Kleene OR of the rules: unknown when none is true and one is
+//! unknown); its severity is the most severe of the failing rules. A set
+//! saved before (one expression + message + severity) is read and evaluated
+//! exactly as before: it is the one-rule case.
 
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
@@ -35,6 +43,8 @@ pub const MAX_DEPTH: usize = 5;
 pub const MAX_KEYWORDS: usize = 100;
 pub const MAX_LIST_VALUES: usize = 100;
 pub const MAX_GROUP_KEYS: usize = 5;
+/// WF-091: rules in one set (AGENTS.md §5 limit).
+pub const MAX_RULES: usize = 20;
 const MAX_CHILDREN: usize = 50;
 const MAX_ID_CHARS: usize = 20;
 const MAX_NAME_CHARS: usize = 80;
@@ -284,6 +294,19 @@ impl Expr {
     }
 }
 
+/// WF-091: one rule of a multi-rule set. The record fails the rule when its
+/// expression is true.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rule {
+    /// `r1`, `sale_discount`… (`a-z`, `0-9`, `_`).
+    pub id: String,
+    pub name: String,
+    pub expr: Expr,
+    /// Finding text when the rule fails; neutral wording only.
+    pub message: String,
+    pub severity: Severity,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Combination {
@@ -291,6 +314,10 @@ pub enum Combination {
     Expression { expr: Expr },
     /// The record is classified by how many criteria hold.
     Classify,
+    /// WF-091: the record fails when at least one rule is true. The set's
+    /// `severity` covers the other outcomes only (`NO_MATCH`,
+    /// `INSUFFICIENT_DATA`); its `message` is their finding text.
+    Rules { rules: Vec<Rule> },
 }
 
 /// A user-defined criteria set.
@@ -321,6 +348,10 @@ pub struct RecordResult {
     pub group: Option<Vec<String>>,
     /// Result of each criterion, in definition order.
     pub criteria: Vec<(String, Truth)>,
+    /// WF-091: result of each rule, in definition order; empty for a set
+    /// without rules.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<(String, Truth)>,
     pub outcome: Outcome,
     pub severity: Option<Severity>,
 }
@@ -439,36 +470,76 @@ impl CriteriaSet {
         for criterion in &self.criteria {
             self.validate_criterion(criterion, &mut ids, &mut errors);
         }
-        if let Combination::Expression { expr } = &self.combination {
-            if expr.depth() > MAX_DEPTH {
-                errors.push(problem(
-                    "EXPRESSION_TOO_DEEP",
-                    format!("Biểu thức lồng tối đa {MAX_DEPTH} tầng."),
-                ));
-            } else {
-                check_expr(expr, &ids, &mut errors);
-            }
+        match &self.combination {
+            Combination::Expression { expr } => check_bounded_expr(expr, &ids, &mut errors),
+            Combination::Rules { rules } => self.validate_rules(rules, &ids, &mut errors),
+            Combination::Classify => {}
         }
-        let message = self.message.trim();
-        if message.is_empty() || message.chars().count() > MAX_MESSAGE_CHARS {
-            errors.push(problem(
-                "CRITERIA_MESSAGE_INVALID",
-                format!("Câu thông báo cần 1–{MAX_MESSAGE_CHARS} ký tự."),
-            ));
-        }
-        let lower = message.to_lowercase();
-        if let Some(word) = FORBIDDEN_WORDS.iter().find(|w| lower.contains(*w)) {
-            errors.push(problem(
-                "CRITERIA_MESSAGE_NOT_NEUTRAL",
-                format!(
-                    "Câu thông báo cần trung tính; không dùng “{word}”. Ví dụ: “Chênh lệch cần kiểm tra”."
-                ),
-            ));
-        }
+        check_message(
+            &self.message,
+            "Câu thông báo",
+            ["CRITERIA_MESSAGE_INVALID", "CRITERIA_MESSAGE_NOT_NEUTRAL"],
+            &mut errors,
+        );
         if errors.is_empty() {
             Ok(())
         } else {
             Err(errors)
+        }
+    }
+
+    fn validate_rules(&self, rules: &[Rule], ids: &HashSet<&str>, errors: &mut Vec<ProfileError>) {
+        if rules.is_empty() || rules.len() > MAX_RULES {
+            errors.push(problem(
+                "RULES_COUNT_INVALID",
+                format!("Cần 1–{MAX_RULES} luật."),
+            ));
+        }
+        if self.severity.contains_key(&Outcome::FullMatch) {
+            errors.push(problem(
+                "RULES_FULL_MATCH_SEVERITY_UNEXPECTED",
+                "Bộ nhiều luật: mức độ khi không đạt đặt ở từng luật.".to_string(),
+            ));
+        }
+        let mut rule_ids = HashSet::new();
+        for rule in rules {
+            if !valid_id(&rule.id) {
+                errors.push(problem(
+                    "RULE_ID_INVALID",
+                    format!(
+                        "Mã luật “{}” chỉ gồm a–z, 0–9 và _, bắt đầu bằng chữ, tối đa {MAX_ID_CHARS} ký tự.",
+                        rule.id
+                    ),
+                ));
+            } else if !rule_ids.insert(rule.id.as_str()) {
+                errors.push(problem(
+                    "RULE_ID_DUPLICATE",
+                    format!("Mã luật “{}” bị trùng.", rule.id),
+                ));
+            }
+            let name = rule.name.trim();
+            if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
+                errors.push(problem(
+                    "RULE_NAME_INVALID",
+                    format!("Luật “{}”: tên cần 1–{MAX_NAME_CHARS} ký tự.", rule.id),
+                ));
+            }
+            check_bounded_expr(&rule.expr, ids, errors);
+            check_message(
+                &rule.message,
+                &format!("Luật “{}”: câu thông báo", rule.id),
+                ["RULE_MESSAGE_INVALID", "RULE_MESSAGE_NOT_NEUTRAL"],
+                errors,
+            );
+        }
+    }
+
+    /// WF-091: the rules of a multi-rule set; empty otherwise.
+    #[must_use]
+    pub fn rules(&self) -> &[Rule] {
+        match &self.combination {
+            Combination::Rules { rules } => rules,
+            _ => &[],
         }
     }
 
@@ -774,6 +845,43 @@ fn criterion_truth(criterion: &Criterion, values: &[&CellValue]) -> Truth {
     }
 }
 
+/// An expression within the depth limit whose criteria all exist.
+fn check_bounded_expr(expr: &Expr, ids: &HashSet<&str>, errors: &mut Vec<ProfileError>) {
+    if expr.depth() > MAX_DEPTH {
+        errors.push(problem(
+            "EXPRESSION_TOO_DEEP",
+            format!("Biểu thức lồng tối đa {MAX_DEPTH} tầng."),
+        ));
+    } else {
+        check_expr(expr, ids, errors);
+    }
+}
+
+/// A finding text: 1–300 characters, neutral wording (AGENTS.md §8).
+fn check_message(
+    text: &str,
+    label: &str,
+    [invalid, not_neutral]: [&'static str; 2],
+    errors: &mut Vec<ProfileError>,
+) {
+    let message = text.trim();
+    if message.is_empty() || message.chars().count() > MAX_MESSAGE_CHARS {
+        errors.push(problem(
+            invalid,
+            format!("{label} cần 1–{MAX_MESSAGE_CHARS} ký tự."),
+        ));
+    }
+    let lower = message.to_lowercase();
+    if let Some(word) = FORBIDDEN_WORDS.iter().find(|w| lower.contains(*w)) {
+        errors.push(problem(
+            not_neutral,
+            format!(
+                "{label} cần trung tính; không dùng “{word}”. Ví dụ: “Chênh lệch cần kiểm tra”."
+            ),
+        ));
+    }
+}
+
 fn check_expr(expr: &Expr, ids: &HashSet<&str>, errors: &mut Vec<ProfileError>) {
     match expr {
         Expr::Criterion { id } => {
@@ -912,18 +1020,34 @@ fn finish(
     group: Option<Vec<String>>,
     truths: Vec<Truth>,
 ) -> RecordResult {
+    let by_id = || -> BTreeMap<&str, Truth> {
+        set.criteria
+            .iter()
+            .map(|c| c.id.as_str())
+            .zip(truths.iter().copied())
+            .collect()
+    };
+    let mut rules = Vec::new();
+    let mut failing: Option<Severity> = None;
     let outcome = match &set.combination {
         Combination::Classify => Outcome::classify(&truths),
-        Combination::Expression { expr } => {
-            let by_id: BTreeMap<&str, Truth> = set
-                .criteria
-                .iter()
-                .map(|c| c.id.as_str())
-                .zip(truths.iter().copied())
-                .collect();
-            Outcome::of_expression(expr.eval(&by_id))
+        Combination::Expression { expr } => Outcome::of_expression(expr.eval(&by_id())),
+        Combination::Rules { rules: defined } => {
+            let by_id = by_id();
+            let mut any = Truth::False;
+            for rule in defined {
+                let truth = rule.expr.eval(&by_id);
+                any = any.or(truth);
+                if truth == Truth::True {
+                    // Error < Warning < Info: the most severe is the least.
+                    failing = Some(failing.map_or(rule.severity, |s| s.min(rule.severity)));
+                }
+                rules.push((rule.id.clone(), truth));
+            }
+            Outcome::of_expression(any)
         }
     };
+    let severity = failing.or_else(|| set.severity.get(&outcome).copied());
     RecordResult {
         rows,
         group,
@@ -933,8 +1057,9 @@ fn finish(
             .map(|c| c.id.clone())
             .zip(truths)
             .collect(),
+        rules,
         outcome,
-        severity: set.severity.get(&outcome).copied(),
+        severity,
     }
 }
 

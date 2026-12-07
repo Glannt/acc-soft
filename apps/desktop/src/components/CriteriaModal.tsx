@@ -14,11 +14,13 @@ import type { Tone } from "../lib/format";
 import { messageLines } from "../lib/mapping";
 import {
   GROUP_TESTS,
+  MAX_RULES,
   criteriaProblems,
   emptyCriteriaDraft,
   fromCriteriaDefinition,
   needsQuantifier,
   newCriterion,
+  newRule,
   operandOf,
   outcomesFor,
   pickTarget,
@@ -29,7 +31,7 @@ import {
   TESTS,
   usableGroups,
 } from "../lib/criteriaSet";
-import type { CriteriaDraft, CriterionDraft } from "../lib/criteriaSet";
+import type { CriteriaDraft, CriterionDraft, RuleDraft } from "../lib/criteriaSet";
 import { columnName } from "../lib/reconcileSet";
 import { COLUMN_TYPES, keyFromLabel } from "../lib/sourceSchema";
 import type {
@@ -182,6 +184,9 @@ export function CriteriaModal({
   };
   const setCriterion = (index: number, patch: Partial<CriterionDraft>) =>
     update({ criteria: draft.criteria.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
+
+  const setRule = (index: number, patch: Partial<RuleDraft>) =>
+    update({ rules: draft.rules.map((r, i) => (i === index ? { ...r, ...patch } : r)) });
 
   const pick = (key: string) => {
     const chosen = sets?.find((s) => s.key === key);
@@ -592,7 +597,7 @@ export function CriteriaModal({
                 Gợi ý mức độ
               </label>
               <div className="criteria-severity">
-                {outcomesFor(draft.combination).map(({ outcome, label }) => (
+                {outcomesFor(draft.combination, draft.rules.length > 0).map(({ outcome, label }) => (
                   <label key={outcome} className="audit-field">
                     <span className="aside-label">{label}</span>
                     <Select
@@ -628,6 +633,89 @@ export function CriteriaModal({
                   onChange={(event) => update({ message: event.target.value })}
                 />
               </label>
+
+              {draft.combination === "EXPRESSION" && (
+                <>
+                  <h4 className="reconcile-heading">Luật</h4>
+                  <p className="finding-sub">
+                    Luật r1 là biểu thức, mức độ và câu thông báo ở trên. Mỗi luật thêm có biểu thức, câu thông báo và mức
+                    độ riêng; một dòng / nhóm không đạt khi có ít nhất một luật đúng.
+                  </p>
+                  {draft.rules.map((rule, index) => (
+                    <div key={rule.id} className="reconcile-comparison criteria-row" data-testid="criteria-rule">
+                      <label className="audit-field criteria-id">
+                        <span className="aside-label">Mã</span>
+                        <input type="text" value={rule.id} readOnly aria-label={`Mã luật ${rule.id}`} />
+                      </label>
+                      <label className="audit-field">
+                        <span className="aside-label">Tên luật</span>
+                        <input
+                          type="text"
+                          aria-label={`Tên luật ${rule.id}`}
+                          value={rule.name}
+                          maxLength={80}
+                          onChange={(event) => setRule(index, { name: event.target.value })}
+                        />
+                      </label>
+                      <label className="audit-field">
+                        <span className="aside-label">Biểu thức</span>
+                        <input
+                          type="text"
+                          aria-label={`Biểu thức luật ${rule.id}`}
+                          value={rule.expression}
+                          maxLength={500}
+                          placeholder="c1 VÀ KHÔNG c2"
+                          onChange={(event) => setRule(index, { expression: event.target.value })}
+                        />
+                      </label>
+                      <label className="audit-field">
+                        <span className="aside-label">Câu thông báo</span>
+                        <input
+                          type="text"
+                          aria-label={`Câu thông báo luật ${rule.id}`}
+                          value={rule.message}
+                          maxLength={300}
+                          onChange={(event) => setRule(index, { message: event.target.value })}
+                        />
+                      </label>
+                      <label className="audit-field">
+                        <span className="aside-label">Mức độ</span>
+                        <Select
+                          aria-label={`Mức độ luật ${rule.id}`}
+                          value={rule.severity}
+                          onChange={(event) => setRule(index, { severity: event.target.value as Severity | "" })}
+                        >
+                          <option value="">Chọn mức độ</option>
+                          {SEVERITY.map((s) => (
+                            <option key={s.value} value={s.value}>
+                              {s.label}
+                            </option>
+                          ))}
+                        </Select>
+                      </label>
+                      <button
+                        type="button"
+                        className="link-button"
+                        aria-label={`Bỏ luật ${rule.id}`}
+                        onClick={() => update({ rules: draft.rules.filter((_, i) => i !== index) })}
+                      >
+                        Bỏ
+                      </button>
+                    </div>
+                  ))}
+                  {draft.rules.length + 1 < MAX_RULES && (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() =>
+                        update({ rules: [...draft.rules, newRule(draft, suggest ? (draft.severity.FULL_MATCH ?? "") : "")] })
+                      }
+                    >
+                      Thêm luật
+                    </button>
+                  )}
+                </>
+              )}
 
               <h4 className="reconcile-heading">Xem trước trên tệp mẫu</h4>
               <div className="mapping-file-bar">
@@ -686,6 +774,7 @@ export function CriteriaModal({
 function CheckPreviewTable({ preview }: { preview: CheckPreview }) {
   const results = preview.results;
   const ids = results?.[0]?.criteria.map(([id]) => id) ?? [];
+  const ruleIds = results?.[0]?.rules?.map(([id]) => id) ?? [];
   const counts = new Map<string, number>();
   for (const row of results ?? []) {
     const key = row.severity ?? "NONE";
@@ -719,6 +808,9 @@ function CheckPreviewTable({ preview }: { preview: CheckPreview }) {
                   {ids.map((id) => (
                     <th key={id}>{id}</th>
                   ))}
+                  {ruleIds.map((id) => (
+                    <th key={"rule-" + id}>Luật {id}</th>
+                  ))}
                   <th>Kết quả</th>
                   <th>Mức độ</th>
                 </tr>
@@ -731,6 +823,9 @@ function CheckPreviewTable({ preview }: { preview: CheckPreview }) {
                       <td title={`Dòng nguồn: ${row.rows.join(", ")}`}>{row.label}</td>
                       {row.criteria.map(([id, truth]) => (
                         <td key={id}>{TRUTH[truth]}</td>
+                      ))}
+                      {(row.rules ?? []).map(([id, truth]) => (
+                        <td key={"rule-" + id}>{TRUTH[truth]}</td>
                       ))}
                       <td>{OUTCOME_LABEL[row.outcome]}</td>
                       <td>{severity ? <Badge tone={severity.tone}>{severity.label}</Badge> : "—"}</td>

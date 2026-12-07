@@ -751,11 +751,24 @@ export type CriteriaExpr =
   | { op: "OR"; items: CriteriaExpr[] }
   | { op: "NOT"; item: CriteriaExpr };
 
+/** WF-091: one rule of a multi-rule set; the record fails it when `expr` is true. */
+export interface CriteriaRule {
+  id: string;
+  name: string;
+  expr: CriteriaExpr;
+  message: string;
+  severity: Severity;
+}
+
 export interface CriteriaSetDefinition {
   name: string;
   grain: { kind: "ROW" } | { kind: "GROUP"; key: string[] };
   criteria: CriterionDefinition[];
-  combination: { kind: "EXPRESSION"; expr: CriteriaExpr } | { kind: "CLASSIFY" };
+  combination:
+    | { kind: "EXPRESSION"; expr: CriteriaExpr }
+    | { kind: "CLASSIFY" }
+    /** WF-091: fails when at least one rule is true; `severity` then has no FULL_MATCH. */
+    | { kind: "RULES"; rules: CriteriaRule[] };
   /** An outcome left out makes no finding; there is no default. */
   severity: Partial<Record<MatchOutcome, Severity>>;
   message: string;
@@ -779,6 +792,8 @@ export interface CheckRow {
   group: string[] | null;
   /** `[criterion id, truth]` in definition order. */
   criteria: [string, Truth][];
+  /** WF-091: `[rule id, truth]` of a multi-rule set; absent otherwise. */
+  rules?: [string, Truth][];
   outcome: MatchOutcome;
   severity: Severity | null;
 }

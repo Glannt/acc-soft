@@ -86,10 +86,13 @@ export function needsQuantifier(
 export const operandOf = (op: CriteriaOp): Operand => TESTS.find((t) => t.op === op)?.operand ?? "none";
 
 /** Outcome names per combination; `EXPRESSION` reads true / false / unknown. */
-export function outcomesFor(combination: "EXPRESSION" | "CLASSIFY"): { outcome: MatchOutcome; label: string }[] {
+export function outcomesFor(
+  combination: "EXPRESSION" | "CLASSIFY",
+  withRules = false,
+): { outcome: MatchOutcome; label: string }[] {
   return combination === "EXPRESSION"
     ? [
-        { outcome: "FULL_MATCH", label: "Biểu thức đúng" },
+        { outcome: "FULL_MATCH", label: withRules ? `Luật ${FIRST_RULE} (biểu thức trên) đúng` : "Biểu thức đúng" },
         { outcome: "NO_MATCH", label: "Biểu thức sai" },
         { outcome: "INSUFFICIENT_DATA", label: "Không đủ dữ liệu" },
       ]
@@ -122,6 +125,25 @@ export interface CriterionDraft {
   onMissing: OnMissing;
 }
 
+/**
+ * WF-091: a rule after the first. The first rule is the set's own expression,
+ * message and FULL_MATCH severity, so a set saved before reads as one rule.
+ */
+export interface RuleDraft {
+  id: string;
+  name: string;
+  /** `c1 VÀ KHÔNG c2`. */
+  expression: string;
+  message: string;
+  /** "" until chosen: there is no default (ADR-012 §3). */
+  severity: Severity | "";
+}
+
+/** Id of the first rule (the set's own expression) when saved as rules. */
+export const FIRST_RULE = "r1";
+/** Same limit as Rust `MAX_RULES`. */
+export const MAX_RULES = 20;
+
 export interface CriteriaDraft {
   key: string;
   name: string;
@@ -133,6 +155,8 @@ export interface CriteriaDraft {
   expression: string;
   severity: Partial<Record<MatchOutcome, Severity>>;
   message: string;
+  /** WF-091: rules after the first (`EXPRESSION` only); empty = one rule, saved as before. */
+  rules: RuleDraft[];
   /** WF-089: on a file with a group column, which table is checked. */
   table: TableGrain;
 }
@@ -147,8 +171,19 @@ export const emptyCriteriaDraft = (groupKey: string[] = []): CriteriaDraft => ({
   expression: "",
   severity: suggestedSeverity("EXPRESSION"),
   message: "",
+  rules: [],
   table: "LINE",
 });
+
+/** A new rule with the next free id (`r2`, `r3`…). */
+export function newRule(draft: CriteriaDraft, severity: Severity | "" = ""): RuleDraft {
+  const taken = new Set([FIRST_RULE, ...draft.rules.map((r) => r.id)]);
+  let n = draft.rules.length + 2;
+  while (taken.has(`r${n}`)) {
+    n += 1;
+  }
+  return { id: `r${n}`, name: "", expression: "", message: "", severity };
+}
 
 export function newCriterion(draft: CriteriaDraft): CriterionDraft {
   const taken = new Set(draft.criteria.map((c) => c.id));
@@ -298,6 +333,31 @@ export function toCriteriaDefinition(
   groups: ColumnGroupDefinition[] = [],
 ): CriteriaSetDefinition {
   const parsed = draft.combination === "EXPRESSION" ? parseExpression(draft.expression) : null;
+  const expr = parsed && "expr" in parsed ? parsed.expr : null;
+  const { FULL_MATCH: first, ...others } = draft.severity;
+  const exprOf = (text: string) => {
+    const result = parseExpression(text);
+    return "expr" in result ? result.expr : { op: "AND" as const, items: [] };
+  };
+  // WF-091: more than one rule → RULES; the first rule is the set's own expression.
+  const combination: CriteriaSetDefinition["combination"] =
+    expr && draft.rules.length > 0
+      ? {
+          kind: "RULES",
+          rules: [
+            { id: FIRST_RULE, name: draft.name.trim(), expr, message: draft.message.trim(), severity: first ?? "ERROR" },
+            ...draft.rules.map((r) => ({
+              id: r.id,
+              name: r.name.trim(),
+              expr: exprOf(r.expression),
+              message: r.message.trim(),
+              severity: (r.severity || "ERROR") as Severity,
+            })),
+          ],
+        }
+      : expr
+        ? { kind: "EXPRESSION", expr }
+        : { kind: "CLASSIFY" };
   return {
     name: draft.name.trim(),
     grain: draft.grain === "GROUP" ? { kind: "GROUP", key: draft.groupKey } : { kind: "ROW" },
@@ -309,9 +369,8 @@ export function toCriteriaDefinition(
       ...(draft.grain === "GROUP" && needsQuantifier(c, columns, groups) ? { quantifier: c.quantifier } : {}),
       on_missing: c.onMissing,
     })),
-    combination:
-      parsed && "expr" in parsed ? { kind: "EXPRESSION", expr: parsed.expr } : { kind: "CLASSIFY" },
-    severity: draft.severity,
+    combination,
+    severity: combination.kind === "RULES" ? others : draft.severity,
     message: draft.message.trim(),
     ...(draft.table === "ORDER" ? { table: "ORDER" as const } : {}),
   };
@@ -348,11 +407,38 @@ export function fromCriteriaDefinition(key: string, definition: CriteriaSetDefin
         onMissing: c.on_missing,
       };
     }),
-    combination: definition.combination.kind,
-    expression: definition.combination.kind === "EXPRESSION" ? expressionText(definition.combination.expr) : "",
-    severity: definition.severity,
-    message: definition.message,
+    ...fromCombination(definition),
     table: definition.table ?? "LINE",
+  };
+}
+
+/** The combination part of a draft; a RULES set opens with its first rule as the set's own. */
+function fromCombination(
+  definition: CriteriaSetDefinition,
+): Pick<CriteriaDraft, "combination" | "expression" | "severity" | "message" | "rules"> {
+  const c = definition.combination;
+  if (c.kind !== "RULES") {
+    return {
+      combination: c.kind,
+      expression: c.kind === "EXPRESSION" ? expressionText(c.expr) : "",
+      severity: definition.severity,
+      message: definition.message,
+      rules: [],
+    };
+  }
+  const [first, ...rest] = c.rules;
+  return {
+    combination: "EXPRESSION",
+    expression: first ? expressionText(first.expr) : "",
+    severity: first ? { ...definition.severity, FULL_MATCH: first.severity } : definition.severity,
+    message: first?.message ?? definition.message,
+    rules: rest.map((r) => ({
+      id: r.id,
+      name: r.name,
+      expression: expressionText(r.expr),
+      message: r.message,
+      severity: r.severity,
+    })),
   };
 }
 
@@ -422,22 +508,59 @@ export function criteriaProblems(
       );
     }
   }
-  if (draft.combination === "EXPRESSION") {
-    const parsed = parseExpression(draft.expression);
+  const expressionProblem = (text: string, prefix: string) => {
+    const parsed = parseExpression(text);
     if ("error" in parsed) {
-      problems.push(parsed.error);
+      problems.push(prefix + parsed.error);
     } else {
       const unknown = idsOf(parsed.expr).filter((id) => !ids.includes(id));
       if (unknown.length > 0) {
-        problems.push(`Biểu thức dùng tiêu chí chưa có: ${[...new Set(unknown)].join(", ")}.`);
+        problems.push(`${prefix}Biểu thức dùng tiêu chí chưa có: ${[...new Set(unknown)].join(", ")}.`);
       }
     }
+  };
+  const messageProblem = (text: string, prefix: string) => {
+    const message = text.trim().toLowerCase();
+    if (!message) {
+      problems.push(`${prefix}Chưa nhập câu thông báo.`);
+    } else if (FORBIDDEN.some((word) => message.includes(word))) {
+      problems.push(`${prefix}Câu thông báo cần trung tính, ví dụ “Chênh lệch cần kiểm tra”.`);
+    }
+  };
+  if (draft.combination === "EXPRESSION") {
+    expressionProblem(draft.expression, "");
   }
-  const message = draft.message.trim().toLowerCase();
-  if (!message) {
-    problems.push("Chưa nhập câu thông báo.");
-  } else if (FORBIDDEN.some((word) => message.includes(word))) {
-    problems.push("Câu thông báo cần trung tính, ví dụ “Chênh lệch cần kiểm tra”.");
+  messageProblem(draft.message, "");
+  if (draft.combination === "EXPRESSION" && draft.rules.length > 0) {
+    problems.push(...ruleProblems(draft));
+    for (const rule of draft.rules) {
+      expressionProblem(rule.expression, `Luật ${rule.id}: `);
+      messageProblem(rule.message, `Luật ${rule.id}: `);
+    }
+  }
+  return problems;
+}
+
+/** WF-091: rule names, ids, count and severities (expressions and messages are checked above). */
+function ruleProblems(draft: CriteriaDraft): string[] {
+  const problems: string[] = [];
+  if (draft.rules.length + 1 > MAX_RULES) {
+    problems.push(`Tối đa ${MAX_RULES} luật.`);
+  }
+  const ruleIds = [FIRST_RULE, ...draft.rules.map((r) => r.id)];
+  if (new Set(ruleIds).size !== ruleIds.length) {
+    problems.push("Có hai luật trùng mã.");
+  }
+  if (!draft.severity.FULL_MATCH) {
+    problems.push(`Luật ${FIRST_RULE}: chọn mức độ khi biểu thức đúng.`);
+  }
+  for (const rule of draft.rules) {
+    if (!rule.name.trim()) {
+      problems.push(`Luật ${rule.id}: chưa đặt tên.`);
+    }
+    if (!rule.severity) {
+      problems.push(`Luật ${rule.id}: chọn mức độ.`);
+    }
   }
   return problems;
 }
