@@ -3,18 +3,16 @@
 // small subset so the preview can be clicked through.
 
 import type {
+  SourceRows,
   CatalogNode,
   CatalogPort,
-  DefinitionKind,
-  DefinitionStatus,
   DefinitionVersion,
-  Lifecycle,
-  StatusEvent,
   EditorRun,
   CheckInput,
   CheckPreview,
   CriteriaSetDefinition,
   ReconcilePreview,
+  ReconcilePreviewSide,
   ReconcileSetDefinition,
   SchemaColumn,
   SourceSchemaDefinition,
@@ -25,6 +23,7 @@ import type {
   WorkflowProblem,
   WorkflowVersion,
 } from "./types";
+import orderSeedJson from "./seeds/hdct-bc-theo-don.json";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -113,6 +112,19 @@ interface Stored {
 }
 
 let stored: Stored[] = [];
+/** Workflows the user created in the preview (WF-086), by key. */
+const created = new Map<string, { name: string; stored: Stored[] }>();
+const entriesOf = (key: string): Stored[] => created.get(key)?.stored ?? stored;
+
+/** The user's workflows, oldest first. */
+export const createdWorkflows = () =>
+  [...created].map(([key, w]) => ({
+    key,
+    name: w.name,
+    activeVersion: w.stored.find((entry) => entry.info.status === "ACTIVE")?.info.version ?? null,
+  }));
+
+export const isCreated = (key: string) => created.has(key);
 
 /** Seeds version 1 from the built-in graph the first time. */
 export function seed(graph: WorkflowGraph): void {
@@ -173,12 +185,13 @@ export function graphOf(key: string, entry: Stored): WorkflowGraph {
   };
 }
 
-export function versions(): WorkflowVersion[] {
-  return stored.map((entry) => structuredClone(entry.info)).sort((a, b) => b.version - a.version);
+export function versions(key: string): WorkflowVersion[] {
+  return entriesOf(key).map((entry) => structuredClone(entry.info)).sort((a, b) => b.version - a.version);
 }
 
-export function find(version: number | null): Stored | undefined {
-  return version === null ? stored.find((entry) => entry.info.status === "ACTIVE") : stored.find((entry) => entry.info.version === version);
+export function find(key: string, version: number | null): Stored | undefined {
+  const all = entriesOf(key);
+  return version === null ? all.find((entry) => entry.info.status === "ACTIVE") : all.find((entry) => entry.info.version === version);
 }
 
 export async function getWorkflowCatalog(): Promise<WorkflowCatalog> {
@@ -229,32 +242,37 @@ export async function saveWorkflowDraft(key: string, definition: WorkflowDefinit
   if (problems.length > 0) {
     throw { code: "WORKFLOW_INVALID", message: problems.map((p) => p.message).join(" ") };
   }
-  const next = Math.max(0, ...stored.map((entry) => entry.info.version)) + 1;
-  stored.push({
+  const all = entriesOf(key);
+  const next = Math.max(0, ...all.map((entry) => entry.info.version)) + 1;
+  all.push({
     info: { version: next, status: "DRAFT", origin: "USER", sha256: next.toString(16).padStart(64, "0"), note, createdAt: new Date().toISOString() },
     definition: structuredClone(definition),
   });
   return next;
 }
 
-export async function activateWorkflowVersion(_key: string, version: number, note: string | null): Promise<void> {
+/** Creates a workflow whose v1 draft is `definition` (WF-086), like the core. */
+export async function createWorkflow(name: string, definition: WorkflowDefinition): Promise<string> {
   await wait(80);
-  const target = stored.find((entry) => entry.info.version === version);
-  if (!target) {
-    throw { code: "WORKFLOW_VERSION_NOT_FOUND", message: "Không tìm thấy phiên bản workflow này." };
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.length > 80) {
+    throw { code: "WORKFLOW_NAME_INVALID", message: "Tên quy trình cần 1–80 ký tự." };
   }
-  if (target.info.status === "ACTIVE") {
-    throw { code: "WORKFLOW_ALREADY_ACTIVE", message: "Phiên bản này đang được dùng." };
+  const names = [stored.find((entry) => entry.info.status === "ACTIVE")?.definition.name ?? "", ...[...created.values()].map((w) => w.name)];
+  if (names.some((n) => n.trim().toLowerCase() === trimmed.toLowerCase())) {
+    throw { code: "WORKFLOW_NAME_TAKEN", message: "Đã có quy trình mang tên này; chọn tên khác." };
   }
-  for (const entry of stored) {
-    if (entry.info.status === "ACTIVE") {
-      entry.info.status = "RETIRED";
-    }
-  }
-  target.info.status = "ACTIVE";
-  if (note) {
-    target.info.note = note;
-  }
+  const key = `user-${created.size + 1}`;
+  created.set(key, {
+    name: trimmed,
+    stored: [
+      {
+        info: { version: 1, status: "DRAFT", origin: "USER", sha256: "1".padStart(64, "0"), note: null, createdAt: new Date().toISOString() },
+        definition: { ...structuredClone(definition), name: trimmed },
+      },
+    ],
+  });
+  return key;
 }
 
 // --- Excel file schemas (WF-073) --------------------------------------------
@@ -304,7 +322,7 @@ export async function saveSourceSchema(
   return withColumns(saved);
 }
 
-// shortcut: a few of the 17 preset columns, enough to click through the preview;
+// shortcut: a few of the 18 preset columns, enough to click through the preview;
 // the desktop app gets the full list from Rust.
 const PRESET_COLUMNS: SchemaColumn[] = [
   { key: "document_code", label: "Mã chứng từ", type: "CODE", required: false, group_value: false },
@@ -313,6 +331,7 @@ const PRESET_COLUMNS: SchemaColumn[] = [
   { key: "discount_amount", label: "Giảm giá", type: "MONEY", required: false, group_value: false },
   { key: "paid_amount", label: "Thực thu", type: "MONEY", required: false, group_value: false },
   { key: "debt_amount", label: "Ghi nợ", type: "MONEY", required: false, group_value: false },
+  { key: "payment_group", label: "Nhóm thanh toán", type: "TEXT", required: false, group_value: false },
 ];
 
 function withColumns(
@@ -359,6 +378,47 @@ export async function saveReconcileSet(
   };
   reconcileSets.set(key, [...versions, saved]);
   return saved;
+}
+
+/** Browser preview of one chosen file (WF-087): sample counts; the end-of-day preset lists left-out rows like Rust. */
+/** The browser cannot read Excel files, so it shows no invented rows (WF-097). */
+export async function readSourceRows(
+  _path: string,
+  _schema: string,
+  _schemaVersion: number | null,
+  _offset: number,
+  _limit: number,
+): Promise<SourceRows> {
+  await wait(80);
+  throw {
+    code: "PREVIEW_NO_FILES",
+    message: "Trình duyệt không đọc được tệp Excel. Mở app desktop để xem chi tiết tệp.",
+  };
+}
+
+export async function previewSourceTable(source: {
+  path: string;
+  schema: SourceSchemaDefinition;
+}): Promise<ReconcilePreviewSide> {
+  await wait(120);
+  const fileName = source.path.split(/[\\/]/).pop() ?? source.path;
+  if (source.schema.layout.kind !== "KIOTVIET_DAILY_REPORT") {
+    return { fileName, sheet: "Sheet1", records: 4, issues: [] };
+  }
+  const note = (code: string, rows: number[], message: string) => ({ code, blocking: false, column: null, rows, message });
+  return {
+    fileName,
+    sheet: "EndOfDayDocumentLC",
+    records: 312,
+    issues: [
+      note("ROW_EXCLUDED_SECTION_TOTAL", [12, 340], "2 dòng tổng của phần hóa đơn / trả hàng không đưa vào đối soát."),
+      note(
+        "ROW_EXCLUDED_PAYMENT_GROUP",
+        [14, 15, 90, 300],
+        "4 dòng tổng / tiêu đề nhóm thanh toán không đưa vào đối soát; chứng từ bên dưới nhận cột “Nhóm thanh toán”.",
+      ),
+    ],
+  };
 }
 
 /** The preview's stand-in: the CR-002 §4.1 example, whatever the files. */
@@ -514,109 +574,51 @@ export async function previewCriteria(input: CheckInput, definition: CriteriaSet
  * Browser preview of a run from the editor (WF-078): always a trial with one
  * sample finding per file. The real run (and what it stores) is Rust's.
  */
+/**
+ * The order-grain workflow (CR-004) the desktop app was given, loaded into the
+ * preview once so it can be clicked through: same definitions, same diagram.
+ */
+let orderSeed: Promise<void> | null = null;
+export function seedOrderWorkflow(): Promise<void> {
+  orderSeed ??= (async () => {
+    const seed = orderSeedJson as unknown as {
+      source_schemas: Record<string, SourceSchemaDefinition>;
+      reconcile_sets: Record<string, ReconcileSetDefinition>;
+      criteria_sets: Record<string, CriteriaSetDefinition>;
+      workflow: { name: string; definition: WorkflowDefinition };
+    };
+    const reason = "Quy trình theo đơn (CR-004)";
+    for (const [key, definition] of Object.entries(seed.source_schemas)) {
+      await saveSourceSchema(key, definition, reason);
+    }
+    for (const [key, definition] of Object.entries(seed.reconcile_sets)) {
+      await saveReconcileSet(key, definition, reason);
+    }
+    for (const [key, definition] of Object.entries(seed.criteria_sets)) {
+      await saveCriteriaSet(key, definition, reason);
+    }
+    await createWorkflow(seed.workflow.name, seed.workflow.definition);
+  })();
+  return orderSeed;
+}
+
 export async function runWorkflowFromEditor(
   _key: string,
   _version: number,
   _date: string,
-  files: Record<string, string>,
+  _files: Record<string, string>,
 ): Promise<EditorRun> {
   await wait(200);
-  const entries = Object.entries(files);
+  // The browser cannot read Excel files, so it invents no findings.
   return {
     trial: true,
-    trialReasons: ["Bản xem trước trên trình duyệt chỉ chạy thử; kết quả dưới đây là ví dụ."],
-    status: entries.length > 0 ? "COMPLETED" : "FAILED",
-    nodes: entries.map(([nodeId]) => ({
-      nodeId,
-      nodeKind: "source.excel",
-      status: "SUCCEEDED",
-      errorCode: null,
-      recordsIn: 1,
-      recordsOut: 4,
-    })),
+    trialReasons: [
+      "Trình duyệt không đọc được tệp Excel nên không có kết quả. Mở app desktop để chạy trên tệp thật.",
+    ],
+    status: "FAILED",
+    nodes: [],
     workflowRunId: null,
     auditRunId: null,
-    findings: entries.map(([, path]) => ({
-      ruleCode: "vi-du",
-      severity: "WARNING",
-      title: "Ví dụ kiểm tra",
-      message: "Chênh lệch cần kiểm tra",
-      origin: "USER_DEFINED",
-      record: "Dòng 2",
-      sources: [{ fileName: path.split(/[\/]/).pop() ?? path, sheet: "Sheet1", rows: [2] }],
-    })),
+    findings: [],
   };
-}
-
-// --- Definition approval (WF-079) -------------------------------------------
-
-// Mirrors `DefinitionStatus::next` in Rust; the desktop app asks Rust instead.
-const NEXT: Record<DefinitionStatus, DefinitionStatus[]> = {
-  DRAFT: ["VALIDATED", "REJECTED", "ARCHIVED"],
-  VALIDATED: ["APPROVED", "REJECTED", "ARCHIVED"],
-  APPROVED: ["ACTIVE", "ARCHIVED"],
-  ACTIVE: ["DEPRECATED"],
-  DEPRECATED: ["ACTIVE", "ARCHIVED"],
-  ARCHIVED: [],
-  REJECTED: ["ARCHIVED"],
-};
-
-const statusEvents = new Map<string, StatusEvent[]>();
-
-function storeOf(kind: DefinitionKind): Map<string, DefinitionVersion<{ name?: string }>[]> {
-  return kind === "SOURCE_SCHEMA" ? schemas : kind === "RECONCILE_SET" ? reconcileSets : criteriaSets;
-}
-
-function eventsOf(kind: DefinitionKind, key: string): StatusEvent[] {
-  const id = `${kind}/${key}`;
-  if (!statusEvents.has(id)) {
-    const created = (storeOf(kind).get(key) ?? []).map((v) => ({
-      version: v.version,
-      status: "DRAFT" as const,
-      actor: "LOCAL_USER",
-      reason: v.changeReason,
-      at: v.createdAt,
-    }));
-    statusEvents.set(id, created);
-  }
-  return statusEvents.get(id)!;
-}
-
-export async function definitionLifecycle(kind: DefinitionKind, key: string): Promise<Lifecycle> {
-  await wait(60);
-  const versions = (storeOf(kind).get(key) ?? []).map((v) => ({
-    version: v.version,
-    status: v.status,
-    next: NEXT[v.status],
-    name: v.definition.name ?? null,
-    sha256: v.sha256,
-    changeReason: v.changeReason,
-    createdAt: v.createdAt,
-  }));
-  return { versions: versions.reverse(), events: structuredClone(eventsOf(kind, key)) };
-}
-
-export async function setDefinitionStatus(
-  kind: DefinitionKind,
-  key: string,
-  version: number,
-  status: DefinitionStatus,
-  reason: string | null,
-): Promise<Lifecycle> {
-  const versions = storeOf(kind).get(key) ?? [];
-  const target = versions.find((v) => v.version === version);
-  if (!target || !NEXT[target.status].includes(status)) {
-    throw { code: "DEFINITION_TRANSITION_INVALID", message: "Không chuyển được sang trạng thái này." };
-  }
-  const events = eventsOf(kind, key);
-  const at = new Date().toISOString();
-  if (status === "ACTIVE") {
-    for (const other of versions.filter((v) => v.status === "ACTIVE")) {
-      other.status = "DEPRECATED";
-      events.push({ version: other.version, status: "DEPRECATED", actor: "LOCAL_USER", reason: "Thay bằng phiên bản mới", at });
-    }
-  }
-  target.status = status;
-  events.push({ version, status, actor: "LOCAL_USER", reason: reason?.trim() || null, at });
-  return definitionLifecycle(kind, key);
 }

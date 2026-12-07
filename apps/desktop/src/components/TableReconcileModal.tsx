@@ -9,6 +9,7 @@ import {
   MAX_KEYS,
   MAX_TERMS,
   amountColumns,
+  missingColumnsHint,
   cellText,
   columnName,
   emptySetDraft,
@@ -31,19 +32,11 @@ import type {
   SourceSchemaDefinition,
 } from "../types";
 import { Badge } from "./Badge";
+import { Select } from "./Select";
+import { TableIssues } from "./TableIssues";
 
 type Saved = DefinitionVersion<ReconcileSetDefinition>;
 type Schema = DefinitionVersion<SourceSchemaDefinition>;
-
-const STATUS_LABEL: Record<string, string> = {
-  DRAFT: "Nháp",
-  VALIDATED: "Đã kiểm tra",
-  APPROVED: "Đã duyệt",
-  ACTIVE: "Đang dùng",
-  DEPRECATED: "Ngừng dùng",
-  ARCHIVED: "Lưu trữ",
-  REJECTED: "Từ chối",
-};
 
 const OUTCOME: Record<MatchOutcome, { label: string; tone: Tone }> = {
   FULL_MATCH: { label: "Full Match", tone: "teal" },
@@ -64,6 +57,8 @@ interface TableReconcileModalProps {
   leftSchemaKey: string | null;
   rightSchemaKey: string | null;
   onSaved: (saved: Saved) => void;
+  /** Opens the column declaration of an Excel file (WF-084). */
+  onOpenSchema: (schemaKey: string) => void;
   onClose: () => void;
 }
 
@@ -78,6 +73,7 @@ export function TableReconcileModal({
   leftSchemaKey,
   rightSchemaKey,
   onSaved,
+  onOpenSchema,
   onClose,
 }: TableReconcileModalProps) {
   const [schemas, setSchemas] = useState<Schema[] | null>(null);
@@ -89,7 +85,6 @@ export function TableReconcileModal({
   const [preview, setPreview] = useState<ReconcilePreview | null>(null);
   const [busy, setBusy] = useState<"preview" | "saving" | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
-  const [saved, setSaved] = useState<Saved | null>(null);
   const close = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -103,7 +98,6 @@ export function TableReconcileModal({
           setDraft(fromSetDefinition(current.key, current.definition));
           setKeyTouched(true);
           setExistingKey(current.key);
-          setSaved(current);
         }
       })
       .catch((cause) => setErrors(messageLines(cause)));
@@ -120,7 +114,6 @@ export function TableReconcileModal({
 
   const update = (patch: Partial<SetDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
-    setSaved(null);
     setPreview(null);
   };
   const setKeyPair = (index: number, patch: Partial<KeyDraft>) =>
@@ -136,12 +129,10 @@ export function TableReconcileModal({
       setDraft(fromSetDefinition(chosen.key, chosen.definition));
       setKeyTouched(true);
       setExistingKey(chosen.key);
-      setSaved(chosen);
     } else {
       setDraft(emptySetDraft());
       setKeyTouched(false);
       setExistingKey(null);
-      setSaved(null);
     }
   };
 
@@ -178,7 +169,6 @@ export function TableReconcileModal({
     setBusy("saving");
     try {
       const result = await saveReconcileSet(draft.key.trim(), toSetDefinition(draft), null);
-      setSaved(result);
       setExistingKey(result.key);
       setErrors(null);
       setSets((all) => [...(all ?? []).filter((s) => s.key !== result.key), result]);
@@ -235,7 +225,7 @@ export function TableReconcileModal({
         <span className="aside-label">{code}</span>
         {terms.map((term, t) => (
           <span key={t} className="reconcile-term">
-            <select
+            <Select
               aria-label="Dấu"
               value={term.negate ? "-" : "+"}
               onChange={(event) =>
@@ -244,8 +234,8 @@ export function TableReconcileModal({
             >
               <option value="+">+</option>
               <option value="-">−</option>
-            </select>
-            <select
+            </Select>
+            <Select
               aria-label={`Cột ${code}`}
               value={term.column}
               onChange={(event) => setTerms(terms.map((x, i) => (i === t ? { ...x, column: event.target.value } : x)))}
@@ -256,7 +246,7 @@ export function TableReconcileModal({
                   {columnName(c)}
                 </option>
               ))}
-            </select>
+            </Select>
             {terms.length > 1 && (
               <button
                 type="button"
@@ -323,14 +313,14 @@ export function TableReconcileModal({
             <>
               <label className="audit-field">
                 <span className="aside-label">Cấu hình</span>
-                <select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
+                <Select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
                   <option value="">Tạo cấu hình mới</option>
                   {sets.map((s) => (
                     <option key={s.key} value={s.key}>
-                      {s.definition.name} · v{s.version} · {STATUS_LABEL[s.status] ?? s.status}
+                      {s.definition.name} · v{s.version} 
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
 
               <div className="schema-grid">
@@ -363,10 +353,31 @@ export function TableReconcileModal({
                 </label>
               </div>
 
+              {[
+                { schema: left, columns: leftColumns },
+                { schema: right, columns: rightColumns },
+              ].map(({ schema, columns }, side) => {
+                const hint = missingColumnsHint(schema.definition.code, columns);
+                return (
+                  hint && (
+                    <div key={side} className="notice reconcile-missing" role="status">
+                      <span className="notice-body">{hint}</span>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => onOpenSchema(schema.key)}
+                      >
+                        Cột của tệp {schema.definition.code}…
+                      </button>
+                    </div>
+                  )
+                );
+              })}
+
               <h4 className="reconcile-heading">Cột khóa để ghép</h4>
               {draft.keys.map((pair, index) => (
                 <div key={index} className="reconcile-key-row">
-                  <select
+                  <Select
                     aria-label={`Cột khóa ${leftCode}`}
                     value={pair.left}
                     onChange={(event) => setKeyPair(index, { left: event.target.value })}
@@ -377,9 +388,9 @@ export function TableReconcileModal({
                         {columnName(c)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <span aria-hidden="true">↔</span>
-                  <select
+                  <Select
                     aria-label={`Cột khóa ${rightCode}`}
                     value={pair.right}
                     onChange={(event) => setKeyPair(index, { right: event.target.value })}
@@ -390,7 +401,7 @@ export function TableReconcileModal({
                         {columnName(c)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <label className="reconcile-check">
                     <input
                       type="checkbox"
@@ -524,16 +535,10 @@ export function TableReconcileModal({
               </ul>
             </div>
           )}
-          {saved && (
-            <p className="mapping-matched" role="status">
-              Đã lưu v{saved.version} · {STATUS_LABEL[saved.status] ?? saved.status}. Bước này dùng cấu hình “
-              {saved.definition.name}”.
-            </p>
-          )}
         </div>
         <footer className="wf-modal-foot">
           <span className="finding-sub">
-            {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới (Nháp); duyệt ở bước sau."}
+            {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới."}
           </span>
           <button type="button" className="button button-secondary" onClick={onClose}>
             Đóng
@@ -561,8 +566,8 @@ interface PreviewTableProps {
 
 function PreviewTable({ preview, leftCode, rightCode, presenceText }: PreviewTableProps) {
   const issues = [
-    ...preview.left.issues.map((issue) => ({ ...issue, code: leftCode })),
-    ...preview.right.issues.map((issue) => ({ ...issue, code: rightCode })),
+    ...preview.left.issues.map((issue) => ({ ...issue, file: leftCode })),
+    ...preview.right.issues.map((issue) => ({ ...issue, file: rightCode })),
   ];
   const table = preview.table;
   const ids = table?.rows[0]?.comparisons.map((c) => c.id) ?? [];
@@ -576,16 +581,7 @@ function PreviewTable({ preview, leftCode, rightCode, presenceText }: PreviewTab
         {leftCode}: {preview.left.fileName} · {formatNumber(preview.left.records)} dòng · {rightCode}:{" "}
         {preview.right.fileName} · {formatNumber(preview.right.records)} dòng
       </p>
-      {issues.length > 0 && (
-        <ul className="mapping-errors">
-          {issues.map((issue, index) => (
-            <li key={index}>
-              {issue.code}: {issue.message}
-              {issue.rows.length > 0 && ` (dòng ${issue.rows.slice(0, 10).join(", ")}${issue.rows.length > 10 ? "…" : ""})`}
-            </li>
-          ))}
-        </ul>
-      )}
+      <TableIssues issues={issues} />
       {!table ? (
         <p className="notice notice-error">Tệp mẫu có lỗi chặn nên chưa dựng được bảng đối soát.</p>
       ) : (

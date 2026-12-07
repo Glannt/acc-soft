@@ -6,13 +6,17 @@
 //! is then read again from the sheet with the strict typing of the generic
 //! table, so it keeps its raw text, its column and — for a wrapped value —
 //! its own row. A cell that does not fit its type is invalid, never empty.
+//!
+//! WF-087 (CR-004, WF-FR-016): only document rows (`HD…`, `TH…`, `CHHD…`)
+//! become records. Section totals and payment-group rows are returned apart
+//! with their rows, and each document gets the payment group it sits under.
 
 use std::collections::BTreeMap;
 
 use calamine::{Data, Range};
 
 use crate::cell;
-use crate::daily_summary::{is_document_detail, parse_range_with};
+use crate::daily_summary::{PaymentMethod, RecordType, is_document_detail, parse_range_with};
 use crate::error::ImportError;
 use crate::profile::{DailyField, DailyLayout};
 use crate::source_schema::ColumnType;
@@ -69,15 +73,44 @@ fn derived(text: String, code: &TableCell) -> TableCell {
     }
 }
 
-/// Header row (1-based) and records, in sheet order.
+/// Why a report row is not a record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Excluded {
+    /// `Hóa đơn: N`, `Trả hàng: N`.
+    SectionTotal,
+    /// A payment-group total or heading (`TM`, `CK`, `Ví`, `Thẻ`, `Khác`, a bank).
+    PaymentGroup,
+    /// Any other non-document row.
+    Other,
+}
+
+/// What the report gives: header row (1-based), document records in sheet
+/// order, and the rows left out (1-based) with the reason.
+pub struct DailyRecords {
+    pub header_row: Option<u32>,
+    pub records: Vec<TableRecord>,
+    pub excluded: Vec<(Excluded, u32)>,
+}
+
+/// The label of a payment-group row, `None` when the row is not one.
+fn group_label(record_type: RecordType, method: PaymentMethod, code: &str) -> Option<&'static str> {
+    match (record_type, method) {
+        (RecordType::PaymentMethod, PaymentMethod::Cash) => Some("TM"),
+        (RecordType::PaymentMethod, PaymentMethod::Transfer) => Some("CK"),
+        (RecordType::PaymentMethod, PaymentMethod::Wallet) => Some("Ví"),
+        (RecordType::PaymentMethod, PaymentMethod::Card) => Some("Thẻ"),
+        (RecordType::Other, _) if code.trim() == "Khác" => Some("Khác"),
+        _ => None,
+    }
+}
+
+/// Reads the report's document records.
 ///
 /// # Errors
 ///
 /// A message without cell values when the sheet is not an end-of-day report.
-pub fn read_records(
-    range: &Range<Data>,
-    sheet: &str,
-) -> Result<(Option<u32>, Vec<TableRecord>), String> {
+#[allow(clippy::too_many_lines)]
+pub fn read_records(range: &Range<Data>, sheet: &str) -> Result<DailyRecords, String> {
     let layout = DailyLayout::builtin();
     let parsed = parse_range_with(range, sheet, &layout).map_err(|error| match error {
         ImportError::Missing(what) => {
@@ -101,16 +134,31 @@ pub fn read_records(
     let has_code = |row: u32| present(range.get_value((row, code_col))).is_some();
 
     let mut records = Vec::with_capacity(parsed.len());
+    let mut excluded = Vec::new();
+    // Heading row (0-based) and label of the group the next documents sit under.
+    let mut group: Option<(u32, &'static str)> = None;
     for parsed_row in parsed {
         let Ok(row) = u32::try_from(parsed_row.source_row - 1) else {
             continue;
         };
+        let code_text = parsed_row.document_code.as_deref().unwrap_or("");
+        if !is_document_detail(code_text) {
+            let label = group_label(parsed_row.record_type, parsed_row.payment_method, code_text);
+            let reason = match (label, parsed_row.record_type) {
+                (Some(_), _) | (None, RecordType::PaymentMethod) => Excluded::PaymentGroup,
+                (None, RecordType::Invoice | RecordType::Return) => Excluded::SectionTotal,
+                (None, _) => Excluded::Other,
+            };
+            // A section total or an unknown row ends the current group: never guess.
+            group = label.map(|label| (row, label));
+            excluded.push((reason, row + 1));
+            continue;
+        }
         // The record's own row, then the wrapped lines below it.
         let lines: Vec<u32> = std::iter::once(row)
             .chain(((row + 1)..=end_row).take_while(|&r| !has_code(r)))
             .collect();
         let code = read_cell(range, row, Some(code_col), ColumnType::Code);
-        let detail = code.raw.as_deref().is_some_and(is_document_detail);
         let mut cells = BTreeMap::new();
 
         cells.insert(
@@ -127,18 +175,14 @@ pub fn read_records(
             .map_or(CellValue::Missing, |n| CellValue::Decimal(n.to_string()));
         cells.insert("document_count".to_string(), count);
 
-        let quantity_col = if detail {
-            layout.column(DailyField::QuantityDetail)
-        } else {
-            layout
-                .columns(DailyField::QuantityAggregate)
-                .iter()
-                .copied()
-                .find(|&col| present(range.get_value((row, col))).is_some())
-        };
         cells.insert(
             "quantity".to_string(),
-            read_cell(range, row, quantity_col, ColumnType::Quantity),
+            read_cell(
+                range,
+                row,
+                layout.column(DailyField::QuantityDetail),
+                ColumnType::Quantity,
+            ),
         );
         for (key, field) in AMOUNTS {
             let col = layout.column(field);
@@ -163,20 +207,32 @@ pub fn read_records(
                 ColumnType::DateTime,
             ),
         ] {
-            let col = layout.column(field);
-            // Only document rows carry these; subtotal rows reuse the columns.
-            let cell = if detail {
-                read_cell(range, row, col, data_type)
-            } else {
-                missing(col)
-            };
-            cells.insert(key.to_string(), cell);
+            cells.insert(
+                key.to_string(),
+                read_cell(range, row, layout.column(field), data_type),
+            );
         }
+        cells.insert(
+            "payment_group".to_string(),
+            match group {
+                Some((heading, label)) => {
+                    let mut cell = read_cell(range, heading, Some(code_col), ColumnType::Text);
+                    cell.value = CellValue::Text(label.to_string());
+                    cell.row = Some(heading + 1);
+                    cell
+                }
+                None => missing(Some(code_col)),
+            },
+        );
         cells.insert("document_code".to_string(), code);
         records.push(TableRecord {
             row: row + 1,
             cells,
         });
     }
-    Ok((header_row, records))
+    Ok(DailyRecords {
+        header_row,
+        records,
+        excluded,
+    })
 }

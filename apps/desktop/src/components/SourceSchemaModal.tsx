@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 
-import { chooseWorkbook, listSourceSchemas, readWorkbookHeaders, saveSourceSchema } from "../api";
+import {
+  chooseWorkbook,
+  inspectWorkbookColumns,
+  isDesktop,
+  listSourceSchemas,
+  previewSourceTable,
+  saveSourceSchema,
+} from "../api";
 import { formatNumber } from "../lib/format";
 import { messageLines } from "../lib/mapping";
 import {
@@ -9,24 +16,24 @@ import {
   draftProblems,
   emptyDraft,
   fromDefinition,
+  includedState,
   keyFromLabel,
-  mergeHeaders,
+  mergeInspection,
+  setAllIncluded,
   toDefinition,
 } from "../lib/sourceSchema";
 import type { ColumnDraft, ReadMode, SchemaDraft } from "../lib/sourceSchema";
-import type { ColumnType, DefinitionVersion, SourceSchemaDefinition, WorkbookHeaders } from "../types";
+import type {
+  ColumnType,
+  DefinitionVersion,
+  ReconcilePreviewSide,
+  SourceSchemaDefinition,
+  WorkbookColumns,
+} from "../types";
+import { Select } from "./Select";
+import { TableIssues } from "./TableIssues";
 
 type Saved = DefinitionVersion<SourceSchemaDefinition>;
-
-const STATUS_LABEL: Record<string, string> = {
-  DRAFT: "Nháp",
-  VALIDATED: "Đã kiểm tra",
-  APPROVED: "Đã duyệt",
-  ACTIVE: "Đang dùng",
-  DEPRECATED: "Ngừng dùng",
-  ARCHIVED: "Lưu trữ",
-  REJECTED: "Từ chối",
-};
 
 const MODES: { mode: ReadMode; label: string; hint: string }[] = [
   { mode: "HEADER", label: "Theo tên cột", hint: "Tệp có một dòng tiêu đề; mỗi cột tìm theo tên." },
@@ -34,7 +41,7 @@ const MODES: { mode: ReadMode; label: string; hint: string }[] = [
   {
     mode: "KIOTVIET_DAILY_REPORT",
     label: "Báo cáo cuối ngày KiotViet",
-    hint: "Cách đọc sẵn của báo cáo cuối ngày, 17 cột cố định; chỉ cần đặt tên và mã.",
+    hint: "Cách đọc sẵn, 18 cột cố định; chỉ cần đặt tên và mã.",
   },
 ];
 
@@ -48,9 +55,10 @@ interface SourceSchemaModalProps {
 }
 
 /**
- * WF-073: declares the columns of an Excel file over the canvas. Columns
- * come from the real header row of a sample file (labels only, never data);
- * every save is a new draft version in the definition store.
+ * WF-073, WF-083: declares the columns of an Excel file over the canvas.
+ * Choosing a file lists its columns with a suggested type (CR-003); example
+ * values are shown, never stored. Every save is a new version; on success the
+ * parent closes the modal and confirms.
  */
 export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: SourceSchemaModalProps) {
   const [schemas, setSchemas] = useState<Saved[] | null>(null);
@@ -58,10 +66,11 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
   const [keyTouched, setKeyTouched] = useState(false);
   /** Key of the stored schema being edited; null = a new one. */
   const [existingKey, setExistingKey] = useState<string | null>(null);
-  const [headers, setHeaders] = useState<WorkbookHeaders | null>(null);
+  const [found, setFound] = useState<WorkbookColumns | null>(null);
+  // The end-of-day preset: what a chosen file gives (WF-087).
+  const [checked, setChecked] = useState<ReconcilePreviewSide | null>(null);
   const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
-  const [saved, setSaved] = useState<Saved | null>(null);
   const close = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -74,7 +83,6 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
           setDraft(fromDefinition(current.key, current.definition));
           setKeyTouched(true);
           setExistingKey(current.key);
-          setSaved(current);
         }
       })
       .catch((cause) => setErrors(messageLines(cause)));
@@ -84,38 +92,55 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
   const problems = draftProblems(draft);
   const update = (patch: Partial<SchemaDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
-    setSaved(null);
   };
   const setColumn = (index: number, patch: Partial<ColumnDraft>) =>
     update({ columns: draft.columns.map((c, i) => (i === index ? { ...c, ...patch } : c)) });
 
   const pick = (key: string) => {
     const chosen = schemas?.find((s) => s.key === key);
-    setHeaders(null);
+    setFound(null);
+    setChecked(null);
     setErrors(null);
     if (chosen) {
       setDraft(fromDefinition(chosen.key, chosen.definition));
       setKeyTouched(true);
       setExistingKey(chosen.key);
-      setSaved(chosen);
     } else {
       setDraft(emptyDraft());
       setKeyTouched(false);
       setExistingKey(null);
-      setSaved(null);
     }
   };
 
-  const readHeaders = async () => {
+  const chooseFile = async () => {
     const path = await chooseWorkbook("excel");
     if (!path) {
       return;
     }
     setBusy("reading");
+    if (draft.mode === "KIOTVIET_DAILY_REPORT") {
+      // Fixed columns: read the file to show what the preset keeps and leaves out (WF-087).
+      try {
+        const definition = toDefinition(draft);
+        setChecked(
+          await previewSourceTable({
+            path,
+            schema: { ...definition, name: definition.name || "Báo cáo cuối ngày", code: definition.code || "BC" },
+          }),
+        );
+        setErrors(null);
+      } catch (cause) {
+        setChecked(null);
+        setErrors(messageLines(cause));
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
     try {
-      const read = await readWorkbookHeaders(path);
-      setHeaders(read);
-      update({ columns: mergeHeaders(draft.columns, read), headerRow: draft.headerRow });
+      const read = await inspectWorkbookColumns(path);
+      setFound(read);
+      update(mergeInspection(draft, read));
       setErrors(null);
     } catch (cause) {
       setErrors(messageLines(cause));
@@ -128,7 +153,6 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
     setBusy("saving");
     try {
       const result = await saveSourceSchema(draft.key.trim(), toDefinition(draft), null);
-      setSaved(result);
       setExistingKey(result.key);
       setErrors(null);
       setSchemas((all) => [...(all ?? []).filter((s) => s.key !== result.key), result]);
@@ -173,15 +197,14 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
             <>
               <label className="audit-field">
                 <span className="aside-label">Khai báo</span>
-                <select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
+                <Select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
                   <option value="">Tạo khai báo mới</option>
                   {schemas.map((s) => (
                     <option key={s.key} value={s.key}>
-                      {s.definition.name} ({s.definition.code}) · v{s.version} ·{" "}
-                      {STATUS_LABEL[s.status] ?? s.status}
+                      {s.definition.name} ({s.definition.code}) · v{s.version}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
 
               <div className="schema-grid">
@@ -224,6 +247,57 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                 </label>
               </div>
 
+              {draft.mode === "KIOTVIET_DAILY_REPORT" ? (
+                <div className="mapping-file-bar">
+                  <button type="button" className="button button-secondary" onClick={chooseFile} disabled={busy !== null}>
+                    {busy === "reading" ? "Đang đọc tệp…" : checked ? "Chọn tệp khác…" : "Chọn tệp Excel…"}
+                  </button>
+                  <span className="finding-sub">
+                    {checked
+                      ? `${checked.fileName} · ${formatNumber(checked.records)} chứng từ đưa vào đối soát`
+                      : "Đọc thử một báo cáo cuối ngày: chỉ dòng chứng từ (HD, TH, CHHD) vào đối soát, dòng tổng được liệt kê riêng."}
+                  </span>
+                  {!isDesktop && (
+                    <span className="finding-sub">Bản xem trước trong trình duyệt dùng số liệu mẫu.</span>
+                  )}
+                </div>
+              ) : (
+                <div className="mapping-file-bar">
+                  <button type="button" className="button button-secondary" onClick={chooseFile} disabled={busy !== null}>
+                    {busy === "reading" ? "Đang đọc tệp…" : found ? "Chọn tệp khác…" : "Chọn tệp Excel…"}
+                  </button>
+                  {found ? (
+                    <span className="finding-sub">
+                      {found.fileName} ·{" "}
+                      {found.headerRow === null
+                        ? `không có dòng tiêu đề, đọc theo chữ cột từ dòng ${formatNumber(found.firstDataRow)}`
+                        : `dòng tiêu đề ${formatNumber(found.headerRow)}`}{" "}
+                      · {formatNumber(found.columns.length)} cột
+                      {found.truncated ? " (tệp còn cột khác, chỉ hiện 200 cột đầu)" : ""}
+                    </span>
+                  ) : (
+                    <span className="finding-sub">
+                      App liệt kê các cột của tệp và gợi ý kiểu; giá trị ví dụ chỉ để nhận ra cột, không được lưu.
+                    </span>
+                  )}
+                  {!isDesktop && (
+                    <span className="finding-sub">
+                      Bản xem trước trong trình duyệt không đọc được nội dung tệp: danh sách cột là dữ liệu mẫu. Mở app
+                      desktop để đọc cột thật của tệp.
+                    </span>
+                  )}
+                  {draft.mode === "POSITION" && (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => update({ columns: [...draft.columns, blankColumn()] })}
+                    >
+                      Thêm cột
+                    </button>
+                  )}
+                </div>
+              )}
+
               <fieldset className="schema-modes">
                 <legend className="aside-label">Cách đọc tệp</legend>
                 {MODES.map((m) => (
@@ -242,36 +316,12 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                 ))}
               </fieldset>
 
+              {draft.mode === "KIOTVIET_DAILY_REPORT" && checked && (
+                <TableIssues issues={checked.issues.map((issue) => ({ ...issue, file: checked.fileName }))} />
+              )}
+
               {draft.mode !== "KIOTVIET_DAILY_REPORT" && (
                 <>
-                  <div className="mapping-file-bar">
-                    <button
-                      type="button"
-                      className="button button-secondary"
-                      onClick={readHeaders}
-                      disabled={busy !== null}
-                    >
-                      {busy === "reading" ? "Đang đọc tiêu đề…" : headers ? "Đọc tệp khác…" : "Đọc tiêu đề từ tệp mẫu…"}
-                    </button>
-                    {headers ? (
-                      <span className="finding-sub">
-                        {headers.fileName} · dòng tiêu đề {formatNumber(headers.headerRow)} ·{" "}
-                        {formatNumber(headers.columns.length)} cột
-                      </span>
-                    ) : (
-                      <span className="finding-sub">App chỉ đọc dòng tiêu đề của tệp mẫu, không đọc số liệu.</span>
-                    )}
-                    {draft.mode === "POSITION" && (
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        onClick={() => update({ columns: [...draft.columns, blankColumn()] })}
-                      >
-                        Thêm cột
-                      </button>
-                    )}
-                  </div>
-
                   {draft.mode === "POSITION" && (
                     <label className="audit-field schema-row-field">
                       <span className="aside-label">Số liệu bắt đầu từ dòng</span>
@@ -289,7 +339,12 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                       <table>
                         <thead>
                           <tr>
-                            <th>Dùng</th>
+                            <th>
+                              <SelectAll
+                                state={includedState(draft.columns)}
+                                onChange={(include) => update({ columns: setAllIncluded(draft.columns, include) })}
+                              />
+                            </th>
                             <th>Cột</th>
                             <th>Tên cột</th>
                             <th>Khóa</th>
@@ -338,6 +393,9 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                                 ) : (
                                   c.label
                                 )}
+                                {c.examples.length > 0 && (
+                                  <span className="finding-sub schema-examples">Ví dụ: {c.examples.join(" · ")}</span>
+                                )}
                               </td>
                               <td>
                                 <input
@@ -349,17 +407,26 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                                 />
                               </td>
                               <td>
-                                <select
+                                <Select
                                   aria-label="Kiểu cột"
                                   value={c.type}
-                                  onChange={(event) => setColumn(index, { type: event.target.value as ColumnType })}
+                                  className={c.include && !c.type ? "is-invalid" : undefined}
+                                  onChange={(event) =>
+                                    setColumn(index, { type: event.target.value as ColumnType | "", suggested: false })
+                                  }
                                 >
+                                  {!c.type && <option value="">Chọn kiểu…</option>}
                                   {COLUMN_TYPES.map((t) => (
                                     <option key={t.type} value={t.type}>
                                       {t.label}
                                     </option>
                                   ))}
-                                </select>
+                                </Select>
+                                {c.suggested && (
+                                  <span className="badge badge-amber schema-suggested" title="App gợi ý theo tên cột và số liệu; đổi nếu sai">
+                                    Gợi ý
+                                  </span>
+                                )}
                               </td>
                               <td>
                                 <input
@@ -406,16 +473,10 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
               </ul>
             </div>
           )}
-          {saved && (
-            <p className="mapping-matched" role="status">
-              Đã lưu v{saved.version} · {STATUS_LABEL[saved.status] ?? saved.status}. Bước này dùng khai
-              báo “{saved.definition.name}”.
-            </p>
-          )}
         </div>
         <footer className="wf-modal-foot">
           <span className="finding-sub">
-            {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới (Nháp); duyệt ở bước sau."}
+            {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới."}
           </span>
           <button type="button" className="button button-secondary" onClick={onClose}>
             Đóng
@@ -431,5 +492,27 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
         </footer>
       </div>
     </div>
+  );
+}
+
+/** The "Chọn tất cả" box of the "Dùng" column: ticked, empty or partly ticked. */
+function SelectAll({ state, onChange }: { state: "all" | "none" | "some"; onChange: (include: boolean) => void }) {
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (box.current) {
+      box.current.indeterminate = state === "some";
+    }
+  }, [state]);
+  return (
+    <label className="schema-select-all" title="Chọn tất cả / bỏ chọn tất cả">
+      <input
+        ref={box}
+        type="checkbox"
+        aria-label="Chọn tất cả cột"
+        checked={state === "all"}
+        onChange={() => onChange(state !== "all")}
+      />
+      Dùng
+    </label>
   );
 }

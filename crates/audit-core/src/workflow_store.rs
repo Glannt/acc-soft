@@ -14,7 +14,7 @@ use workflow_engine::execute::{NodeRun, NodeRunStatus, RunStatus};
 use workflow_engine::template::BUILTIN;
 use workflow_engine::{ValidatedWorkflow, WorkflowError, validate_json};
 
-use crate::definition_store::{self, DefinitionKind, RunMode};
+use crate::definition_store::RunMode;
 use crate::finding::Finding;
 use crate::repository::{
     AuditError, AuditRun, ReviewError, active_keywords, active_reconcile, latest_batch, load_run,
@@ -105,6 +105,10 @@ pub enum WorkflowStoreError {
     VersionNotFound,
     AlreadyActive,
     RunNotFound,
+    /// A new workflow name is empty or longer than [`MAX_WORKFLOW_NAME_CHARS`].
+    NameInvalid,
+    /// Another workflow already has this name.
+    NameTaken,
     Sqlite(rusqlite::Error),
 }
 
@@ -118,6 +122,8 @@ impl WorkflowStoreError {
             Self::VersionNotFound => "WORKFLOW_VERSION_NOT_FOUND",
             Self::AlreadyActive => "WORKFLOW_ALREADY_ACTIVE",
             Self::RunNotFound => "WORKFLOW_RUN_NOT_FOUND",
+            Self::NameInvalid => "WORKFLOW_NAME_INVALID",
+            Self::NameTaken => "WORKFLOW_NAME_TAKEN",
             Self::Sqlite(_) => "DATABASE_ERROR",
         }
     }
@@ -144,6 +150,8 @@ impl fmt::Display for WorkflowStoreError {
             Self::VersionNotFound => write!(f, "Không tìm thấy phiên bản workflow này."),
             Self::AlreadyActive => write!(f, "Phiên bản này đang được dùng."),
             Self::RunNotFound => write!(f, "Không tìm thấy lần chạy này."),
+            Self::NameInvalid => write!(f, "Tên quy trình cần 1–{MAX_WORKFLOW_NAME_CHARS} ký tự."),
+            Self::NameTaken => write!(f, "Đã có quy trình mang tên này; chọn tên khác."),
             Self::Sqlite(error) => write!(f, "database error: {error}"),
         }
     }
@@ -390,6 +398,66 @@ pub fn save_draft(
     tx.commit()?;
     log::info!("workflow draft saved: key={key} version={version}");
     Ok(version)
+}
+
+/// Longest name of a workflow the user creates (WF-FR-015).
+pub const MAX_WORKFLOW_NAME_CHARS: usize = 80;
+
+/// Creates a workflow named `name` whose first version, a DRAFT, is
+/// `definition` (empty for "Tạo quy trình mới", a copy of another version for
+/// "Nhân bản thành quy trình mới"). Returns the new workflow's key.
+///
+/// # Errors
+///
+/// `WORKFLOW_NAME_INVALID`, `WORKFLOW_NAME_TAKEN`, `WORKFLOW_INVALID`, or a
+/// database error.
+pub fn create_workflow(
+    conn: &Connection,
+    name: &str,
+    definition: &str,
+) -> Result<String, WorkflowStoreError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > MAX_WORKFLOW_NAME_CHARS {
+        return Err(WorkflowStoreError::NameInvalid);
+    }
+    let taken = list_workflows(conn)?
+        .iter()
+        .any(|w| w.name.trim().to_lowercase() == name.to_lowercase());
+    if taken {
+        return Err(WorkflowStoreError::NameTaken);
+    }
+    // The definition carries the workflow's name too; keep the two equal.
+    // Unreadable JSON is left as it is for the validator to report.
+    let definition = match serde_json::from_str::<Value>(definition) {
+        Ok(Value::Object(mut object)) => {
+            object.insert("name".to_string(), Value::String(name.to_string()));
+            Value::Object(object).to_string()
+        }
+        _ => definition.to_string(),
+    };
+    let key = format!("user-{}", Uuid::new_v4().simple());
+    let problems = check(&key, &definition);
+    if !problems.is_empty() {
+        return Err(WorkflowStoreError::Invalid(problems));
+    }
+    let validated = validate_json(&definition).map_err(WorkflowStoreError::Invalid)?;
+    let tx = conn.unchecked_transaction()?;
+    let id = Uuid::new_v4().to_string();
+    tx.execute(
+        "INSERT INTO workflow (id, key, name, created_at) VALUES (?1, ?2, ?3, ?4)",
+        params![id, key, name, now_vietnam_iso()],
+    )?;
+    insert_version(
+        &tx,
+        &id,
+        &definition,
+        validated.workflow.schema_version,
+        Origin::User,
+        None,
+    )?;
+    tx.commit()?;
+    log::info!("workflow created: key={key}");
+    Ok(key)
 }
 
 /// Activates `version` of `key`; the previously active version retires.
@@ -855,13 +923,6 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
 // Runs started from the editor (WF-078): one file per "Tệp Excel" step.
 // ---------------------------------------------------------------------------
 
-/// User-defined step kinds and the parameters naming their definition.
-const USER_STEPS: [(&str, DefinitionKind, &str); 3] = [
-    ("source.excel", DefinitionKind::SourceSchema, "schema"),
-    ("reconcile.tables", DefinitionKind::ReconcileSet, "set"),
-    ("check.criteria", DefinitionKind::CriteriaSet, "criteria"),
-];
-
 /// A run started from the editor.
 #[derive(Debug, Clone)]
 pub struct EditorRun {
@@ -875,47 +936,6 @@ pub struct EditorRun {
     pub audit_run_id: Option<String>,
     /// What the run found, stored or not.
     pub findings: Vec<Finding>,
-}
-
-/// Why `workflow` can only run as a trial: the version is not the active
-/// one, or a user definition it uses is not `ACTIVE` (ADR-012 §5).
-fn trial_reasons(
-    conn: &Connection,
-    workflow: &ActiveWorkflow,
-    status: VersionStatus,
-) -> Vec<String> {
-    let mut reasons = Vec::new();
-    if status != VersionStatus::Active {
-        reasons.push(format!(
-            "Quy trình bản {} chưa được đưa vào dùng.",
-            workflow.version
-        ));
-    }
-    for node in &workflow.validated.workflow.nodes {
-        for (kind_name, kind, key_param) in USER_STEPS {
-            if node.kind != kind_name {
-                continue;
-            }
-            let Some(key) = node.params.get(key_param).and_then(Value::as_str) else {
-                continue; // The step fails with NODE_PARAM_MISSING.
-            };
-            // A real run uses the active version, whatever the step pinned.
-            if definition_store::resolve_for_run(conn, kind, key, None, RunMode::Production)
-                .is_err()
-            {
-                let what = match kind {
-                    DefinitionKind::SourceSchema => "Khai báo cột",
-                    DefinitionKind::ReconcileSet => "Cấu hình đối soát",
-                    DefinitionKind::CriteriaSet => "Bộ tiêu chí",
-                };
-                reasons.push(format!(
-                    "{what} “{key}” của bước “{}” chưa có phiên bản Đang dùng.",
-                    node.id
-                ));
-            }
-        }
-    }
-    reasons
 }
 
 /// Findings the run produced: what reached a "Lưu kết quả" step, else what
@@ -1017,9 +1037,8 @@ fn excel_inputs(inputs: &Value) -> BTreeMap<String, ExcelInput> {
 
 /// Runs one saved version of a workflow for `date` with the files given
 /// per step (`source.excel`, `source.daily_report`, `source.invoice_detail`).
-/// It is a real run, logged and stored, only when the version is active and
-/// every user definition it uses is `ACTIVE`; otherwise it is a trial run:
-/// the findings are returned and nothing is written (ADR-012 §5).
+/// Every run is logged and stored (CR-005); each user step uses its pinned
+/// definition version, else the newest.
 ///
 /// # Errors
 ///
@@ -1036,18 +1055,13 @@ pub fn run_from_editor(
         code: code.to_string(),
     };
     let id = workflow_id(conn, key)?.ok_or_else(|| missing("WORKFLOW_NOT_FOUND"))?;
-    let status = versions_of(conn, &id)?
-        .into_iter()
-        .find(|v| v.version == version)
-        .ok_or_else(|| missing("WORKFLOW_VERSION_NOT_FOUND"))?
-        .status;
+    if !versions_of(conn, &id)?.iter().any(|v| v.version == version) {
+        return Err(missing("WORKFLOW_VERSION_NOT_FOUND"));
+    }
     let workflow = load_version(conn, &id, key, version)?;
-    let trial_reasons = trial_reasons(conn, &workflow, status);
-    let mode = if trial_reasons.is_empty() {
-        RunMode::Production
-    } else {
-        RunMode::Trial
-    };
+    // CR-005: every run of a saved version is stored; no trial.
+    let trial_reasons = Vec::new();
+    let mode = RunMode::Production;
     let nodes = &workflow.validated.workflow.nodes;
     let pins = if nodes.iter().any(|node| node.kind == "source.ledger") {
         pin_day(conn, date)?

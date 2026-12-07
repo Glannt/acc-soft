@@ -7,16 +7,15 @@ import type {
   AppStatus,
   AuditRun,
   BusinessDay,
-  DefinitionKind,
-  DefinitionStatus,
   DefinitionVersion,
   EditorRun,
-  Lifecycle,
   SourceSchemaDefinition,
   CheckInput,
   CheckPreview,
   CriteriaSetDefinition,
   ReconcilePreview,
+  ReconcilePreviewSide,
+  SourceRows,
   ReconcileSetDefinition,
   SchemaColumn,
   Finding,
@@ -32,6 +31,7 @@ import type {
   Mapping,
   ProfileKind,
   ValidationReport,
+  WorkbookColumns,
   WorkbookHeaders,
   WorkflowCatalog,
   WorkflowDefinition,
@@ -81,25 +81,36 @@ export function listImportBatches(): Promise<ImportBatch[]> {
 /** Which file a picker asks for: an import, a sample for a definition, or a file to run. */
 export type WorkbookKind = ImportKind | "returns" | "excel" | "file";
 
-const previewFiles: Record<WorkbookKind, string> = {
-  daily: "C:\\KiotViet\\BAO CAO CUOI NGAY 4.12.26.xls",
-  invoices: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
-  returns: "C:\\KiotViet\\TRA HANG 4.12.26.xlsx",
-  excel: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
-  file: "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx",
-};
-
 const dialogTitles: Record<WorkbookKind, string> = {
   daily: "Chọn báo cáo cuối ngày",
   invoices: "Chọn chi tiết hóa đơn",
   returns: "Chọn danh sách trả hàng",
-  excel: "Chọn tệp Excel mẫu",
+  excel: "Chọn tệp Excel",
   file: "Chọn tệp Excel",
 };
 
+/**
+ * Browser preview: the user picks a real file with the browser's own dialog.
+ * The browser gives only its name, so the preview keeps using sample data,
+ * which mock readers use to recognise the kind of file.
+ */
+function pickInBrowser(): Promise<string | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".xls,.xlsx,.xlsm";
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      resolve(file ? file.name : null);
+    });
+    input.addEventListener("cancel", () => resolve(null));
+    input.click();
+  });
+}
+
 export async function chooseWorkbook(kind: WorkbookKind): Promise<string | null> {
   if (!isDesktop) {
-    return previewFiles[kind];
+    return pickInBrowser();
   }
 
   const selected = await open({
@@ -270,6 +281,13 @@ export function readWorkbookHeaders(path: string): Promise<WorkbookHeaders> {
     : mock.readWorkbookHeaders(path);
 }
 
+/** The columns of a chosen workbook with suggested types (WF-082, CR-003). */
+export function inspectWorkbookColumns(path: string): Promise<WorkbookColumns> {
+  return isDesktop
+    ? invoke<WorkbookColumns>("inspect_workbook_columns", { path })
+    : mock.inspectWorkbookColumns(path);
+}
+
 /** Checks a definition being edited without saving it; empty = can be saved. */
 export function checkWorkflow(key: string, definition: WorkflowDefinition): Promise<WorkflowProblem[]> {
   return isDesktop
@@ -288,11 +306,9 @@ export function saveWorkflowDraft(
     : mock.saveWorkflowDraft(key, definition, note);
 }
 
-/** Makes a saved version the one that runs; the previous one retires. */
-export function activateWorkflowVersion(key: string, version: number, note: string | null): Promise<void> {
-  return isDesktop
-    ? invoke<void>("activate_workflow_version", { key, version, note })
-    : mock.activateWorkflowVersion(key, version, note);
+/** Creates a workflow whose v1 draft is `definition`; returns its key (WF-086). */
+export function createWorkflow(name: string, definition: WorkflowDefinition): Promise<string> {
+  return isDesktop ? invoke<string>("create_workflow", { name, definition }) : mock.createWorkflow(name, definition);
 }
 
 /** The newest version of every Excel file schema (WF-073). */
@@ -338,6 +354,26 @@ export interface PreviewSource {
 }
 
 /** Builds the reconciliation table of a set from two sample files; nothing is stored. */
+/** Reads one chosen file through a schema, not stored (WF-087). */
+export function previewSourceTable(source: PreviewSource): Promise<ReconcilePreviewSide> {
+  return isDesktop
+    ? invoke<ReconcilePreviewSide>("preview_source_table", { source })
+    : mock.previewSourceTable(source);
+}
+
+/** One page of a picked file as a run step will read it (WF-097). */
+export function readSourceRows(
+  path: string,
+  schema: string,
+  schemaVersion: number | null,
+  offset: number,
+  limit: number,
+): Promise<SourceRows> {
+  return isDesktop
+    ? invoke<SourceRows>("read_source_rows", { path, schema, schemaVersion, offset, limit })
+    : mock.readSourceRows(path, schema, schemaVersion, offset, limit);
+}
+
 export function previewReconcile(
   left: PreviewSource,
   right: PreviewSource,
@@ -399,22 +435,3 @@ export function runWorkflowFromEditor(
     : mock.runWorkflowFromEditor(key, version, date, files);
 }
 
-/** Every version of a user definition and its status history (WF-079). */
-export function definitionLifecycle(kind: DefinitionKind, key: string): Promise<Lifecycle> {
-  return isDesktop
-    ? invoke<Lifecycle>("definition_lifecycle", { kind, key })
-    : mock.definitionLifecycle(kind, key);
-}
-
-/** Moves one version a step along its lifecycle; Rust refuses a skipped step. */
-export function setDefinitionStatus(
-  kind: DefinitionKind,
-  key: string,
-  version: number,
-  status: DefinitionStatus,
-  reason: string | null,
-): Promise<Lifecycle> {
-  return isDesktop
-    ? invoke<Lifecycle>("set_definition_status", { kind, key, version, status, reason })
-    : mock.setDefinitionStatus(kind, key, version, status, reason);
-}

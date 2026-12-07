@@ -29,7 +29,7 @@ use workflow_engine::execute::{Inputs, NodeHandler, Outcome, RunReport, execute}
 use workflow_engine::{Node, ValidatedWorkflow};
 
 use crate::criteria::CriteriaSet;
-use crate::definition_store::{self, DefinitionError, DefinitionKind, RunMode};
+use crate::definition_store::{self, DefinitionKind, RunMode};
 use crate::finding::{Finding, Severity};
 use crate::reconcile_profile::ReconcileProfile;
 use crate::reconcile_tables::{self, ReconcileSet, Side};
@@ -626,10 +626,7 @@ impl AuditHandler<'_> {
         ))
     }
 
-    /// The definition version a user-defined step runs with. Production: the
-    /// `ACTIVE` version (WF-FR-014), so activating or rolling back a version
-    /// takes effect without editing the workflow. Trial: the step's pinned
-    /// version, else the newest. A rerun: the version the run recorded.
+    /// The definition version a user-defined step runs with (CR-005).
     fn definition<T: DeserializeOwned>(
         &mut self,
         node: &Node,
@@ -643,12 +640,11 @@ impl AuditHandler<'_> {
             .request
             .replay
             .get(&(kind.as_str().to_string(), key.to_string()));
-        let stored = match (replayed, self.request.mode) {
-            (Some(version), _) => definition_store::load(self.conn, kind, key, *version),
-            (None, RunMode::Production) => {
-                definition_store::resolve_for_run(self.conn, kind, key, None, RunMode::Production)
-            }
-            (None, RunMode::Trial) => definition_store::resolve_for_run(
+        // CR-005: no "Đang dùng" gate in any run; the step's pinned version,
+        // else the newest. A rerun: the version the run recorded.
+        let stored = match replayed {
+            Some(version) => definition_store::load(self.conn, kind, key, *version),
+            None => definition_store::resolve_for_run(
                 self.conn,
                 kind,
                 key,
@@ -657,13 +653,7 @@ impl AuditHandler<'_> {
             ),
         }
         .map_err(|error| Outcome::Failed {
-            code: match error {
-                DefinitionError::NotRunnable if self.request.mode == RunMode::Production => {
-                    "DEFINITION_NOT_ACTIVE"
-                }
-                other => other.code(),
-            }
-            .to_string(),
+            code: error.code().to_string(),
         })?;
         let parsed =
             serde_json::from_value(stored.definition).or_else(|_| failed("DEFINITION_CORRUPT"))?;

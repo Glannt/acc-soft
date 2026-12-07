@@ -31,6 +31,7 @@ import type { CheckSource } from "./CriteriaModal";
 import { MenuIcon, TechnicalToggle } from "./TechnicalToggle";
 import { PALETTE_MIME, WorkflowCanvas } from "./WorkflowCanvas";
 import type { Selection } from "./WorkflowCanvas";
+import { Select } from "./Select";
 
 /** Steps whose drawer offers the reconcile configuration (WF-048). */
 const RECONCILE_KINDS = [...COMPARE_KINDS, "rule.return_pairing"];
@@ -137,6 +138,15 @@ export function WorkflowEditor({
   const [schemaFor, setSchemaFor] = useState<string | null>(null);
   const [reconcileFor, setReconcileFor] = useState<string | null>(null);
   const [criteriaFor, setCriteriaFor] = useState<string | null>(null);
+  // A saved definition closes its modal and says so for 3 seconds (CR-003, WF-FR-007).
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!savedNotice) {
+      return;
+    }
+    const timer = window.setTimeout(() => setSavedNotice(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [savedNotice]);
   const helpButton = useRef<HTMLButtonElement>(null);
   const helpClose = useRef<HTMLButtonElement>(null);
 
@@ -381,6 +391,12 @@ export function WorkflowEditor({
         handleKeys(event);
       }}
     >
+      {savedNotice && (
+        <div className="notice notice-success" role="status">
+          <span className="notice-kicker">Đã lưu</span>
+          <span className="notice-body">{savedNotice}</span>
+        </div>
+      )}
       <div className="wf-editor-bar">
         <label className="audit-field wf-grow">
           <span className="aside-label">Tên quy trình</span>
@@ -741,7 +757,11 @@ export function WorkflowEditor({
               const value = definition.nodes.find((node) => node.id === schemaFor)?.params.schema;
               return typeof value === "string" && value ? value : null;
             })()}
-            onSaved={(saved) => apply(setParam(definition, schemaFor, "schema", saved.key))}
+            onSaved={(saved) => {
+              apply(setParam(definition, schemaFor, "schema", saved.key));
+              setSchemaFor(null);
+              setSavedNotice(`Đã lưu khai báo cột “${saved.definition.name}” v${saved.version}.`);
+            }}
             onClose={() => setSchemaFor(null)}
           />
         )}
@@ -752,7 +772,20 @@ export function WorkflowEditor({
             setKey={textParam(definition.nodes.find((node) => node.id === reconcileFor)?.params.set)}
             leftSchemaKey={inputSchema(definition, reconcileFor, "left")}
             rightSchemaKey={inputSchema(definition, reconcileFor, "right")}
-            onSaved={(saved) => apply(setParam(definition, reconcileFor, "set", saved.key))}
+            onSaved={(saved) => {
+              apply(setParam(definition, reconcileFor, "set", saved.key));
+              setReconcileFor(null);
+              setSavedNotice(`Đã lưu cấu hình đối soát v${saved.version}.`);
+            }}
+            onOpenSchema={(schemaKey) => {
+              const source = definition.nodes.find(
+                (node) => node.type === "source.excel" && node.params.schema === schemaKey,
+              );
+              if (source) {
+                setReconcileFor(null);
+                setSchemaFor(source.id);
+              }
+            }}
             onClose={() => setReconcileFor(null)}
           />
         )}
@@ -762,7 +795,11 @@ export function WorkflowEditor({
             stepTitle={nameOf(criteriaFor)}
             criteriaKey={textParam(definition.nodes.find((node) => node.id === criteriaFor)?.params.criteria)}
             source={checkSource(definition, criteriaFor)}
-            onSaved={(saved) => apply(setParam(definition, criteriaFor, "criteria", saved.key))}
+            onSaved={(saved) => {
+              apply(setParam(definition, criteriaFor, "criteria", saved.key));
+              setCriteriaFor(null);
+              setSavedNotice(`Đã lưu bộ tiêu chí v${saved.version}.`);
+            }}
             onClose={() => setCriteriaFor(null)}
           />
         )}
@@ -793,8 +830,8 @@ export function WorkflowEditor({
                 sách “Nối tới…” rồi bấm “Nối”.
               </li>
               <li>
-                <strong>Lưu:</strong> chỉ lưu được khi phần “Kiểm tra” không còn vấn đề. Bản nháp chưa chạy cho
-                tới khi bấm “Dùng bản này”.
+                <strong>Lưu:</strong> chỉ lưu được khi phần “Kiểm tra” không còn vấn đề. Mỗi lần lưu là một phiên bản
+                mới; bấm Chạy… để chạy và lưu kết quả.
               </li>
             </ul>
           </div>
@@ -870,7 +907,7 @@ export function WorkflowEditor({
         </button>
       </div>
       <p className="muted wf-hint">
-        Bắt đầu từ v{baseVersion}. Bản nháp không chạy; tab Đối soát chỉ đổi sau khi bạn bấm “Dùng bản này”.
+        Bắt đầu từ v{baseVersion}. Lưu thành phiên bản mới; các lần chạy cũ giữ nguyên.
       </p>
       {error && (
         <div className="notice notice-error" role="alert">
@@ -898,14 +935,14 @@ function ParamField({
     return (
       <label className="audit-field">
         <span className="aside-label">{label}</span>
-        <select value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value || undefined)}>
+        <Select value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value || undefined)}>
           {!param.required && <option value="">(mặc định)</option>}
           {param.kind.options.map((option) => (
             <option key={option} value={option}>
               {technical ? option : paramValueText(param.name, option)}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
     );
   }
@@ -961,14 +998,14 @@ function OutputRow({
         </span>
       ))}
       <span className="wf-connect">
-        <select value={choice} onChange={(event) => setChoice(event.target.value)} aria-label={`Nối ${label} tới`}>
+        <Select value={choice} onChange={(event) => setChoice(event.target.value)} aria-label={`Nối ${label} tới`}>
           <option value="">Nối tới…</option>
           {targets.map((target) => (
             <option key={`${target.node}.${target.port}`} value={`${target.node}\u0000${target.port}`}>
               {target.label}
             </option>
           ))}
-        </select>
+        </Select>
         <button
           type="button"
           className="link-button"

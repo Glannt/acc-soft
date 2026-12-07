@@ -17,6 +17,7 @@ import type {
   ProfileKind,
   ProfileSet,
   ValidationReport,
+  WorkbookColumns,
   WorkbookHeaders,
   WorkflowCatalog,
 } from "./types";
@@ -889,10 +890,7 @@ export async function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun>
 
 export { listWorkflowVersions } from "./mockWorkflow";
 export {
-  activateWorkflowVersion,
   checkWorkflow,
-  definitionLifecycle,
-  setDefinitionStatus,
   listCriteriaSets,
   listReconcileSets,
   previewCriteria,
@@ -900,10 +898,13 @@ export {
   saveCriteriaSet,
   listSourceSchemas,
   previewReconcile,
+  previewSourceTable,
+  readSourceRows,
   runWorkflowFromEditor,
   saveReconcileSet,
   saveSourceSchema,
   saveWorkflowDraft,
+  createWorkflow,
 } from "./mockWorkflowEdit";
 
 /** The catalog with the short codes saved in the preview mapping. */
@@ -924,5 +925,49 @@ export async function readWorkbookHeaders(path: string): Promise<WorkbookHeaders
     sheet: "Sheet1",
     headerRow: 1,
     columns: fields.map((field, index) => ({ column: letter(index), label: field.label })),
+  };
+}
+
+/** Preview mode: an invoice file with a header row, or an end-of-day report without one. */
+export async function inspectWorkbookColumns(path: string): Promise<WorkbookColumns> {
+  await wait(120);
+  const fileName = path.split(/[\/]/).pop() ?? path;
+  if (/BAO ?CAO/i.test(path)) {
+    return {
+      fileName,
+      sheet: "EndOfDayDocumentLC",
+      headerRow: null,
+      firstDataRow: 12,
+      truncated: false,
+      columns: [
+        { letter: "B", label: null, examples: ["HD300293", "HD300294", "CHHD000123"], suggestedType: "TEXT" },
+        { letter: "K", label: null, examples: ["1", "2"], suggestedType: null },
+        { letter: "M", label: null, examples: ["125000", "280000", "0"], suggestedType: null },
+        { letter: "U", label: null, examples: ["125000", "280000"], suggestedType: null },
+      ],
+    };
+  }
+  const headers = await readWorkbookHeaders(path);
+  const guess = (label: string): WorkbookColumns["columns"][number]["suggestedType"] =>
+    /%/.test(label)
+      ? "PERCENT"
+      : /^Mã/.test(label)
+        ? "CODE"
+        : /Thời gian|Ngày/.test(label)
+          ? "DATE_TIME"
+          : /Số lượng/.test(label)
+            ? "QUANTITY"
+            : /tiền|giá|Giảm|Tổng|trả|Thu/i.test(label)
+              ? "MONEY"
+              : /Tên|Ghi chú/.test(label)
+                ? "TEXT"
+                : null;
+  return {
+    fileName,
+    sheet: headers.sheet,
+    headerRow: headers.headerRow,
+    firstDataRow: headers.headerRow + 1,
+    truncated: false,
+    columns: headers.columns.map((c) => ({ letter: c.column, label: c.label, examples: [], suggestedType: guess(c.label) })),
   };
 }

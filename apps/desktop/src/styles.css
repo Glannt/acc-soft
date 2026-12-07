@@ -1334,6 +1334,14 @@ th.numeric {
   text-align: center;
 }
 
+.empty-state-ok {
+  background: var(--teal-wash);
+}
+
+.empty-state-ok .empty-title {
+  color: var(--teal);
+}
+
 .ledger-lines {
   display: flex;
   flex-direction: column;
@@ -1894,6 +1902,13 @@ tr.is-flagged {
   padding-left: 18px;
 }
 
+.table-notes {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--ink-soft);
+  font-size: 0.9em;
+}
+
 .mapping-history summary {
   cursor: pointer;
 }
@@ -2323,6 +2338,9 @@ tr.is-flagged {
 .wf-svg {
   display: block;
   max-width: none;
+  /* Dragging a step must not select its labels. */
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .wf-edge {
@@ -3300,6 +3318,11 @@ tr.is-flagged {
   align-items: center;
 }
 
+.run-file-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .run-file-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3329,4 +3352,125 @@ tr.is-flagged {
   padding-left: 20px;
   display: grid;
   gap: 4px;
+}
+
+/* WF-083: columns listed from a chosen file (CR-003) --------------------- */
+.schema-examples {
+  display: block;
+  max-width: 28ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.schema-suggested {
+  margin-left: 6px;
+}
+
+.mapping-table select.is-invalid {
+  border-color: var(--danger);
+  background: var(--danger-wash);
+}
+
+.schema-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.reconcile-missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+/* Select list: at most five options, then it scrolls (owner, 06/12/2026) -- */
+.select-list {
+  position: fixed;
+  z-index: 100;
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  background: var(--paper-raised);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+  font-size: 14px;
+  color: var(--ink);
+}
+
+.select-list li {
+  height: 32px;
+  padding: 0 12px;
+  line-height: 32px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.select-list li.is-active {
+  background: var(--accent-wash);
+}
+
+.select-list li[aria-selected="true"] {
+  font-weight: 650;
+}
+
+.select-list li[aria-disabled="true"] {
+  color: var(--ink-soft);
+  cursor: default;
+}
+
+/* WF-086: "Quy trình mới" dropdown ------------------------------------- */
+.wf-new-menu {
+  position: relative;
+  align-self: flex-end;
+}
+
+.wf-new-menu-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  display: grid;
+  min-width: 290px;
+  padding: 4px 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  background: var(--paper-raised);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+}
+
+.wf-new-menu-list button {
+  display: grid;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.wf-new-menu-list button:hover:not(:disabled),
+.wf-new-menu-list button:focus-visible {
+  background: var(--accent-wash);
+}
+
+.wf-new-menu-list button:disabled {
+  color: var(--ink-soft);
+  cursor: default;
+}
+
+.wf-new-name {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
 }

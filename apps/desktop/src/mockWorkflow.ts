@@ -155,27 +155,31 @@ export function recordWorkflowRun(run: AuditRun, rerunOf: string | null): void {
 export async function listWorkflows(): Promise<WorkflowSummary[]> {
   await wait(40);
   edit.seed(graph);
-  const active = edit.find(null);
-  return [{ key: KEY, name: active?.definition.name ?? graph.name, activeVersion: active?.info.version ?? null }];
+  await edit.seedOrderWorkflow();
+  const active = edit.find(KEY, null);
+  return [
+    { key: KEY, name: active?.definition.name ?? graph.name, activeVersion: active?.info.version ?? null },
+    ...edit.createdWorkflows(),
+  ];
 }
 
-export async function listWorkflowVersions(_key: string): Promise<WorkflowVersion[]> {
+export async function listWorkflowVersions(key: string): Promise<WorkflowVersion[]> {
   await wait(40);
   edit.seed(graph);
-  return edit.versions();
+  return edit.versions(key);
 }
 
 export async function getWorkflowGraph(key: string, version: number | null): Promise<WorkflowGraph> {
   await wait(60);
-  if (key !== KEY) {
+  if (key !== KEY && !edit.isCreated(key)) {
     throw { code: "WORKFLOW_NOT_FOUND", message: "Không tìm thấy workflow." };
   }
   edit.seed(graph);
-  const found = edit.find(version);
+  const found = edit.find(key, version);
   if (!found) {
     throw { code: "WORKFLOW_VERSION_NOT_FOUND", message: "Không tìm thấy phiên bản workflow này." };
   }
-  return edit.graphOf(KEY, found);
+  return edit.graphOf(key, found);
 }
 
 export async function listWorkflowRuns(key: string): Promise<WorkflowRun[]> {

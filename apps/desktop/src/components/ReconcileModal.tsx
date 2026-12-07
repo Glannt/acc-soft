@@ -5,6 +5,7 @@ import { messageLines, versionLabel } from "../lib/mapping";
 import { withCodes } from "../lib/sourceCodes";
 import type { Mapping, ProfileSet } from "../types";
 import { DailyEditor, HeaderEditor, RulesEditor } from "./MappingTab";
+import { Select } from "./Select";
 
 /** What the modal configures: a compare step, or the columns of one file. */
 export type ConfigTarget =
@@ -95,7 +96,7 @@ export function ReconcileModal({ target, stepTitle, canPin, pinned, onPin, onClo
           {mapping && set && canPin && (
             <label className="audit-field wf-modal-pin">
               <span className="aside-label">Bước này dùng phiên bản</span>
-              <select
+              <Select
                 value={typeof pinned === "number" ? String(pinned) : ""}
                 onChange={(event) => onPin(event.target.value ? Number(event.target.value) : undefined)}
               >
@@ -106,7 +107,7 @@ export function ReconcileModal({ target, stepTitle, canPin, pinned, onPin, onClo
                     {version.note ? ` · ${version.note}` : ""}
                   </option>
                 ))}
-              </select>
+              </Select>
               <span className="finding-sub">
                 Lưu thay đổi bên dưới tạo phiên bản mới. Bước giữ cố định một phiên bản sẽ không dùng bản mới đó.
               </span>

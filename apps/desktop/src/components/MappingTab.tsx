@@ -36,6 +36,7 @@ import type {
   WorkbookHeaders,
 } from "../types";
 import { ValidationSummary } from "./ValidationSummary";
+import { Select } from "./Select";
 
 /**
  * WF-003: what the audit compares, written for an accountant. The workflow
@@ -439,16 +440,16 @@ function TermList({
     <div className="term-list" aria-describedby={describedBy}>
       {terms.map((term, index) => (
         <div key={index} className="term-row">
-          <select
+          <Select
             aria-label="Cộng hay trừ cột này"
             value={term.negate ? "-" : "+"}
             onChange={(event) => update(index, { negate: event.target.value === "-" })}
           >
             <option value="+">{index === 0 ? "lấy" : "cộng"}</option>
             <option value="-">{index === 0 ? "đổi dấu" : "trừ"}</option>
-          </select>
+          </Select>
           <div className="term-field">
-            <select
+            <Select
               aria-label="Cột trong báo cáo cuối ngày"
               value={term.field}
               onChange={(event) => update(index, { field: event.target.value })}
@@ -458,7 +459,7 @@ function TermList({
                   {field.label}
                 </option>
               ))}
-            </select>
+            </Select>
             <span className="term-help">{fieldDescription(catalog.reportFields, term.field)}</span>
           </div>
           {terms.length > 1 && (
@@ -701,7 +702,7 @@ function PairCard({
           help={fieldDescription(catalog.detailFields, pair.detail)}
         >
           {(id, helpId) => (
-            <select
+            <Select
               id={id}
               aria-describedby={helpId}
               value={pair.detail}
@@ -712,7 +713,7 @@ function PairCard({
                   {field.label}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
         </Field>
       </div>
@@ -818,7 +819,7 @@ export function DailyEditor({ set, catalog, onSaved }: EditorProps<DailyProfile>
             {profile.columns.map((column, index) => (
               <tr key={index}>
                 <td>
-                  <select
+                  <Select
                     aria-label="Thông tin cần đọc"
                     value={column.field}
                     onChange={(event) => updateColumn(index, { field: event.target.value })}
@@ -829,7 +830,7 @@ export function DailyEditor({ set, catalog, onSaved }: EditorProps<DailyProfile>
                         {field.required ? " *" : ""}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                   <span className="term-help">{fieldDescription(catalog.dailyFields, column.field)}</span>
                 </td>
                 <td>
@@ -1025,7 +1026,7 @@ export function HeaderEditor<P extends InvoiceProfile | ReturnProfile>({
                   <td className="muted">{field.level === "line" ? "Từng sản phẩm" : "Cả đơn"}</td>
                   <td>
                     {headers ? (
-                      <select
+                      <Select
                         className={missing ? "is-invalid" : undefined}
                         aria-invalid={missing}
                         aria-label={`Cột của ${field.label}`}
@@ -1039,7 +1040,7 @@ export function HeaderEditor<P extends InvoiceProfile | ReturnProfile>({
                             {column.column} · {column.label}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     ) : (
                       <input
                         className={missing ? "is-invalid" : undefined}

@@ -10,6 +10,7 @@ use chrono::NaiveDateTime;
 use serde::Serialize;
 
 use crate::cell;
+use crate::daily_preset::Excluded;
 use crate::source_schema::{
     ColumnSpec, ColumnType, HEADER_SEARCH_ROWS, Layout, RowFilter, SourceSchema, column_index,
 };
@@ -256,9 +257,10 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
     let (first_data_row, places): (u32, Places) = match &schema.layout {
         Layout::KiotvietDailyReport => {
             match crate::daily_preset::read_records(range, sheet) {
-                Ok((header_row, records)) => {
-                    table.header_row = header_row;
-                    for record in records {
+                Ok(read) => {
+                    table.header_row = read.header_row;
+                    report_excluded(&mut table, &read.excluded);
+                    for record in read.records {
                         if keep(schema.row_filter.as_ref(), &record.cells) {
                             table.records.push(record);
                         } else {
@@ -275,6 +277,7 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
             }
             let columns = schema.effective_columns();
             report_cells(&mut table, &columns);
+            report_unknown_groups(&mut table);
             check_groups(&mut table, schema, &columns);
             return table;
         }
@@ -359,6 +362,66 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
 }
 
 /// Invalid cells and missing required values, one issue per column and code.
+/// WF-087: rows left out of the end-of-day table, by reason. Not blocking.
+fn report_excluded(table: &mut SourceTable, excluded: &[(Excluded, u32)]) {
+    for (reason, code, message) in [
+        (
+            Excluded::SectionTotal,
+            "ROW_EXCLUDED_SECTION_TOTAL",
+            "dòng tổng của phần hóa đơn / trả hàng không đưa vào đối soát.",
+        ),
+        (
+            Excluded::PaymentGroup,
+            "ROW_EXCLUDED_PAYMENT_GROUP",
+            "dòng tổng / tiêu đề nhóm thanh toán không đưa vào đối soát; chứng từ bên dưới nhận cột “Nhóm thanh toán”.",
+        ),
+        (
+            Excluded::Other,
+            "ROW_EXCLUDED_NOT_DOCUMENT",
+            "dòng không phải chứng từ không đưa vào đối soát.",
+        ),
+    ] {
+        let rows: Vec<u32> = excluded
+            .iter()
+            .filter(|(r, _)| *r == reason)
+            .map(|(_, row)| *row)
+            .collect();
+        if !rows.is_empty() {
+            let mut found = issue(code, false, None, format!("{} {message}", rows.len()));
+            found.rows = rows;
+            table.issues.push(found);
+        }
+    }
+}
+
+/// WF-087: documents under no payment group are kept with the group unknown.
+fn report_unknown_groups(table: &mut SourceTable) {
+    let rows: Vec<u32> = table
+        .records
+        .iter()
+        .filter(|r| {
+            matches!(
+                r.cells.get("payment_group").map(|c| &c.value),
+                Some(CellValue::Missing)
+            )
+        })
+        .map(|r| r.row)
+        .collect();
+    if !rows.is_empty() {
+        let mut found = issue(
+            "PAYMENT_GROUP_UNKNOWN",
+            false,
+            Some("payment_group".to_string()),
+            format!(
+                "{} chứng từ không nằm dưới nhóm thanh toán nào: “Nhóm thanh toán” để trống.",
+                rows.len()
+            ),
+        );
+        found.rows = rows;
+        table.issues.push(found);
+    }
+}
+
 fn report_cells(table: &mut SourceTable, columns: &[ColumnSpec]) {
     for column in columns {
         let mut invalid: BTreeMap<&'static str, Vec<u32>> = BTreeMap::new();

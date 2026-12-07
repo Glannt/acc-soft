@@ -43,6 +43,8 @@ import type {
   Truth,
 } from "../types";
 import { Badge } from "./Badge";
+import { Select } from "./Select";
+import { TableIssues } from "./TableIssues";
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
 
@@ -50,16 +52,6 @@ type Saved = DefinitionVersion<CriteriaSetDefinition>;
 export type CheckSource =
   | { kind: "FILE"; schemaKey: string }
   | { kind: "RECONCILE"; setKey: string; leftSchemaKey: string; rightSchemaKey: string };
-
-const STATUS_LABEL: Record<string, string> = {
-  DRAFT: "Nháp",
-  VALIDATED: "Đã kiểm tra",
-  APPROVED: "Đã duyệt",
-  ACTIVE: "Đang dùng",
-  DEPRECATED: "Ngừng dùng",
-  ARCHIVED: "Lưu trữ",
-  REJECTED: "Từ chối",
-};
 
 const SEVERITY: { value: Severity; label: string; tone: Tone }[] = [
   { value: "ERROR", label: "Lỗi", tone: "danger" },
@@ -112,7 +104,6 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
   const [preview, setPreview] = useState<CheckPreview | null>(null);
   const [busy, setBusy] = useState<"preview" | "saving" | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
-  const [saved, setSaved] = useState<Saved | null>(null);
   const close = useRef<HTMLButtonElement>(null);
   const onReconcile = source?.kind === "RECONCILE";
   // The editor builds `source` on every render; reload only when it really changes.
@@ -153,7 +144,6 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
         setSuggest(false);
         setKeyTouched(true);
         setExistingKey(current.key);
-        setSaved(current);
       } else {
         setDraft(emptyCriteriaDraft(groupKey));
       }
@@ -168,7 +158,6 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
 
   const update = (patch: Partial<CriteriaDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
-    setSaved(null);
     setPreview(null);
   };
   const setCriterion = (index: number, patch: Partial<CriterionDraft>) =>
@@ -183,13 +172,11 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
       setSuggest(false);
       setKeyTouched(true);
       setExistingKey(chosen.key);
-      setSaved(chosen);
     } else {
       setDraft(emptyCriteriaDraft(schemas.file?.group_key ?? []));
       setSuggest(true);
       setKeyTouched(false);
       setExistingKey(null);
-      setSaved(null);
     }
   };
 
@@ -244,7 +231,6 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
     setBusy("saving");
     try {
       const result = await saveCriteriaSet(draft.key.trim(), toCriteriaDefinition(draft, cols), null);
-      setSaved(result);
       setExistingKey(result.key);
       setErrors(null);
       setSets((all) => [...(all ?? []).filter((s) => s.key !== result.key), result]);
@@ -304,14 +290,14 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
               </p>
               <label className="audit-field">
                 <span className="aside-label">Bộ tiêu chí</span>
-                <select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
+                <Select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
                   <option value="">Tạo bộ tiêu chí mới</option>
                   {sets.map((s) => (
                     <option key={s.key} value={s.key}>
-                      {s.definition.name} · v{s.version} · {STATUS_LABEL[s.status] ?? s.status}
+                      {s.definition.name} · v{s.version}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
 
               <div className="schema-grid">
@@ -414,18 +400,18 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                     {draft.grain === "GROUP" && !onReconcile && column && !groupValue.has(column.key) && (
                       <label className="audit-field">
                         <span className="aside-label">Trong nhóm</span>
-                        <select
+                        <Select
                           value={c.quantifier}
                           onChange={(event) => setCriterion(index, { quantifier: event.target.value as Quantifier })}
                         >
                           <option value="ANY_LINE">có dòng nào</option>
                           <option value="ALL_LINES">mọi dòng</option>
-                        </select>
+                        </Select>
                       </label>
                     )}
                     <label className="audit-field">
                       <span className="aside-label">Cột</span>
-                      <select
+                      <Select
                         aria-label={`Cột của tiêu chí ${c.id}`}
                         value={c.column}
                         onChange={(event) => {
@@ -444,11 +430,11 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                             {groupValue.has(col.key) ? " · giá trị của nhóm" : ""}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </label>
                     <label className="audit-field">
                       <span className="aside-label">Phép thử</span>
-                      <select
+                      <Select
                         aria-label={`Phép thử của tiêu chí ${c.id}`}
                         value={c.op}
                         disabled={!column}
@@ -459,7 +445,7 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                             {t.label}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </label>
                     {(operand === "list" || operand === "value") && (
                       <label className="audit-field criteria-operand" title={hint}>
@@ -488,14 +474,14 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                     {c.op !== "HAS_VALUE" && c.op !== "IS_EMPTY" && (
                       <label className="audit-field">
                         <span className="aside-label">Ô trống</span>
-                        <select
+                        <Select
                           value={c.onMissing}
                           onChange={(event) => setCriterion(index, { onMissing: event.target.value as OnMissing })}
                         >
                           <option value="UNKNOWN">chưa biết</option>
                           <option value="FALSE">tính là không thỏa</option>
                           <option value="TRUE">tính là thỏa</option>
-                        </select>
+                        </Select>
                       </label>
                     )}
                     <button
@@ -563,7 +549,7 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                 {outcomesFor(draft.combination).map(({ outcome, label }) => (
                   <label key={outcome} className="audit-field">
                     <span className="aside-label">{label}</span>
-                    <select
+                    <Select
                       value={draft.severity[outcome] ?? ""}
                       onChange={(event) => {
                         const next = { ...draft.severity };
@@ -581,7 +567,7 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
                           {s.label}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                 ))}
               </div>
@@ -629,16 +615,10 @@ export function CriteriaModal({ stepTitle, criteriaKey, source, onSaved, onClose
               </ul>
             </div>
           )}
-          {saved && (
-            <p className="mapping-matched" role="status">
-              Đã lưu v{saved.version} · {STATUS_LABEL[saved.status] ?? saved.status}. Bước này dùng bộ tiêu chí “
-              {saved.definition.name}”.
-            </p>
-          )}
         </div>
         <footer className="wf-modal-foot">
           <span className="finding-sub">
-            {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới (Nháp); duyệt ở bước sau."}
+            {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới."}
           </span>
           <button type="button" className="button button-secondary" onClick={onClose}>
             Đóng
@@ -672,15 +652,7 @@ function CheckPreviewTable({ preview }: { preview: CheckPreview }) {
         {preview.sides.map((s) => `${s.fileName} · ${formatNumber(s.records)} dòng`).join(" · ")} · Quy tắc do bạn
         tạo
       </p>
-      {issues.length > 0 && (
-        <ul className="mapping-errors">
-          {issues.map((issue, index) => (
-            <li key={index}>
-              {issue.file}: {issue.message}
-            </li>
-          ))}
-        </ul>
-      )}
+      <TableIssues issues={issues} />
       {!results ? (
         <p className="notice notice-error">Tệp mẫu có lỗi chặn nên chưa kiểm tra được.</p>
       ) : (

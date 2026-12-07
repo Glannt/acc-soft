@@ -610,6 +610,50 @@ fn definition_of(graph: &Value) -> Value {
 }
 
 #[test]
+fn a_new_workflow_is_created_and_listed_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let definition = json!({
+        "schema_version": 1,
+        "name": "x",
+        "nodes": [{ "id": "start", "type": "trigger.manual" }],
+        "edges": []
+    });
+
+    let key = invoke(
+        &webview,
+        "create_workflow",
+        json!({ "name": "Đối soát trả hàng", "definition": definition }),
+    )
+    .unwrap();
+    let key = key.as_str().unwrap().to_string();
+    let listed = invoke(&webview, "list_workflows", json!({})).unwrap();
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["key"] == key.as_str() && w["name"] == "Đối soát trả hàng"),
+        "{listed}"
+    );
+    let graph = invoke(
+        &webview,
+        "get_workflow_graph",
+        json!({ "key": key, "version": 1 }),
+    )
+    .unwrap();
+    assert_eq!(graph["version"]["status"], "DRAFT", "{graph}");
+
+    let taken = invoke(
+        &webview,
+        "create_workflow",
+        json!({ "name": "đối soát trả hàng", "definition": definition }),
+    )
+    .unwrap_err();
+    assert!(taken.to_string().contains("WORKFLOW_NAME_TAKEN"), "{taken}");
+}
+
+#[test]
 fn a_workflow_is_edited_saved_as_draft_and_activated_through_ipc() {
     let dir = tempfile::tempdir().unwrap();
     let (_app, webview) = app(dir.path());
@@ -734,6 +778,38 @@ fn the_header_row_of_a_workbook_is_read_without_data_values() {
     let missing = invoke(
         &webview,
         "read_workbook_headers",
+        json!({ "path": files.path().join("none.xlsx") }),
+    )
+    .unwrap_err();
+    assert!(
+        missing.to_string().contains("Không đọc được tệp"),
+        "{missing}"
+    );
+}
+
+#[test]
+fn workbook_columns_are_listed_with_suggested_types_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let files = tempfile::tempdir().expect("files dir");
+    let path = invoice_workbook(files.path(), "HOA DON NGAY 3.12.26.xlsx");
+
+    let found = invoke(
+        &webview,
+        "inspect_workbook_columns",
+        json!({ "path": path }),
+    )
+    .unwrap();
+    assert_eq!(found["headerRow"], 1, "{found}");
+    assert_eq!(found["firstDataRow"], 2);
+    assert_eq!(found["columns"][0]["label"], "Mã hóa đơn");
+    assert_eq!(found["columns"][0]["suggestedType"], "CODE");
+    // A header sheet shows labels, never data values.
+    assert!(!found.to_string().contains("HD1"), "{found}");
+
+    let missing = invoke(
+        &webview,
+        "inspect_workbook_columns",
         json!({ "path": files.path().join("none.xlsx") }),
     )
     .unwrap_err();
@@ -934,6 +1010,15 @@ fn a_reconcile_set_previews_the_cr002_table_through_ipc() {
     .unwrap();
     assert_eq!(preview["left"]["records"], 4);
     assert_eq!(preview["right"]["records"], 4);
+    // One file alone (WF-087: the Excel file modal checks a chosen file).
+    let side = invoke(
+        &webview,
+        "preview_source_table",
+        json!({ "source": { "path": left_path, "schema": left_schema } }),
+    )
+    .unwrap();
+    assert_eq!(side["records"], 4);
+    assert_eq!(side["issues"], json!([]));
     let rows: Vec<(String, String, String)> = preview["table"]["rows"]
         .as_array()
         .unwrap()
@@ -1150,7 +1235,7 @@ fn a_criteria_set_previews_on_a_file_and_on_a_reconciliation_table_through_ipc()
 }
 
 #[test]
-fn a_workflow_with_excel_steps_runs_from_the_editor_as_a_trial_through_ipc() {
+fn a_workflow_with_excel_steps_runs_and_is_stored_from_a_draft_through_ipc() {
     let dir = tempfile::tempdir().unwrap();
     let (_app, webview) = app(dir.path());
     let (left_path, _) = reconcile_workbooks(dir.path());
@@ -1217,9 +1302,10 @@ fn a_workflow_with_excel_steps_runs_from_the_editor_as_a_trial_through_ipc() {
         }),
     )
     .unwrap();
-    assert_eq!(run["trial"], true, "{run}");
+    // CR-005: a draft runs and is stored.
+    assert_eq!(run["trial"], false, "{run}");
     assert_eq!(run["status"], "COMPLETED", "{run}");
-    assert_eq!(run["auditRunId"], Value::Null);
+    assert!(run["auditRunId"].is_string(), "{run}");
     let findings = run["findings"].as_array().unwrap();
     assert_eq!(findings.len(), 1, "{run}");
     assert_eq!(findings[0]["origin"], "USER_DEFINED");
@@ -1237,84 +1323,249 @@ fn a_workflow_with_excel_steps_runs_from_the_editor_as_a_trial_through_ipc() {
     assert_eq!(bad_date["code"], "INVALID_INPUT", "{bad_date}");
 }
 
+/// Saves every definition and the workflow of a seed file through IPC;
+/// returns the new workflow's key.
+// WF-097: the run dialog shows a picked file as the step will read it.
 #[test]
-fn a_definition_is_approved_step_by_step_and_rolled_back_through_ipc() {
+fn a_picked_file_reads_one_page_of_rows_through_its_schema() {
     let dir = tempfile::tempdir().unwrap();
     let (_app, webview) = app(dir.path());
-    let set = |keyword: &str| {
-        json!({
-            "name": format!("Có {keyword}"),
-            "grain": { "kind": "ROW" },
-            "criteria": [{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": [keyword] } }],
-            "combination": { "kind": "EXPRESSION", "expr": { "op": "CRITERION", "id": "c1" } },
-            "severity": { "FULL_MATCH": "WARNING" },
-            "message": "Cần xác minh với chứng từ nguồn"
-        })
-    };
-    for keyword in ["áo", "quần"] {
-        invoke(
-            &webview,
-            "save_criteria_set",
-            json!({ "key": "ao", "definition": set(keyword), "reason": null }),
-        )
-        .unwrap();
-    }
-    let lifecycle = |kind: &str| {
-        invoke(
-            &webview,
-            "definition_lifecycle",
-            json!({ "kind": kind, "key": "ao" }),
-        )
-    };
-    let start = lifecycle("CRITERIA_SET").unwrap();
-    assert_eq!(start["versions"][0]["version"], 2);
-    assert_eq!(start["versions"][0]["status"], "DRAFT");
-    assert_eq!(start["versions"][0]["name"], "Có quần");
-    assert_eq!(
-        start["versions"][0]["next"],
-        json!(["VALIDATED", "REJECTED", "ARCHIVED"])
-    );
+    let (left_path, _) = reconcile_workbooks(dir.path());
+    let schema = json!({
+        "name": "Hóa đơn chi tiết", "code": "HDCT",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [
+            { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
+            { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY" }
+        ],
+        "group_key": []
+    });
+    invoke(
+        &webview,
+        "save_source_schema",
+        json!({ "key": "hdct", "definition": schema, "reason": null }),
+    )
+    .unwrap();
 
-    let set_status = |version: i64, status: &str, reason: Value| {
-        invoke(
-            &webview,
-            "set_definition_status",
-            json!({ "kind": "CRITERIA_SET", "key": "ao", "version": version,
-                    "status": status, "reason": reason }),
-        )
-    };
-    // A draft cannot skip straight to "Đang dùng".
-    let skipped = set_status(1, "ACTIVE", Value::Null).unwrap_err();
+    let page = invoke(
+        &webview,
+        "read_source_rows",
+        json!({ "path": left_path, "schema": "hdct", "schemaVersion": 1, "offset": 1, "limit": 2 }),
+    )
+    .unwrap();
+    assert_eq!(page["fileName"], "hdct.xlsx");
+    assert_eq!(page["schemaVersion"], 1);
+    assert_eq!(page["total"], 4);
+    assert_eq!(page["columns"].as_array().unwrap().len(), 2);
+    let rows = page["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["row"], 3);
+    assert_eq!(rows[0]["cells"]["invoice"]["raw"], "HD1");
     assert_eq!(
-        skipped["code"], "DEFINITION_TRANSITION_INVALID",
-        "{skipped}"
+        rows[0]["cells"]["total"]["value"],
+        json!({ "kind": "MONEY", "value": 500_000 })
     );
+    assert_eq!(rows[1]["cells"]["invoice"]["raw"], "HD2");
 
-    for version in [1, 2] {
-        for status in ["VALIDATED", "APPROVED", "ACTIVE"] {
-            set_status(version, status, json!("  ")).unwrap();
+    // No version given: the newest one.
+    let newest = invoke(
+        &webview,
+        "read_source_rows",
+        json!({ "path": left_path, "schema": "hdct", "offset": 0, "limit": 500 }),
+    )
+    .unwrap();
+    assert_eq!(newest["rows"].as_array().unwrap().len(), 4);
+
+    let unknown = invoke(
+        &webview,
+        "read_source_rows",
+        json!({ "path": left_path, "schema": "khong-co", "offset": 0, "limit": 10 }),
+    )
+    .unwrap_err();
+    assert_eq!(unknown["code"], "DEFINITION_NOT_FOUND", "{unknown}");
+}
+
+fn install_seed(webview: &WebviewWindow<MockRuntime>, seed: &Value) -> String {
+    for (kind, command) in [
+        ("source_schemas", "save_source_schema"),
+        ("reconcile_sets", "save_reconcile_set"),
+        ("criteria_sets", "save_criteria_set"),
+    ] {
+        for (key, definition) in seed[kind].as_object().unwrap() {
+            invoke(
+                webview,
+                command,
+                json!({ "key": key, "definition": definition, "reason": "Quy trình theo đơn (CR-004)" }),
+            )
+            .unwrap_or_else(|e| panic!("{key}: {e}"));
         }
     }
-    // Back to version 1: version 2 retires.
-    let back = set_status(1, "ACTIVE", json!("Từ khóa cũ đúng hơn")).unwrap();
-    let statuses: Vec<(Value, Value)> = back["versions"]
+    let workflow = &seed["workflow"];
+    invoke(
+        webview,
+        "create_workflow",
+        json!({ "name": workflow["name"], "definition": workflow["definition"] }),
+    )
+    .unwrap_or_else(|e| panic!("workflow: {e}"))
+    .as_str()
+    .unwrap()
+    .to_string()
+}
+
+// The order-grain seed (apps/desktop/src/seeds) on the real 3.12 samples
+// (gitignored, skipped when absent). Counts only; no cell values.
+#[test]
+fn the_order_seed_installs_and_runs_on_the_real_samples_as_a_trial() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let lines = root.join("samples/local/HOA DON NGAY 3.12.26.xlsx");
+    let report = root.join("samples/local/BAO CAO CUOI NGAY 3.12.26.xls");
+    let seed: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("apps/desktop/src/seeds/hdct-bc-theo-don.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let key = install_seed(&webview, &seed);
+    if !lines.exists() || !report.exists() {
+        eprintln!("skipping run: real samples not present");
+        return;
+    }
+    let run = invoke(
+        &webview,
+        "run_workflow_from_editor",
+        json!({
+            "key": key, "version": 1, "date": "2026-12-03",
+            "files": { "hdct": lines, "bc": report }
+        }),
+    )
+    .unwrap();
+    assert_eq!(run["status"], "COMPLETED", "{}", run["status"]);
+    let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for finding in run["findings"].as_array().unwrap() {
+        let label = format!(
+            "{} | {}",
+            finding["severity"].as_str().unwrap_or("?"),
+            finding["message"]
+                .as_str()
+                .or(finding["title"].as_str())
+                .unwrap_or("?")
+        );
+        *counts.entry(label).or_default() += 1;
+    }
+    for (label, n) in &counts {
+        eprintln!("{n:>4}  {label}");
+    }
+    // Optional full result for manual review; never set in CI.
+    if let Ok(out) = std::env::var("ACC_TRIAL_OUT") {
+        let table = invoke(
+            &webview,
+            "preview_reconcile",
+            json!({
+                "left": { "path": lines, "schema": seed["source_schemas"]["hdct_theo_don"] },
+                "right": { "path": report, "schema": seed["source_schemas"]["bc_cuoi_ngay"] },
+                "definition": seed["reconcile_sets"]["hdct_bc_theo_don"]
+            }),
+        )
+        .unwrap();
+        // Variant formulas to test against Thực thu + Ghi nợ.
+        let mut variant = seed["reconcile_sets"]["hdct_bc_theo_don"].clone();
+        let right = json!([{ "column": "paid_amount" }, { "column": "debt_amount" }]);
+        variant["comparisons"] = json!([
+            { "id": "tth", "left": [{ "column": "tong_tien_hang" }], "right": right },
+            { "id": "tth_cong_gghd", "left": [{ "column": "tong_tien_hang" }, { "column": "giam_gia_hoa_don" }], "right": right },
+            { "id": "tth_tru_gghd", "left": [{ "column": "tong_tien_hang" }, { "column": "giam_gia_hoa_don", "negate": true }], "right": right },
+            { "id": "tth_tru_gghd_cong_tk", "left": [{ "column": "tong_tien_hang" }, { "column": "giam_gia_hoa_don", "negate": true }, { "column": "thu_khac" }], "right": right },
+            { "id": "gghd", "left": [{ "column": "giam_gia_hoa_don" }], "right": right },
+            { "id": "tk", "left": [{ "column": "thu_khac" }], "right": right }
+        ]);
+        let variants = invoke(
+            &webview,
+            "preview_reconcile",
+            json!({
+                "left": { "path": lines, "schema": seed["source_schemas"]["hdct_theo_don"] },
+                "right": { "path": report, "schema": seed["source_schemas"]["bc_cuoi_ngay"] },
+                "definition": variant
+            }),
+        )
+        .unwrap();
+        let dump =
+            json!({ "run": run, "reconcile": table["table"], "variants": variants["table"] });
+        std::fs::write(out, serde_json::to_string_pretty(&dump).unwrap()).unwrap();
+    }
+}
+
+// Installs the order-grain seed into a real app data folder. Run only on
+// purpose: ACC_AUDIT_DATA_DIR=<folder> cargo test install_order_seed -- --ignored
+#[test]
+#[ignore = "writes into the folder named by ACC_AUDIT_DATA_DIR"]
+fn install_order_seed_into_app_data() {
+    let dir = std::env::var("ACC_AUDIT_DATA_DIR").expect("ACC_AUDIT_DATA_DIR");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let seed: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("apps/desktop/src/seeds/hdct-bc-theo-don.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    let (_app, webview) = app(Path::new(&dir));
+    let key = install_seed(&webview, &seed);
+    eprintln!("installed workflow {key}");
+}
+
+// Saves the seed's reconcile set and mismatch check as new draft versions
+// in a real app data folder and points a new draft of the installed seed
+// workflow at them. Run only on purpose:
+// ACC_AUDIT_DATA_DIR=<folder> cargo test update_order_seed -- --ignored
+#[test]
+#[ignore = "writes into the folder named by ACC_AUDIT_DATA_DIR"]
+fn update_order_seed_in_app_data() {
+    let dir = std::env::var("ACC_AUDIT_DATA_DIR").expect("ACC_AUDIT_DATA_DIR");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let seed: Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("apps/desktop/src/seeds/hdct-bc-theo-don.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    let (_app, webview) = app(Path::new(&dir));
+    let reason = "Tổng tiền hàng − Giảm giá hóa đơn + Thu khác (CR-004)";
+    let set = invoke(
+        &webview,
+        "save_reconcile_set",
+        json!({ "key": "hdct_bc_theo_don", "definition": seed["reconcile_sets"]["hdct_bc_theo_don"], "reason": reason }),
+    )
+    .unwrap();
+    let check = invoke(
+        &webview,
+        "save_criteria_set",
+        json!({ "key": "lech_hdct_bc", "definition": seed["criteria_sets"]["lech_hdct_bc"], "reason": reason }),
+    )
+    .unwrap();
+    let name = &seed["workflow"]["name"];
+    let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
+    let key = workflows
         .as_array()
         .unwrap()
         .iter()
-        .map(|v| (v["version"].clone(), v["status"].clone()))
-        .collect();
-    assert_eq!(
-        statuses,
-        [(json!(2), json!("DEPRECATED")), (json!(1), json!("ACTIVE"))]
+        .find(|w| &w["name"] == name)
+        .expect("seed workflow not installed")["key"]
+        .clone();
+    let mut definition = seed["workflow"]["definition"].clone();
+    for node in definition["nodes"].as_array_mut().unwrap() {
+        match node["id"].as_str() {
+            Some("doi_soat") => node["params"]["set_version"] = set["version"].clone(),
+            Some("lech") => node["params"]["criteria_version"] = check["version"].clone(),
+            _ => {}
+        }
+    }
+    let version = invoke(
+        &webview,
+        "save_workflow_draft",
+        json!({ "key": key, "definition": definition, "note": reason }),
+    )
+    .unwrap();
+    eprintln!(
+        "workflow {key} v{version}: reconcile v{}, check v{}",
+        set["version"], check["version"]
     );
-    let events = back["events"].as_array().unwrap();
-    let last = events.last().unwrap();
-    assert_eq!(last["status"], "ACTIVE");
-    assert_eq!(last["reason"], "Từ khóa cũ đúng hơn");
-    assert_eq!(last["actor"], "LOCAL_USER");
-    // 2 drafts, 3 steps each, v1 retired when v2 went live, the rollback and v2 retired.
-    assert_eq!(events.len(), 2 + 6 + 1 + 2, "{back}");
-
-    // An unknown kind is refused before the command runs.
-    assert!(lifecycle("NOPE").is_err());
 }

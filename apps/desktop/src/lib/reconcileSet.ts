@@ -62,6 +62,20 @@ export const keyColumns = (columns: SchemaColumn[]) =>
 export const amountColumns = (columns: SchemaColumn[]) =>
   columns.filter((c) => c.type === "MONEY" || c.type === "QUANTITY");
 
+/**
+ * Why a file offers nothing to pick (WF-084, CR-003), or `null` when it has
+ * both a key column (Chữ / Mã) and a comparable column (Tiền / Số lượng).
+ */
+export function missingColumnsHint(code: string, columns: SchemaColumn[]): string | null {
+  const noKey = keyColumns(columns).length === 0;
+  const noAmount = amountColumns(columns).length === 0;
+  if (!noKey && !noAmount) {
+    return null;
+  }
+  const missing = [noKey && "cột Chữ hoặc Mã để ghép", noAmount && "cột Tiền hoặc Số lượng để so"].filter(Boolean);
+  return `Tệp ${code} chưa có ${missing.join(" và ")}. Mở khai báo cột của tệp để chọn đúng kiểu.`;
+}
+
 /** The name a column shows in the editor. */
 export const columnName = (column: SchemaColumn) => column.label || column.letter || column.key;
 

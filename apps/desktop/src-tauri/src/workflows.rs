@@ -312,6 +312,20 @@ pub fn save_workflow_draft(
     .map_err(|error| store_error(&error))
 }
 
+/// Creates a workflow from `definition` (a "Bấm chạy" step for a new one, or
+/// a copy of another workflow's version) as its v1 draft; returns its key
+/// (WF-086, WF-FR-015).
+#[tauri::command]
+pub fn create_workflow(
+    name: String,
+    definition: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<String, CommandError> {
+    let database = lock_database(&state)?;
+    workflow_store::create_workflow(&database.conn, &name, &definition.to_string())
+        .map_err(|error| store_error(&error))
+}
+
 /// Makes a saved version the one the Đối soát tab runs; the previous one
 /// retires. History is kept.
 #[tauri::command]

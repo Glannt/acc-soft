@@ -7,9 +7,7 @@
 use std::path::PathBuf;
 
 use audit_core::criteria::{self, CriteriaSet, RecordResult};
-use audit_core::definition_store::{
-    self, DefinitionError, DefinitionKind, DefinitionStatus, StoredDefinition,
-};
+use audit_core::definition_store::{self, DefinitionError, DefinitionKind, StoredDefinition};
 use audit_core::reconcile_tables::{self, ReconcileSet, ReconcileTable, Side};
 use import_engine::persist::file_name_of;
 use import_engine::source_schema::{ColumnSpec, SourceSchema};
@@ -102,6 +100,70 @@ fn save(
     definition_store::load(&database.conn, kind, key, version)
         .map(view)
         .map_err(|error| store_error(&error))
+}
+
+/// One column of a chosen workbook (WF-082).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectedColumnView {
+    pub letter: String,
+    pub label: Option<String>,
+    /// Display only (CR-003 Q-1): never stored or logged.
+    pub examples: Vec<String>,
+    pub suggested_type: Option<import_engine::source_schema::ColumnType>,
+}
+
+/// The columns of a chosen workbook (WF-082).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbookColumnsView {
+    pub file_name: String,
+    pub sheet: String,
+    pub header_row: Option<u32>,
+    pub first_data_row: u32,
+    pub columns: Vec<InspectedColumnView>,
+    pub truncated: bool,
+}
+
+/// Lists the columns of the first sheet of `path` for the Excel-file modal:
+/// labels when it has a header row, else letters with example values; a
+/// suggested type per column. Logs only counts.
+#[tauri::command]
+pub fn inspect_workbook_columns(path: String) -> Result<WorkbookColumnsView, CommandError> {
+    let path = PathBuf::from(path);
+    let file_name = file_name_of(&path);
+    let (sheet, range) =
+        import_engine::workbook::read_first_sheet(&path).map_err(|error| CommandError {
+            code: error.code(),
+            message: format!("Không đọc được tệp “{file_name}”."),
+        })?;
+    let found =
+        import_engine::column_inspect::inspect_columns(&range).ok_or_else(|| CommandError {
+            code: "WORKBOOK_EMPTY",
+            message: "Trang tính đầu tiên không có dòng nào có số liệu.".to_string(),
+        })?;
+    log::info!(
+        "inspect_workbook_columns: {} columns, header {}",
+        found.columns.len(),
+        found.header_row.is_some()
+    );
+    Ok(WorkbookColumnsView {
+        file_name,
+        sheet,
+        header_row: found.header_row,
+        first_data_row: found.first_data_row,
+        truncated: found.truncated,
+        columns: found
+            .columns
+            .into_iter()
+            .map(|c| InspectedColumnView {
+                letter: c.letter,
+                label: c.label,
+                examples: c.examples,
+                suggested_type: c.suggested_type,
+            })
+            .collect(),
+    })
 }
 
 /// The newest version of every Excel file schema.
@@ -210,6 +272,90 @@ fn read_source(
         issues: table.issues.clone(),
     };
     Ok((schema, side, table))
+}
+
+/// Reads one sample file through a schema, not stored: record count and
+/// issues (WF-087: e.g. end-of-day rows left out). Carries no cell values.
+#[tauri::command]
+pub fn preview_source_table(source: PreviewSource) -> Result<PreviewSide, CommandError> {
+    let (_, side, _) = read_source(&source)?;
+    log::info!("source preview: records={}", side.records);
+    Ok(side)
+}
+
+/// Most rows one page of the file detail returns.
+const MAX_PAGE: usize = 200;
+
+/// One page of a file read through a step's schema (WF-097).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceRows {
+    pub file_name: String,
+    pub sheet: String,
+    pub schema_name: String,
+    pub schema_version: i64,
+    pub columns: Vec<ColumnSpec>,
+    /// Rows kept after the filter, before paging.
+    pub total: usize,
+    pub offset: usize,
+    pub rows: Vec<source_table::TableRecord>,
+    pub filtered_rows: usize,
+    pub blank_rows: usize,
+    pub issues: Vec<TableIssue>,
+}
+
+/// Reads the file a run step will read, through the step's schema (pinned
+/// version, else the newest), and returns one page of its rows for display
+/// in the run dialog (WF-097). Nothing is stored; logs carry counts only.
+#[tauri::command]
+pub fn read_source_rows(
+    path: String,
+    schema: String,
+    schema_version: Option<i64>,
+    offset: usize,
+    limit: usize,
+    state: State<'_, AppState>,
+) -> Result<SourceRows, CommandError> {
+    let stored = {
+        let database = lock_database(&state)?;
+        definition_store::resolve_for_run(
+            &database.conn,
+            DefinitionKind::SourceSchema,
+            &schema,
+            schema_version,
+            definition_store::RunMode::Trial,
+        )
+        .map_err(|error| store_error(&error))?
+    };
+    let source = PreviewSource {
+        path,
+        schema: stored.definition,
+    };
+    let (parsed, side, table) = read_source(&source)?;
+    let total = table.records.len();
+    let rows: Vec<_> = table
+        .records
+        .into_iter()
+        .skip(offset)
+        .take(limit.clamp(1, MAX_PAGE))
+        .collect();
+    log::info!(
+        "source rows: total={total} offset={offset} page={}",
+        rows.len()
+    );
+    Ok(SourceRows {
+        file_name: side.file_name,
+        sheet: side.sheet,
+        schema_name: parsed.name.clone(),
+        schema_version: stored.version,
+        columns: parsed.effective_columns(),
+        total,
+        offset,
+        rows,
+        filtered_rows: table.filtered_rows,
+        blank_rows: table.blank_rows,
+        issues: side.issues,
+    })
 }
 
 fn parse<T: serde::de::DeserializeOwned>(
@@ -415,99 +561,4 @@ pub fn preview_criteria(
         log::info!("criteria preview: records={}", rows.len());
     }
     Ok(CheckPreview { sides, results })
-}
-
-// ---------------------------------------------------------------------------
-// Lifecycle (WF-079): the user approves their own definitions (Q-1).
-// ---------------------------------------------------------------------------
-
-/// One version with what it may become next.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LifecycleVersion {
-    pub version: i64,
-    pub status: DefinitionStatus,
-    /// Allowed next statuses, from the store's lifecycle.
-    pub next: &'static [DefinitionStatus],
-    /// The definition's own name, if it has one.
-    pub name: Option<String>,
-    pub sha256: String,
-    pub change_reason: Option<String>,
-    pub created_at: String,
-}
-
-/// Every version of a definition, newest first, and its status history,
-/// oldest first.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Lifecycle {
-    pub versions: Vec<LifecycleVersion>,
-    pub events: Vec<definition_store::StatusEvent>,
-}
-
-fn lifecycle(
-    conn: &rusqlite::Connection,
-    kind: DefinitionKind,
-    key: &str,
-) -> Result<Lifecycle, CommandError> {
-    let versions = definition_store::versions(conn, kind, key)
-        .map_err(|error| store_error(&error))?
-        .into_iter()
-        .map(|stored| LifecycleVersion {
-            version: stored.version,
-            next: stored.status.next(),
-            status: stored.status,
-            name: stored.definition["name"].as_str().map(str::to_string),
-            sha256: stored.sha256,
-            change_reason: stored.change_reason,
-            created_at: stored.created_at,
-        })
-        .collect();
-    let events = definition_store::history(conn, kind, key).map_err(|error| store_error(&error))?;
-    Ok(Lifecycle { versions, events })
-}
-
-/// The versions and status history of one definition.
-#[tauri::command]
-pub fn definition_lifecycle(
-    kind: DefinitionKind,
-    key: String,
-    state: State<'_, AppState>,
-) -> Result<Lifecycle, CommandError> {
-    let database = lock_database(&state)?;
-    lifecycle(&database.conn, kind, &key)
-}
-
-/// Moves a version to `status` (Nháp → Đã kiểm tra → Đã duyệt → Đang dùng,
-/// rollback Ngừng dùng → Đang dùng, …). The store refuses a move its
-/// lifecycle does not allow; activating retires the active version. The
-/// reason is optional (Q-1). Logs carry kind, key, version and status only.
-#[tauri::command]
-pub fn set_definition_status(
-    kind: DefinitionKind,
-    key: String,
-    version: i64,
-    status: DefinitionStatus,
-    reason: Option<String>,
-    state: State<'_, AppState>,
-) -> Result<Lifecycle, CommandError> {
-    let reason = reason
-        .map(|r| r.trim().to_string())
-        .filter(|r| !r.is_empty());
-    let mut database = lock_database(&state)?;
-    definition_store::transition(
-        &mut database.conn,
-        kind,
-        &key,
-        version,
-        status,
-        reason.as_deref(),
-    )
-    .map_err(|error| store_error(&error))?;
-    log::info!(
-        "definition status: kind={} key={key} version={version} status={}",
-        kind.as_str(),
-        status.as_str()
-    );
-    lifecycle(&database.conn, kind, &key)
 }

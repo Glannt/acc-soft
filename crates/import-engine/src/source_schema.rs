@@ -19,7 +19,7 @@ const MAX_KEY_CHARS: usize = 40;
 const MAX_CODE_CHARS: usize = 10;
 /// Fixed columns of the `KIOTVIET_DAILY_REPORT` preset (ADR-012 Q-2): key,
 /// label shown to the user, type. Amount keys follow the end-of-day parser.
-pub const DAILY_REPORT_COLUMNS: [(&str, &str, ColumnType); 17] = [
+pub const DAILY_REPORT_COLUMNS: [(&str, &str, ColumnType); 18] = [
     ("record_type", "Loại dòng", ColumnType::Code),
     ("payment_method", "Phương thức thanh toán", ColumnType::Code),
     ("document_code", "Mã chứng từ", ColumnType::Code),
@@ -37,6 +37,8 @@ pub const DAILY_REPORT_COLUMNS: [(&str, &str, ColumnType); 17] = [
     ("customer_name", "Khách hàng", ColumnType::Text),
     ("staff_name", "Nhân viên", ColumnType::Text),
     ("document_time", "Thời gian", ColumnType::DateTime),
+    // WF-087: the payment group (TM / CK / Ví / Thẻ / Khác) a document sits under.
+    ("payment_group", "Nhóm thanh toán", ColumnType::Text),
 ];
 /// Last row searched for a header row when none is given.
 pub const HEADER_SEARCH_ROWS: u32 = 20;
