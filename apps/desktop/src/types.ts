@@ -813,6 +813,8 @@ export interface CheckRow {
   severity: Severity | null;
   /** WF-093: file, sheet and source rows of the record on each file read. */
   sources?: { fileName: string; sheet: string; rows: number[] }[];
+  /** WF-110: name of the decision-table row the record was taken by. */
+  applied?: string;
 }
 
 /** A check run on sample files, not stored. */
@@ -822,6 +824,8 @@ export interface CheckPreview {
   results: CheckRow[] | null;
   /** WF-105: the rules a prefix table compiles into (names and messages of the `results` rule ids). */
   rules?: CriteriaRule[];
+  /** WF-110: decision-table rows that are never used (saving is still allowed). */
+  warnings?: string[];
 }
 
 /** One step of a run started from the editor (WF-078): codes and counts only. */

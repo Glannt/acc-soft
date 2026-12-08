@@ -46,6 +46,9 @@ use import_engine::source_schema::{
 use import_engine::source_table::{CellValue, TableRecord, group_of};
 use serde::{Deserialize, Serialize};
 
+mod decision_table;
+pub use decision_table::{MAX_PRIORITY, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, TableColumn, TableRow};
+
 use crate::compare::{
     MAX_EXPR_DEPTH, MAX_EXPR_LEAVES, NoValue, Operand, check_types, compare as compare_sides,
 };
@@ -479,6 +482,14 @@ pub enum Combination {
         rows: Vec<PrefixRow>,
         unmatched: Unmatched,
     },
+    /// WF-110 (CR-010 §4.1): key column, condition columns, rows by
+    /// priority; see `criteria/decision_table.rs`.
+    DecisionTable {
+        key_column: String,
+        columns: Vec<TableColumn>,
+        rows: Vec<TableRow>,
+        unmatched: Unmatched,
+    },
 }
 
 /// WF-105: one row of a prefix table. A record whose staff value starts with
@@ -705,12 +716,15 @@ impl CriteriaSet {
                 format!("Tên bộ tiêu chí cần 1–{MAX_NAME_CHARS} ký tự."),
             ));
         }
-        if matches!(self.combination, Combination::PrefixTable { .. }) {
+        if matches!(
+            self.combination,
+            Combination::PrefixTable { .. } | Combination::DecisionTable { .. }
+        ) {
             // The table compiles into its own criteria; none are declared.
             if !self.criteria.is_empty() {
                 errors.push(problem(
                     "PREFIX_TABLE_CRITERIA_UNEXPECTED",
-                    "Bảng mẫu mã không khai báo tiêu chí riêng.".to_string(),
+                    "Bảng không khai báo tiêu chí riêng.".to_string(),
                 ));
             }
         } else if self.criteria.is_empty() || self.criteria.len() > MAX_CRITERIA {
@@ -738,6 +752,24 @@ impl CriteriaSet {
             Combination::PrefixTable {
                 staff_column, rows, ..
             } => self.validate_prefix_table(staff_column, rows, &mut errors),
+            Combination::DecisionTable {
+                key_column,
+                columns,
+                rows,
+                ..
+            } => {
+                let before = errors.len();
+                self.validate_table(key_column, columns, rows, &mut errors);
+                // Each cell is an ordinary criterion: check it as one, once
+                // the table's shape is right (no echo of the same mistake).
+                if errors.len() == before {
+                    let compiled = self.compiled(&[]);
+                    let mut cell_ids = HashSet::new();
+                    for criterion in &compiled.criteria {
+                        compiled.validate_criterion(criterion, &mut cell_ids, &mut errors);
+                    }
+                }
+            }
         }
         check_message(
             &self.message,
@@ -875,7 +907,23 @@ impl CriteriaSet {
     /// WF-105: a prefix table as the `RULES` set it evaluates as; any other
     /// set as it is. `columns` name the columns in the finding text.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // the WF-105 compile, kept as it was
     pub fn compiled(&self, columns: &[ColumnSpec]) -> Cow<'_, Self> {
+        if let Combination::DecisionTable {
+            key_column,
+            columns: table_columns,
+            rows,
+            unmatched,
+        } = &self.combination
+        {
+            return Cow::Owned(self.compile_table(
+                key_column,
+                table_columns,
+                rows,
+                *unmatched,
+                columns,
+            ));
+        }
         let Combination::PrefixTable {
             staff_column,
             rows,
@@ -1110,6 +1158,9 @@ impl CriteriaSet {
         {
             check_prefix_columns(staff_column, rows, columns, &mut errors);
         }
+        if let Combination::DecisionTable { key_column, .. } = &self.combination {
+            self.check_table_columns(key_column, columns, groups, &mut errors);
+        }
         if let Grain::Group { key } = &self.grain {
             for column in key {
                 if find(column).is_none() {
@@ -1233,6 +1284,28 @@ impl CriteriaSet {
                 )),
                 _ => {}
             }
+        }
+    }
+
+    /// WF-110: the key column fits the grain, and every cell fits its column.
+    fn check_table_columns(
+        &self,
+        key_column: &str,
+        columns: &[ColumnSpec],
+        groups: &[ColumnGroup],
+        errors: &mut Vec<ProfileError>,
+    ) {
+        if let Grain::Group { key } = &self.grain {
+            let whole = columns.iter().any(|c| c.key == key_column && c.group_value);
+            if !whole && !key.iter().any(|k| k == key_column) {
+                errors.push(problem(
+                    "DECISION_TABLE_KEY_NOT_FOR_GROUP",
+                    format!("Bảng: xét theo nhóm thì cột chính “{key_column}” cần là cột nhóm hoặc cột giá trị cả nhóm."),
+                ));
+            }
+        }
+        if let Err(cells) = self.compiled(columns).check_columns(columns, groups) {
+            errors.extend(cells);
         }
     }
 
@@ -1634,7 +1707,9 @@ fn finish(
             }
             Outcome::of_expression(any)
         }
-        Combination::PrefixTable { .. } => unreachable!("evaluate compiles a prefix table first"),
+        Combination::PrefixTable { .. } | Combination::DecisionTable { .. } => {
+            unreachable!("evaluate compiles a table first")
+        }
     };
     let severity = failing.or_else(|| set.severity.get(&outcome).copied());
     RecordResult {

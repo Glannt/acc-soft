@@ -498,6 +498,9 @@ pub struct CheckRow {
     /// WF-093: the file, sheet and source rows of the record on each file
     /// read (on a reconciliation table: the key's rows on both sides).
     pub sources: Vec<EditorSourceView>,
+    /// WF-110: name of the table row the record was taken by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applied: Option<String>,
 }
 
 fn side_source(side: &PreviewSide, rows: Vec<u32>) -> EditorSourceView {
@@ -515,14 +518,21 @@ fn side_source(side: &PreviewSide, rows: Vec<u32>) -> EditorSourceView {
 pub struct CheckPreview {
     pub sides: Vec<PreviewSide>,
     pub results: Option<Vec<CheckRow>>,
-    /// WF-105: the rules a prefix table compiles into (names and messages of
-    /// the rule ids in `results`); empty for any other set.
+    /// WF-105 / WF-110: the rules a table compiles into (names and messages
+    /// of the rule ids in `results`); empty for any other set.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<Rule>,
+    /// WF-110 (CR-010 §5.4): table rows that are never used; saving is
+    /// still allowed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 fn prefix_rules(set: &CriteriaSet, columns: &[ColumnSpec]) -> Vec<Rule> {
-    if matches!(set.combination, Combination::PrefixTable { .. }) {
+    if matches!(
+        set.combination,
+        Combination::PrefixTable { .. } | Combination::DecisionTable { .. }
+    ) {
         set.compiled(columns).rules().to_vec()
     } else {
         Vec::new()
@@ -560,6 +570,7 @@ pub fn preview_criteria(
                         .map(|result| CheckRow {
                             label: file_label(&result),
                             sources: vec![side_source(&side, result.rows.clone())],
+                            applied: set.applied_row(&result).map(|row| row.name.clone()),
                             result,
                         })
                         .collect();
@@ -607,6 +618,7 @@ pub fn preview_criteria(
                             ];
                             CheckRow {
                                 label,
+                                applied: set.applied_row(&result).map(|row| row.name.clone()),
                                 result,
                                 sources,
                             }
@@ -627,5 +639,6 @@ pub fn preview_criteria(
         sides,
         results,
         rules,
+        warnings: set.warnings().into_iter().map(|w| w.message).collect(),
     })
 }
