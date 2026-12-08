@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
 
 import { errorMessage, readSourceRows } from "../api";
 import { formatNumber } from "../lib/format";
 import { PAGE_SIZE, pageLabel, sourceCellText } from "../lib/sourceRows";
 import type { SourceRows } from "../types";
 import { TableIssues } from "./TableIssues";
+import { Button } from "./ui/button";
+import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 
 interface FileDetailModalProps {
   path: string;
@@ -26,12 +27,6 @@ export function FileDetailModal({ path, schema, schemaVersion, stepLabel, onClos
   const [page, setPage] = useState<SourceRows | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const close = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    close.current?.focus();
-  }, []);
-
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -58,32 +53,20 @@ export function FileDetailModal({ path, schema, schemaVersion, stepLabel, onClos
   }, [path, schema, schemaVersion, offset]);
 
   const issues = page?.issues ?? [];
-  return createPortal(
-    <div className="wf-modal-layer is-page">
-      <div
-        className="wf-modal wf-modal-wide"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="file-detail-title"
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onClose();
-          }
-        }}
-      >
-        <header className="wf-modal-head">
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-[1180px]">
+        <DialogHeader>
           <div>
             <p className="eyebrow">Chi tiết tệp · {stepLabel}</p>
-            <h3 id="file-detail-title">{page?.fileName ?? path.split(/[\\/]/).pop()}</h3>
+            <DialogTitle asChild>
+              <h3 className="mt-0.5 mb-0">{page?.fileName ?? path.split(/[\\/]/).pop()}</h3>
+            </DialogTitle>
           </div>
-          <button ref={close} type="button" className="wf-close" aria-label="Đóng" onClick={onClose}>
-            ×
-          </button>
-        </header>
+          <DialogCloseButton label="Đóng" />
+        </DialogHeader>
 
-        <div className="wf-modal-body">
+        <DialogBody>
           {error && (
             <div className="notice notice-error" role="alert">
               <span className="notice-kicker">Không đọc được tệp</span>
@@ -126,31 +109,28 @@ export function FileDetailModal({ path, schema, schemaVersion, stepLabel, onClos
               </div>
             </>
           )}
-        </div>
+        </DialogBody>
 
-        <footer className="wf-modal-foot">
+        <DialogFooter>
           <span className="muted">
             {page ? pageLabel(page.offset, page.rows.length, page.total) : loading ? "Đang đọc tệp…" : ""}
           </span>
-          <button
-            type="button"
-            className="button button-secondary"
+          <Button
+            variant="secondary"
             disabled={loading || offset === 0}
             onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
           >
             Trang trước
-          </button>
-          <button
-            type="button"
-            className="button button-secondary"
+          </Button>
+          <Button
+            variant="secondary"
             disabled={loading || !page || offset + PAGE_SIZE >= page.total}
             onClick={() => setOffset(offset + PAGE_SIZE)}
           >
             Trang sau
-          </button>
-        </footer>
-      </div>
-    </div>,
-    document.body,
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

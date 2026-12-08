@@ -17,6 +17,7 @@ import { columnName } from "../lib/reconcileSet";
 import type { OnMissing, Quantifier, SchemaColumn, Severity } from "../types";
 import { CellEditor } from "./CellEditor";
 import { Select } from "./Select";
+import { Button } from "./ui/button";
 
 const SEVERITY: { value: Severity; label: string }[] = [
   { value: "ERROR", label: "Lỗi" },
@@ -259,13 +260,12 @@ export function DecisionTableEditor({
         );
       })}
       {table.columns.length < MAX_TABLE_COLUMNS && (
-        <button
-          type="button"
-          className="button button-secondary"
+        <Button
+          variant="secondary"
           onClick={() => onChange({ ...table, columns: [...table.columns, newTableColumn(table)] })}
         >
           + Thêm cột điều kiện
-        </button>
+        </Button>
       )}
 
       <h4 className="reconcile-heading">Dòng (xét theo ưu tiên tăng dần)</h4>
@@ -359,13 +359,12 @@ export function DecisionTableEditor({
         );
       })}
       {table.rows.length < MAX_TABLE_ROWS && (
-        <button
-          type="button"
-          className="button button-secondary"
+        <Button
+          variant="secondary"
           onClick={() => onChange({ ...table, rows: [...table.rows, newTableRow(table)] })}
         >
           + Thêm dòng
-        </button>
+        </Button>
       )}
       {warnings.length > 0 && (
         <div className="notice" role="status" data-testid="table-warnings">

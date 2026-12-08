@@ -80,7 +80,7 @@ test("adds a second rule with its own message and severity, then removes it", as
   await expect(ruleRows(page)).toHaveCount(1);
   await expect(s.getByLabel("Mã luật r2")).toHaveValue("r2");
   await expect(s.getByText("Luật r1 (biểu thức trên) đúng", { exact: true })).toBeVisible();
-  const footer = s.locator(".wf-modal-foot");
+  const footer = s.locator("footer");
   await expect(footer).toContainText("Luật r2: chưa đặt tên.");
   await expect(s.getByRole("button", { name: "Lưu phiên bản mới" })).toBeDisabled();
 
@@ -91,7 +91,7 @@ test("adds a second rule with its own message and severity, then removes it", as
   await s.getByLabel("Câu thông báo luật r2").fill("Hàng không SALE có giảm giá %, cần kiểm tra");
   const severity = s.getByLabel("Mức độ luật r2");
   await pick(page, severity, "Cảnh báo");
-  await expect(severity).toHaveValue("WARNING");
+  await expect(severity).toHaveAttribute("data-value", "WARNING");
   await expect(footer).toContainText("Mỗi lần lưu là một phiên bản mới.");
 
   // The preview shows a column per rule.

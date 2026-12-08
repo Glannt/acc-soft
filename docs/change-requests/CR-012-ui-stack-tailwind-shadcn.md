@@ -133,3 +133,43 @@ Không thêm (theo đề xuất §2): `ag-grid-*` (MIT bản Community, ~nặng 
 - **Bundle** (`vite build`): CSS 46,54 → 53,69 kB (gzip 9,70 → 11,31); JS 475,71 → 551,69 kB (gzip 135,33 → 161,97). Vite cảnh báo khối > 500 kB (chỉ cảnh báo).
 - **Kiểm thử:** `tsc --noEmit` sạch; vitest 166/166; Playwright 28/28 (thêm `e2e/settings-dialog.e2e.ts`, 2 test: focus vào ×, Esc đóng danh sách rồi mới đóng hộp thoại, bấm ra ngoài không đóng; test Esc **hỏng** khi chạy với `Select.tsx` cũ). Thử tay trên bản trình duyệt (1280 px): giao diện như cũ, focus vào "Đóng cài đặt" khi mở.
 - **Chưa làm / chưa kiểm:** chưa chạy trong app desktop Tauri; chưa thử 375 px (CSS cũ cũng không có quy tắc hẹp cho hộp thoại này); chưa viết ADR-013.
+
+## 12. WF-117…122 đã làm (08/12/2026)
+
+| Task | Trạng thái | Đã làm | Lệch so với §5 / ghi chú |
+|---|---|---|---|
+| WF-117 | IN_REVIEW | `ui/button.tsx` (2 biến thể), `Badge` bằng lớp Tailwind, `ui/tooltip.tsx`; 55 chỗ `button button-*` → `<Button>`; Lucide cho bánh răng, nút ×, hamburger / "fries", nút "Kỹ thuật". Xóa CSS `.button*`, `.badge*` và các lớp đi kèm | Không thêm `class-variance-authority`: 2 biến thể dùng một bảng lớp là đủ (`shortcut:` trong code) |
+| WF-118 | IN_REVIEW | `FileDetailModal`, `RunWorkflowModal`, `SourceSchemaModal` → `Dialog`; `FindingPanel` → `SheetContent` (bên phải); `TableReconcileModal`, `CriteriaModal` → `DialogFrame` (có chế độ `embedded`). `DialogContent` chặn phím lan ra sơ đồ (WF-048). Xóa CSS `wf-modal-*`, `settings-embed*`, `finding-*` | e2e: bộ chọn `.wf-modal-foot` → `footer` (đổi bộ chọn, không đổi kỳ vọng) |
+| WF-119 | IN_REVIEW | `Select` trên Radix Select, giữ API (`value`, `onChange({ target: { value } })`, con `<option>`): 46 chỗ gọi không đổi. Giá trị rỗng đi qua Radix bằng khóa riêng (`toItem` / `fromItem`, có test). Tối đa 5 dòng rồi cuộn; giá trị hiện tại ở `data-value`. CSS: `select` → `.select-trigger`; xóa `.select-list`; bỏ ngoại lệ Select tự viết trong `dialog.tsx` (Radix đóng lớp trên cùng trước) | Chủ dự án chọn **B** (08/12/2026), cho phép sửa e2e ngoài `pick` — xem dưới |
+| WF-120 | IN_REVIEW | `ResultTable` dùng TanStack Virtual (`useVirtualRows`): chỉ vẽ các nhóm dòng đang thấy; bỏ `MAX_ROWS = 500` và dòng "Đang hiện" | **Không** thêm TanStack Table: lọc / nhóm đã nằm ở `lib/resultTable.ts`, bảng chỉ cần ảo hóa. Chưa có test tự động cho > 500 dòng (vitest không có DOM; dữ liệu xem trước chỉ 5 dòng) |
+| WF-121 | IN_REVIEW | `ui/popover.tsx`; "Giải thích" và danh sách "Lần chạy" → Radix Popover (không modal, Esc / bấm ngoài đóng, focus trả về nút mở). Xóa CSS `.wf-popover` (khối vị trí), `.wf-runs-popover` | Thanh bên **giữ** `<aside>` hiện có: đã không có lớp mờ và không chặn sơ đồ. Radix Dialog `modal={false}` đóng khi bấm ra ngoài → kéo bước từ danh mục vào sơ đồ sẽ đóng danh mục, trái WF-042 |
+| WF-122 | IN_REVIEW | Bật preflight ở lớp `base`, **dưới** `legacy`. So style tính toán từng phần tử khi bật / tắt preflight trên màn chính, danh sách lần chạy, màn lần chạy, trình sửa: chỉ lệch ở `h3`, `h4`, `ul`, `select` gốc → đặt lại mặc định trình duyệt cho 4 thẻ này trong `styles.css` (ghi chú WF-122). Xóa 182 khối CSS không còn lớp nào dùng (màn nhập / đối soát cũ đã gỡ ở CR-011): `styles.css` 3 396 → 2 170 dòng | `select` gốc nay viền `--rule-strong` thay viền xám của trình duyệt; chữ trong `select` theo cỡ chữ app (14 px thay 13,3 px) |
+| WF-123 | Không làm | — | Tùy chọn, Q-3 = A |
+
+**Bundle** (`vite build`, chưa nén / gzip):
+
+| | Sau WF-116 | Trước preflight (sau WF-121) | Sau WF-122 |
+|---|---|---|---|
+| CSS | 53,69 / 11,31 kB | 55,83 / 11,87 kB | **44,64 / 10,21 kB** |
+| JS | 551,69 / 161,97 kB | 657,18 / 195,94 kB | 657,18 / 195,94 kB |
+
+JS tăng chủ yếu do Radix Popover / DropdownMenu / Tooltip và TanStack Virtual. Không có ngưỡng được duyệt → chỉ báo số (§6.5).
+
+**WF-119 — chủ dự án chọn B (08/12/2026).** Lý do cần chọn (giữ để tra lại): Khoảng 40 kiểm tra e2e dựa vào `<select>` gốc (`toHaveValue` theo giá trị option, `locator("option")` khi danh sách đóng). Radix Select: nút mở là `<button>`, và **cấm** mục có giá trị rỗng (app có 28 chỗ `<option value="">`, ví dụ "— chọn —"). §8 chỉ cho sửa hàm `pick` và cấm nới test.
+
+| Phương án | Hệ quả |
+|---|---|
+| **A. Giữ `Select` hiện tại** (đề xuất) | Đã đủ: 5 dòng rồi cuộn, vai trò `combobox` / `listbox` / `option`, Esc đúng (WF-116). Không đổi test. Đóng WF-119 là "không làm" |
+| B. Chuyển Radix Select | Đổi giá trị rỗng thành mã riêng ở 28 chỗ gọi; viết lại ~40 kiểm tra e2e sang `toHaveText` / `aria-*`. Cần chủ dự án cho phép sửa e2e ngoài `pick` |
+
+**WF-119 — e2e đã sửa** (cùng kiểm tra, chỉ đổi cách đọc; không bỏ kiểm tra nào):
+
+- `toHaveValue(x)` trên Select → `toHaveAttribute("data-value", x)` (35 chỗ). `toHaveValue` trên ô nhập chữ giữ nguyên.
+- `locator("option", …)` trên `<select>` đóng → `e2e/select.ts`: `expectOption` / `expectNoOption` / `optionTexts` mở danh sách, đọc, đóng bằng Esc. `expectNoOption` chờ danh sách có mục rồi mới kiểm "không có", để không qua dễ dãi.
+- `option:checked` → chữ trên nút Select.
+- `vitest`: bỏ test `movesTrigger` (hàm đã xóa: Radix khóa cuộn khi danh sách mở, lỗi WF-091 không còn chỗ xảy ra); thêm test `toItem` / `fromItem`.
+- Bundle sau WF-119: CSS 45,20 / 10,35 kB; JS 673,50 / 200,32 kB.
+
+**Kiểm thử (sau WF-119):** `tsc --noEmit` sạch; vitest 166/166; Playwright 30/30. Thử tay trên bản trình duyệt: danh sách mở dưới nút, dấu ✓ ở mục đang chọn. Hành vi khác trước: gõ chữ khi danh sách mở thì nhảy tới mục bắt đầu bằng chữ đó (mặc định Radix).
+
+**Kiểm thử (sau WF-122):** `tsc --noEmit` sạch; vitest 166/166; Playwright 30/30. Chưa chạy trong app desktop Tauri; chưa thử 375 px.

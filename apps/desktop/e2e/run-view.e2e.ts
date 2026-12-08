@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expectOption } from "./select";
 
 // WF-107 (CR-009 §3): a run opens on its own page, with a way back and
 // without the workflow toolbar. Uses the stored sample run of the preview.
@@ -21,7 +22,7 @@ async function openRun(page: Page) {
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
-  await expect(page.locator("option", { hasText: "Đối soát theo đơn (HDCT ↔ BC)" })).toHaveCount(1);
+  await expectOption(page, page.getByRole("combobox", { name: "Quy trình", exact: true }), "Đối soát theo đơn (HDCT ↔ BC)");
 });
 
 test("a run has its own page: name, version, canvas and tables, no toolbar", async ({ page }) => {
@@ -47,10 +48,10 @@ test("← Quay lại sơ đồ goes back to the workflow and version", async ({ 
   await page.getByRole("button", { name: "← Quay lại sơ đồ" }).click();
 
   await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Quy trình", exact: true }).locator("option:checked")).toHaveText(
+  await expect(page.getByRole("combobox", { name: "Quy trình", exact: true })).toHaveText(
     WORKFLOW,
   );
-  await expect(page.getByRole("combobox", { name: "Phiên bản sơ đồ" })).toHaveValue(version);
+  await expect(page.getByRole("combobox", { name: "Phiên bản sơ đồ" })).toHaveAttribute("data-value", version);
   await expect(page.getByRole("region", { name: "Bảng kết quả theo đơn" })).toHaveCount(0);
 });
 

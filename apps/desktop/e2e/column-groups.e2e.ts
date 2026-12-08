@@ -109,14 +109,14 @@ test("a Kiểm tra criterion can test a group with “có giá trị” or “đ
   await settings(page).getByLabel("Giá trị tiêu chí c1").fill("SALE");
   const target = settings(page).getByLabel("Cột của tiêu chí c2");
   await pick(page, target, "Nhóm cột: Giảm giá sản phẩm · 2 cột");
-  await expect(target).toHaveValue("group:Giảm giá sản phẩm");
+  await expect(target).toHaveAttribute("data-value", "group:Giảm giá sản phẩm");
 
   // Only the two tests are offered for a group.
   const test2 = settings(page).getByLabel("Phép tiêu chí c2");
   await test2.click();
   await expect(page.getByRole("listbox").getByRole("option")).toHaveText(["có giá trị", "trống"]);
   await page.getByRole("listbox").getByRole("option", { name: "trống", exact: true }).click();
-  await expect(test2).toHaveValue("IS_EMPTY");
+  await expect(test2).toHaveAttribute("data-value", "IS_EMPTY");
   await pick(page, test2, "có giá trị");
 
   // Picking a column gives back its own tests; picking the group again keeps “có giá trị”.
@@ -125,7 +125,7 @@ test("a Kiểm tra criterion can test a group with “có giá trị” or “đ
   await expect(page.getByRole("listbox").getByRole("option", { name: "> lớn hơn", exact: true })).toHaveCount(1);
   await page.keyboard.press("Escape");
   await pick(page, target, "Nhóm cột: Giảm giá sản phẩm · 2 cột");
-  await expect(test2).toHaveValue("HAS_VALUE");
+  await expect(test2).toHaveAttribute("data-value", "HAS_VALUE");
 
   await settings(page).getByLabel("Tên bộ tiêu chí").fill("SALE có giảm giá sản phẩm");
   await settings(page).getByLabel("Biểu thức (VÀ, HOẶC, KHÔNG, dấu ngoặc)").fill("c1 VÀ c2");

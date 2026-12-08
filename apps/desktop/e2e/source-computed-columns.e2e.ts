@@ -78,10 +78,10 @@ test("adds a group sum and a payment label, removes one, and saves them", async 
   await expect(computedRows(page)).toHaveCount(1);
   const sum = computedRows(page).first();
   await expect(sum.getByLabel("Tên cột tính")).toHaveValue("Tổng tiền đơn");
-  await expect(sum.getByLabel("Cột cộng theo dòng")).toHaveValue("thanh_tien");
+  await expect(sum.getByLabel("Cột cộng theo dòng")).toHaveAttribute("data-value", "thanh_tien");
   await sum.getByRole("button", { name: "+ cột giá trị của nhóm" }).click();
   await pick(page, sum.getByLabel("Cột giá trị của nhóm"), "Giảm giá hóa đơn");
-  await expect(sum.getByLabel("Dấu")).toHaveValue("-");
+  await expect(sum.getByLabel("Dấu")).toHaveAttribute("data-value", "-");
 
   // Nhãn phương thức from Tiền mặt and Thẻ only.
   await modal(page).getByRole("button", { name: "Thêm nhãn phương thức" }).click();
@@ -119,7 +119,7 @@ test("adds a group sum and a payment label, removes one, and saves them", async 
   // Reopened: both computed columns are kept as saved.
   await page.getByRole("button", { name: "Khai báo cột…" }).click();
   await expect(computedRows(page)).toHaveCount(2);
-  await expect(computedRows(page).first().getByLabel("Cột giá trị của nhóm")).toHaveValue("giam_gia_hoa_don");
+  await expect(computedRows(page).first().getByLabel("Cột giá trị của nhóm")).toHaveAttribute("data-value", "giam_gia_hoa_don");
   await expect(computedRows(page).nth(1).getByLabel("Phương thức Giảm giá hóa đơn")).not.toBeChecked();
   await expect(computedRows(page).nth(1).getByLabel("Phương thức Thẻ")).toBeChecked();
   await expect(computedRows(page).nth(1).getByLabel("Nhãn Tiền mặt")).toHaveValue("TM");

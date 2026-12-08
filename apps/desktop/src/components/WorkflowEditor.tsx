@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Menu, TextAlignStart, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
 
 import {
@@ -30,10 +31,12 @@ import { SourceSchemaModal } from "./SourceSchemaModal";
 import { TableReconcileModal } from "./TableReconcileModal";
 import { CriteriaModal } from "./CriteriaModal";
 import type { CheckSource } from "./CriteriaModal";
-import { MenuIcon, TechnicalToggle } from "./TechnicalToggle";
+import { TechnicalToggle } from "./TechnicalToggle";
 import { PALETTE_MIME, WorkflowCanvas } from "./WorkflowCanvas";
 import type { Selection } from "./WorkflowCanvas";
 import { Select } from "./Select";
+import { Button } from "./ui/button";
+import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 /** The step whose columns the user declares in a modal (WF-073). */
 const EXCEL_KIND = "source.excel";
@@ -160,14 +163,6 @@ export function WorkflowEditor({
     const timer = window.setTimeout(() => setSavedNotice(null), 3000);
     return () => window.clearTimeout(timer);
   }, [savedNotice]);
-  const helpButton = useRef<HTMLButtonElement>(null);
-  const helpClose = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (helpOpen) {
-      helpClose.current?.focus();
-    }
-  }, [helpOpen]);
 
   /** Applies a change as one undo step. */
   const apply = useCallback((next: Definition) => {
@@ -420,18 +415,11 @@ export function WorkflowEditor({
   /** One end of a connection, in words or in codes. */
   const endText = (ref: PortRef) => (technical.on ? `${ref.node}.${ref.port}` : nameOf(ref.node));
 
-  const closeHelp = () => {
-    setHelpOpen(false);
-    helpButton.current?.focus();
-  };
-
   return (
     <div
       className="wf-editor"
       onKeyDown={(event) => {
         if (event.key === "Escape" && helpOpen) {
-          event.preventDefault();
-          closeHelp();
           return;
         }
         handleKeys(event);
@@ -455,27 +443,26 @@ export function WorkflowEditor({
           />
         </label>
         {workflowKey !== null && (
-          <button type="button" className="button button-secondary" disabled={!canSaveDraft} onClick={() => void saveDraft()}>
+          <Button variant="secondary" disabled={!canSaveDraft} onClick={() => void saveDraft()}>
             Lưu nháp
-          </button>
+          </Button>
         )}
-        <button
-          type="button"
-          className="button button-primary"
+        <Button
+          variant="primary"
           disabled={!canSave}
           title={problems && problems.length > 0 ? "Còn vấn đề ở phần Kiểm tra; Lưu nháp để làm tiếp sau." : undefined}
           onClick={() => void save()}
         >
           {saving ? "Đang lưu…" : workflowKey === null ? "Lưu" : "Lưu thành phiên bản"}
-        </button>
+        </Button>
         {draftAt !== null && (
-          <button type="button" className="button button-secondary" disabled={saving} onClick={() => void discardDraft()}>
+          <Button variant="secondary" disabled={saving} onClick={() => void discardDraft()}>
             Bỏ bản nháp
-          </button>
+          </Button>
         )}
-        <button type="button" className="button button-secondary" onClick={onCancel}>
+        <Button variant="secondary" onClick={onCancel}>
           Hủy
-        </button>
+        </Button>
         <p className="muted wf-hint wf-save-hint">
           {workflowKey === null
             ? "Quy trình mới: bấm Lưu để tạo v1; bấm Hủy thì không lưu gì."
@@ -514,33 +501,57 @@ export function WorkflowEditor({
       </div>
 
       <div className="wf-editor-tools" role="toolbar" aria-label="Công cụ sơ đồ">
-        <button
-          type="button"
-          className={`button button-secondary wf-menu-button${paletteOpen ? " is-open" : ""}`}
+        <Button
+          variant="secondary"
           aria-expanded={paletteOpen}
           aria-controls="wf-palette"
           onClick={() => setPaletteOpen((open) => !open)}
         >
-          <MenuIcon open={paletteOpen} />
+          {paletteOpen ? <TextAlignStart size={16} aria-hidden /> : <Menu size={16} aria-hidden />}
           {paletteOpen ? "Đóng danh mục bước" : "Danh mục bước"}
-        </button>
+        </Button>
         <span className="wf-tools-gap" />
-        <button type="button" className="button button-secondary" onClick={undo} disabled={past.length === 0}>
+        <Button variant="secondary" onClick={undo} disabled={past.length === 0}>
           Hoàn tác
-        </button>
-        <button type="button" className="button button-secondary" onClick={redo} disabled={future.length === 0}>
+        </Button>
+        <Button variant="secondary" onClick={redo} disabled={future.length === 0}>
           Làm lại
-        </button>
-        <button
-          ref={helpButton}
-          type="button"
-          className="button button-secondary"
-          aria-expanded={helpOpen}
-          aria-controls="wf-help"
-          onClick={() => (helpOpen ? closeHelp() : setHelpOpen(true))}
-        >
-          Giải thích
-        </button>
+        </Button>
+        <Popover open={helpOpen} onOpenChange={setHelpOpen}>
+          <PopoverTrigger asChild>
+            <Button variant="secondary">Giải thích</Button>
+          </PopoverTrigger>
+          <PopoverContent className="wf-popover" align="end" aria-labelledby="wf-help-title">
+            <PopoverClose className="wf-close" aria-label="Đóng giải thích">
+              <X size={16} aria-hidden />
+            </PopoverClose>
+            <h3 id="wf-help-title">Cách sửa sơ đồ</h3>
+            <ul>
+              <li>
+                <strong>Thêm bước:</strong> mở “Danh mục bước”, kéo một bước vào sơ đồ hoặc bấm “Thêm”.
+              </li>
+              <li>
+                <strong>Nối hai bước:</strong> kéo từ chấm bên phải của một bước tới chấm bên trái của bước
+                khác. Chỉ nối được khi cùng loại dữ liệu.
+              </li>
+              <li>
+                <strong>Xem và sửa một bước:</strong> bấm vào bước; khung thuộc tính hiện bên phải.
+              </li>
+              <li>
+                <strong>Bàn phím:</strong> Tab để tới từng bước, phím mũi tên để dời (giữ Shift để dời xa
+                hơn), Delete để xóa, Ctrl+Z / Ctrl+Y để hoàn tác / làm lại.
+              </li>
+              <li>
+                <strong>Nối bằng bàn phím:</strong> chọn bước, ở mục “Gửi dữ liệu” chọn bước nhận trong danh
+                sách “Nối tới…” rồi bấm “Nối”.
+              </li>
+              <li>
+                <strong>Lưu:</strong> “Lưu nháp” giữ bản đang sửa (còn vấn đề vẫn lưu được), không tạo phiên bản.
+                “Lưu thành phiên bản” chỉ được khi phần “Kiểm tra” không còn vấn đề; bấm Chạy… để chạy phiên bản đã lưu.
+              </li>
+            </ul>
+          </PopoverContent>
+        </Popover>
         <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
       </div>
 
@@ -620,7 +631,7 @@ export function WorkflowEditor({
               aria-label="Đóng thuộc tính"
               onClick={() => setSelection(null)}
             >
-              ×
+              <X size={16} aria-hidden />
             </button>
             {selectedNode ? (
               <>
@@ -633,13 +644,9 @@ export function WorkflowEditor({
                 {selectedSpec?.description && <p>{selectedSpec.description}</p>}
                 {selectedNode.type === EXCEL_KIND && (
                   <>
-                    <button
-                      type="button"
-                      className="button button-secondary wf-config-button"
-                      onClick={() => setSchemaFor(selectedNode.id)}
-                    >
+                    <Button variant="secondary" className="mt-1 mb-2.5" onClick={() => setSchemaFor(selectedNode.id)}>
                       Khai báo cột…
-                    </button>
+                    </Button>
                     <p className="finding-sub">
                       {typeof selectedNode.params.schema === "string" && selectedNode.params.schema
                         ? `Dùng khai báo “${selectedNode.params.schema}”.`
@@ -649,13 +656,13 @@ export function WorkflowEditor({
                 )}
                 {selectedNode.type === TABLE_RECONCILE_KIND && (
                   <>
-                    <button
-                      type="button"
-                      className="button button-secondary wf-config-button"
+                    <Button
+                      variant="secondary"
+                      className="mt-1 mb-2.5"
                       onClick={() => setReconcileFor(selectedNode.id)}
                     >
                       Cấu hình đối soát…
-                    </button>
+                    </Button>
                     <p className="finding-sub">
                       {!inputSchema(definition, selectedNode.id, "left") ||
                       !inputSchema(definition, selectedNode.id, "right")
@@ -668,13 +675,9 @@ export function WorkflowEditor({
                 )}
                 {selectedNode.type === CHECK_KIND && (
                   <>
-                    <button
-                      type="button"
-                      className="button button-secondary wf-config-button"
-                      onClick={() => setCriteriaFor(selectedNode.id)}
-                    >
+                    <Button variant="secondary" className="mt-1 mb-2.5" onClick={() => setCriteriaFor(selectedNode.id)}>
                       Bộ tiêu chí…
-                    </button>
+                    </Button>
                     <p className="finding-sub">
                       {!checkSource(definition, selectedNode.id)
                         ? "Nối đúng một: Tệp Excel đã khai báo cột, hoặc bước Đối soát đã có cấu hình."
@@ -772,26 +775,30 @@ export function WorkflowEditor({
                             ? `${port.name} · ${dataLabel(portType(port, selectedNode.params))}`
                             : dataLabel(portType(port, selectedNode.params))
                         }
-                        targets={compatibleTargets(definition, catalog, { node: selectedNode.id, port: port.name }).map(
-                          (target) => ({
-                            ...target,
-                            label: technical.on
-                              ? `${target.node}.${target.port}`
-                              : `${nameOf(target.node)} · ${portOf(target)}`,
-                          }),
-                        )}
+                        targets={compatibleTargets(definition, catalog, {
+                          node: selectedNode.id,
+                          port: port.name,
+                        }).map((target) => ({
+                          ...target,
+                          label: technical.on
+                            ? `${target.node}.${target.port}`
+                            : `${nameOf(target.node)} · ${portOf(target)}`,
+                        }))}
                         connected={definition.edges
                           .filter((edge) => edge.from.node === selectedNode.id && edge.from.port === port.name)
-                          .map((edge) => ({ key: `${edge.to.node}.${edge.to.port}`, text: endText(edge.to) }))}
+                          .map((edge) => ({
+                            key: `${edge.to.node}.${edge.to.port}`,
+                            text: endText(edge.to),
+                          }))}
                         onConnect={(to) => connectPorts({ node: selectedNode.id, port: port.name }, to)}
                       />
                     ))}
                   </div>
                 )}
 
-                <button type="button" className="button button-secondary wf-danger" onClick={deleteSelection}>
+                <Button variant="secondary" className="mt-3.5 text-danger" onClick={deleteSelection}>
                   Xóa bước này
-                </button>
+                </Button>
               </>
             ) : selectedEdge ? (
               <>
@@ -808,9 +815,9 @@ export function WorkflowEditor({
                     </code>
                   </p>
                 )}
-                <button type="button" className="button button-secondary wf-danger" onClick={deleteSelection}>
+                <Button variant="secondary" className="mt-3.5 text-danger" onClick={deleteSelection}>
                   Gỡ đường nối
-                </button>
+                </Button>
               </>
             ) : null}
           </aside>
@@ -868,39 +875,6 @@ export function WorkflowEditor({
             }}
             onClose={() => setCriteriaFor(null)}
           />
-        )}
-
-        {helpOpen && (
-          <div id="wf-help" className="wf-popover" role="dialog" aria-modal="false" aria-labelledby="wf-help-title">
-            <button ref={helpClose} type="button" className="wf-close" aria-label="Đóng giải thích" onClick={closeHelp}>
-              ×
-            </button>
-            <h3 id="wf-help-title">Cách sửa sơ đồ</h3>
-            <ul>
-              <li>
-                <strong>Thêm bước:</strong> mở “Danh mục bước”, kéo một bước vào sơ đồ hoặc bấm “Thêm”.
-              </li>
-              <li>
-                <strong>Nối hai bước:</strong> kéo từ chấm bên phải của một bước tới chấm bên trái của bước
-                khác. Chỉ nối được khi cùng loại dữ liệu.
-              </li>
-              <li>
-                <strong>Xem và sửa một bước:</strong> bấm vào bước; khung thuộc tính hiện bên phải.
-              </li>
-              <li>
-                <strong>Bàn phím:</strong> Tab để tới từng bước, phím mũi tên để dời (giữ Shift để dời xa
-                hơn), Delete để xóa, Ctrl+Z / Ctrl+Y để hoàn tác / làm lại.
-              </li>
-              <li>
-                <strong>Nối bằng bàn phím:</strong> chọn bước, ở mục “Gửi dữ liệu” chọn bước nhận trong danh
-                sách “Nối tới…” rồi bấm “Nối”.
-              </li>
-              <li>
-                <strong>Lưu:</strong> “Lưu nháp” giữ bản đang sửa (còn vấn đề vẫn lưu được), không tạo phiên bản.
-                “Lưu thành phiên bản” chỉ được khi phần “Kiểm tra” không còn vấn đề; bấm Chạy… để chạy phiên bản đã lưu.
-              </li>
-            </ul>
-          </div>
         )}
       </div>
 

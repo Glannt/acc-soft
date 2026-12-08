@@ -19,7 +19,16 @@ import operatorsJson from "./seeds/operators.json";
 import { recordWorkflowRun } from "./mockWorkflow";
 import { SEEDED_RUN_ID, seededAuditRun, seededResults } from "./mockRunResults";
 import { getWorkflowCatalog as editCatalog } from "./mockWorkflowEdit";
-export { getWorkflowGraph, getWorkflowRun, listWorkflowRuns, listWorkflows } from "./mockWorkflow";
+export {
+  archiveWorkflow,
+  createWorkflow,
+  getWorkflowGraph,
+  getWorkflowRun,
+  listWorkflowRuns,
+  listWorkflows,
+  renameWorkflow,
+  restoreWorkflow,
+} from "./mockWorkflow";
 import {
   defaultDaily,
   defaultInvoice,
@@ -192,7 +201,6 @@ export {
   getVersionDraft,
   saveVersionDraft,
   discardVersionDraft,
-  createWorkflow,
 } from "./mockWorkflowEdit";
 
 /** The catalog with the short codes saved in the preview mapping. */

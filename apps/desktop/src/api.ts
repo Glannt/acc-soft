@@ -226,8 +226,29 @@ export function discardVersionDraft(key: string, version: number): Promise<void>
 }
 
 /** Creates a workflow whose v1 draft is `definition`; returns its key (WF-086). */
-export function createWorkflow(name: string, definition: WorkflowDefinition): Promise<string> {
-  return isDesktop ? invoke<string>("create_workflow", { name, definition }) : mock.createWorkflow(name, definition);
+export function createWorkflow(
+  name: string,
+  definition: WorkflowDefinition,
+  source?: { key: string; version: number },
+): Promise<string> {
+  return isDesktop
+    ? invoke<string>("create_workflow", { name, definition, sourceKey: source?.key, sourceVersion: source?.version })
+    : mock.createWorkflow(name, definition);
+}
+
+/** "Đổi tên": only the display name changes (WF-086). */
+export function renameWorkflow(key: string, name: string): Promise<void> {
+  return isDesktop ? invoke<void>("rename_workflow", { key, name }) : mock.renameWorkflow(key, name);
+}
+
+/** "Lưu trữ": hidden from the default list, never deleted (WF-086). */
+export function archiveWorkflow(key: string): Promise<void> {
+  return isDesktop ? invoke<void>("archive_workflow", { key }) : mock.archiveWorkflow(key);
+}
+
+/** "Hiện lại" an archived workflow (WF-086). */
+export function restoreWorkflow(key: string): Promise<void> {
+  return isDesktop ? invoke<void>("restore_workflow", { key }) : mock.restoreWorkflow(key);
 }
 
 /** The newest version of every Excel file schema (WF-073). */

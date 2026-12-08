@@ -84,6 +84,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0013_drop_legacy_import",
         sql: include_str!("../migrations/0013_drop_legacy_import.sql"),
     },
+    Migration {
+        version: 14,
+        name: "0014_workflow_event",
+        sql: include_str!("../migrations/0014_workflow_event.sql"),
+    },
 ];
 
 /// Failure while applying a migration.

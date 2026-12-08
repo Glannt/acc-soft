@@ -269,10 +269,7 @@ export async function createWorkflow(name: string, definition: WorkflowDefinitio
   if (!trimmed || trimmed.length > 80) {
     throw { code: "WORKFLOW_NAME_INVALID", message: "Tên quy trình cần 1–80 ký tự." };
   }
-  const names = [stored.find((entry) => entry.info.status === "ACTIVE")?.definition.name ?? "", ...[...created.values()].map((w) => w.name)];
-  if (names.some((n) => n.trim().toLowerCase() === trimmed.toLowerCase())) {
-    throw { code: "WORKFLOW_NAME_TAKEN", message: "Đã có quy trình mang tên này; chọn tên khác." };
-  }
+  // Name clashes are checked by mockWorkflow.createWorkflow, which sees renames and archives.
   const key = `user-${created.size + 1}`;
   created.set(key, {
     name: trimmed,

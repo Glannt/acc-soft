@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expectNoOption, expectOption } from "./select";
 
 // WF-092 (CR-004 §4.4, D-1): key columns of any type and the text comparison
 // in the Đối soát editor, on the browser preview. The preview loads the
@@ -27,7 +28,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
   // The order-grain sample is loaded with the workflow list; wait for it before Cài đặt reads the schemas.
-  await expect(page.locator("option", { hasText: "Đối soát theo đơn (HDCT ↔ BC)" })).toHaveCount(1);
+  await expectOption(page, page.getByRole("combobox", { name: "Quy trình", exact: true }), "Đối soát theo đơn (HDCT ↔ BC)");
   await openSettings(page);
 });
 
@@ -44,11 +45,11 @@ test("a money column such as Tiền mặt can be the key", async ({ page }) => {
   const leftKey = settings(page).getByLabel("Cột khóa HDCT");
   const rightKey = settings(page).getByLabel("Cột khóa BC");
   // Every column is offered, not only Chữ / Mã.
-  await expect(leftKey.locator("option", { hasText: "Tiền mặt" })).toHaveCount(1);
+  await expectOption(page, leftKey, "Tiền mặt");
   await pick(page, leftKey, "Tiền mặt");
   await pick(page, rightKey, "Thực thu");
-  await expect(leftKey).toHaveValue("tien_mat");
-  await expect(rightKey).toHaveValue("paid_amount");
+  await expect(leftKey).toHaveAttribute("data-value", "tien_mat");
+  await expect(rightKey).toHaveAttribute("data-value", "paid_amount");
   await expect(settings(page).getByText("Chọn cột khóa ở cả hai bên.")).toHaveCount(0);
 });
 
@@ -67,9 +68,9 @@ test("adds a text comparison with its two options and saves it", async ({ page }
   await expect(text.getByLabel("Dấu")).toHaveCount(0);
   await expect(text.getByRole("button", { name: "+ cột" })).toHaveCount(0);
   await expect(text.getByText("Ô trống tính là 0")).toHaveCount(0);
-  await expect(text.getByLabel("Cột HDCT").locator("option", { hasText: "Tiền mặt" })).toHaveCount(0);
+  await expectNoOption(page, text.getByLabel("Cột HDCT"), "Tiền mặt");
   await pick(page, text.getByLabel("Cột BC"), "Nhóm thanh toán");
-  await expect(text.getByLabel("Cột BC")).toHaveValue("payment_group");
+  await expect(text.getByLabel("Cột BC")).toHaveAttribute("data-value", "payment_group");
   await expect(text.getByLabel("Bỏ khoảng trắng hai đầu")).toBeChecked();
   const ignoreCase = text.getByLabel("Không phân biệt hoa thường");
   await expect(ignoreCase).not.toBeChecked();

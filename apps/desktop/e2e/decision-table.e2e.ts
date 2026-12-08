@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expectOption } from "./select";
 
 // WF-111 (CR-010 §4.1, §5.4, §7): "Theo bảng" in the Kiểm tra editor, on the
 // browser preview, over the seeded end-of-day report. Rows and columns are
@@ -25,7 +26,7 @@ async function pick(page: Page, select: Locator, option: string | RegExp) {
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
-  await expect(page.locator("option", { hasText: "Đối soát theo đơn (HDCT ↔ BC)" })).toHaveCount(1);
+  await expectOption(page, page.getByRole("combobox", { name: "Quy trình", exact: true }), "Đối soát theo đơn (HDCT ↔ BC)");
   await page.getByRole("button", { name: /Người dùng cục bộ/ }).click();
   await page.getByRole("menuitem", { name: "Cài đặt" }).click();
   await page.getByRole("button", { name: /Bộ tiêu chí kiểm tra/ }).click();
@@ -60,7 +61,7 @@ test("builds the DT- / DN- table with priorities, warnings and an expression col
   page,
 }) => {
   const s = settings(page);
-  const footer = s.locator(".wf-modal-foot");
+  const footer = s.locator("footer");
   await s.getByRole("radio", { name: /Theo bảng/ }).check();
   await expect(s.getByRole("heading", { name: "Bảng kiểm tra" })).toBeVisible();
   await expect(s.getByRole("button", { name: "Thêm tiêu chí" })).toHaveCount(0);
@@ -110,7 +111,7 @@ test("builds the DT- / DN- table with priorities, warnings and an expression col
   await pick(page, s.getByLabel("Loại cột điều kiện 3", { exact: true }), "Biểu thức số");
   await pick(page, s.getByLabel("Vế trái cột điều kiện 3", { exact: true }), "Thực thu");
   await pick(page, s.getByLabel("Phép tính cột điều kiện 3", { exact: true }), "÷");
-  await expect(s.getByLabel("Làm tròn cột điều kiện 3", { exact: true })).toHaveValue("NONE");
+  await expect(s.getByLabel("Làm tròn cột điều kiện 3", { exact: true })).toHaveAttribute("data-value", "NONE");
   await pick(page, s.getByLabel("Làm tròn cột điều kiện 3", { exact: true }), "Làm tròn xuống");
   await pick(page, s.getByLabel("Làm tròn đến cột điều kiện 3", { exact: true }), "2 chữ số lẻ");
   await pick(page, s.getByLabel("Phép tính cột điều kiện 3", { exact: true }), "+");
@@ -153,9 +154,9 @@ test("builds the DT- / DN- table with priorities, warnings and an expression col
   await expect(rows(page)).toHaveCount(3);
   await expect(s.getByLabel("Ưu tiên dòng 3", { exact: true })).toHaveValue("5");
   await expect(s.getByLabel("Giá trị cột chính dòng 3", { exact: true })).toHaveValue("dt-hn");
-  await expect(s.getByLabel("Loại cột điều kiện 3", { exact: true })).toHaveValue("EXPR");
-  await expect(s.getByLabel("So với cột điều kiện 3 dòng 2", { exact: true })).toHaveValue("gross_amount");
-  await expect(s.getByLabel("Phép cột điều kiện 2 dòng 3", { exact: true })).toHaveValue("");
+  await expect(s.getByLabel("Loại cột điều kiện 3", { exact: true })).toHaveAttribute("data-value", "EXPR");
+  await expect(s.getByLabel("So với cột điều kiện 3 dòng 2", { exact: true })).toHaveAttribute("data-value", "gross_amount");
+  await expect(s.getByLabel("Phép cột điều kiện 2 dòng 3", { exact: true })).toHaveAttribute("data-value", "");
 });
 
 test("an old WF-105 prefix table opens as a decision table", async ({ page }) => {
@@ -166,22 +167,22 @@ test("an old WF-105 prefix table opens as a decision table", async ({ page }) =>
     /^Loại đơn theo mã nhân viên \(WF-105\) · v1/,
   );
   await expect(s.getByRole("radio", { name: /Theo bảng/ })).toBeChecked();
-  await expect(s.getByLabel("Cột chính", { exact: true })).toHaveValue("staff_name");
+  await expect(s.getByLabel("Cột chính", { exact: true })).toHaveAttribute("data-value", "staff_name");
   await expect(rows(page)).toHaveCount(2);
   await expect(s.getByLabel("Ưu tiên dòng 1", { exact: true })).toHaveValue("10");
   await expect(s.getByLabel("Ưu tiên dòng 2", { exact: true })).toHaveValue("20");
-  await expect(s.getByLabel("Phép cột chính dòng 1", { exact: true })).toHaveValue("STARTS_WITH");
+  await expect(s.getByLabel("Phép cột chính dòng 1", { exact: true })).toHaveAttribute("data-value", "STARTS_WITH");
   await expect(s.getByLabel("Giá trị cột chính dòng 1", { exact: true })).toHaveValue("DT-");
   // DT-: Ghi nợ ≠ 0 (có giá trị), Thực thu = 0.
-  await expect(s.getByLabel("Cột điều kiện 1", { exact: true })).toHaveValue("debt_amount");
-  await expect(s.getByLabel("Phép cột điều kiện 1 dòng 1", { exact: true })).toHaveValue("HAS_VALUE");
-  await expect(s.getByLabel("Phép cột điều kiện 2 dòng 1", { exact: true })).toHaveValue("CMP_EQ");
+  await expect(s.getByLabel("Cột điều kiện 1", { exact: true })).toHaveAttribute("data-value", "debt_amount");
+  await expect(s.getByLabel("Phép cột điều kiện 1 dòng 1", { exact: true })).toHaveAttribute("data-value", "HAS_VALUE");
+  await expect(s.getByLabel("Phép cột điều kiện 2 dòng 1", { exact: true })).toHaveAttribute("data-value", "CMP_EQ");
   await expect(s.getByLabel("Giá trị cột điều kiện 2 dòng 1", { exact: true })).toHaveValue("0");
-  await expect(s.getByLabel("Mức độ dòng 2", { exact: true })).toHaveValue("ERROR");
+  await expect(s.getByLabel("Mức độ dòng 2", { exact: true })).toHaveAttribute("data-value", "ERROR");
   await expect(s.getByLabel("Câu kết quả dòng 1", { exact: true })).toHaveValue(
     "Nhân viên mã DT-: Ghi nợ cần khác 0 và Thực thu cần bằng 0 — cần kiểm tra",
   );
-  await expect(s.locator(".wf-modal-foot")).toContainText("Mỗi lần lưu là một phiên bản mới.");
+  await expect(s.locator("footer")).toContainText("Mỗi lần lưu là một phiên bản mới.");
   await s.getByTestId("table-row").first().screenshot({ path: process.env.SHOT ?? "test-results/decision-table-row.png" });
 });
 
@@ -196,9 +197,9 @@ test("the new text tests work in “Theo luật” too", async ({ page }) => {
   await s.getByLabel("Tên bộ tiêu chí", { exact: true }).fill("Mã nhân viên theo mẫu");
   await s.getByLabel("Biểu thức (VÀ, HOẶC, KHÔNG, dấu ngoặc)").fill("KHÔNG c1");
   await s.getByLabel("Câu thông báo (trung tính)").fill("Mã nhân viên không theo mẫu — cần kiểm tra");
-  await expect(s.locator(".wf-modal-foot")).toContainText("Mỗi lần lưu là một phiên bản mới.");
+  await expect(s.locator("footer")).toContainText("Mỗi lần lưu là một phiên bản mới.");
   await s.getByRole("button", { name: "Lưu phiên bản mới" }).click();
   await pick(page, s.getByRole("combobox", { name: "Bộ tiêu chí", exact: true }), /^Mã nhân viên theo mẫu · v1/);
-  await expect(s.getByLabel("Phép tiêu chí c1", { exact: true })).toHaveValue("MATCHES");
+  await expect(s.getByLabel("Phép tiêu chí c1", { exact: true })).toHaveAttribute("data-value", "MATCHES");
   await expect(s.getByLabel("Phân biệt hoa thường tiêu chí c1", { exact: true })).toBeChecked();
 });

@@ -44,6 +44,9 @@ import type {
 } from "../types";
 import { Select } from "./Select";
 import { TableIssues } from "./TableIssues";
+import { Badge } from "./Badge";
+import { Button } from "./ui/button";
+import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 
 type Saved = DefinitionVersion<SourceSchemaDefinition>;
 
@@ -83,10 +86,7 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
   const [checked, setChecked] = useState<ReconcilePreviewSide | null>(null);
   const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
-  const close = useRef<HTMLButtonElement>(null);
-
   useEffect(() => {
-    close.current?.focus();
     listSourceSchemas()
       .then((all) => {
         setSchemas(all);
@@ -177,32 +177,19 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
   };
 
   return (
-    <div className="wf-modal-layer">
-      <div
-        className="wf-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="wf-schema-title"
-        onKeyDown={(event) => {
-          // Keys typed in the modal never reach the canvas (Delete, arrows, undo).
-          event.stopPropagation();
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onClose();
-          }
-        }}
-      >
-        <header className="wf-modal-head">
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
           <div>
             <p className="eyebrow">Khai báo cột</p>
-            <h3 id="wf-schema-title">{stepTitle}</h3>
+            <DialogTitle asChild>
+              <h3 className="mt-0.5 mb-0">{stepTitle}</h3>
+            </DialogTitle>
           </div>
-          <button ref={close} type="button" className="wf-close" aria-label="Đóng khai báo cột" onClick={onClose}>
-            ×
-          </button>
-        </header>
+          <DialogCloseButton label="Đóng khai báo cột" />
+        </DialogHeader>
 
-        <div className="wf-modal-body">
+        <DialogBody>
           {!schemas && !errors && <p className="muted">Đang tải…</p>}
 
           {schemas && (
@@ -261,9 +248,9 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
 
               {draft.mode === "KIOTVIET_DAILY_REPORT" ? (
                 <div className="mapping-file-bar">
-                  <button type="button" className="button button-secondary" onClick={chooseFile} disabled={busy !== null}>
+                  <Button variant="secondary" onClick={chooseFile} disabled={busy !== null}>
                     {busy === "reading" ? "Đang đọc tệp…" : checked ? "Chọn tệp khác…" : "Chọn tệp Excel…"}
-                  </button>
+                  </Button>
                   <span className="finding-sub">
                     {checked
                       ? `${checked.fileName} · ${formatNumber(checked.records)} chứng từ đưa vào đối soát`
@@ -275,9 +262,9 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                 </div>
               ) : (
                 <div className="mapping-file-bar">
-                  <button type="button" className="button button-secondary" onClick={chooseFile} disabled={busy !== null}>
+                  <Button variant="secondary" onClick={chooseFile} disabled={busy !== null}>
                     {busy === "reading" ? "Đang đọc tệp…" : found ? "Chọn tệp khác…" : "Chọn tệp Excel…"}
-                  </button>
+                  </Button>
                   {found ? (
                     <span className="finding-sub">
                       {found.fileName} ·{" "}
@@ -299,13 +286,12 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                     </span>
                   )}
                   {draft.mode === "POSITION" && (
-                    <button
-                      type="button"
-                      className="button button-secondary"
+                    <Button
+                      variant="secondary"
                       onClick={() => update({ columns: [...draft.columns, blankColumn()] })}
                     >
                       Thêm cột
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}
@@ -435,9 +421,9 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                                   ))}
                                 </Select>
                                 {c.suggested && (
-                                  <span className="badge badge-amber schema-suggested" title="App gợi ý theo tên cột và số liệu; đổi nếu sai">
+                                  <Badge tone="amber" className="ml-1.5" title="App gợi ý theo tên cột và số liệu; đổi nếu sai">
                                     Gợi ý
-                                  </span>
+                                  </Badge>
                                 )}
                               </td>
                               <td>
@@ -502,25 +488,24 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
               </ul>
             </div>
           )}
-        </div>
-        <footer className="wf-modal-foot">
+        </DialogBody>
+        <DialogFooter>
           <span className="finding-sub">
             {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới."}
           </span>
-          <button type="button" className="button button-secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={onClose}>
             Đóng
-          </button>
-          <button
-            type="button"
-            className="button button-primary"
+          </Button>
+          <Button
+            variant="primary"
             disabled={problems.length > 0 || busy !== null || schemas === null || !draft.key.trim()}
             onClick={save}
           >
             {busy === "saving" ? "Đang lưu…" : "Lưu phiên bản mới"}
-          </button>
-        </footer>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -541,22 +526,20 @@ function ComputedColumns({ draft, onChange }: { draft: SchemaDraft; onChange: (c
     <section className="schema-computed" aria-label="Cột tính theo đơn">
       <div className="mapping-file-bar">
         <span className="aside-label">Cột tính theo đơn</span>
-        <button
-          type="button"
-          className="button button-secondary"
+        <Button
+          variant="secondary"
           disabled={!canAdd}
           onClick={() => onChange([...draft.computed, newComputed(draft, "GROUP_SUM")])}
         >
           Thêm tổng theo đơn
-        </button>
-        <button
-          type="button"
-          className="button button-secondary"
+        </Button>
+        <Button
+          variant="secondary"
           disabled={!canAdd}
           onClick={() => onChange([...draft.computed, newComputed(draft, "PAYMENT_LABEL")])}
         >
           Thêm nhãn phương thức
-        </button>
+        </Button>
       </div>
       <p className="finding-sub">
         {grouped
@@ -734,14 +717,13 @@ function ColumnGroups({ draft, onChange }: { draft: SchemaDraft; onChange: (grou
     <section className="schema-computed" aria-label="Nhóm cột">
       <div className="mapping-file-bar">
         <span className="aside-label">Nhóm cột</span>
-        <button
-          type="button"
-          className="button button-secondary"
+        <Button
+          variant="secondary"
           disabled={draft.groups.length >= MAX_COLUMN_GROUPS}
           onClick={() => onChange([...draft.groups, newGroup(draft)])}
         >
           Thêm nhóm cột
-        </button>
+        </Button>
       </div>
       <p className="finding-sub">
         Gom vài cột thành một nhóm để kiểm tra “có giá trị” (ít nhất một cột có giá trị, số khác 0) hoặc “để trống”.

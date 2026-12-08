@@ -218,6 +218,57 @@ fn reopening_the_ledger_keeps_created_workflows() {
     assert_eq!(workflows[0]["key"], key.as_str());
 }
 
+// WF-086: clone, rename, archive and restore through IPC.
+#[test]
+fn a_workflow_is_cloned_renamed_archived_and_restored_through_ipc() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    let key = create_file_check_workflow(&webview);
+
+    let copy = invoke(
+        &webview,
+        "create_workflow",
+        json!({
+            "name": "Bản sao",
+            "definition": { "schema_version": 1, "name": "x", "nodes": [
+                { "id": "start", "type": "trigger.manual" }], "edges": [] },
+            "sourceKey": key,
+            "sourceVersion": 1
+        }),
+    )
+    .unwrap();
+    invoke(
+        &webview,
+        "rename_workflow",
+        json!({ "key": copy, "name": "Đổi tên" }),
+    )
+    .unwrap();
+    let taken = invoke(
+        &webview,
+        "rename_workflow",
+        json!({ "key": copy, "name": "kiểm tra tệp" }),
+    )
+    .unwrap_err();
+    assert_eq!(taken["code"], "WORKFLOW_NAME_TAKEN", "{taken}");
+    invoke(&webview, "archive_workflow", json!({ "key": copy })).unwrap();
+
+    let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
+    let listed = workflows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["key"] == copy)
+        .unwrap();
+    assert_eq!(
+        (listed["name"].as_str(), listed["archived"].as_bool()),
+        (Some("Đổi tên"), Some(true))
+    );
+
+    invoke(&webview, "restore_workflow", json!({ "key": copy })).unwrap();
+    let again = invoke(&webview, "restore_workflow", json!({ "key": copy })).unwrap_err();
+    assert_eq!(again["code"], "WORKFLOW_NOT_ARCHIVED", "{again}");
+}
+
 #[test]
 fn the_operator_catalog_is_listed() {
     // WF-113: the UI reads the operators from the enums.

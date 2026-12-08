@@ -284,6 +284,8 @@ export interface WorkflowSummary {
   key: string;
   name: string;
   activeVersion: number | null;
+  /** "Lưu trữ" (WF-086): hidden unless "Hiện quy trình đã lưu trữ" is on. */
+  archived: boolean;
 }
 
 /** One step of the diagram. */

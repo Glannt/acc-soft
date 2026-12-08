@@ -16,7 +16,10 @@ test("Esc closes an open Select list first, then the dialog", async ({ page }) =
   await expect(dialog).toBeVisible();
   await expect(page.getByRole("button", { name: "Đóng cài đặt" })).toBeFocused();
 
-  await dialog.getByRole("combobox", { name: "Tệp bên trái", exact: true }).focus();
+  const left = dialog.getByRole("combobox", { name: "Tệp bên trái", exact: true });
+  // The preview loads its sample schemas after the dialog opens.
+  await expect(left).toBeEnabled();
+  await left.focus();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("listbox")).toBeVisible();
 

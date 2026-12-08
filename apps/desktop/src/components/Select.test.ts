@@ -1,7 +1,7 @@
 import { createElement, Fragment } from "react";
 import { describe, expect, it } from "vitest";
 
-import { movesTrigger, optionsFrom } from "./Select";
+import { fromItem, optionsFrom, toItem } from "./Select";
 
 describe("optionsFrom", () => {
   it("reads options through fragments, arrays and conditionals", () => {
@@ -24,17 +24,10 @@ describe("optionsFrom", () => {
   });
 });
 
-describe("movesTrigger", () => {
-  // Stand-ins for DOM nodes: `contains` is all the check reads.
-  const node = (children: object[] = []) => ({ contains: (other: object) => other === node || children.includes(other) });
-  const trigger = {} as Node;
-  it("closes the list only for a scroll of something around the trigger", () => {
-    const modal = node([trigger]);
-    const input = node();
-    expect(movesTrigger(modal as unknown as EventTarget, trigger)).toBe(true);
-    // A text field scrolling its own text back on blur leaves the list open.
-    expect(movesTrigger(input as unknown as EventTarget, trigger)).toBe(false);
-    expect(movesTrigger(null, trigger)).toBe(false);
-    expect(movesTrigger(modal as unknown as EventTarget, null)).toBe(false);
+describe("toItem / fromItem", () => {
+  it("carries the empty option through Radix, which forbids the value \"\"", () => {
+    expect(toItem("")).not.toBe("");
+    expect(fromItem(toItem(""))).toBe("");
+    expect(fromItem(toItem("WARNING"))).toBe("WARNING");
   });
 });
