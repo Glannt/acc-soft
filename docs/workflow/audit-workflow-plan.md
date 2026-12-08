@@ -256,6 +256,16 @@ Chủ dự án chọn (06/12/2026): Q-1 gỡ 2 quy trình mẫu cố định và
 | WF-122 | Bật preflight, xóa CSS thừa, đo bundle trước / sau | WF-117…121 | **IN_REVIEW** 08/12/2026: preflight dưới lớp `legacy`, xóa 182 khối CSS; CSS 55,83 → 44,64 kB; CR-012 §12 |
 | WF-123 | *(Tùy chọn, Q-3)* TanStack Query cho hàm đọc của `api.ts` | WF-122 | Không làm (Q-3 = A) |
 
+### W17 — Bộ tiêu chí kiểu "Nếu – thì" (CR-014, duyệt 08/12/2026)
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
+|---|---|---|---|
+| WF-124 | Lõi: kiểu `CONDITIONAL` (Nếu – thì, tiêu chí tiếp theo Bắt buộc / Cấm / Tùy chọn, Ngược lại), theo dòng / theo nhóm trong một bộ | CR-014 | R1–R3 viết theo cách mới cho đúng kết quả HD1…HD10 của `criteria_rules_test.rs` — `IN_REVIEW` (08/12/2026: `criteria/conditional.rs`, 4 test `conditional_*`) |
+| WF-125 | Giao diện mới thay `CriteriaModal`; xóa giao diện "Theo luật / Theo bảng"; bộ cũ chỉ xem | WF-124, WF-126 | Dựng được bộ SALE trong bản xem trước — chưa làm |
+| WF-126 | Xem trước: bảng tình huống sinh từ quy tắc | WF-124 | vitest khớp CR-014 §3.4 — chưa làm |
+| WF-127 | e2e thay test của giao diện cũ bằng test bộ SALE | WF-125 | Playwright xanh — chưa làm |
+| WF-128 | Hướng dẫn thử tay, ghi chú CR-010 | WF-127 | — chưa làm |
+
 ## 4. Thứ tự đề xuất
 
 `WF-001 → WF-002 → WF-003 → W1 → W2 → W3 → W4 → W5 → W6 → W7 → W8 → W9 → W10`

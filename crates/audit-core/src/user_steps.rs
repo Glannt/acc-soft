@@ -233,12 +233,13 @@ fn finish(
         if let Some(severity) = item.result.severity {
             // WF-091: one finding per record; it lists each failing rule with
             // its own message and severity (record severity = the most severe).
-            let failed: Vec<&criteria::Rule> = set
-                .rules()
+            // By id: a WF-124 record carries the rules of its own part only.
+            let failed: Vec<&criteria::Rule> = item
+                .result
+                .rules
                 .iter()
-                .zip(&item.result.rules)
-                .filter(|(_, (_, truth))| *truth == Truth::True)
-                .map(|(rule, _)| rule)
+                .filter(|(_, truth)| *truth == Truth::True)
+                .filter_map(|(id, _)| set.rules().iter().find(|rule| rule.id == *id))
                 .collect();
             let mut evidence = json!({
                 "origin": USER_DEFINED,

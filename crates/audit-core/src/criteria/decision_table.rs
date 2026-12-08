@@ -259,6 +259,8 @@ impl CriteriaSet {
                 test: row.key.clone(),
                 quantifier: key_quantifier,
                 on_missing: OnMissing::False,
+                label: None,
+                section: None,
             });
             let mut cells = Vec::new();
             for column in table_columns {
@@ -278,6 +280,8 @@ impl CriteriaSet {
                     test,
                     quantifier: column.quantifier,
                     on_missing,
+                    label: None,
+                    section: None,
                 });
                 cells.push(leaf(id));
             }

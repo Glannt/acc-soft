@@ -555,7 +555,9 @@ pub struct CheckPreview {
 fn prefix_rules(set: &CriteriaSet, columns: &[ColumnSpec]) -> Vec<Rule> {
     if matches!(
         set.combination,
-        Combination::PrefixTable { .. } | Combination::DecisionTable { .. }
+        Combination::PrefixTable { .. }
+            | Combination::DecisionTable { .. }
+            | Combination::Conditional { .. }
     ) {
         set.compiled(columns).rules().to_vec()
     } else {
