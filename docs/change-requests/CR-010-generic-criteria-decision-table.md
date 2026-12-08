@@ -5,7 +5,7 @@
 | Mã | CR-010 |
 | Ngày | 2026-12-07 (sửa lần 1 cùng ngày theo trả lời §7 bản đầu; sửa lần 2 ngày 08/12/2026 theo trả lời §8) |
 | Người yêu cầu | Chủ dự án (góp ý về WF-105, 07/12/2026) |
-| Trạng thái | `APPROVED` 08/12/2026 theo §8 (câu 1, 2 giữ đề xuất; câu 3, 4, 5 theo trả lời của chủ dự án). Còn một câu nhỏ ở §8 câu 4 (làm tròn số âm) |
+| Trạng thái | `APPROVED` 08/12/2026 theo §8 (câu 1, 2 giữ đề xuất; câu 3, 4, 5 theo trả lời của chủ dự án). Số âm làm tròn như Excel FLOOR / CEILING (08/12/2026) |
 | Thay thế | Giao diện và định dạng lưu `PREFIX_TABLE` của WF-105 (CR-008 §4.4). Quy tắc DT- / DN- giữ nguyên ý nghĩa; nó trở thành **một cách dùng** của bảng chung |
 | Không thay đổi | `spec.md`, `business-rules.md`, `plan.md`, ADR, golden fixtures |
 | Hoãn | CR-009 phần A (bấm Lưu có tạo phiên bản mới hay không): bàn sau |
@@ -178,8 +178,8 @@ Mỗi phép chia có một ô chọn bắt buộc. Lựa chọn được lưu tr
 | Lựa chọn | Lưu (`rounding`) | Ý nghĩa | Ví dụ 10.000 ÷ 3 |
 |---|---|---|---|
 | **Không làm tròn** | `NONE` | Giữ kết quả chính xác: chia hết thì là số nguyên, có lẻ thì giữ số lẻ. Phép so sánh dùng giá trị chính xác (phân số), nên không mất vài trăm đồng nào | 3.333,333… (so sánh dùng đúng 10.000/3) |
-| **Làm tròn xuống** | `DOWN` | Về số nhỏ hơn, tới số chữ số lẻ đã chọn | 3.333 (0 chữ số lẻ) |
-| **Làm tròn lên** | `UP` | Về số lớn hơn, tới số chữ số lẻ đã chọn | 3.334 (0 chữ số lẻ) |
+| **Làm tròn xuống** | `DOWN` | Về số nhỏ hơn, tới số chữ số lẻ đã chọn (số âm: −3.333,3 → −3.334, như FLOOR) | 3.333 (0 chữ số lẻ) |
+| **Làm tròn lên** | `UP` | Về số lớn hơn, tới số chữ số lẻ đã chọn (số âm: −3.333,3 → −3.333, như CEILING) | 3.334 (0 chữ số lẻ) |
 
 - Với Làm tròn xuống / lên có thêm ô **"đến"**: đồng (0 chữ số lẻ, mặc định cho tiền) hoặc 1–6 chữ số lẻ (cho số lượng, %).
 - "Không làm tròn" được làm bằng phân số chính xác (tử số / mẫu số `i128`), không dùng số thực dấu phẩy động. Nhờ vậy `a ÷ b = c` được so là `a = c × b`, không sai vì cắt số. Khi hiển thị, số lẻ vô hạn được ghi tối đa 6 chữ số kèm dấu "…".
@@ -233,7 +233,7 @@ Kết quả lần chạy không đổi chỗ lưu: `record_outcome`, `criterion_
 1. **Ưu tiên**: số 1–999, nhỏ hơn xét trước, không được trùng; app đề xuất 10, 20, 30…. Đồng ý?
 2. **Phép khớp chữ** như §5.1 (bắt đầu / kết thúc / chứa / mẫu `*` `?` …), mặc định không phân biệt hoa thường. Đồng ý?
 3. ~~Bảng `operator_catalog`~~ → **enum trong mã**, không migration (chủ dự án 08/12/2026, §6.4).
-4. **Phép chia**: người dùng chọn Không làm tròn / Làm tròn xuống / Làm tròn lên (chủ dự án 08/12/2026, §6.2.1). Còn một câu nhỏ, đề xuất: với **số âm** (ví dụ chênh lệch âm), "xuống" = về phía số nhỏ hơn (−3.333,3 → −3.334), "lên" = về phía số lớn hơn (−3.333,3 → −3.333), giống hàm FLOOR / CEILING của Excel. Đồng ý?
+4. **Phép chia**: người dùng chọn Không làm tròn / Làm tròn xuống / Làm tròn lên (chủ dự án 08/12/2026, §6.2.1). Số âm (chủ dự án 08/12/2026: **đồng ý, như Excel**): với **số âm** (ví dụ chênh lệch âm), "xuống" = về phía số nhỏ hơn (−3.333,3 → −3.334), "lên" = về phía số lớn hơn (−3.333,3 → −3.333), giống hàm FLOOR / CEILING của Excel. Đồng ý?
 5. ~~"Trống tính là 0"~~ → bỏ tùy chọn; ô trống trong phép tính = Không đủ dữ liệu (chủ dự án 08/12/2026, §6.2).
 
 Câu 1 (ưu tiên) và câu 2 (phép khớp chữ): giữ như đề xuất, chủ dự án không đổi (08/12/2026).
