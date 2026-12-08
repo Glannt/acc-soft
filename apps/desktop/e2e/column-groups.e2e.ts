@@ -105,24 +105,24 @@ test("a Kiểm tra criterion can test a group with “có giá trị” or “đ
   await settings(page).getByRole("button", { name: "Thêm tiêu chí" }).click();
   // c1: Tên hàng có từ khóa SALE; c2: the group has a value.
   await pick(page, settings(page).getByLabel("Cột của tiêu chí c1"), /^Tên hàng/);
-  await pick(page, settings(page).getByLabel("Phép thử của tiêu chí c1"), "có từ khóa");
-  await settings(page).getByLabel("Các giá trị").fill("SALE");
+  await pick(page, settings(page).getByLabel("Phép tiêu chí c1"), "chứa từ khóa (nguyên từ)");
+  await settings(page).getByLabel("Giá trị tiêu chí c1").fill("SALE");
   const target = settings(page).getByLabel("Cột của tiêu chí c2");
   await pick(page, target, "Nhóm cột: Giảm giá sản phẩm · 2 cột");
   await expect(target).toHaveValue("group:Giảm giá sản phẩm");
 
   // Only the two tests are offered for a group.
-  const test2 = settings(page).getByLabel("Phép thử của tiêu chí c2");
+  const test2 = settings(page).getByLabel("Phép tiêu chí c2");
   await test2.click();
-  await expect(page.getByRole("listbox").getByRole("option")).toHaveText(["có giá trị", "để trống"]);
-  await page.getByRole("listbox").getByRole("option", { name: "để trống", exact: true }).click();
+  await expect(page.getByRole("listbox").getByRole("option")).toHaveText(["có giá trị", "trống"]);
+  await page.getByRole("listbox").getByRole("option", { name: "trống", exact: true }).click();
   await expect(test2).toHaveValue("IS_EMPTY");
   await pick(page, test2, "có giá trị");
 
   // Picking a column gives back its own tests; picking the group again keeps “có giá trị”.
   await pick(page, target, /^Giảm giá % · Phần trăm/);
   await test2.click();
-  await expect(page.getByRole("listbox").getByRole("option", { name: "lớn hơn", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("listbox").getByRole("option", { name: "> lớn hơn", exact: true })).toHaveCount(1);
   await page.keyboard.press("Escape");
   await pick(page, target, "Nhóm cột: Giảm giá sản phẩm · 2 cột");
   await expect(test2).toHaveValue("HAS_VALUE");

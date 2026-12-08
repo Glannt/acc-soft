@@ -315,6 +315,21 @@ export function listOperators(): Promise<OperatorInfo[]> {
   return isDesktop ? invoke<OperatorInfo[]>("list_operators") : mock.listOperators();
 }
 
+/** WF-111 (CR-010 §7): an old prefix table as the decision table it means; any other set as it is. */
+export function criteriaAsTable(
+  definition: CriteriaSetDefinition,
+  columns: SchemaColumn[],
+): Promise<CriteriaSetDefinition> {
+  return isDesktop
+    ? invoke<CriteriaSetDefinition>("criteria_as_table", { definition, columns })
+    : mock.criteriaAsTable(definition, columns);
+}
+
+/** WF-111 (CR-010 §5.4): warnings that do not block saving (shadowed table rows). */
+export function criteriaWarnings(definition: CriteriaSetDefinition): Promise<string[]> {
+  return isDesktop ? invoke<string[]>("criteria_warnings", { definition }) : mock.criteriaWarnings(definition);
+}
+
 /** Saves a criteria set as a new draft version (same content keeps the newest). */
 export function saveCriteriaSet(
   key: string,

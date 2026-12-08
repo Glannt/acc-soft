@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   chooseWorkbook,
+  criteriaAsTable,
+  criteriaWarnings,
   listCriteriaSets,
+  listOperators,
   listReconcileSets,
   listSourceSchemas,
   previewCriteria,
@@ -12,6 +15,8 @@ import {
 import { fileName, formatNumber } from "../lib/format";
 import type { Tone } from "../lib/format";
 import { messageLines } from "../lib/mapping";
+import { opOptions } from "../lib/cells";
+import type { OpOption } from "../lib/cells";
 import {
   GROUP_TESTS,
   MAX_RULES,
@@ -21,25 +26,21 @@ import {
   needsQuantifier,
   newCriterion,
   newRule,
-  operandOf,
   outcomesFor,
   pickTarget,
   suggestedSeverity,
   targetOf,
-  testsFor,
   toCriteriaDefinition,
-  TESTS,
   usableGroups,
 } from "../lib/criteriaSet";
 import type { CriteriaDraft, CriterionDraft, RuleDraft } from "../lib/criteriaSet";
+import { emptyTable } from "../lib/decisionTable";
 import { columnName } from "../lib/reconcileSet";
-import { emptyPrefixTable } from "../lib/staffPrefix";
 import { checkItemFromPreview } from "../lib/resultTable";
 import { COLUMN_TYPES, keyFromLabel } from "../lib/sourceSchema";
 import type {
   CheckInput,
   CheckPreview,
-  CriteriaOp,
   CriteriaSetDefinition,
   DefinitionVersion,
   OnMissing,
@@ -51,8 +52,9 @@ import type {
 } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
+import { CellEditor } from "./CellEditor";
+import { DecisionTableEditor } from "./DecisionTableEditor";
 import { CheckResultTable } from "./ResultTable";
-import { StaffPrefixTable } from "./StaffPrefixTable";
 import { TableIssues } from "./TableIssues";
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
@@ -115,6 +117,9 @@ export function CriteriaModal({
   const [preview, setPreview] = useState<Previewed | null>(null);
   const [busy, setBusy] = useState<"preview" | "saving" | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
+  // WF-111: tests offered, from `list_operators`; table warnings from Rust.
+  const [options, setOptions] = useState<OpOption[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
   const close = useRef<HTMLButtonElement>(null);
   const onReconcile = source?.kind === "RECONCILE";
   // The editor builds `source` on every render; reload only when it really changes.
@@ -123,12 +128,14 @@ export function CriteriaModal({
   useEffect(() => {
     close.current?.focus();
     const load = async () => {
-      const [allSets, allSchemas, reconcileSets] = await Promise.all([
+      const [allSets, allSchemas, reconcileSets, catalog] = await Promise.all([
         listCriteriaSets(),
         listSourceSchemas(),
         source?.kind === "RECONCILE" ? listReconcileSets() : Promise.resolve([]),
+        listOperators(),
       ]);
       setSets(allSets);
+      setOptions(opOptions(catalog));
       const schema = (key: string) => allSchemas.find((s) => s.key === key);
       let found: SchemaColumn[] = [];
       let groupKey: string[] = [];
@@ -152,7 +159,7 @@ export function CriteriaModal({
       setColumns(found);
       const current = allSets.find((s) => s.key === criteriaKey);
       if (current) {
-        setDraft(fromCriteriaDefinition(current.key, current.definition));
+        setDraft(fromCriteriaDefinition(current.key, await criteriaAsTable(current.definition, found)));
         setSuggest(false);
         setKeyTouched(true);
         setExistingKey(current.key);
@@ -167,7 +174,27 @@ export function CriteriaModal({
   // WF-090: column groups of the file schema; a reconciliation table has none.
   const groups = (!onReconcile && schemas.file?.column_groups) || [];
   const offeredGroups = usableGroups(groups, cols);
-  const problems = columns && columns.length > 0 ? criteriaProblems(draft, cols, groups) : [];
+  const problems = columns && columns.length > 0 && options.length > 0 ? criteriaProblems(draft, cols, groups, options) : [];
+  const tableDefinition =
+    draft.decisionTable && problems.length === 0 ? JSON.stringify(toCriteriaDefinition(draft, cols, groups)) : null;
+
+  // CR-010 §5.4: shadowed rows, asked from Rust once the table is complete.
+  useEffect(() => {
+    if (!tableDefinition) {
+      setWarnings([]);
+      return;
+    }
+    let live = true;
+    const timer = setTimeout(() => {
+      criteriaWarnings(JSON.parse(tableDefinition) as CriteriaSetDefinition)
+        .then((found) => live && setWarnings(found))
+        .catch(() => live && setWarnings([]));
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [tableDefinition]);
   const ready = cols.length > 0;
   const groupValue = new Set(cols.filter((c) => c.group_value).map((c) => c.key));
 
@@ -181,12 +208,18 @@ export function CriteriaModal({
   const setRule = (index: number, patch: Partial<RuleDraft>) =>
     update({ rules: draft.rules.map((r, i) => (i === index ? { ...r, ...patch } : r)) });
 
-  const pick = (key: string) => {
+  const pick = async (key: string) => {
     const chosen = sets?.find((s) => s.key === key);
     setErrors(null);
     setPreview(null);
     if (chosen) {
-      setDraft(fromCriteriaDefinition(chosen.key, chosen.definition));
+      // CR-010 §7: a WF-105 prefix table opens as the decision table it means.
+      try {
+        setDraft(fromCriteriaDefinition(chosen.key, await criteriaAsTable(chosen.definition, columns ?? [])));
+      } catch (cause) {
+        setErrors(messageLines(cause));
+        return;
+      }
       setSuggest(false);
       setKeyTouched(true);
       setExistingKey(chosen.key);
@@ -201,16 +234,15 @@ export function CriteriaModal({
   const setCombination = (combination: CriteriaDraft["combination"]) =>
     update(suggest ? { combination, severity: suggestedSeverity(combination) } : { combination });
 
-  // WF-105: a prefix table checks each row; its message is the "không đủ dữ liệu" text.
-  const setPrefixMode = (on: boolean) =>
+  // WF-111: a table has severities per row; its message is the "không đủ dữ liệu" text.
+  const setTableMode = (on: boolean) =>
     update(
       on
         ? {
-            prefixTable: draft.prefixTable ?? emptyPrefixTable(),
-            grain: "ROW",
+            decisionTable: draft.decisionTable ?? emptyTable(),
             message: draft.message || "Dữ liệu chưa đủ để kết luận — cần xác minh với chứng từ nguồn",
           }
-        : { prefixTable: null },
+        : { decisionTable: null },
     );
 
   const toggleSuggest = (on: boolean) => {
@@ -398,16 +430,20 @@ export function CriteriaModal({
                 <legend className="aside-label">Cách kiểm tra</legend>
                 {(
                   [
-                    [false, "Theo tiêu chí", "Tiêu chí, cách kết hợp và luật tự khai báo."],
-                    [true, "Kiểm tra theo mã nhân viên", "Bảng mẫu mã: cột phải khác 0, cột phải bằng 0."],
+                    [false, "Theo luật", "Tiêu chí, cách kết hợp VÀ / HOẶC / KHÔNG và luật tự khai báo."],
+                    [
+                      true,
+                      "Theo bảng",
+                      "Nhiều trường hợp cùng dạng: cột chính chọn dòng (theo ưu tiên), rồi kiểm các cột điều kiện.",
+                    ],
                   ] as const
                 ).map(([on, label, hint]) => (
                   <label key={label} className="schema-mode">
                     <input
                       type="radio"
                       name="criteria-mode"
-                      checked={!!draft.prefixTable === on}
-                      onChange={() => setPrefixMode(on)}
+                      checked={!!draft.decisionTable === on}
+                      onChange={() => setTableMode(on)}
                     />
                     <span>
                       <strong>{label}</strong>
@@ -417,14 +453,6 @@ export function CriteriaModal({
                 ))}
               </fieldset>
 
-              {draft.prefixTable ? (
-                <StaffPrefixTable
-                  table={draft.prefixTable}
-                  columns={cols}
-                  onChange={(prefixTable) => update({ prefixTable })}
-                />
-              ) : (
-                <>
               {!onReconcile && (
                 <>
                   <h4 className="reconcile-heading">Cấp độ kiểm tra</h4>
@@ -476,11 +504,20 @@ export function CriteriaModal({
                 </>
               )}
 
+              {draft.decisionTable ? (
+                <DecisionTableEditor
+                  table={draft.decisionTable}
+                  columns={cols}
+                  options={options}
+                  groupGrain={draft.grain === "GROUP" && !onReconcile}
+                  warnings={warnings}
+                  onChange={(decisionTable) => update({ decisionTable })}
+                />
+              ) : (
+                <>
               <h4 className="reconcile-heading">Tiêu chí</h4>
               {draft.criteria.map((c, index) => {
                 const column = cols.find((col) => col.key === c.column);
-                const operand = operandOf(c.op);
-                const hint = TESTS.find((t) => t.op === c.op)?.hint;
                 return (
                   <div key={index} className="reconcile-comparison criteria-row">
                     <label className="audit-field criteria-id">
@@ -509,7 +546,7 @@ export function CriteriaModal({
                       <Select
                         aria-label={`Cột của tiêu chí ${c.id}`}
                         value={targetOf(c)}
-                        onChange={(event) => setCriterion(index, pickTarget(event.target.value, c.op, cols))}
+                        onChange={(event) => setCriterion(index, pickTarget(event.target.value, c.op, cols, options))}
                       >
                         <option value="">Chọn cột</option>
                         {cols.map((col) => (
@@ -525,45 +562,18 @@ export function CriteriaModal({
                         ))}
                       </Select>
                     </label>
-                    <label className="audit-field">
-                      <span className="aside-label">Phép thử</span>
-                      <Select
-                        aria-label={`Phép thử của tiêu chí ${c.id}`}
-                        value={c.op}
-                        disabled={!column && !c.group}
-                        onChange={(event) => setCriterion(index, { op: event.target.value as CriteriaOp })}
-                      >
-                        {(c.group ? GROUP_TESTS : testsFor(column?.type)).map((t) => (
-                          <option key={t.op} value={t.op}>
-                            {t.label}
-                          </option>
-                        ))}
-                      </Select>
-                    </label>
-                    {(operand === "list" || operand === "value") && (
-                      <label className="audit-field criteria-operand" title={hint}>
-                        <span className="aside-label">{operand === "list" ? "Các giá trị" : "Giá trị"}</span>
-                        <input
-                          type="text"
-                          value={c.text}
-                          maxLength={2000}
-                          placeholder={c.op === "CONTAINS_KEYWORD" ? "SALE" : c.op === "PREFIX_IN" ? "HD, CHHD" : ""}
-                          onChange={(event) => setCriterion(index, { text: event.target.value })}
-                        />
-                      </label>
-                    )}
-                    {operand === "range" && (
-                      <>
-                        <label className="audit-field">
-                          <span className="aside-label">Từ</span>
-                          <input type="text" value={c.min} onChange={(event) => setCriterion(index, { min: event.target.value })} />
-                        </label>
-                        <label className="audit-field">
-                          <span className="aside-label">Đến</span>
-                          <input type="text" value={c.max} onChange={(event) => setCriterion(index, { max: event.target.value })} />
-                        </label>
-                      </>
-                    )}
+                    <CellEditor
+                      cell={c}
+                      // A column group takes "có giá trị" / "trống" only (WF-090).
+                      type={c.group ? "TEXT" : column?.type}
+                      columns={cols}
+                      options={
+                        c.group ? options.filter((o) => GROUP_TESTS.some((t) => t.op === o.op)) : options
+                      }
+                      label={`tiêu chí ${c.id}`}
+                      disabled={!column && !c.group}
+                      onChange={(cell) => setCriterion(index, cell)}
+                    />
                     {c.op !== "HAS_VALUE" && c.op !== "IS_EMPTY" && (
                       <label className="audit-field">
                         <span className="aside-label">Ô trống</span>
@@ -641,7 +651,7 @@ export function CriteriaModal({
                 Gợi ý mức độ
               </label>
               <div className="criteria-severity">
-                {(draft.prefixTable
+                {(draft.decisionTable
                   ? [{ outcome: "INSUFFICIENT_DATA" as const, label: "Không đủ dữ liệu" }]
                   : outcomesFor(draft.combination, draft.rules.length > 0)
                 ).map(({ outcome, label }) => (
@@ -681,7 +691,7 @@ export function CriteriaModal({
                 />
               </label>
 
-              {draft.combination === "EXPRESSION" && !draft.prefixTable && (
+              {draft.combination === "EXPRESSION" && !draft.decisionTable && (
                 <>
                   <h4 className="reconcile-heading">Luật</h4>
                   <p className="finding-sub">

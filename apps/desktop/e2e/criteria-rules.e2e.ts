@@ -64,8 +64,8 @@ test("adds a second rule with its own message and severity, then removes it", as
   }
   // c1 Tên hàng có từ khóa SALE; c2 Giảm giá có giá trị; c3 Giảm giá % có giá trị.
   await pick(page, s.getByLabel("Cột của tiêu chí c1"), /^Tên hàng/);
-  await pick(page, s.getByLabel("Phép thử của tiêu chí c1"), "có từ khóa");
-  await s.getByLabel("Các giá trị").fill("SALE");
+  await pick(page, s.getByLabel("Phép tiêu chí c1"), "chứa từ khóa (nguyên từ)");
+  await s.getByLabel("Giá trị tiêu chí c1").fill("SALE");
   await pick(page, s.getByLabel("Cột của tiêu chí c2"), /^Giảm giá · Tiền/);
   await pick(page, s.getByLabel("Cột của tiêu chí c3"), /^Giảm giá % · Phần trăm/);
 

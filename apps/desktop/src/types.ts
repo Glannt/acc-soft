@@ -732,7 +732,45 @@ export type CriteriaTest =
   | { op: "GT"; value: string }
   | { op: "LT"; value: string }
   | { op: "BETWEEN"; min: string; max: string }
-  | { op: "PREFIX_IN"; prefixes: string[] };
+  | { op: "PREFIX_IN"; prefixes: string[] }
+  /** WF-109 (CR-010 §5.1): trimmed, case-insensitive unless `case_sensitive`. */
+  | { op: TextMatchOp; values: string[]; case_sensitive?: boolean }
+  /** WF-114 (CR-010 §6.1): `left` absent = the criterion's column. */
+  | { op: "COMPARE"; cmp: CompareOp; left?: Operand; right: Operand; high?: Operand };
+
+export type TextMatchOp = "TEXT_EQ" | "TEXT_NE" | "STARTS_WITH" | "ENDS_WITH" | "CONTAINS" | "NOT_CONTAINS" | "MATCHES";
+export type CompareOp = "EQ" | "NE" | "GT" | "GTE" | "LT" | "LTE" | "BETWEEN";
+export type ArithOp = "ADD" | "SUB" | "MUL" | "DIV" | "ABS";
+/** WF-114 (CR-010 §6.2.1): division rounding, chosen by the user. */
+export type Rounding = { mode: "NONE" } | { mode: "DOWN" | "UP"; scale: number };
+/** One side of a comparison: a column, a constant or an arithmetic step. */
+export type Operand =
+  | { column: string }
+  | { const: string }
+  | { op: ArithOp; left: Operand; right?: Operand; rounding?: Rounding };
+
+/** WF-110 (CR-010 §4.1): a condition column of a decision table. */
+export interface TableColumn {
+  id: string;
+  /** Empty when `expr` is set. */
+  column: string;
+  expr?: Operand;
+  /** Absent = the test's default (CR-010 §5.3). */
+  on_missing?: OnMissing | null;
+  quantifier?: Quantifier;
+}
+
+/** WF-110: one row of a decision table; the lowest priority is looked at first. */
+export interface TableRow {
+  id: string;
+  priority: number;
+  name: string;
+  key: CriteriaTest;
+  /** Test per condition column id; a column left out is not checked. */
+  cells: Record<string, CriteriaTest>;
+  message: string;
+  severity: Severity;
+}
 
 export type CriteriaOp = CriteriaTest["op"];
 export type Quantifier = "ANY_LINE" | "ALL_LINES";
@@ -783,7 +821,15 @@ export interface CriteriaSetDefinition {
     /** WF-091: fails when at least one rule is true; `severity` then has no FULL_MATCH. */
     | { kind: "RULES"; rules: CriteriaRule[] }
     /** WF-105: staff-code prefixes; `criteria` is empty, `severity` has INSUFFICIENT_DATA only. */
-    | { kind: "PREFIX_TABLE"; staff_column: string; rows: PrefixRow[]; unmatched: { report: boolean; severity: Severity } };
+    | { kind: "PREFIX_TABLE"; staff_column: string; rows: PrefixRow[]; unmatched: { report: boolean; severity: Severity } }
+    /** WF-110: key column, condition columns, rows by priority; `criteria` is empty. */
+    | {
+        kind: "DECISION_TABLE";
+        key_column: string;
+        columns: TableColumn[];
+        rows: TableRow[];
+        unmatched: { report: boolean; severity: Severity };
+      };
   /** An outcome left out makes no finding; there is no default. */
   severity: Partial<Record<MatchOutcome, Severity>>;
   message: string;

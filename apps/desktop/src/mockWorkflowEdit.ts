@@ -10,7 +10,9 @@ import type {
   EditorRun,
   CheckInput,
   CheckPreview,
+  CriteriaRule,
   CriteriaSetDefinition,
+  CriteriaTest,
   ReconcilePreview,
   ReconcilePreviewSide,
   ReconcileSetDefinition,
@@ -581,7 +583,101 @@ export async function previewReconcile(
 
 // --- Criteria sets (WF-075) -------------------------------------------------
 
-const criteriaSets = new Map<string, DefinitionVersion<CriteriaSetDefinition>[]>();
+/**
+ * WF-111: one WF-105 prefix table saved before CR-010, so the preview can
+ * show it opening as a decision table (CR-010 §7).
+ */
+const legacyPrefixSet: DefinitionVersion<CriteriaSetDefinition> = {
+  key: "loai_don_ma_nv_wf105",
+  version: 1,
+  status: "DRAFT",
+  definition: {
+    name: "Loại đơn theo mã nhân viên (WF-105)",
+    grain: { kind: "ROW" },
+    criteria: [],
+    combination: {
+      kind: "PREFIX_TABLE",
+      staff_column: "staff_name",
+      rows: [
+        { prefix: "DT-", non_zero: "debt_amount", zero: "paid_amount", severity: "WARNING" },
+        { prefix: "DN-", non_zero: "paid_amount", zero: "debt_amount", severity: "ERROR" },
+      ],
+      unmatched: { report: true, severity: "INFO" },
+    },
+    severity: { INSUFFICIENT_DATA: "INFO" },
+    message: "Dữ liệu chưa đủ để kết luận — cần xác minh với chứng từ nguồn",
+  },
+  sha256: "preview",
+  changeReason: "Bộ đã lưu trước CR-010",
+  createdAt: "2026-12-05T08:00:00.000Z",
+};
+
+const criteriaSets = new Map<string, DefinitionVersion<CriteriaSetDefinition>[]>([
+  [legacyPrefixSet.key, [legacyPrefixSet]],
+]);
+
+// shortcut: mirrors CriteriaSet::prefix_as_table for the browser preview only;
+// the desktop app asks Rust (`criteria_as_table`).
+export async function criteriaAsTable(
+  definition: CriteriaSetDefinition,
+  columns: SchemaColumn[],
+): Promise<CriteriaSetDefinition> {
+  await wait(40);
+  const c = definition.combination;
+  if (c.kind !== "PREFIX_TABLE") {
+    return definition;
+  }
+  const label = (key: string) => columns.find((col) => col.key === key)?.label ?? key;
+  const keys = [...new Set(c.rows.flatMap((r) => [r.non_zero, r.zero]))];
+  const id = (key: string) => `c${keys.indexOf(key) + 1}`;
+  return {
+    ...definition,
+    criteria: [],
+    combination: {
+      kind: "DECISION_TABLE",
+      key_column: c.staff_column,
+      columns: keys.map((key) => ({ id: id(key), column: key })),
+      rows: c.rows.map((r, i) => ({
+        id: `m${i + 1}`,
+        priority: (i + 1) * 10,
+        name: `Mẫu ${r.prefix.trim()}`,
+        key: { op: "STARTS_WITH", values: [r.prefix.trim()] },
+        cells: {
+          [id(r.non_zero)]: { op: "HAS_VALUE" },
+          [id(r.zero)]: { op: "COMPARE", cmp: "EQ", right: { const: "0" } },
+        },
+        message: `${label(c.staff_column)} mã ${r.prefix.trim()}: ${label(r.non_zero)} cần khác 0 và ${label(r.zero)} cần bằng 0 — cần kiểm tra`,
+        severity: r.severity,
+      })),
+      unmatched: c.unmatched,
+    },
+  };
+}
+
+// shortcut: only "bắt đầu" / "bằng" / "mẫu *" rows, like the sure cases of
+// CriteriaSet::warnings; the desktop app asks Rust (`criteria_warnings`).
+export async function criteriaWarnings(definition: CriteriaSetDefinition): Promise<string[]> {
+  await wait(20);
+  const c = definition.combination;
+  if (c.kind !== "DECISION_TABLE") {
+    return [];
+  }
+  const values = (t: CriteriaTest) =>
+    t.op === "STARTS_WITH" || t.op === "TEXT_EQ" || t.op === "MATCHES" ? t.values.map((v) => v.trim().toLowerCase()) : [];
+  const covers = (a: CriteriaTest, b: CriteriaTest) =>
+    (a.op === "MATCHES" && values(a).includes("*")) ||
+    (a.op === "STARTS_WITH" &&
+      (b.op === "STARTS_WITH" || b.op === "TEXT_EQ") &&
+      values(b).length > 0 &&
+      values(b).every((v) => values(a).some((p) => v.startsWith(p))));
+  const rows = [...c.rows].sort((x, y) => x.priority - y.priority);
+  return rows.flatMap((row, i) => {
+    const cover = rows.slice(0, i).find((r) => covers(r.key, row.key));
+    return cover
+      ? [`Dòng “${row.name}” không bao giờ được dùng: dòng “${cover.name}” (ưu tiên ${cover.priority}) luôn khớp trước.`]
+      : [];
+  });
+}
 
 export async function listCriteriaSets(): Promise<DefinitionVersion<CriteriaSetDefinition>[]> {
   await wait(80);
@@ -599,6 +695,15 @@ export async function saveCriteriaSet(
   if (definition.combination.kind === "PREFIX_TABLE") {
     if (definition.combination.rows.length === 0) {
       throw { code: "DEFINITION_INVALID", message: "Cần 1–50 dòng mẫu." };
+    }
+  } else if (definition.combination.kind === "DECISION_TABLE") {
+    const priorities = definition.combination.rows.map((r) => r.priority);
+    if (priorities.length === 0) {
+      throw { code: "DEFINITION_INVALID", message: "Bảng: cần 1–50 dòng." };
+    }
+    const twice = priorities.find((p, i) => priorities.indexOf(p) !== i);
+    if (twice !== undefined) {
+      throw { code: "DEFINITION_INVALID", message: `Bảng: ưu tiên ${twice} bị trùng; mỗi dòng một số khác nhau.` };
     }
   } else if (definition.criteria.length === 0) {
     throw { code: "DEFINITION_INVALID", message: "Cần 1–50 tiêu chí." };
@@ -677,6 +782,9 @@ export async function previewCriteria(input: CheckInput, definition: CriteriaSet
   if (definition.combination.kind === "PREFIX_TABLE") {
     return prefixPreview(files, labels, definition, definition.combination);
   }
+  if (definition.combination.kind === "DECISION_TABLE") {
+    return tablePreview(files, labels, definition, definition.combination);
+  }
   return {
     sides: files.map((path) => ({ fileName: path.split(/[\\/]/).pop() ?? path, sheet: "Sheet1", records: 4, issues: [] })),
     results: labels.map((label, index) => {
@@ -730,6 +838,46 @@ function prefixPreview(
         ]
       : []),
   ];
+  return rulesPreview(files, labels, definition, rules);
+}
+
+// shortcut: mirrors CriteriaSet::compile_table (rule ids, names, messages) for the
+// browser preview only; the desktop app gets them from Rust.
+function tablePreview(
+  files: string[],
+  labels: string[],
+  definition: CriteriaSetDefinition,
+  table: Extract<CriteriaSetDefinition["combination"], { kind: "DECISION_TABLE" }>,
+): CheckPreview {
+  const rules: CriteriaRule[] = [...table.rows]
+    .sort((a, b) => a.priority - b.priority)
+    // A row without cells only classifies: no rule.
+    .filter((row) => Object.keys(row.cells).length > 0)
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      expr: { op: "CRITERION" as const, id: row.id },
+      message: row.message,
+      severity: row.severity,
+    }));
+  if (table.unmatched.report) {
+    rules.push({
+      id: "chua_xac_dinh",
+      name: "Chưa xác định loại",
+      expr: { op: "CRITERION", id: "chua_xac_dinh" },
+      message: "Chưa xác định loại: không khớp dòng nào của bảng — cần kiểm tra",
+      severity: table.unmatched.severity,
+    });
+  }
+  return rulesPreview(files, labels, definition, rules);
+}
+
+function rulesPreview(
+  files: string[],
+  labels: string[],
+  definition: CriteriaSetDefinition,
+  rules: CriteriaRule[],
+): CheckPreview {
   const fileOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
   // Record n fails rule n (if any); the last record lacks data.
   return {
