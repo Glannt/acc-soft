@@ -925,3 +925,16 @@ export interface RunResults {
   reconciles: RunReconcile[];
   checks: RunCheck[];
 }
+
+/** WF-113 (CR-010 §6.4): one operator of the catalog (`list_operators`). */
+export interface OperatorInfo {
+  code: string;
+  family: "COMPARISON" | "ARITHMETIC" | "TEXT_MATCH" | "PRESENCE";
+  symbol: string;
+  name: string;
+  /** Operands besides the column (BETWEEN: 2; ABS and presence: 0). */
+  operands: number;
+  types: ColumnType[];
+  /** What a blank cell gives when the author chose nothing. */
+  blank: "UNKNOWN" | "FALSE" | "TRUE";
+}

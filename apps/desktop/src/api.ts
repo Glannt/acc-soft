@@ -31,6 +31,7 @@ import type {
   WorkflowSummary,
   WorkflowVersion,
   VersionDraft,
+  OperatorInfo,
 } from "./types";
 
 export const isDesktop =
@@ -307,6 +308,11 @@ export function listCriteriaSets(): Promise<DefinitionVersion<CriteriaSetDefinit
   return isDesktop
     ? invoke<DefinitionVersion<CriteriaSetDefinition>[]>("list_criteria_sets")
     : mock.listCriteriaSets();
+}
+
+/** WF-113 (CR-010 §6.4): the operators a criteria set may use. */
+export function listOperators(): Promise<OperatorInfo[]> {
+  return isDesktop ? invoke<OperatorInfo[]>("list_operators") : mock.listOperators();
 }
 
 /** Saves a criteria set as a new draft version (same content keeps the newest). */

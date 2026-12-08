@@ -209,7 +209,8 @@ config_definition   (migration 0009, chỉ thêm, không sửa / xóa)
 
 ```rust
 enum CompareOp { Eq, Ne, Gt, Gte, Lt, Lte, Between }                  // §6.1
-enum ArithOp   { Add, Sub, Mul, Div { rounding: Rounding }, Abs }     // §6.2
+enum ArithOp   { Add, Sub, Mul, Div, Abs }                             // §6.2; Div mang Rounding bên cạnh trong biểu thức
+enum PresenceOp { HasValue, IsEmpty }                                  // có giá trị / trống
 enum TextOp    { TextEq, TextNe, StartsWith, EndsWith, Contains,
                  NotContains, InList, ContainsKeyword, Matches }       // §5.1
 enum Rounding  { None, Down { scale: u8 }, Up { scale: u8 } }          // §6.2.1

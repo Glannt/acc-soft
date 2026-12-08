@@ -210,6 +210,23 @@ fn reopening_the_ledger_keeps_created_workflows() {
 }
 
 #[test]
+fn the_operator_catalog_is_listed() {
+    // WF-113: the UI reads the operators from the enums.
+    let data_dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    let listed = invoke(&webview, "list_operators", json!({})).unwrap();
+    let codes: Vec<&str> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|op| op["code"].as_str())
+        .collect();
+    for code in ["GTE", "DIV", "STARTS_WITH", "MATCHES", "IS_EMPTY"] {
+        assert!(codes.contains(&code), "{listed}");
+    }
+}
+
+#[test]
 fn an_unknown_command_is_rejected() {
     let data_dir = tempfile::tempdir().unwrap();
     let (_app, webview) = app(data_dir.path());

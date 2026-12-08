@@ -16,7 +16,9 @@ import type {
   WorkbookColumns,
   WorkbookHeaders,
   WorkflowCatalog,
+  OperatorInfo,
 } from "./types";
+import operatorsJson from "./seeds/operators.json";
 import { recordWorkflowRun } from "./mockWorkflow";
 import { SEEDED_RUN_ID, seededAuditRun, seededResults } from "./mockRunResults";
 import { getWorkflowCatalog as editCatalog } from "./mockWorkflowEdit";
@@ -392,6 +394,11 @@ export async function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun>
 }
 
 export { listWorkflowVersions } from "./mockWorkflow";
+
+/** WF-113: the Rust catalog, copied by `operators_test.rs` (which fails when it drifts). */
+export async function listOperators(): Promise<OperatorInfo[]> {
+  return structuredClone(operatorsJson as OperatorInfo[]);
+}
 export {
   checkWorkflow,
   listCriteriaSets,

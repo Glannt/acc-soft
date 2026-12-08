@@ -438,6 +438,13 @@ pub fn list_criteria_sets(state: State<'_, AppState>) -> Result<Vec<DefinitionVi
     list(&state, DefinitionKind::CriteriaSet)
 }
 
+/// WF-113 (CR-010 §6.4): the operators a criteria set may use, from the enums.
+#[tauri::command]
+#[must_use]
+pub fn list_operators() -> Vec<audit_core::operators::OperatorInfo> {
+    audit_core::operators::catalog()
+}
+
 /// Saves a criteria set as a new draft version.
 #[tauri::command]
 pub fn save_criteria_set(
