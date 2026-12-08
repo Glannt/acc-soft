@@ -89,7 +89,7 @@ pub enum PresenceOp {
 /// smaller / larger number at `scale` decimals, negatives included, like
 /// Excel FLOOR / CEILING.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "rounding", rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(tag = "mode", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Rounding {
     None,
     Down { scale: u8 },

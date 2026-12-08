@@ -193,7 +193,18 @@ Mỗi phép chia có một ô chọn bắt buộc. Lựa chọn được lưu tr
   "right": { "column": "debt" } }
 ```
 
-Toán hạng là một trong ba dạng: `{ "column": "…" }`, `{ "const": "12500" }` (luôn là chữ, không dùng số thực), hoặc một biểu thức lồng. Phép chia mang theo `"rounding": "NONE"`, hoặc `"rounding": "DOWN" | "UP"` kèm `"scale": 0` (0–6).
+Toán hạng là một trong ba dạng: `{ "column": "…" }`, `{ "const": "12500" }` (luôn là chữ, không dùng số thực), hoặc một biểu thức lồng. Phép chia mang theo `"rounding": { "mode": "NONE" }` hoặc `"rounding": { "mode": "DOWN" | "UP", "scale": 0 }` (0–6). Trường lạ trong toán hạng (ví dụ gõ nhầm `"colum"`) bị từ chối, không bị bỏ qua.
+
+Một tiêu chí so sánh (WF-114) lưu là phép thử `COMPARE`; vế trái là cột của tiêu chí, hoặc `left` (khi đó tiêu chí để trống cột):
+
+```json
+{ "id": "c1", "column": "",
+  "test": { "op": "COMPARE", "cmp": "EQ",
+            "left":  { "op": "ADD", "left": { "column": "received" }, "right": { "column": "debt" } },
+            "right": { "column": "total" } } }
+```
+
+`BETWEEN` thêm `high`. Ngày chỉ so với cột ngày (chưa có hằng số ngày).
 
 ### 6.4. Danh mục phép toán: enum trong mã, không thêm bảng CSDL (chủ dự án 08/12/2026)
 

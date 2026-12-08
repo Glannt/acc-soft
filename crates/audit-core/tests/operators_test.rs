@@ -74,9 +74,9 @@ fn every_entry_is_complete_and_unique() {
 
 #[test]
 fn rounding_reads_its_three_forms() {
-    let none: Rounding = serde_json::from_value(json!({ "rounding": "NONE" })).unwrap();
-    let down: Rounding = serde_json::from_value(json!({ "rounding": "DOWN", "scale": 0 })).unwrap();
-    let up: Rounding = serde_json::from_value(json!({ "rounding": "UP", "scale": 2 })).unwrap();
+    let none: Rounding = serde_json::from_value(json!({ "mode": "NONE" })).unwrap();
+    let down: Rounding = serde_json::from_value(json!({ "mode": "DOWN", "scale": 0 })).unwrap();
+    let up: Rounding = serde_json::from_value(json!({ "mode": "UP", "scale": 2 })).unwrap();
     assert_eq!(
         (none, down, up),
         (
@@ -86,12 +86,10 @@ fn rounding_reads_its_three_forms() {
         )
     );
     assert!(
-        serde_json::from_value::<Rounding>(json!({ "rounding": "DOWN" })).is_err(),
+        serde_json::from_value::<Rounding>(json!({ "mode": "DOWN" })).is_err(),
         "scale is required"
     );
-    assert!(
-        serde_json::from_value::<Rounding>(json!({ "rounding": "HALF_UP", "scale": 0 })).is_err()
-    );
+    assert!(serde_json::from_value::<Rounding>(json!({ "mode": "HALF_UP", "scale": 0 })).is_err());
 
     assert!(
         Rounding::Up {

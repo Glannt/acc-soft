@@ -46,8 +46,13 @@ use import_engine::source_schema::{
 use import_engine::source_table::{CellValue, TableRecord, group_of};
 use serde::{Deserialize, Serialize};
 
+use crate::compare::{
+    MAX_EXPR_DEPTH, MAX_EXPR_LEAVES, NoValue, Operand, check_types, compare as compare_sides,
+};
 use crate::finding::Severity;
-use crate::operators::{MAX_MATCH_CHARS, MAX_MATCH_VALUES, TextOp, check_pattern, text_matches};
+use crate::operators::{
+    CompareOp, MAX_MATCH_CHARS, MAX_MATCH_VALUES, TextOp, check_pattern, text_matches,
+};
 use crate::rules::{SaleKeywords, sale_keyword, validate_keywords};
 
 pub const MAX_CRITERIA: usize = 50;
@@ -242,6 +247,17 @@ pub enum Test {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         case_sensitive: bool,
     },
+    /// WF-114 (CR-010 §6.1): `left` (the criterion's column when absent)
+    /// compared with `right` (and `high` for `BETWEEN`); each side a
+    /// column, a constant or an arithmetic expression.
+    Compare {
+        cmp: CompareOp,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        left: Option<Operand>,
+        right: Operand,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        high: Option<Operand>,
+    },
     /// `*` any run, `?` one character, `\` escapes.
     Matches {
         values: Vec<String>,
@@ -262,13 +278,15 @@ impl Test {
             Self::Lt { .. } => "LT",
             Self::Between { .. } => "BETWEEN",
             Self::PrefixIn { .. } => "PREFIX_IN",
+            Self::Compare { .. } => "COMPARE",
             other => other.text_match().map_or("", |(op, _, _)| op.info().code),
         }
     }
 
     fn allows(&self, data_type: ColumnType) -> bool {
         match self {
-            Self::HasValue | Self::IsEmpty => true,
+            // Compare: checked side by side in `check_columns`.
+            Self::HasValue | Self::IsEmpty | Self::Compare { .. } => true,
             Self::ContainsKeyword { .. } | Self::Equals { .. } | Self::InList { .. } => {
                 matches!(data_type, ColumnType::Text | ColumnType::Code)
             }
@@ -340,6 +358,50 @@ pub struct Criterion {
     pub quantifier: Option<Quantifier>,
     #[serde(default)]
     pub on_missing: OnMissing,
+}
+
+impl Criterion {
+    /// WF-114: the sides of a comparison, its column standing in for an
+    /// absent `left`.
+    fn compare_sides(&self) -> Option<(CompareOp, Cow<'_, Operand>, &Operand, Option<&Operand>)> {
+        let Test::Compare {
+            cmp,
+            left,
+            right,
+            high,
+        } = &self.test
+        else {
+            return None;
+        };
+        let left = left.as_ref().map_or_else(
+            || {
+                Cow::Owned(Operand::Column {
+                    column: self.column.clone(),
+                })
+            },
+            Cow::Borrowed,
+        );
+        Some((*cmp, left, right, high.as_ref()))
+    }
+
+    /// The columns of a comparison, in order, each once.
+    fn reads(&self) -> Vec<&str> {
+        let mut out = Vec::new();
+        if let Test::Compare {
+            left, right, high, ..
+        } = &self.test
+        {
+            match left {
+                Some(left) => left.columns(&mut out),
+                None => out.push(self.column.as_str()),
+            }
+            right.columns(&mut out);
+            if let Some(high) = high {
+                high.columns(&mut out);
+            }
+        }
+        out
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -590,6 +652,41 @@ fn check_text_match(
                 criterion.id
             ),
         ));
+    }
+}
+
+/// WF-114: operand count, nesting, constants, rounding, `high` only for
+/// `BETWEEN`.
+fn check_compare_structure(
+    criterion: &Criterion,
+    cmp: CompareOp,
+    left: Option<&Operand>,
+    right: &Operand,
+    high: Option<&Operand>,
+    errors: &mut Vec<ProfileError>,
+) {
+    let invalid = |reason: String| {
+        problem(
+            "CRITERION_EXPR_INVALID",
+            format!("Tiêu chí “{}”: {reason}.", criterion.id),
+        )
+    };
+    if (cmp == CompareOp::Between) != high.is_some() {
+        errors.push(invalid(
+            "“trong khoảng” cần hai số; các phép khác cần một".into(),
+        ));
+    }
+    let sides: Vec<&Operand> = left.into_iter().chain([right]).chain(high).collect();
+    let leaves = usize::from(left.is_none()) + sides.iter().map(|o| o.leaves()).sum::<usize>();
+    if leaves > MAX_EXPR_LEAVES || sides.iter().any(|o| o.depth() > MAX_EXPR_DEPTH) {
+        errors.push(invalid(format!(
+            "biểu thức tối đa {MAX_EXPR_LEAVES} cột / số và {MAX_EXPR_DEPTH} tầng phép tính"
+        )));
+    }
+    for side in sides {
+        if let Err(reason) = side.check_structure() {
+            errors.push(invalid(reason));
+        }
     }
 }
 
@@ -967,6 +1064,21 @@ impl CriteriaSet {
                 }
             }
             Test::HasValue | Test::IsEmpty => {}
+            Test::Compare {
+                cmp,
+                left,
+                right,
+                high,
+            } => {
+                check_compare_structure(
+                    criterion,
+                    *cmp,
+                    left.as_ref(),
+                    right,
+                    high.as_ref(),
+                    errors,
+                );
+            }
             text => {
                 // WF-109: only the text-match tests are left.
                 if let Some((op, values, case_sensitive)) = text.text_match() {
@@ -1011,6 +1123,10 @@ impl CriteriaSet {
         for criterion in &self.criteria {
             if let Some(name) = &criterion.group {
                 self.check_group(criterion, name, columns, groups, &mut errors);
+                continue;
+            }
+            if let Some((_, left, right, high)) = criterion.compare_sides() {
+                self.check_compare_columns(criterion, &left, right, high, columns, &mut errors);
                 continue;
             }
             let Some(column) = find(&criterion.column) else {
@@ -1073,6 +1189,50 @@ impl CriteriaSet {
             Ok(())
         } else {
             Err(errors)
+        }
+    }
+
+    /// WF-114: every column exists, the sides are of one kind, and in
+    /// `GROUP` grain a quantifier is set unless all columns are whole-group.
+    fn check_compare_columns(
+        &self,
+        criterion: &Criterion,
+        left: &Operand,
+        right: &Operand,
+        high: Option<&Operand>,
+        columns: &[ColumnSpec],
+        errors: &mut Vec<ProfileError>,
+    ) {
+        let find = |key: &str| columns.iter().find(|c| c.key == key).map(|c| c.data_type);
+        if let Err(reason) = check_types(left, right, high, &find) {
+            errors.push(problem(
+                "CRITERION_EXPR_TYPE",
+                format!("Tiêu chí “{}”: {reason}.", criterion.id),
+            ));
+            return;
+        }
+        if matches!(self.grain, Grain::Group { .. }) {
+            let reads = criterion.reads();
+            let whole = reads
+                .iter()
+                .all(|k| columns.iter().any(|c| c.key == *k && c.group_value));
+            match (whole, criterion.quantifier) {
+                (false, None) => errors.push(problem(
+                    "CRITERION_QUANTIFIER_MISSING",
+                    format!(
+                        "Tiêu chí “{}”: chọn “có dòng nào” hoặc “mọi dòng” cho cột theo dòng.",
+                        criterion.id
+                    ),
+                )),
+                (true, Some(_)) => errors.push(problem(
+                    "CRITERION_QUANTIFIER_UNEXPECTED",
+                    format!(
+                        "Tiêu chí “{}”: mọi cột là giá trị của cả nhóm; không chọn “có dòng nào / mọi dòng”.",
+                        criterion.id
+                    ),
+                )),
+                _ => {}
+            }
         }
     }
 
@@ -1184,6 +1344,18 @@ fn check_prefix_columns(
 
 /// A criterion reads one column, or one group with "có giá trị" / "trống".
 fn check_target(criterion: &Criterion, errors: &mut Vec<ProfileError>) {
+    if let Test::Compare { left: Some(_), .. } = criterion.test {
+        if !criterion.column.is_empty() || criterion.group.is_some() {
+            errors.push(problem(
+                "CRITERION_TARGET_INVALID",
+                format!(
+                    "Tiêu chí “{}”: vế trái là biểu thức thì không chọn thêm cột.",
+                    criterion.id
+                ),
+            ));
+        }
+        return;
+    }
     let Some(group) = &criterion.group else {
         if criterion.column.trim().is_empty() {
             errors.push(problem(
@@ -1221,7 +1393,24 @@ fn find_group<'a>(groups: &'a [ColumnGroup], name: &str) -> Option<&'a ColumnGro
 
 /// Result of a criterion on the values of the columns it reads: one value
 /// for a column, one per column of the group for a group criterion.
-fn criterion_truth(criterion: &Criterion, values: &[&CellValue]) -> Truth {
+fn criterion_truth(criterion: &Criterion, keys: &[&str], values: &[&CellValue]) -> Truth {
+    if let Some((cmp, left, right, high)) = criterion.compare_sides() {
+        let side = |o: &Operand| o.value(keys, values);
+        let sides = (side(&left), side(right), high.map(side).transpose());
+        return match sides {
+            (Ok(l), Ok(r), Ok(h)) => {
+                compare_sides(cmp, l, r, h).map_or(Truth::Unknown, Truth::from_bool)
+            }
+            (Err(NoValue::Blank), ..) | (_, Err(NoValue::Blank), _) | (.., Err(NoValue::Blank)) => {
+                match criterion.on_missing {
+                    OnMissing::Unknown => Truth::Unknown,
+                    OnMissing::False => Truth::False,
+                    OnMissing::True => Truth::True,
+                }
+            }
+            _ => Truth::Unknown,
+        };
+    }
     if criterion.group.is_none() {
         return values.first().map_or(Truth::Unknown, |value| {
             test_value(&criterion.test, value, criterion.on_missing)
@@ -1487,12 +1676,13 @@ pub fn evaluate(
             Some(name) => find_group(groups, name)
                 .map(|g| g.columns.iter().map(String::as_str).collect())
                 .unwrap_or_default(),
+            None if matches!(c.test, Test::Compare { .. }) => c.reads(),
             None => vec![c.column.as_str()],
         })
         .collect();
     let on_record = |c: &Criterion, keys: &[&str], record: &TableRecord| {
         let values: Vec<&CellValue> = keys.iter().map(|k| cell_value(record, k)).collect();
-        criterion_truth(c, &values)
+        criterion_truth(c, keys, &values)
     };
     let Grain::Group { key } = &set.grain else {
         return Ok(records
@@ -1547,7 +1737,7 @@ pub fn evaluate(
                         if keys.iter().all(|k| group_values.contains(k)) {
                             let values: Vec<CellValue> =
                                 keys.iter().map(|k| group_value(lines, k)).collect();
-                            criterion_truth(c, &values.iter().collect::<Vec<_>>())
+                            criterion_truth(c, keys, &values.iter().collect::<Vec<_>>())
                         } else {
                             let each = lines.iter().map(|r| on_record(c, keys, r));
                             match c.quantifier {
