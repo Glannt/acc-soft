@@ -707,6 +707,15 @@ type Summary = (
     Option<Severity>,
 );
 
+/// CR-014 §3.7: `lines()` without the three records a CONDITIONAL set cannot
+/// conclude (row 7: blank name; row 8, row 12: invalid amount).
+fn determined_lines() -> Vec<TableRecord> {
+    lines()
+        .into_iter()
+        .filter(|l| ![7, 8, 12].contains(&l.row))
+        .collect()
+}
+
 fn summary(results: &[RecordResult]) -> Vec<Summary> {
     results
         .iter()
@@ -727,7 +736,7 @@ fn summary(results: &[RecordResult]) -> Vec<Summary> {
 #[test]
 fn conditional_sale_set_matches_the_two_rules_sets() {
     let groups = fixture_groups();
-    let lines = lines();
+    let lines = determined_lines();
     let mut old = evaluate(&fixture_set("sale_theo_dong"), &columns(), &groups, &lines).unwrap();
     old.extend(evaluate(&fixture_set("sale_theo_don"), &columns(), &groups, &lines).unwrap());
     old.sort_by_key(|r| r.rows[0]);
@@ -742,7 +751,7 @@ fn conditional_sale_set_matches_the_two_rules_sets() {
 
 #[test]
 fn conditional_findings_carry_each_rule_message() {
-    let input = user_table(lines());
+    let input = user_table(determined_lines());
     let (findings, _) =
         check_file("sale", &criteria_ref("sale"), &conditional_set(), &input).unwrap();
     let order = findings
@@ -805,7 +814,8 @@ fn conditional_actions_follow_the_cr014_table() {
             record
         })
         .collect();
-    let outcomes = |action: &str, when: bool, otherwise: bool| -> Vec<Outcome> {
+    // Each record alone: `None` = the run stops (CR-014 §3.7).
+    let outcomes = |action: &str, when: bool, otherwise: bool| -> Vec<Option<Outcome>> {
         let set: CriteriaSet = serde_json::from_value(json!({
             "name": "Bảng CR-014",
             "grain": { "kind": "ROW" },
@@ -826,17 +836,16 @@ fn conditional_actions_follow_the_cr014_table() {
         }))
         .unwrap();
         set.validate().unwrap();
-        evaluate(&set, &cols, &[], &records)
-            .unwrap()
+        records
             .iter()
-            .map(|r| r.outcome)
+            .map(|record| {
+                evaluate(&set, &cols, &[], std::slice::from_ref(record))
+                    .ok()
+                    .map(|results| results[0].outcome)
+            })
             .collect()
     };
-    let (fail, pass, unk) = (
-        Outcome::FullMatch,
-        Outcome::NoMatch,
-        Outcome::InsufficientData,
-    );
+    let (fail, pass, unk) = (Some(Outcome::FullMatch), Some(Outcome::NoMatch), None);
     // Order of the records: (w, b) = TT TF TU FT FF FU UT UF UU.
     assert_eq!(
         outcomes("FORBID", true, false),
@@ -862,6 +871,73 @@ fn conditional_actions_follow_the_cr014_table() {
         outcomes("FORBID", false, false),
         [fail, pass, unk, fail, pass, unk, fail, pass, unk]
     );
+}
+
+/// CR-014 §3.7: a record the rules cannot conclude stops the whole run; every
+/// such place is listed (row, column, criterion, reason), never a cell value.
+#[test]
+fn conditional_undetermined_records_stop_the_run_with_each_place() {
+    let groups = fixture_groups();
+    let mut lines = lines();
+    // A SALE line without an invoice code: R2 (by order) cannot place it.
+    let mut keyless = line(14, "X", Some("Áo SALE"), None, None, Some(money(1_000)));
+    keyless.cells.remove("ma_hoa_don");
+    lines.push(keyless);
+    let errors = evaluate(&conditional_set(), &columns(), &groups, &lines).unwrap_err();
+    let got: Vec<(&str, &str)> = errors
+        .iter()
+        .map(|e| (e.code, e.message.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "CONDITIONAL_CELL_BLANK",
+                "Dòng 7, cột “Tên hàng” — tiêu chí “Sản phẩm SALE” (quy tắc R1 · SALE có giảm giá sản phẩm): ô trống, tiêu chí đặt ô trống là không xác định."
+            ),
+            (
+                "CONDITIONAL_CELL_INVALID",
+                "Dòng 8, cột A “Giảm giá” — tiêu chí “Có giảm giá sản phẩm” (quy tắc R1 · SALE có giảm giá sản phẩm): ô sai định dạng (MONEY_NOT_A_NUMBER)."
+            ),
+            (
+                "CONDITIONAL_CELL_INVALID",
+                "Dòng 12, cột A “Giảm giá hóa đơn” — tiêu chí “Có giảm giá hóa đơn” (quy tắc R2 · Đơn có SALE và giảm giá hóa đơn, nhóm HD9): ô sai định dạng (MONEY_NOT_A_NUMBER)."
+            ),
+            (
+                "CONDITIONAL_GROUP_KEY_BLANK",
+                "Dòng 14: cột nhóm “Mã hóa đơn” trống, không xét được quy tắc theo nhóm (quy tắc R2 · Đơn có SALE và giảm giá hóa đơn)."
+            ),
+        ]
+    );
+    // The same stop in a workflow step.
+    let input = user_table(lines);
+    assert!(check_file("sale", &criteria_ref("sale"), &conditional_set(), &input).is_err());
+}
+
+/// CR-014 §3.7: at most 100 places, then one line with how many more.
+#[test]
+fn conditional_undetermined_places_are_capped() {
+    let lines: Vec<TableRecord> = (0..150)
+        .map(|i| {
+            line(
+                i + 2,
+                &format!("HD{i}"),
+                Some("Áo SALE"),
+                None,
+                Some(invalid()),
+                None,
+            )
+        })
+        .collect();
+    let errors = evaluate(&conditional_set(), &columns(), &fixture_groups(), &lines).unwrap_err();
+    assert_eq!(errors.len(), 101);
+    assert!(
+        errors[..100]
+            .iter()
+            .all(|e| e.code == "CONDITIONAL_CELL_INVALID")
+    );
+    assert_eq!(errors[100].code, "CONDITIONAL_UNDETERMINED_MORE");
+    assert_eq!(errors[100].message, "Còn 50 chỗ không xác định khác.");
 }
 
 #[test]

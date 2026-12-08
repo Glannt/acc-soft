@@ -17,15 +17,17 @@
 //! In the `GROUP` part a criterion read "at least one line" is `{id}@any`,
 //! "every line" `{id}@all`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::{ColumnGroup, ColumnSpec};
+use import_engine::source_table::{CellValue, TableRecord};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Combination, CriteriaSet, Criterion, Expr, Grain, MAX_NAME_CHARS, Outcome, Quantifier, Rule,
-    check_message, problem, valid_id,
+    Combination, CriteriaSet, Criterion, Expr, Grain, MAX_NAME_CHARS, Outcome, Quantifier,
+    RecordResult, Rule, Truth, cell_value, check_message, criterion_truth, problem, reads,
+    valid_id,
 };
 use crate::finding::Severity;
 
@@ -326,6 +328,195 @@ pub(super) fn check_columns(
         Ok(())
     } else {
         Err(errors)
+    }
+}
+
+/// CR-014 §3.7: places listed when a run stops, then one line with the rest.
+pub const MAX_STOP_PLACES: usize = 100;
+/// CR-014 §3.7: the codes of a stopped run (data, not the set, is the cause).
+pub const STOP_CODES: [&str; 5] = [
+    "CONDITIONAL_CELL_INVALID",
+    "CONDITIONAL_CELL_BLANK",
+    "CONDITIONAL_CELL_NOT_FOR_TEST",
+    "CONDITIONAL_GROUP_KEY_BLANK",
+    "CONDITIONAL_UNDETERMINED_MORE",
+];
+
+/// CR-014 §3.7: where each undetermined record of `part` comes from, with
+/// its first source row. Names rows, columns, criteria and reason codes;
+/// never a cell value.
+pub(super) fn undetermined(
+    part: &CriteriaSet,
+    columns: &[ColumnSpec],
+    groups: &[ColumnGroup],
+    records: &[TableRecord],
+    results: &[RecordResult],
+) -> Vec<(u32, ProfileError)> {
+    let label = |key: &str| {
+        columns
+            .iter()
+            .find(|c| c.key == key)
+            .and_then(|c| c.label.clone())
+            .unwrap_or_else(|| key.to_string())
+    };
+    let by_row: HashMap<u32, &TableRecord> = records
+        .iter()
+        .filter_map(|r| r.source_rows().first().map(|row| (*row, r)))
+        .collect();
+    let mut out = Vec::new();
+    for result in results
+        .iter()
+        .filter(|r| r.outcome == Outcome::InsufficientData)
+    {
+        let first = result.rows.first().copied().unwrap_or(0);
+        let truth_of = |id: &str| {
+            result
+                .criteria
+                .iter()
+                .find(|(c, _)| c == id)
+                .map(|(_, t)| *t)
+        };
+        let mut seen = HashSet::new();
+        for (id, _) in result.rules.iter().filter(|(_, t)| *t == Truth::Unknown) {
+            let Some(rule) = part.rules().iter().find(|r| r.id == *id) else {
+                continue;
+            };
+            let name = &rule.name;
+            if let (Grain::Group { key }, None) = (&part.grain, &result.group) {
+                if seen.insert((first, String::new())) {
+                    let keys: Vec<String> = key.iter().map(|k| format!("“{}”", label(k))).collect();
+                    out.push((
+                        first,
+                        problem(
+                            "CONDITIONAL_GROUP_KEY_BLANK",
+                            format!(
+                                "Dòng {first}: cột nhóm {} trống, không xét được quy tắc theo nhóm (quy tắc {name}).",
+                                keys.join(", ")
+                            ),
+                        ),
+                    ));
+                }
+                continue;
+            }
+            let group = result
+                .group
+                .as_ref()
+                .map(|g| format!(", nhóm {}", g.join(" · ")))
+                .unwrap_or_default();
+            let mut ids = Vec::new();
+            criterion_ids(&rule.expr, &mut ids);
+            for criterion in ids
+                .iter()
+                .filter(|id| truth_of(id) == Some(Truth::Unknown))
+                .filter_map(|id| part.criteria.iter().find(|c| c.id == *id))
+            {
+                let keys = reads(criterion, groups);
+                let shown = criterion.label.as_deref().unwrap_or(&criterion.id);
+                for record in result.rows.iter().filter_map(|row| by_row.get(row)) {
+                    let values: Vec<&CellValue> =
+                        keys.iter().map(|k| cell_value(record, k)).collect();
+                    if criterion_truth(criterion, &keys, &values) != Truth::Unknown {
+                        continue;
+                    }
+                    let cell = |k: &str| record.cells.get(k);
+                    let (code, reason, key) = cause(record, &keys, &criterion.column);
+                    let row = cell(key).and_then(|c| c.row).unwrap_or(record.row);
+                    if !seen.insert((row, key.to_string())) {
+                        continue;
+                    }
+                    let letter = cell(key)
+                        .map(|c| c.column.clone())
+                        .or_else(|| {
+                            columns
+                                .iter()
+                                .find(|c| c.key == key)
+                                .and_then(|c| c.letter.clone())
+                        })
+                        .filter(|l| !l.is_empty())
+                        .map(|l| format!("{l} "))
+                        .unwrap_or_default();
+                    out.push((
+                        first,
+                        problem(
+                            code,
+                            format!(
+                                "Dòng {row}, cột {letter}“{}” — tiêu chí “{shown}” (quy tắc {name}{group}): {reason}.",
+                                label(key)
+                            ),
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Why a criterion is unknown on a line, and the column to show: an invalid
+/// cell first, then a blank one, else a value the test cannot use.
+fn cause<'a>(
+    record: &TableRecord,
+    keys: &[&'a str],
+    column: &'a str,
+) -> (&'static str, String, &'a str) {
+    let value = |k: &str| record.cells.get(k).map(|c| &c.value);
+    let invalid = keys.iter().find_map(|k| match value(k) {
+        Some(CellValue::Invalid(code)) => Some((
+            "CONDITIONAL_CELL_INVALID",
+            format!("ô sai định dạng ({code})"),
+            *k,
+        )),
+        _ => None,
+    });
+    let blank = || {
+        keys.iter()
+            .find(|k| matches!(value(k), None | Some(CellValue::Missing)))
+            .map(|k| {
+                (
+                    "CONDITIONAL_CELL_BLANK",
+                    "ô trống, tiêu chí đặt ô trống là không xác định".to_string(),
+                    *k,
+                )
+            })
+    };
+    invalid.or_else(blank).unwrap_or((
+        "CONDITIONAL_CELL_NOT_FOR_TEST",
+        "giá trị ô không dùng được cho phép thử của tiêu chí".to_string(),
+        keys.first().copied().unwrap_or(column),
+    ))
+}
+
+/// Places in source order, at most [`MAX_STOP_PLACES`], then how many more.
+pub(super) fn stop_list(mut stops: Vec<(u32, ProfileError)>) -> Vec<ProfileError> {
+    stops.sort_by_key(|(row, _)| *row);
+    let more = stops.len().saturating_sub(MAX_STOP_PLACES);
+    let mut errors: Vec<ProfileError> = stops
+        .into_iter()
+        .take(MAX_STOP_PLACES)
+        .map(|(_, e)| e)
+        .collect();
+    if more > 0 {
+        errors.push(problem(
+            "CONDITIONAL_UNDETERMINED_MORE",
+            format!("Còn {more} chỗ không xác định khác."),
+        ));
+    }
+    errors
+}
+
+fn criterion_ids(expr: &Expr, out: &mut Vec<String>) {
+    match expr {
+        Expr::Criterion { id } => {
+            if !out.contains(id) {
+                out.push(id.clone());
+            }
+        }
+        Expr::And { items } | Expr::Or { items } => {
+            for item in items {
+                criterion_ids(item, out);
+            }
+        }
+        Expr::Not { item } => criterion_ids(item, out),
     }
 }
 

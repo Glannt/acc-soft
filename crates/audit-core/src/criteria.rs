@@ -50,7 +50,7 @@ mod conditional;
 mod decision_table;
 pub use conditional::{
     Action, Condition, ConditionalRule, MAX_CONDITIONAL_CRITERIA, MAX_CONDITIONAL_RULES,
-    MAX_CONDITIONS, MAX_TARGETS, RuleScope, Target,
+    MAX_CONDITIONS, MAX_STOP_PLACES, MAX_TARGETS, RuleScope, STOP_CODES, Target,
 };
 pub use decision_table::{MAX_PRIORITY, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, TableColumn, TableRow};
 
@@ -1782,15 +1782,39 @@ pub fn evaluate(
     set.validate()?;
     set.check_columns(columns, groups)?;
     if let Combination::Conditional { rules } = &set.combination {
-        let mut results: Vec<RecordResult> = conditional::parts(set, rules)
-            .iter()
-            .flat_map(|part| run(part, columns, groups, records))
-            .collect();
+        let mut results = Vec::new();
+        let mut stops = Vec::new();
+        for part in conditional::parts(set, rules) {
+            let part_results = run(&part, columns, groups, records);
+            stops.extend(conditional::undetermined(
+                &part,
+                columns,
+                groups,
+                records,
+                &part_results,
+            ));
+            results.extend(part_results);
+        }
+        // CR-014 §3.7: a record the rules cannot conclude stops the run.
+        if !stops.is_empty() {
+            return Err(conditional::stop_list(stops));
+        }
         // Stable: a line's row result comes before the group it starts.
         results.sort_by_key(|r| r.rows.first().copied());
         return Ok(results);
     }
     Ok(run(&set.compiled(columns), columns, groups, records))
+}
+
+/// The columns a criterion reads (checked to exist).
+fn reads<'a>(c: &'a Criterion, groups: &'a [ColumnGroup]) -> Vec<&'a str> {
+    match &c.group {
+        Some(name) => find_group(groups, name)
+            .map(|g| g.columns.iter().map(String::as_str).collect())
+            .unwrap_or_default(),
+        None if matches!(c.test, Test::Compare { .. }) => c.reads(),
+        None => vec![c.column.as_str()],
+    }
 }
 
 /// Evaluates a valid, compiled set that fits the columns.
@@ -1800,18 +1824,7 @@ fn run(
     groups: &[ColumnGroup],
     records: &[TableRecord],
 ) -> Vec<RecordResult> {
-    // The columns each criterion reads (checked to exist).
-    let reads: Vec<Vec<&str>> = set
-        .criteria
-        .iter()
-        .map(|c| match &c.group {
-            Some(name) => find_group(groups, name)
-                .map(|g| g.columns.iter().map(String::as_str).collect())
-                .unwrap_or_default(),
-            None if matches!(c.test, Test::Compare { .. }) => c.reads(),
-            None => vec![c.column.as_str()],
-        })
-        .collect();
+    let reads: Vec<Vec<&str>> = set.criteria.iter().map(|c| reads(c, groups)).collect();
     let on_record = |c: &Criterion, keys: &[&str], record: &TableRecord| {
         let values: Vec<&CellValue> = keys.iter().map(|k| cell_value(record, k)).collect();
         criterion_truth(c, keys, &values)

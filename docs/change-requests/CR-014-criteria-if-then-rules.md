@@ -120,6 +120,26 @@ Bảng của đề xuất xét theo cả đơn nên không phân biệt dòng n�
 - Giới hạn (`AGENTS.md` §5): tối đa 30 tiêu chí, 20 quy tắc, 3 điều kiện và 5 tiêu chí tiếp theo mỗi quy tắc.
 - Kiểm tra lúc lưu, có mã lỗi ổn định: tiêu chí chưa dùng (cảnh báo, không chặn), quy tắc trỏ tới tiêu chí không có, "theo nhóm" mà bộ chưa có cột nhóm, tên trùng.
 
+### 3.7. Không xác định thì dừng và báo chỗ lỗi (chủ dự án chốt 08/12/2026)
+
+Chỉ áp dụng cho bộ `CONDITIONAL`. Bộ kiểu cũ giữ "Chưa đủ dữ liệu" như đã duyệt.
+
+- Khi kết quả của một dòng hoặc một nhóm ra "không xác định", **cả lần chạy dừng**: bộ tiêu chí không cho kết quả nào. Lần chạy báo **mọi** chỗ gây ra, để sửa một lần rồi chạy lại.
+- Ô hỏng mà không làm kết quả thành "không xác định" thì không chặn. Ví dụ: tên hàng trống nhưng không có giảm giá, R1 vẫn chắc chắn đạt.
+- Ô trống vẫn theo cài đặt của từng tiêu chí ("trống thì coi là sai / đúng"). Chỉ dừng khi tiêu chí đặt "trống thì không xác định".
+- Mỗi chỗ ghi: dòng, cột (chữ cột và tên cột), tiêu chí, quy tắc, nhóm nếu xét theo nhóm, và lý do. Không ghi giá trị ô.
+
+| Mã                              | Lý do                                                                        |
+| ------------------------------- | ---------------------------------------------------------------------------- |
+| `CONDITIONAL_CELL_INVALID`      | Ô sai định dạng (kèm mã lý do của lúc đọc tệp, ví dụ `MONEY_NOT_A_NUMBER`)   |
+| `CONDITIONAL_CELL_BLANK`        | Ô trống, tiêu chí đặt "trống thì không xác định"                             |
+| `CONDITIONAL_CELL_NOT_FOR_TEST` | Giá trị ô không dùng được cho phép thử của tiêu chí                          |
+| `CONDITIONAL_GROUP_KEY_BLANK`   | Quy tắc xét theo nhóm mà dòng không có mã nhóm                               |
+| `CONDITIONAL_UNDETERMINED_MORE` | Danh sách dừng ở 100 chỗ; dòng cuối ghi còn bao nhiêu chỗ khác               |
+
+- **Xem trước** bộ tiêu chí hiện cả danh sách. Một **bước trong quy trình** gặp chuyện này thì báo mã `CRITERIA_UNDETERMINED` kèm câu hướng dẫn mở "Xem trước". Lý do: lỗi bước hiện chỉ mang mã (WF-FR-004). Hiện cả danh sách trong lịch sử chạy là WF-129.
+- Hệ quả: với bộ `CONDITIONAL`, các ô "Nếu" hoặc tiêu chí = Không xác định của §3.4 không bao giờ ra kết quả. Q-5 chỉ còn là chuyện ghi tài liệu cho đúng.
+
 ## 4. Bỏ gì
 
 - Giao diện: chọn cách kết hợp, "Theo luật", "Theo bảng" (`DecisionTableEditor`), biểu thức / phân loại / bảng tiền tố, so cột với cột, biểu thức số.
@@ -135,7 +155,9 @@ Bảng của đề xuất xét theo cả đơn nên không phân biệt dòng n�
 | WF-127 | e2e: thay các test của giao diện cũ (`criteria-rules`, `decision-table`, phần tiêu chí của `column-groups`) bằng test dựng bộ SALE, lưu, mở lại, xem trước                 | Playwright xanh; ghi rõ test nào bỏ vì giao diện đã bỏ                                                                                                                                     |
 | WF-128 | Tài liệu: hướng dẫn thử tay (`docs/testing/`), cập nhật CR-010 "bị thay giao diện bởi CR-014"                                                                              | —                                                                                                                                                                                          |
 
-Thứ tự: WF-124 → WF-126 → WF-125 → WF-127 → WF-128.
+| WF-129 | Lịch sử chạy hiện danh sách chỗ không xác định của bước dừng (§3.7). Cần đổi hợp đồng lỗi bước của workflow-engine (hiện chỉ có mã); vẫn không ghi giá trị ô | Test: bước dừng lưu và hiện đúng dòng, cột, lý do; nhật ký vẫn không có giá trị ô |
+
+Thứ tự: WF-124 → WF-126 → WF-125 → WF-127 → WF-128; WF-129 làm sau WF-125.
 
 ## 6. Ảnh hưởng
 
@@ -151,5 +173,6 @@ Thứ tự: WF-124 → WF-126 → WF-125 → WF-127 → WF-128.
 | Q-3 | Tình huống 1 và 3 ở §3.5 theo R1–R3 hay theo bảng đề xuất?                                                 | Theo R1–R3 (đã duyệt, có test). Nếu chủ dự án muốn theo bảng đề xuất thì đó là đổi luật D-6: chỉ cần tắt / sửa R1, R3 trong bộ tiêu chí, không cần sửa code                                      |
 | Q-4 | "Kiểm tra điều kiện tiếp theo" có cần lồng nhiều tầng trong một quy tắc (Nếu A thì B; nếu B thì C…) không? | Không lồng: một quy tắc một tầng; tầng sau là quy tắc khác có "Nếu" là tiêu chí trước. Màn hình vẽ mũi tên nối các quy tắc dùng chung tiêu chí, nên vẫn thấy được chuỗi                          |
 | Q-2 | Luật DT- / DN- (CR-008, đang dùng "Theo bảng") có phải dựng lại ngay không?                                | Không trong CR này (ưu tiên SALE). Viết được bằng "Nếu mã nhân viên bắt đầu DT- thì Bắt buộc Thực thu khác 0" và "… thì Cấm Ghi nợ khác 0"; kiểm lại khi làm WF-125, thiếu gì thì ghi vào CR này |
+| Q-5 | Bảng §3.4, hai dòng "Nếu" = Không xác định: cột Bắt buộc ghi giống cột Cấm, trái với câu công thức ngay dưới bảng ("Bắt buộc = không đạt khi Nếu VÀ KHÔNG tiêu chí"). Theo công thức: Không xác định / Đúng → **Đạt**; Không xác định / Sai → **Chưa đủ dữ liệu** | Theo câu công thức (logic ba giá trị đang có). Lõi WF-124 và bảng xem trước WF-126 đã làm như vậy, để xem trước và chạy thật cho cùng kết quả. Chủ dự án xác nhận thì sửa hai ô của cột Bắt buộc trong §3.4 |
 
 Khoảng trống liên quan: G-2.

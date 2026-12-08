@@ -697,6 +697,43 @@ export interface CriterionDefinition {
   test: CriteriaTest;
   quantifier?: Quantifier;
   on_missing: OnMissing;
+  /** WF-124 (CR-014): the name shown; required in a CONDITIONAL set. */
+  label?: string;
+  /** WF-124: the heading it is listed under (display only). */
+  section?: string;
+}
+
+/** WF-124 (CR-014 §3.3): what a rule asks of a next criterion. */
+export type ConditionalAction = "REQUIRE" | "FORBID" | "OPTIONAL";
+
+export interface ConditionalCondition {
+  criterion: string;
+  /** false: the condition is that the criterion does not hold. */
+  holds: boolean;
+  /** GROUP scope, line column only. */
+  quantifier?: Quantifier;
+}
+
+export interface ConditionalTarget {
+  criterion: string;
+  action: ConditionalAction;
+  quantifier?: Quantifier;
+  /** Unused for OPTIONAL. */
+  message?: string;
+  /** The "Ngược lại" text; needed when the rule has `otherwise`. */
+  otherwise_message?: string;
+}
+
+/** WF-124: one "Nếu – thì" rule; empty `when` = "Luôn luôn". */
+export interface ConditionalRule {
+  id: string;
+  name: string;
+  enabled?: boolean;
+  scope: "ROW" | "GROUP";
+  when: ConditionalCondition[];
+  then: ConditionalTarget[];
+  otherwise?: boolean;
+  severity: Severity;
 }
 
 export type CriteriaExpr =
@@ -740,7 +777,9 @@ export interface CriteriaSetDefinition {
         columns: TableColumn[];
         rows: TableRow[];
         unmatched: { report: boolean; severity: Severity };
-      };
+      }
+    /** WF-124 (CR-014): "Nếu – thì" rules; `severity` has no FULL_MATCH. */
+    | { kind: "CONDITIONAL"; rules: ConditionalRule[] };
   /** An outcome left out makes no finding; there is no default. */
   severity: Partial<Record<MatchOutcome, Severity>>;
   message: string;

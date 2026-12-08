@@ -31,7 +31,7 @@ Trạng thái lấy từ `docs/workflow/audit-workflow-plan.md` và `tasks.md`.
 |---|---|---|
 | CR-012 | WF-117…122 đã code (`IN_REVIEW`); WF-119 theo lựa chọn B | Chủ dự án thử trên app desktop |
 | CR-003 | WF-086 Quản lý quy trình (tạo, đổi tên, lưu trữ) | Đã code (`IN_REVIEW`), chờ chủ dự án thử |
-| CR-014 | Bộ tiêu chí "Nếu – thì" thay giao diện CR-010 (W17: WF-124…128) | WF-124 đã code (IN_REVIEW), WF-125…128 chưa làm; Q-1…Q-3 có đề xuất, chủ dự án đổi nếu muốn |
+| CR-014 | Bộ tiêu chí "Nếu – thì" thay giao diện CR-010 (W17: WF-124…129; §3.7: không xác định thì dừng, chủ dự án chốt 08/12/2026) | WF-124, WF-126 đã code (IN_REVIEW), WF-125, WF-127, WF-128 chưa làm; Q-1…Q-5 có đề xuất, chủ dự án đổi nếu muốn |
 | CR-009 phần A | WF-106 Lưu không tạo phiên bản | Chủ dự án chọn A1 / A2 / A3 |
 | W5 | WF-050 theo dõi thư mục | Lệch CR-005 (đã gỡ `trigger.folder`) → chủ dự án chốt CR-013 Q-1…Q-4 |
 | W5 | WF-052 xuất Excel | Chưa xếp lịch |

@@ -420,7 +420,8 @@ function fromCombination(
   const c = definition.combination;
   if (c.kind !== "RULES") {
     return {
-      combination: c.kind === "PREFIX_TABLE" || c.kind === "DECISION_TABLE" ? "EXPRESSION" : c.kind,
+      // shortcut: CONDITIONAL (WF-124) has no editor here yet; WF-125 replaces this one.
+      combination: c.kind === "CLASSIFY" ? "CLASSIFY" : "EXPRESSION",
       expression: c.kind === "EXPRESSION" ? expressionText(c.expr) : "",
       severity: definition.severity,
       message: definition.message,
