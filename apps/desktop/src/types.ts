@@ -1,4 +1,4 @@
-// UI contract v0.5.0 — mirrors `src-tauri/src/views.rs`.
+// UI contract v0.11.0 — mirrors `src-tauri/src/views.rs`.
 // Update both sides together; never let the shapes drift silently.
 
 export type FileType = "DAILY_SUMMARY" | "INVOICE_DETAIL";
@@ -6,9 +6,6 @@ export type ImportKind = "daily" | "invoices";
 
 export interface AppStatus {
   databasePath: string;
-  dailySummaryRows: number;
-  invoices: number;
-  importBatches: number;
 }
 
 export interface ImportOutcome {
@@ -22,42 +19,6 @@ export interface ImportOutcome {
   periodFrom: string | null;
   periodTo: string | null;
   completedAt: string;
-}
-
-export interface DailySummaryRow {
-  id: string;
-  documentCode: string | null;
-  recordType: string;
-  paymentMethod: string;
-  reportDate: string;
-  quantity: string | null;
-  grossAmount: number | null;
-  paidAmount: number | null;
-  debtAmount: number | null;
-  sourceRow: number | null;
-}
-
-export interface InvoiceRow {
-  id: string;
-  invoiceCode: string;
-  invoiceDate: string;
-  customerName: string | null;
-  status: string | null;
-  payableAmount: number | null;
-  paidAmount: number | null;
-  debtAmount: number | null;
-  lineCount: number;
-}
-
-export interface ImportBatch {
-  id: string;
-  fileName: string;
-  fileType: FileType;
-  status: string;
-  importedAt: string;
-  periodFrom: string | null;
-  periodTo: string | null;
-  recordCount: number;
 }
 
 export type IssueSeverity = "ERROR" | "WARNING";
@@ -86,12 +47,6 @@ export interface ValidationReport {
   issues: ValidationIssue[];
 }
 
-/** One business day and the files imported for it (YYYY-MM-DD, UTC+7). */
-export interface BusinessDay {
-  date: string;
-  invoiceFile: string | null;
-  dailyFile: string | null;
-}
 
 export type FindingSeverity = "ERROR" | "WARNING" | "INFO";
 
@@ -123,15 +78,8 @@ export interface Finding {
 export interface AuditRun {
   id: string;
   businessDate: string;
-  /** `null` for a run of "Tệp Excel" steps only (WF-078). */
-  invoiceFile: string | null;
-  dailyFile: string | null;
   startedAt: string;
   policyVersion: string;
-  /** `null` when no built-in rule ran. */
-  keywordSetVersion: number | null;
-  /** Version of the comparison pairs the run used (WF-003); `null` when no built-in rule ran. */
-  reconcileProfileVersion: number | null;
   /** Set when the run was just made through a workflow (WF-014). */
   workflowRunId?: string | null;
   workflowStatus?: "COMPLETED" | "PARTIAL" | "FAILED" | null;
@@ -146,10 +94,7 @@ export interface RunSummary {
   id: string;
   businessDate: string | null;
   startedAt: string;
-  invoiceFile: string | null;
-  dailyFile: string | null;
   policyVersion: string | null;
-  keywordSetVersion: number | null;
   errorCount: number;
   infoCount: number;
   /** Errors and warnings still open. */
@@ -163,48 +108,12 @@ export interface ReviewEvent {
   createdAt: string;
 }
 
-export interface BillLine {
-  sourceRow: number;
-  productCode: string | null;
-  productName: string;
-  quantity: string;
-  unitPrice: number | null;
-  discountPercent: string | null;
-  unitDiscount: number | null;
-  netUnitPrice: number | null;
-  lineTotal: number | null;
-}
-
-export interface Bill {
-  code: string;
-  sourceRow: number;
-  status: string | null;
-  gross: number | null;
-  discount: number | null;
-  otherIncome: number | null;
-  payable: number | null;
-  paid: number | null;
-  lines: BillLine[];
-}
-
-export interface ReportRow {
-  sourceRow: number;
-  gross: number | null;
-  discount: number | null;
-  netRevenue: number | null;
-  otherIncome: number | null;
-  paid: number | null;
-  debt: number | null;
-}
-
 /** Everything shown when a finding is opened (APP-010). */
 export interface FindingDetail {
   finding: Finding;
   evidence: Record<string, unknown>;
   run: RunSummary;
   events: ReviewEvent[];
-  bill: Bill | null;
-  dailyRows: ReportRow[];
 }
 
 export interface KeywordVersion {

@@ -236,6 +236,13 @@ Chủ dự án chọn (06/12/2026): Q-1 gỡ 2 quy trình mẫu cố định và
 | WF-111 | Modal Kiểm tra: "Theo luật / Theo bảng", ưu tiên, ô biểu thức, phép đọc từ danh mục; thay `StaffPrefixTable` | WF-110 | `CellEditor`, `DecisionTableEditor`, `lib/cells.ts`, `lib/decisionTable.ts`; IPC `criteria_as_table`, `criteria_warnings`; vitest `decisionTable.test.ts` (7), Playwright `decision-table.e2e.ts` (3) — **IN_REVIEW** |
 | WF-112 | Tài liệu kiểm thử tay của bảng; thay `manual-test-WF-105.md` và WF-108 | WF-111 | — **TODO** |
 
+
+### W15 — Gỡ bảng nhập / đối soát cũ (CR-011, duyệt 08/12/2026)
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
+|---|---|---|---|
+| WF-115 | Migration `0013`: dựng lại `audit_run` bỏ 4 cột cũ, `DROP` `payment`, `invoice_line`, `invoice`, `daily_summary`, `source_file`, `import_batch`, `sale_keyword_set`; gỡ `run_audit`, nhập Excel vào CSDL (`persist` ghi), `duplicates`, từ khóa SALE, chi tiết hóa đơn của phát hiện, ba số đếm `app_status` (CR-011 §8) | Sao lưu CSDL dev | — **IN_REVIEW** 08/12/2026: migration `0013_drop_legacy_import.sql` (dựng lại `audit_run` giữ mọi dòng, `DROP` 7 bảng); gỡ `repository::run_audit`, `business_days`, `list_runs`, từ khóa SALE, cặp đối chiếu, chi tiết hóa đơn / dòng báo cáo của phát hiện; `persist.rs` chỉ còn `file_name_of`, `file_sha256`, `check_file_date`; xóa `duplicates.rs`; `app_status` chỉ còn đường dẫn CSDL; hợp đồng giao diện 0.11.0. Test: `schema_test.rs` (0010 + 0013 giữ lần chạy cũ, bảng cũ không còn), `review_test.rs` viết lại không qua nhập, `hostile_workbook_test.rs` chuyển sang `workbook::read_sheet`; xóa `repository_test`, `persist_test`, `duplicate_test`, `import_gate_test`, `logging_test`. Chạy thử 0013 trên bản sao backup: 0 vi phạm khóa ngoại, số dòng các bảng còn dùng không đổi. Chưa chạy app thật sau migration |
+
 ## 4. Thứ tự đề xuất
 
 `WF-001 → WF-002 → WF-003 → W1 → W2 → W3 → W4 → W5 → W6 → W7 → W8 → W9 → W10`

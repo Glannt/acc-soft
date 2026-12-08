@@ -168,8 +168,17 @@ fn the_app_starts_offline_with_no_workflow_until_one_is_created_through_ipc() {
 
     // Startup: an empty, migrated ledger and no built-in workflow.
     let status = invoke(&webview, "app_status", json!({})).unwrap();
-    assert_eq!(status["invoices"], 0);
-    assert_eq!(status["importBatches"], 0);
+    assert!(
+        status["databasePath"]
+            .as_str()
+            .unwrap()
+            .ends_with("audit.sqlite")
+    );
+    assert_eq!(
+        status.as_object().unwrap().len(),
+        1,
+        "only the path (CR-011)"
+    );
     let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
     assert_eq!(workflows, json!([]));
 

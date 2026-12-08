@@ -9,6 +9,8 @@
 
 Mục tiêu: chốt schema vật lý SQLite cho 8 bảng nghiệp vụ MVP, cộng bảng `currency`, trước khi xây import engine và audit core.
 
+> **Đã gỡ (CR-011, migration `0013_drop_legacy_import`, 08/12/2026):** `import_batch`, `source_file`, `daily_summary`, `invoice`, `invoice_line`, `payment` và `sale_keyword_set` không còn trong CSDL; `audit_run` bỏ các cột `import_batch_id`, `daily_batch_id`, `keyword_set_version`, `reconcile_profile_version`. Quy trình đọc tệp Excel trực tiếp, không nhập vào CSDL. Các mục dưới đây về các bảng đó chỉ còn giá trị lịch sử.
+
 ---
 
 ## 1. Quy ước chung

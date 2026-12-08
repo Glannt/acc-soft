@@ -12,8 +12,7 @@ use tauri::State;
 use crate::AppState;
 use crate::db::Database;
 use crate::views::{
-    AppStatus, AuditRunView, BillLineView, BillView, FindingDetailView, FindingView, ReportRowView,
-    ReviewEventView, RunSummaryView,
+    AppStatus, AuditRunView, FindingDetailView, FindingView, ReviewEventView, RunSummaryView,
 };
 
 /// Error returned by every command: a stable code for support and a
@@ -127,12 +126,8 @@ fn audit_view(run: AuditRun) -> AuditRunView {
     AuditRunView {
         id: run.id,
         business_date: run.business_date,
-        invoice_file: run.invoice_file,
-        daily_file: run.daily_file,
         started_at: run.started_at,
         policy_version: POLICY_VERSION.to_string(),
-        keyword_set_version: run.keyword_set_version,
-        reconcile_profile_version: run.reconcile_profile_version,
         workflow_run_id: None,
         workflow_status: None,
         workflow_version: None,
@@ -147,10 +142,7 @@ fn run_summary_view(run: RunSummary) -> RunSummaryView {
         id: run.id,
         business_date: run.business_date,
         started_at: run.started_at,
-        invoice_file: run.invoice_file,
-        daily_file: run.daily_file,
         policy_version: run.policy_version,
-        keyword_set_version: run.keyword_set_version,
         error_count: run.error_count,
         info_count: run.info_count,
         open_count: run.open_count,
@@ -185,10 +177,6 @@ pub(crate) fn review_error(error: &ReviewError) -> CommandError {
 
 pub(crate) fn audit_error(error: &repository::AuditError) -> CommandError {
     let message = match error {
-        repository::AuditError::MissingInvoiceDetail { date } => format!(
-            "Chưa nhập chi tiết hóa đơn cho ngày {}. Hãy nhập tệp “HOA DON NGAY …” của ngày này trước.",
-            dmy(date)
-        ),
         repository::AuditError::Profile(inner) => format!("Không chạy được đối soát: {inner}"),
         repository::AuditError::Workflow { code } => {
             log::error!("command failed: code=WORKFLOW_FAILED node_code={code}");
@@ -209,7 +197,7 @@ pub(crate) fn audit_error(error: &repository::AuditError) -> CommandError {
 }
 
 /// Runs a logged run again with exactly what it used (WF-021): same
-/// workflow version, keywords, comparison pairs and imported batches.
+/// workflow version, definition versions and files.
 #[tauri::command]
 pub fn rerun_workflow_run(
     workflow_run_id: String,
@@ -260,7 +248,7 @@ pub fn load_audit_run(
         .map_err(|error| review_error(&error))
 }
 
-/// One finding with its bill, report rows and review history (APP-010).
+/// One finding with its run and review history (APP-010).
 #[tauri::command]
 pub fn get_finding_detail(
     finding_id: String,
@@ -282,44 +270,6 @@ pub fn get_finding_detail(
                 to_status: event.to_status.as_str().to_string(),
                 note: event.note,
                 created_at: event.created_at,
-            })
-            .collect(),
-        bill: detail.bill.map(|bill| BillView {
-            code: bill.code,
-            source_row: bill.source_row,
-            status: bill.status,
-            gross: bill.gross,
-            discount: bill.discount,
-            other_income: bill.other_income,
-            payable: bill.payable,
-            paid: bill.paid,
-            lines: bill
-                .lines
-                .into_iter()
-                .map(|line| BillLineView {
-                    source_row: line.source_row,
-                    product_code: line.product_code,
-                    product_name: line.product_name,
-                    quantity: line.quantity,
-                    unit_price: line.unit_price,
-                    discount_percent: line.discount_percent,
-                    unit_discount: line.unit_discount,
-                    net_unit_price: line.net_unit_price,
-                    line_total: line.line_total,
-                })
-                .collect(),
-        }),
-        daily_rows: detail
-            .daily_rows
-            .into_iter()
-            .map(|row| ReportRowView {
-                source_row: row.source_row,
-                gross: row.gross,
-                discount: row.discount,
-                net_revenue: row.net_revenue,
-                other_income: row.other_income,
-                paid: row.paid,
-                debt: row.debt,
             })
             .collect(),
     })
@@ -352,21 +302,9 @@ pub(crate) fn invalid_date(date: &str) -> CommandError {
     }
 }
 
-/// `YYYY-MM-DD` → `DD/MM/YYYY` for messages shown to the accountant.
-fn dmy(iso_date: &str) -> String {
-    let mut parts = iso_date.splitn(3, '-');
-    match (parts.next(), parts.next(), parts.next()) {
-        (Some(year), Some(month), Some(day)) => format!("{day}/{month}/{year}"),
-        _ => iso_date.to_string(),
-    }
-}
-
 #[tauri::command]
 pub fn app_status(state: State<'_, AppState>) -> Result<AppStatus, CommandError> {
-    let database = lock_database(&state)?;
-    database
-        .status()
-        .map_err(|error| CommandError::database("Không đọc được trạng thái cơ sở dữ liệu", &error))
+    Ok(lock_database(&state)?.status())
 }
 
 #[cfg(test)]

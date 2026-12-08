@@ -493,13 +493,7 @@ impl AuditHandler<'_> {
         let run = AuditRun {
             id: Uuid::new_v4().to_string(),
             business_date: self.request.date.clone(),
-            invoice_batch_id: None,
-            invoice_file: None,
-            daily_batch_id: None,
-            daily_file: None,
             started_at: self.started_at.clone(),
-            keyword_set_version: None,
-            reconcile_profile_version: None,
             findings: findings
                 .into_iter()
                 .map(|finding| StoredFinding {

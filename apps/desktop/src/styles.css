@@ -1739,10 +1739,6 @@ tr.is-clickable:focus-visible {
   font-size: 13px;
 }
 
-tr.is-flagged {
-  background: var(--danger-wash);
-}
-
 .review-form {
   display: grid;
   gap: 10px;

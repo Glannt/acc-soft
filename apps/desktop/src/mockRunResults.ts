@@ -105,12 +105,8 @@ export const seededResults: RunResults = {
 export const seededAuditRun: AuditRun = {
   id: SEEDED_RUN_ID,
   businessDate: "2026-12-03",
-  invoiceFile: null,
-  dailyFile: null,
   startedAt: "2026-12-04T09:00:00+07:00",
   policyVersion: "Quy tắc do bạn tạo",
-  keywordSetVersion: null,
-  reconcileProfileVersion: null,
   errorCount: 1,
   infoCount: 0,
   findings: seededResults.checks.map((check) => ({
