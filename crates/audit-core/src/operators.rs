@@ -268,3 +268,124 @@ pub fn catalog() -> Vec<OperatorInfo> {
         .chain(PresenceOp::ALL.iter().map(|op| op.info()))
         .collect()
 }
+
+/// WF-109 (CR-010 §5.1): most values in one text-match cell, and most
+/// characters in one value.
+pub const MAX_MATCH_VALUES: usize = 20;
+pub const MAX_MATCH_CHARS: usize = 40;
+
+/// One element of a `MATCHES` pattern.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Token {
+    Char(char),
+    /// `?`: exactly one character.
+    One,
+    /// `*`: any run of characters, empty included.
+    Run,
+}
+
+/// A `MATCHES` pattern could not be read: a `\` not followed by `*`, `?`
+/// or `\`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PatternError;
+
+fn tokens(pattern: &str) -> Result<Vec<Token>, PatternError> {
+    let mut out = Vec::new();
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        out.push(match c {
+            '*' => Token::Run,
+            '?' => Token::One,
+            '\\' => match chars.next() {
+                Some(escaped @ ('*' | '?' | '\\')) => Token::Char(escaped),
+                _ => return Err(PatternError),
+            },
+            other => Token::Char(other),
+        });
+    }
+    Ok(out)
+}
+
+/// Checks a `MATCHES` pattern (escapes only).
+///
+/// # Errors
+///
+/// A `\` not followed by `*`, `?` or `\`.
+pub fn check_pattern(pattern: &str) -> Result<(), PatternError> {
+    tokens(pattern).map(|_| ())
+}
+
+/// Wildcard match without backtracking blow-up: at most
+/// `text.len() × pattern.len()` steps (AGENTS.md §5).
+fn wildcard(pattern: &[Token], text: &[char]) -> bool {
+    let (mut p, mut t) = (0, 0);
+    // Last `*` seen and the text position it was tried at.
+    let mut star: Option<(usize, usize)> = None;
+    while t < text.len() {
+        match pattern.get(p) {
+            Some(Token::Char(c)) if *c == text[t] => (p, t) = (p + 1, t + 1),
+            Some(Token::One) => (p, t) = (p + 1, t + 1),
+            Some(Token::Run) => {
+                star = Some((p, t));
+                p += 1;
+            }
+            _ => match star {
+                Some((sp, st)) => {
+                    star = Some((sp, st + 1));
+                    (p, t) = (sp + 1, st + 1);
+                }
+                None => return false,
+            },
+        }
+    }
+    pattern[p..].iter().all(|token| *token == Token::Run)
+}
+
+/// Spaces trimmed and collapsed; lower case unless `case_sensitive`.
+fn fold(text: &str, case_sensitive: bool) -> String {
+    let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if case_sensitive {
+        joined
+    } else {
+        joined.to_lowercase()
+    }
+}
+
+/// WF-109 (CR-010 §5.1): whether a text cell passes `op` with `values`.
+/// The positive operators hold when one value matches; `TEXT_NE` and
+/// `NOT_CONTAINS` hold when none does. `criteria` keeps its own tests for
+/// `IN_LIST` and `CONTAINS_KEYWORD` (whole words); here they are plain
+/// equality and substring.
+///
+/// # Errors
+///
+/// A value of `MATCHES` is not a valid pattern (checked when saving).
+pub fn text_matches(
+    op: TextOp,
+    values: &[String],
+    case_sensitive: bool,
+    cell: &str,
+) -> Result<bool, PatternError> {
+    let cell = fold(cell, case_sensitive);
+    let mut any = false;
+    for value in values {
+        let value = fold(value, case_sensitive);
+        let hit = match op {
+            TextOp::TextEq | TextOp::TextNe | TextOp::InList => cell == value,
+            TextOp::StartsWith => cell.starts_with(&value),
+            TextOp::EndsWith => cell.ends_with(&value),
+            TextOp::Contains | TextOp::NotContains | TextOp::ContainsKeyword => {
+                cell.contains(&value)
+            }
+            TextOp::Matches => {
+                let text: Vec<char> = cell.chars().collect();
+                wildcard(&tokens(&value)?, &text)
+            }
+        };
+        any |= hit;
+    }
+    Ok(match op {
+        TextOp::TextNe | TextOp::NotContains => !any,
+        _ => any,
+    })
+}

@@ -47,6 +47,7 @@ use import_engine::source_table::{CellValue, TableRecord, group_of};
 use serde::{Deserialize, Serialize};
 
 use crate::finding::Severity;
+use crate::operators::{MAX_MATCH_CHARS, MAX_MATCH_VALUES, TextOp, check_pattern, text_matches};
 use crate::rules::{SaleKeywords, sale_keyword, validate_keywords};
 
 pub const MAX_CRITERIA: usize = 50;
@@ -209,6 +210,44 @@ pub enum Test {
     PrefixIn {
         prefixes: Vec<String>,
     },
+    /// WF-109 (CR-010 §5.1): text tests with one or more values, trimmed and
+    /// case-insensitive unless `case_sensitive`.
+    TextEq {
+        values: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        case_sensitive: bool,
+    },
+    TextNe {
+        values: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        case_sensitive: bool,
+    },
+    StartsWith {
+        values: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        case_sensitive: bool,
+    },
+    EndsWith {
+        values: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        case_sensitive: bool,
+    },
+    Contains {
+        values: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        case_sensitive: bool,
+    },
+    NotContains {
+        values: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        case_sensitive: bool,
+    },
+    /// `*` any run, `?` one character, `\` escapes.
+    Matches {
+        values: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        case_sensitive: bool,
+    },
 }
 
 impl Test {
@@ -223,6 +262,7 @@ impl Test {
             Self::Lt { .. } => "LT",
             Self::Between { .. } => "BETWEEN",
             Self::PrefixIn { .. } => "PREFIX_IN",
+            other => other.text_match().map_or("", |(op, _, _)| op.info().code),
         }
     }
 
@@ -234,7 +274,44 @@ impl Test {
             }
             Self::Gt { .. } | Self::Lt { .. } | Self::Between { .. } => data_type.is_numeric(),
             Self::PrefixIn { .. } => data_type == ColumnType::Code,
+            _ => matches!(data_type, ColumnType::Text | ColumnType::Code),
         }
+    }
+
+    /// WF-109: the operator, values and case option of a text-match test.
+    fn text_match(&self) -> Option<(TextOp, &[String], bool)> {
+        let (op, values, case_sensitive) = match self {
+            Self::TextEq {
+                values,
+                case_sensitive,
+            } => (TextOp::TextEq, values, case_sensitive),
+            Self::TextNe {
+                values,
+                case_sensitive,
+            } => (TextOp::TextNe, values, case_sensitive),
+            Self::StartsWith {
+                values,
+                case_sensitive,
+            } => (TextOp::StartsWith, values, case_sensitive),
+            Self::EndsWith {
+                values,
+                case_sensitive,
+            } => (TextOp::EndsWith, values, case_sensitive),
+            Self::Contains {
+                values,
+                case_sensitive,
+            } => (TextOp::Contains, values, case_sensitive),
+            Self::NotContains {
+                values,
+                case_sensitive,
+            } => (TextOp::NotContains, values, case_sensitive),
+            Self::Matches {
+                values,
+                case_sensitive,
+            } => (TextOp::Matches, values, case_sensitive),
+            _ => return None,
+        };
+        Some((op, values.as_slice(), *case_sensitive))
     }
 
     fn operands(&self) -> Vec<&str> {
@@ -470,6 +547,46 @@ fn check_text_list(
             "CRITERION_VALUES_INVALID",
             format!(
                 "Tiêu chí “{}”: cần 1–{max} giá trị, không trống, không trùng, mỗi giá trị tối đa {MAX_VALUE_CHARS} ký tự.",
+                criterion.id
+            ),
+        ));
+    }
+}
+
+/// WF-109 (CR-010 §5.1): 1–20 values, each 1–40 characters, no repeats,
+/// and `MATCHES` patterns that read.
+fn check_text_match(
+    criterion: &Criterion,
+    op: TextOp,
+    values: &[String],
+    case_sensitive: bool,
+    errors: &mut Vec<ProfileError>,
+) {
+    let mut seen = HashSet::new();
+    let bad = values.is_empty()
+        || values.len() > MAX_MATCH_VALUES
+        || values.iter().any(|v| {
+            let key = if case_sensitive {
+                v.split_whitespace().collect::<Vec<_>>().join(" ")
+            } else {
+                normalize(v)
+            };
+            key.is_empty() || key.chars().count() > MAX_MATCH_CHARS || !seen.insert(key)
+        });
+    if bad {
+        errors.push(problem(
+            "CRITERION_VALUES_INVALID",
+            format!(
+                "Tiêu chí “{}”: cần 1–{MAX_MATCH_VALUES} giá trị, không trống, không trùng, mỗi giá trị tối đa {MAX_MATCH_CHARS} ký tự.",
+                criterion.id
+            ),
+        ));
+    }
+    if op == TextOp::Matches && values.iter().any(|v| check_pattern(v).is_err()) {
+        errors.push(problem(
+            "CRITERION_PATTERN_INVALID",
+            format!(
+                "Tiêu chí “{}”: mẫu dùng * (chuỗi bất kỳ) và ? (một ký tự); gõ \\* hoặc \\? hoặc \\\\ để được chính ký tự đó.",
                 criterion.id
             ),
         ));
@@ -850,6 +967,12 @@ impl CriteriaSet {
                 }
             }
             Test::HasValue | Test::IsEmpty => {}
+            text => {
+                // WF-109: only the text-match tests are left.
+                if let Some((op, values, case_sensitive)) = text.text_match() {
+                    check_text_match(criterion, op, values, case_sensitive, errors);
+                }
+            }
         }
     }
 
@@ -1255,6 +1378,13 @@ pub fn test_value(test: &Test, value: &CellValue, on_missing: OnMissing) -> Trut
         Test::Between { min, max } => {
             numeric(&|o| o != Ordering::Less, min).and(numeric(&|o| o != Ordering::Greater, max))
         }
+        other => match (other.text_match(), cell_text) {
+            // A pattern that does not read was refused on save: unknown, never a guess.
+            (Some((op, values, case_sensitive)), Some(t)) => {
+                text_matches(op, values, case_sensitive, t).map_or(Truth::Unknown, Truth::from_bool)
+            }
+            _ => Truth::Unknown,
+        },
     }
 }
 
