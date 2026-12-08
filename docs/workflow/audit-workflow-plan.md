@@ -243,6 +243,19 @@ Chủ dự án chọn (06/12/2026): Q-1 gỡ 2 quy trình mẫu cố định và
 |---|---|---|---|
 | WF-115 | Migration `0013`: dựng lại `audit_run` bỏ 4 cột cũ, `DROP` `payment`, `invoice_line`, `invoice`, `daily_summary`, `source_file`, `import_batch`, `sale_keyword_set`; gỡ `run_audit`, nhập Excel vào CSDL (`persist` ghi), `duplicates`, từ khóa SALE, chi tiết hóa đơn của phát hiện, ba số đếm `app_status` (CR-011 §8) | Sao lưu CSDL dev | — **IN_REVIEW** 08/12/2026: migration `0013_drop_legacy_import.sql` (dựng lại `audit_run` giữ mọi dòng, `DROP` 7 bảng); gỡ `repository::run_audit`, `business_days`, `list_runs`, từ khóa SALE, cặp đối chiếu, chi tiết hóa đơn / dòng báo cáo của phát hiện; `persist.rs` chỉ còn `file_name_of`, `file_sha256`, `check_file_date`; xóa `duplicates.rs`; `app_status` chỉ còn đường dẫn CSDL; hợp đồng giao diện 0.11.0. Test: `schema_test.rs` (0010 + 0013 giữ lần chạy cũ, bảng cũ không còn), `review_test.rs` viết lại không qua nhập, `hostile_workbook_test.rs` chuyển sang `workbook::read_sheet`; xóa `repository_test`, `persist_test`, `duplicate_test`, `import_gate_test`, `logging_test`. Chạy thử 0013 trên bản sao backup: 0 vi phạm khóa ngoại, số dòng các bảng còn dùng không đổi. Chưa chạy app thật sau migration |
 
+### W16 — Bộ thư viện giao diện: Tailwind 4 + shadcn/ui + Radix (CR-012, duyệt 08/12/2026)
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
+|---|---|---|---|
+| WF-116 | Cài Tailwind 4, `radix-ui`, `lucide-react`, tiện ích shadcn; token màu hiện có, không preflight; chuyển một thành phần (đề xuất `SettingsModal` → `Dialog`) (CR-012 §4, §5) | Duyệt CR-012 | — **IN_REVIEW** 08/12/2026: `src/app.css` (lớp `theme`, `legacy`, `utilities`; token màu cũ), `components/ui/dialog.tsx`, `SettingsModal` → Dialog, Select: Esc khi danh sách mở chỉ đóng danh sách; `e2e/settings-dialog.e2e.ts` (2). Chi tiết CR-012 §11. Chưa chạy trên app desktop |
+| WF-117 | `Button`, `Badge`, `Tooltip`; biểu tượng Lucide thay SVG viết tay (không đụng sơ đồ) | WF-116 | — |
+| WF-118 | 6 hộp thoại còn lại → `Dialog`, mỗi commit một cái | WF-116 | — |
+| WF-119 | `Select` → Radix Select, giữ API, 5 dòng rồi cuộn, vai trò `combobox` / `listbox` / `option`; sửa `pick` trong e2e nếu cần | WF-116 | — |
+| WF-120 | `ResultTable` → TanStack Table + Virtual, bỏ giới hạn 500 dòng (theo Q-2) | WF-116 | — |
+| WF-121 | Popover "Giải thích", badge "Lần chạy", thanh bên → `Popover` / `Sheet` không làm mờ | WF-116 | — |
+| WF-122 | Bật preflight, xóa CSS thừa, đo bundle trước / sau | WF-117…121 | — |
+| WF-123 | *(Tùy chọn, Q-3)* TanStack Query cho hàm đọc của `api.ts` | WF-122 | — |
+
 ## 4. Thứ tự đề xuất
 
 `WF-001 → WF-002 → WF-003 → W1 → W2 → W3 → W4 → W5 → W6 → W7 → W8 → W9 → W10`

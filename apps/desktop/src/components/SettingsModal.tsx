@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
 
 import { errorMessage, listReconcileSets, listSourceSchemas } from "../api";
+import { cn } from "../lib/utils";
 import type { DefinitionVersion, ReconcileSetDefinition, SourceSchemaDefinition } from "../types";
 import { CriteriaModal } from "./CriteriaModal";
 import type { CheckSource } from "./CriteriaModal";
 import { Select } from "./Select";
 import { TableReconcileModal } from "./TableReconcileModal";
+import { Dialog, DialogCloseButton, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 
 type Section = "reconcile" | "criteria";
 
@@ -38,7 +39,6 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const [reads, setReads] = useState<"FILE" | "RECONCILE">("FILE");
   const [file, setFile] = useState("");
   const [setKey, setSetKey] = useState("");
-  const close = useRef<HTMLButtonElement>(null);
 
   const load = () =>
     Promise.all([listSourceSchemas(), listReconcileSets()])
@@ -49,7 +49,6 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
       .catch((cause) => setError(errorMessage(cause)));
 
   useEffect(() => {
-    close.current?.focus();
     void load();
   }, []);
 
@@ -81,37 +80,29 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
         ? { kind: "RECONCILE", setKey, leftSchemaKey: left, rightSchemaKey: right }
         : null;
 
-  return createPortal(
-    <div className="wf-modal-layer is-page">
-      <div
-        className="wf-modal wf-modal-wide settings-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-title"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onClose();
-          }
-        }}
-      >
-        <header className="wf-modal-head">
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="h-[min(860px,100%)] max-w-[1180px]">
+        <DialogHeader>
           <div>
             <p className="eyebrow">Cài đặt</p>
-            <h3 id="settings-title">{SECTIONS.find((s) => s.id === section)?.label}</h3>
+            <DialogTitle asChild>
+              <h3 className="mt-0.5 mb-0">{SECTIONS.find((s) => s.id === section)?.label}</h3>
+            </DialogTitle>
           </div>
-          <button ref={close} type="button" className="wf-close" aria-label="Đóng cài đặt" onClick={onClose}>
-            ×
-          </button>
-        </header>
+          <DialogCloseButton label="Đóng cài đặt" />
+        </DialogHeader>
 
-        <div className="settings-layout">
-          <nav className="settings-nav" aria-label="Mục cài đặt">
+        <div className="grid min-h-0 flex-1 grid-cols-[220px_minmax(0,1fr)]">
+          <nav className="grid content-start gap-0.5 border-r border-rule px-2 py-2.5" aria-label="Mục cài đặt">
             {SECTIONS.map((item) => (
               <button
                 key={item.id}
                 type="button"
-                className={section === item.id ? "is-active" : undefined}
+                className={cn(
+                  "grid cursor-pointer gap-0.5 rounded-[3px] border-0 border-l-3 border-transparent bg-transparent px-2.5 py-2 text-left text-ink hover:bg-accent-wash focus-visible:bg-accent-wash",
+                  section === item.id && "border-l-accent bg-accent-wash",
+                )}
                 aria-current={section === item.id ? "page" : undefined}
                 onClick={() => {
                   setSection(item.id);
@@ -124,7 +115,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
             ))}
           </nav>
 
-          <div className="settings-content">
+          <div className="flex min-h-0 flex-col overflow-y-auto px-[18px] py-3">
             {error && (
               <div className="notice notice-error" role="alert">
                 <span className="notice-body">{error}</span>
@@ -145,7 +136,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
 
             {section === "reconcile" && (
               <>
-                <div className="settings-pickers">
+                <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
                   {schemaSelect("Tệp bên trái", left, setLeft)}
                   {schemaSelect("Tệp bên phải", right, setRight)}
                 </div>
@@ -170,7 +161,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
 
             {section === "criteria" && (
               <>
-                <fieldset className="schema-modes settings-reads">
+                <fieldset className="schema-modes mb-3">
                   <legend className="aside-label">Bộ tiêu chí đọc</legend>
                   <label className="schema-mode">
                     <input type="radio" name="settings-reads" checked={reads === "FILE"} onChange={() => setReads("FILE")} />
@@ -190,7 +181,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                     </span>
                   </label>
                 </fieldset>
-                <div className="settings-pickers">
+                <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
                   {reads === "FILE" ? (
                     schemaSelect("Tệp Excel", file, setFile)
                   ) : (
@@ -230,8 +221,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
             )}
           </div>
         </div>
-      </div>
-    </div>,
-    document.body,
+      </DialogContent>
+    </Dialog>
   );
 }

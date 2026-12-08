@@ -146,14 +146,21 @@ export function Select({ value, onChange, children, disabled, onKeyDown, ...rest
   }, [open, active]);
 
   const keys = (event: KeyboardEvent<HTMLSelectElement>) => {
-    onKeyDown?.(event);
-    if (event.defaultPrevented) {
-      return;
-    }
     const handled = () => {
       event.preventDefault();
       event.stopPropagation();
     };
+    // Esc on an open list closes the list only, even after a Radix dialog's
+    // document listener has already prevented it to stay open (CR-012).
+    if (open && event.key === "Escape") {
+      handled();
+      setOpen(false);
+      return;
+    }
+    onKeyDown?.(event);
+    if (event.defaultPrevented) {
+      return;
+    }
     if (!open) {
       if (["ArrowDown", "ArrowUp", "Enter", " ", "F4"].includes(event.key) || (event.altKey && event.key === "ArrowDown")) {
         handled();
@@ -182,11 +189,6 @@ export function Select({ value, onChange, children, disabled, onKeyDown, ...rest
       case " ":
         handled();
         choose(active);
-        break;
-      case "Escape":
-        // Closes the list only, not the modal around it.
-        handled();
-        setOpen(false);
         break;
       case "Tab":
         setOpen(false);
