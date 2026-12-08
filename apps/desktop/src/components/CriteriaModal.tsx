@@ -616,17 +616,6 @@ function CriterionRow({
         />
       </label>
       <label className='audit-field'>
-        <span className='aside-label'>Nhóm hiển thị</span>
-        <input
-          type='text'
-          aria-label={`Nhóm hiển thị của ${name}`}
-          value={c.section}
-          maxLength={80}
-          placeholder='Ví dụ: Giảm giá'
-          onChange={(event) => onChange({ section: event.target.value })}
-        />
-      </label>
-      <label className='audit-field'>
         <span className='aside-label'>Cột</span>
         <Select
           aria-label={`Cột của ${name}`}
@@ -709,7 +698,6 @@ function RuleCard({
       <option value=''>Chọn tiêu chí</option>
       {draft.criteria.map((c, i) => (
         <option key={c.id} value={c.id}>
-          {c.section ? `${c.section} · ` : ''}
           {c.label || `Tiêu chí ${i + 1}`}
         </option>
       ))}

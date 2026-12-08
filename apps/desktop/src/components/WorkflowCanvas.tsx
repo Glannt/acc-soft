@@ -3,7 +3,7 @@ import type { DragEvent, KeyboardEvent, PointerEvent } from "react";
 
 import { NODE_WIDTH } from "../lib/workflow";
 import { fileLabels, portLabel, stepName } from "../lib/plainWorkflow";
-import { BADGE_HEIGHT, CriteriaBadge, criteriaKeyOf, useCriteriaNames } from "./CriteriaBadge";
+import { BADGE_HEIGHT, StepBadge, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
 import { specOf } from "../lib/workflowEditor";
 import type { Definition, PortRef } from "../lib/workflowEditor";
 import type { WorkflowCatalog } from "../types";
@@ -81,11 +81,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     const found = definition.nodes.find((node) => node.id === id);
     return found ? stepName(found, catalog) : id;
   };
-  const criteriaRefs = definition.nodes
-    .filter((node) => node.type === "check.criteria")
-    .map((node) => `${String(node.params.criteria ?? "")}@${String(node.params.criteria_version ?? "")}`)
-    .join(",");
-  const criteriaNames = useCriteriaNames(criteriaRefs);
+  const stepNames = useStepNames(stepRefsKey(definition.nodes.map((node) => ({ kind: node.type, params: node.params }))));
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
 
@@ -94,7 +90,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       const spec = specOf(catalog, node.type);
       const x = node.position?.x ?? (index % 5) * 240;
       const y = node.position?.y ?? Math.floor(index / 5) * 140;
-      const head = HEADER + (criteriaKeyOf(node, node.type) === null ? 0 : BADGE_HEIGHT);
+      const head = HEADER + (stepRefOf(node, node.type) === null ? 0 : BADGE_HEIGHT);
       return [
         node.id,
         {
@@ -309,6 +305,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
             return null;
           }
           const selected = selection?.kind === "node" && selection.id === node.id;
+          const stepRef = stepRefOf(node, node.type);
           const classes = [
             "wf-node",
             "is-editable",
@@ -339,9 +336,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
               <text x="16" y="36" className="wf-node-title">
                 {(spec?.label ?? node.type).replace(/^Bước \d · /, "")}
               </text>
-              {criteriaKeyOf(node, node.type) !== null && (
-                <CriteriaBadge y={HEADER - 2} criteriaKey={criteriaKeyOf(node, node.type) ?? ""} names={criteriaNames} />
-              )}
+              {stepRef && <StepBadge y={HEADER - 2} stepRef={stepRef} names={stepNames} />}
               {box.inputs.map((port, index) => (
                 <g key={`in-${port}`} data-in-port={port} data-node={node.id} className="wf-port wf-port-in">
                   <circle cx="0" cy={portY(index, box.head)} r="9" className="wf-port-hit" />

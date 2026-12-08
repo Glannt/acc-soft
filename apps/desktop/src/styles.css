@@ -1125,25 +1125,43 @@ tr.is-clickable:focus-visible {
   fill: var(--ink-faint);
 }
 
-/* The criteria set a "Kiểm tra" step uses, by name. */
-.wf-criteria-badge rect {
+/* The saved definition a step uses (column declaration, reconcile config, criteria set), by name. */
+.wf-step-badge rect {
   fill: var(--teal-wash);
   stroke: color-mix(in srgb, var(--teal) 35%, transparent);
 }
 
-.wf-criteria-badge text {
+.wf-step-badge text {
   fill: var(--teal);
   font-size: 11px;
   font-weight: 650;
 }
 
-.wf-criteria-badge.is-empty rect {
+.wf-step-badge.is-source rect {
+  fill: var(--paper-deep);
+  stroke: var(--rule-strong);
+}
+
+.wf-step-badge.is-source text {
+  fill: var(--ink-soft);
+}
+
+.wf-step-badge.is-reconcile rect {
+  fill: var(--accent-wash);
+  stroke: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+
+.wf-step-badge.is-reconcile text {
+  fill: var(--accent-deep);
+}
+
+.wf-step-badge.is-empty rect {
   fill: var(--amber-wash);
   stroke: color-mix(in srgb, var(--amber) 35%, transparent);
   stroke-dasharray: 3 3;
 }
 
-.wf-criteria-badge.is-empty text {
+.wf-step-badge.is-empty text {
   fill: var(--amber);
   font-weight: 500;
   font-style: italic;

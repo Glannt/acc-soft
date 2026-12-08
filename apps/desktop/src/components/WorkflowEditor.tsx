@@ -36,6 +36,7 @@ import { PALETTE_MIME, WorkflowCanvas } from "./WorkflowCanvas";
 import type { Selection } from "./WorkflowCanvas";
 import { Select } from "./Select";
 import { Button } from "./ui/button";
+import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 /** The step whose columns the user declares in a modal (WF-073). */
@@ -154,6 +155,12 @@ export function WorkflowEditor({
   const [schemaFor, setSchemaFor] = useState<string | null>(null);
   const [reconcileFor, setReconcileFor] = useState<string | null>(null);
   const [criteriaFor, setCriteriaFor] = useState<string | null>(null);
+  // Names, not keys, of the saved definitions the steps use.
+  const stepNames = useStepNames(stepRefsKey(definition.nodes.map((node) => ({ kind: node.type, params: node.params }))));
+  const usedName = (node: Definition["nodes"][number]) => {
+    const ref = stepRefOf(node, node.type);
+    return ref ? stepRefName(ref, stepNames) : "";
+  };
   // A saved definition closes its modal and says so for 3 seconds (CR-003, WF-FR-007).
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   useEffect(() => {
@@ -649,7 +656,7 @@ export function WorkflowEditor({
                     </Button>
                     <p className="finding-sub">
                       {typeof selectedNode.params.schema === "string" && selectedNode.params.schema
-                        ? `Dùng khai báo “${selectedNode.params.schema}”.`
+                        ? `Dùng khai báo “${usedName(selectedNode)}”.`
                         : "Chưa khai báo cột cho tệp này."}
                     </p>
                   </>
@@ -668,7 +675,7 @@ export function WorkflowEditor({
                       !inputSchema(definition, selectedNode.id, "right")
                         ? "Nối hai bước Tệp Excel đã khai báo cột vào bước này."
                         : textParam(selectedNode.params.set)
-                          ? `Dùng cấu hình “${textParam(selectedNode.params.set)}”.`
+                          ? `Dùng cấu hình “${usedName(selectedNode)}”.`
                           : "Chưa có cấu hình đối soát."}
                     </p>
                   </>
@@ -682,7 +689,7 @@ export function WorkflowEditor({
                       {!checkSource(definition, selectedNode.id)
                         ? "Nối đúng một: Tệp Excel đã khai báo cột, hoặc bước Đối soát đã có cấu hình."
                         : textParam(selectedNode.params.criteria)
-                          ? `Dùng bộ tiêu chí “${textParam(selectedNode.params.criteria)}”.`
+                          ? `Dùng bộ tiêu chí “${usedName(selectedNode)}”.`
                           : "Chưa có bộ tiêu chí."}
                     </p>
                   </>
