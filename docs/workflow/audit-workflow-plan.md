@@ -225,16 +225,16 @@ Chủ dự án chọn (06/12/2026): Q-1 gỡ 2 quy trình mẫu cố định và
 | WF-107 | Màn xem lần chạy: "← Quay lại sơ đồ" + Esc; ẩn hàng công cụ; chỉ tên quy trình, phiên bản, sơ đồ, bảng của lần chạy (CR-009 §3) | — | — **IN_REVIEW** 07/12/2026: `WorkflowTab.tsx` (`runView` khi có lần chạy đang xem: đầu trang = ← Quay lại sơ đồ, tên quy trình, vN · ngày bán · giờ chạy · trạng thái, nút Kỹ thuật; ẩn tiêu đề "Quy trình", hàng công cụ, "Chạy vN…", "So sánh với"; Esc đóng danh sách lần chạy / ngăn chi tiết bước trước rồi mới rời trang). Bấm bước → cuộn tới bảng: chưa làm, bấm bước vẫn mở ngăn chi tiết như cũ. Playwright `apps/desktop/e2e/run-view.e2e.ts` (3 test). Kiểm thử tay: `docs/testing/manual-test-WF-107.md` |
 | WF-108 | `manual-test-WF-105.md`: đường đi bấm tới bảng mẫu, phần cơ chế (CR-009 §4) | WF-106 | — **SUPERSEDED** 07/12/2026 bởi WF-112 (CR-010) |
 
-### W14 — Bộ tiêu chí dùng chung: "Theo bảng", phép khớp chữ, danh mục phép toán (CR-010, đề xuất 07/12/2026, sửa lần 1)
+### W14 — Bộ tiêu chí dùng chung: "Theo bảng", phép khớp chữ, danh mục phép toán (CR-010, duyệt 08/12/2026)
 
 | Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
 |---|---|---|---|
-| WF-113 | Migration 0013 `operator_catalog` (danh mục phép so sánh / số học / khớp chữ, chỉ đọc); kiểm tra khớp mã Rust khi khởi động; IPC `list_operators` (CR-010 §6.4) | Duyệt CR-010 §8 câu 3 | — **PROPOSED** |
-| WF-109 | Phép khớp chữ: bằng, khác, bắt đầu, kết thúc, chứa, không chứa, mẫu `*` `?`; nhiều giá trị; hoa thường; ô trống theo phép (CR-010 §5) | WF-113 | — **PROPOSED** |
-| WF-114 | Phép so sánh = ≠ > ≥ < ≤ với vế phải là hằng / cột / biểu thức; phép tính + − × ÷ |x| bằng số chính xác (CR-010 §6.1–6.3) | WF-113; ÷ chờ CR-010 §8 câu 4 | — **PROPOSED** |
-| WF-110 | `DECISION_TABLE`: cột chính + cột điều kiện + dòng có ưu tiên, dịch thành `RULES`; `PREFIX_TABLE` cũ đọc / chuyển được (CR-010 §4.1, §7) | WF-109, WF-114 | — **PROPOSED** |
-| WF-111 | Modal Kiểm tra: "Theo luật / Theo bảng", ưu tiên, ô biểu thức, phép đọc từ danh mục; thay `StaffPrefixTable` | WF-110 | — **PROPOSED** |
-| WF-112 | Tài liệu kiểm thử tay của bảng; thay `manual-test-WF-105.md` và WF-108 | WF-111 | — **PROPOSED** |
+| WF-113 | Enum `CompareOp`, `ArithOp`, `TextOp`, `Rounding` (ký hiệu, tên, kiểu, ô trống mặc định); IPC `list_operators`. Không bảng CSDL, không migration (CR-010 §6.4, chủ dự án 08/12/2026) | — | — **TODO** |
+| WF-109 | Phép khớp chữ: bằng, khác, bắt đầu, kết thúc, chứa, không chứa, mẫu `*` `?`; nhiều giá trị; hoa thường; ô trống theo phép (CR-010 §5) | WF-113 | — **TODO** |
+| WF-114 | Phép so sánh = ≠ > ≥ < ≤ với vế phải là hằng / cột / biểu thức; phép tính + − × ÷ |x| bằng số chính xác; ÷ người dùng chọn Không làm tròn (phân số chính xác) / Làm tròn xuống / lên tới 0–6 chữ số lẻ; ô trống = Không đủ dữ liệu (CR-010 §6.1–6.3) | WF-113 | — **TODO** |
+| WF-110 | `DECISION_TABLE`: cột chính + cột điều kiện + dòng có ưu tiên, dịch thành `RULES`; `PREFIX_TABLE` cũ đọc / chuyển được (CR-010 §4.1, §7) | WF-109, WF-114 | — **TODO** |
+| WF-111 | Modal Kiểm tra: "Theo luật / Theo bảng", ưu tiên, ô biểu thức, phép đọc từ danh mục; thay `StaffPrefixTable` | WF-110 | — **TODO** |
+| WF-112 | Tài liệu kiểm thử tay của bảng; thay `manual-test-WF-105.md` và WF-108 | WF-111 | — **TODO** |
 
 ## 4. Thứ tự đề xuất
 
