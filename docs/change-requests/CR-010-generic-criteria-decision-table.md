@@ -6,6 +6,7 @@
 | Ngày | 2026-12-07 (sửa lần 1 cùng ngày theo trả lời §7 bản đầu; sửa lần 2 ngày 08/12/2026 theo trả lời §8) |
 | Người yêu cầu | Chủ dự án (góp ý về WF-105, 07/12/2026) |
 | Trạng thái | `APPROVED` 08/12/2026 theo §8 (câu 1, 2 giữ đề xuất; câu 3, 4, 5 theo trả lời của chủ dự án). Số âm làm tròn như Excel FLOOR / CEILING (08/12/2026) |
+| Hiện trạng 08/12/2026 | **Giao diện "Theo luật / Theo bảng" bị thay bởi CR-014** (WF-125, 08/12/2026). Còn dùng: phép khớp chữ (WF-109), phép so sánh và biểu thức số (WF-114), lõi đọc bộ `PREFIX_TABLE` / `RULES` cũ để chạy và xem. |
 | Thay thế | Giao diện và định dạng lưu `PREFIX_TABLE` của WF-105 (CR-008 §4.4). Quy tắc DT- / DN- giữ nguyên ý nghĩa; nó trở thành **một cách dùng** của bảng chung |
 | Không thay đổi | `spec.md`, `business-rules.md`, `plan.md`, ADR, golden fixtures |
 | Hoãn | CR-009 phần A (bấm Lưu có tạo phiên bản mới hay không): bàn sau |

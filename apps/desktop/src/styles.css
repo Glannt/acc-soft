@@ -83,6 +83,21 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Preflight strips input borders; give every text-like field one back. Element
+   specificity only, so screen rules (.wf-editor input…) still win. */
+input:where(:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden'])),
+textarea {
+  padding: 4px 8px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  background-color: var(--paper-raised);
+}
+
+input:disabled,
+textarea:disabled {
+  opacity: 0.6;
+}
+
 h1,
 h2,
 p,
@@ -166,10 +181,10 @@ ol {
    Shell
    -------------------------------------------------------------------------- */
 
+/* Full width: no outer margin; one gutter for header, page and footer. */
 .app-shell {
-  width: min(1240px, 100%);
-  margin: 0 auto;
-  padding: 26px 40px 34px;
+  --gutter: 24px;
+  width: 100%;
   display: flex;
   min-height: 100vh;
   flex-direction: column;
@@ -177,6 +192,7 @@ ol {
 
 main {
   flex: 1;
+  padding: 0 var(--gutter);
 }
 
 /* --------------------------------------------------------------------------
@@ -188,8 +204,9 @@ main {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding-bottom: 18px;
+  padding: 12px var(--gutter);
   border-bottom: 1px solid var(--rule);
+  background: var(--paper-raised);
 }
 
 .brand {
@@ -712,8 +729,8 @@ th.numeric {
   align-items: center;
   justify-content: space-between;
   gap: 8px 20px;
-  margin-top: 44px;
-  padding-top: 16px;
+  margin-top: 32px;
+  padding: 14px var(--gutter) 18px;
   border-top: 1px solid var(--rule);
   color: var(--ink-faint);
   font-size: 10.5px;
@@ -726,7 +743,7 @@ th.numeric {
 
 @media (max-width: 980px) {
   .app-shell {
-    padding: 22px 26px 30px;
+    --gutter: 20px;
   }
 }
 
@@ -756,7 +773,7 @@ th.numeric {
 
 @media (max-width: 520px) {
   .app-shell {
-    padding: 18px 16px 26px;
+    --gutter: 14px;
   }
 
   .tab {
@@ -788,7 +805,9 @@ th.numeric {
   gap: 6px;
 }
 
-.audit-field .select-trigger {
+.audit-field .select-trigger,
+.audit-field > input[type='text'],
+.audit-field > input[type='number'] {
   padding: 8px 10px;
   border: 1px solid var(--rule-strong);
   border-radius: 3px;
@@ -991,8 +1010,8 @@ tr.is-clickable:focus-visible {
    -------------------------------------------------------------------------- */
 
 @media (max-height: 760px), (max-width: 980px) {
-  .app-shell {
-    padding-top: 16px;
+  .masthead {
+    padding-block: 8px;
   }
 
   .preview-note {
@@ -1104,6 +1123,30 @@ tr.is-clickable:focus-visible {
 
 .wf-node-band {
   fill: var(--ink-faint);
+}
+
+/* The criteria set a "Kiểm tra" step uses, by name. */
+.wf-criteria-badge rect {
+  fill: var(--teal-wash);
+  stroke: color-mix(in srgb, var(--teal) 35%, transparent);
+}
+
+.wf-criteria-badge text {
+  fill: var(--teal);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.wf-criteria-badge.is-empty rect {
+  fill: var(--amber-wash);
+  stroke: color-mix(in srgb, var(--amber) 35%, transparent);
+  stroke-dasharray: 3 3;
+}
+
+.wf-criteria-badge.is-empty text {
+  fill: var(--amber);
+  font-weight: 500;
+  font-style: italic;
 }
 
 .wf-node.is-rule .wf-node-band {

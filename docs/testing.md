@@ -43,7 +43,7 @@ CI (`.github/workflows/ci.yml`) chạy đúng các lệnh này. Test với file 
 | Chính sách fixture/golden | `crates/import-engine/tests/fixture_policy_test.rs` | Có |
 | Smoke khởi động qua IPC (runtime giả lập, capabilities thật) | `apps/desktop/src-tauri/src/smoke_tests.rs` | Có |
 | Offline và quyền tối thiểu (CSP, capabilities, không URL ngoài) | `apps/desktop/tests/offline.test.ts` | Có |
-| Quy tắc đối soát CR-001 (BC01–BC05, DG01, DG06) | `crates/audit-core/tests/rules_test.rs` (hàm thuần), `repository_test.rs` (nhập tệp → chạy → lưu) | Có |
+| Quy tắc đối soát CR-001 (BC01–BC05, DG01, DG06) | `crates/audit-core/tests/rules_test.rs` (hàm thuần) | Có (hàm thuần). `repository_test.rs` đã gỡ cùng luồng nhập cũ (CR-011); bước không còn trong quy trình (CR-005 Q-1) |
 | Xác minh, lịch sử đối soát, từ khóa SALE | `crates/audit-core/tests/{review,keywords}_test.rs`, smoke IPC | Có |
 | Money arithmetic, property tests | AUDIT-001 | Chưa (chờ DISC-008) |
 | Golden tests | `tests/golden/` | Chưa (chờ DISC-012) |

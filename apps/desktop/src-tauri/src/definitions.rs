@@ -445,30 +445,6 @@ pub fn list_operators() -> Vec<audit_core::operators::OperatorInfo> {
     audit_core::operators::catalog()
 }
 
-/// WF-111 (CR-010 §7): a WF-105 prefix table as the decision table it means
-/// (same results); any other set as it is. `columns` name the columns in the
-/// finding text, as the old table did.
-#[tauri::command]
-pub fn criteria_as_table(
-    definition: serde_json::Value,
-    columns: Vec<ColumnSpec>,
-) -> Result<serde_json::Value, CommandError> {
-    let set: CriteriaSet = parse(definition, "Bộ tiêu chí")?;
-    let table = set.prefix_as_table(&columns).unwrap_or(set);
-    serde_json::to_value(table).map_err(|_| CommandError {
-        code: "DEFINITION_INVALID",
-        message: "Bộ tiêu chí không đúng định dạng.".into(),
-    })
-}
-
-/// WF-111 (CR-010 §5.4): what may be wrong but does not block saving (rows a
-/// higher-priority row always takes first).
-#[tauri::command]
-pub fn criteria_warnings(definition: serde_json::Value) -> Result<Vec<String>, CommandError> {
-    let set: CriteriaSet = parse(definition, "Bộ tiêu chí")?;
-    Ok(set.warnings().into_iter().map(|w| w.message).collect())
-}
-
 /// Saves a criteria set as a new draft version.
 #[tauri::command]
 pub fn save_criteria_set(

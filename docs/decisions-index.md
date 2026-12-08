@@ -1,75 +1,97 @@
 # Chỉ mục ADR / CR — đọc file này trước
 
-Cập nhật: 08/12/2026. File ADR/CR gốc giữ nguyên chỗ; đây chỉ là bảng gom nhóm.
-Trạng thái lấy từ `docs/workflow/audit-workflow-plan.md` và `tasks.md`.
+Cập nhật: 08/12/2026. File ADR / CR gốc là nguồn chi tiết; file này là bản đồ: hướng đi hiện tại, CR nào còn hiệu lực, việc còn mở, việc đã bỏ.
+Trạng thái task lấy từ [`docs/workflow/audit-workflow-plan.md`](workflow/audit-workflow-plan.md) và `tasks.md`.
 
 ---
 
-## 1. Đã làm (code xong, đang `IN_REVIEW` hoặc `DONE`)
+## 1. Hướng đi hiện tại (một đoạn)
 
-| Mã | Nội dung, một dòng |
-|---|---|
-| ADR-001…004 | Tauri 2, Rust, React + TS, SQLite |
-| ADR-005 | Tiền lưu số nguyên, có đơn vị tiền tệ |
-| ADR-011 | Engine quy trình với danh mục node đóng (đã code; **file vẫn ghi Proposed**, xem G-5) |
-| ADR-012 | Tệp Excel, đối soát, tiêu chí do người dùng khai báo |
-| CR-001 | Bộ luật đối soát theo chỉ thị chủ dự án (đang chạy, chờ kế toán, xem G-2) |
-| CR-002 | Tệp Excel do người dùng khai báo (W7) |
-| CR-003 | Khai báo cột từ tệp thật, bỏ duyệt định nghĩa (W8) |
-| CR-004 | Đối soát theo đơn, luật giảm giá (W9) |
-| CR-005 | Chỉ giữ thành phần dynamic, bỏ "Đang dùng" (W10) |
-| CR-006 | Menu tài khoản, hộp Cài đặt (WF-100) |
-| CR-007 | Bản nháp theo phiên bản (W11) |
-| CR-008 | Báo đơn chỉ có ở một tệp; đơn nhanh / chậm (W12) |
-| CR-009 phần B | Màn xem lần chạy riêng (WF-107) |
-| CR-010 | Bộ tiêu chí "Theo bảng", phép khớp chữ (W14) |
-| CR-011 | Gỡ bảng nhập / đối soát cũ (W15) |
+App offline một người dùng. Người dùng tự dựng **quy trình** trên canvas từ danh mục bước đóng (ADR-011): `source.excel` (tệp Excel tự khai báo cột, nhóm cột — CR-002, CR-003, CR-004) → `reconcile.tables` (đối soát hai bảng, theo dòng hoặc theo đơn, báo đơn chỉ có ở một tệp — CR-004, CR-008 A) → `check.criteria` (bộ tiêu chí **"Nếu – thì"** — CR-014) → `flow.merge_findings` → `output.store_run`. Không có duyệt định nghĩa hay "Đang dùng": bấm Lưu là phiên bản mới, bấm Chạy là chạy và lưu đúng phiên bản đang xem (CR-005). Cấu hình đối soát và bộ tiêu chí sửa trong hộp Cài đặt (CR-006). Giao diện Tailwind 4 + Radix (CR-012). Mọi phép tính tiền ở lõi Rust.
 
-## 2. Chưa làm xong (trong scope, đã duyệt)
+## 2. CR và ADR — hiệu lực
 
-| Mã | Còn lại | Chờ gì |
-|---|---|---|
-| CR-012 | WF-117…122 đã code (`IN_REVIEW`); WF-119 theo lựa chọn B | Chủ dự án thử trên app desktop |
-| CR-003 | WF-086 Quản lý quy trình (tạo, đổi tên, lưu trữ) | Đã code (`IN_REVIEW`), chờ chủ dự án thử |
-| CR-014 | Bộ tiêu chí "Nếu – thì" thay giao diện CR-010 (W17: WF-124…129; §3.7: không xác định thì dừng, chủ dự án chốt 08/12/2026) | WF-124, WF-126 đã code (IN_REVIEW), WF-125, WF-127, WF-128 chưa làm; Q-1…Q-5 có đề xuất, chủ dự án đổi nếu muốn |
-| CR-009 phần A | WF-106 Lưu không tạo phiên bản | Chủ dự án chọn A1 / A2 / A3 |
-| W5 | WF-050 theo dõi thư mục | Lệch CR-005 (đã gỡ `trigger.folder`) → chủ dự án chốt CR-013 Q-1…Q-4 |
-| W5 | WF-052 xuất Excel | Chưa xếp lịch |
-| W6 | WF-060, WF-062 tệp trả hàng | G-1 |
-| W4.2 / W7 | WF-049 bỏ 3 khu cũ, WF-080 song song cũ/mới | Chủ dự án hoãn |
+| Mã | Nội dung | Hiệu lực | Thay bởi / ghi chú |
+| --- | --- | --- | --- |
+| ADR-001…005 | Tauri 2, Rust, React + TS, SQLite, tiền số nguyên | Còn hiệu lực | — |
+| ADR-011 | Engine quy trình, danh mục node đóng | Đã code | File vẫn ghi Proposed (G-5) |
+| ADR-012 | Tệp Excel, đối soát, tiêu chí do người dùng khai báo | Còn hiệu lực, một phần lỗi thời | §5 (cổng chạy, duyệt) bị thay bởi CR-003, CR-005 — xem §5 dưới |
+| CR-001 | Bộ luật đối soát cố định | **Hết dùng** | Bước đã gỡ (CR-005 Q-1) → [off-direction](change-requests/off-direction/README.md) |
+| CR-002 | Tệp Excel do người dùng khai báo (W7) | Còn hiệu lực | Phần duyệt / "Đang dùng" bị thay bởi CR-003, CR-005 |
+| CR-003 | Khai báo cột từ tệp thật, bỏ duyệt (W8) | Còn hiệu lực | Q-3 bị thay bởi CR-005 Q-2 |
+| CR-004 | Đối soát theo đơn, nhóm cột, luật giảm giá (W9) | Còn hiệu lực | Luật SALE R1–R3 nay viết bằng CR-014 |
+| CR-005 | Chỉ giữ thành phần dynamic, bỏ "Đang dùng" (W10) | Còn hiệu lực | Lệch `AGENTS.md` §5 (G-4) |
+| CR-006 | Menu tài khoản, hộp Cài đặt (WF-100) | Còn hiệu lực | — |
+| CR-007 | Bản nháp theo phiên bản (W11) | Còn hiệu lực | — |
+| CR-008 | A: báo đơn chỉ có ở một tệp · B: bảng mẫu mã nhân viên | A còn hiệu lực; B **giao diện hết dùng** | B → CR-010 → CR-014; bộ đã lưu vẫn chạy, chỉ xem |
+| CR-009 | A: Lưu không tạo phiên bản · B: màn xem lần chạy · C: tài liệu WF-105 | B xong; A chờ; C hết dùng | C → WF-112 → WF-128 |
+| CR-010 | "Theo luật / Theo bảng", phép khớp chữ, phép so sánh | **Giao diện hết dùng** | Giao diện → CR-014. Còn dùng: phép khớp chữ (WF-109), so sánh / biểu thức số (WF-114) |
+| CR-011 | Gỡ bảng nhập / đối soát cũ (W15) | Xong | — |
+| CR-012 | Tailwind 4 + shadcn/ui + Radix (W16) | Còn hiệu lực | Thiếu file ADR-013 |
+| CR-013 | Chạy theo thư mục | **Khác hướng đi** | [off-direction](change-requests/off-direction/README.md) |
+| CR-014 | Bộ tiêu chí "Nếu – thì" (W17) | Còn hiệu lực, đang làm | Thay giao diện CR-010 |
 
-## 3. Đề xuất, chưa nằm trong scope hiện tại
+## 3. Việc còn mở trong hướng đi
 
-| Mã | Nội dung | Vì sao chưa làm |
-|---|---|---|
-| ADR-006…009 | Gói cấu hình, biểu thức, sandbox extension, đồng bộ | Chỉ có tên trong `plan.md` §15, chưa có file |
-| ADR-010 | Nhiều người dùng / tài khoản | App đang là offline một người dùng |
-| WF-044 | Quyền thấy nút "Kỹ thuật" theo vai trò | Cần ADR-010 |
-| WF-081 | Xem trước kết quả trên tệp mẫu | Chủ dự án hoãn |
-| Phase 6 (EXT-*) | Extensible Audit Platform | Bản preview riêng, không chặn MVP |
-| Đề xuất "Session-based Test Execution" | Chạy thử quy trình theo session của account | Xem mục 5 |
+| Việc | Còn lại | Chờ gì |
+| --- | --- | --- |
+| CR-014 · WF-124…128 | Đã code, `IN_REVIEW` | Chủ dự án thử ([`manual-test-WF-125.md`](testing/manual-test-WF-125.md)); Q-1…Q-5 có đề xuất, Q-5 cần xác nhận |
+| CR-014 · WF-129 | Lịch sử chạy hiện các chỗ không xác định của bước dừng | Đổi hợp đồng lỗi bước của workflow-engine; chưa làm |
+| CR-012 · WF-117…122 | Đã code, `IN_REVIEW` | Chủ dự án thử trên app desktop; viết ADR-013 |
+| CR-003 · WF-086 | Quản lý quy trình | Đã code, `IN_REVIEW` |
+| CR-009 A · WF-106 | Nút Lưu không tạo phiên bản | Chủ dự án chọn A1 / A2 / A3 |
+| WF-052 | Xuất Excel (`output.export_excel`), chống formula injection | Chưa xếp lịch |
+| WF-060, WF-062 | Tệp trả hàng: nhập và so với báo cáo cuối ngày | G-1 |
+| WF-001 | Duyệt WF-SPEC-001 / ADR-011 (một phần) | WF-Q1 (G-1), G-5 |
 
----
+## 4. Đã bỏ hoặc khác hướng đi
 
-## 4. Cách viết gọn từ nay
+**Đã bỏ / đã thay** (không làm nữa):
 
-**Khoảng trống đã biết.** Khi gặp lại, chỉ ghi mã (ví dụ "chờ G-1"), không viết lại cả đoạn.
+| Việc | Lý do |
+| --- | --- |
+| WF-049 Bỏ ba khu cũ | Đã làm qua WF-099, WF-100 |
+| WF-080 Song song quy tắc cũ / mới | Quy tắc cũ đã gỡ khỏi quy trình (CR-005 Q-1) |
+| WF-085 "Dùng bản này" | Thay bởi WF-095 (CR-005) |
+| WF-108, WF-111, WF-112 | Giao diện CR-008 B / CR-010 thay bởi CR-014 (WF-125, WF-128) |
+| WF-123 TanStack Query | Không làm (CR-012 Q-3 = A) |
+
+**Khác hướng đi** (để riêng, mở lại cần quyết định): CR-013 / WF-050, WF-061 (RT01), CR-001, WF-081 / chạy thử quy trình, ADR-006…010, WF-044, Phase 6 → [`change-requests/off-direction/README.md`](change-requests/off-direction/README.md).
+
+## 5. Tài liệu agent không được tự sửa — đề xuất cập nhật
+
+Theo `AGENTS.md` §2, các file dưới đây cần chủ dự án sửa hoặc duyệt đề xuất:
+
+| File | Lệch với hướng đi hiện tại |
+| --- | --- |
+| `AGENTS.md` §5 | Vòng đời Draft → Active, cấm chạy bản chưa duyệt; CR-005 đã bỏ duyệt (G-4) |
+| `docs/adr/ADR-012-*.md` §5 | Cổng chạy theo bản duyệt / "Đang dùng" |
+| `docs/adr/ADR-011-*.md` | Vẫn ghi Proposed (G-5) |
+| ADR-013 | Chưa có file (CR-012) |
+| `spec.md` | Còn mô tả hai trình đọc cố định và luồng nhập cũ (đã gỡ ở CR-005, CR-011) |
+| `docs/workflow/audit-workflow-spec.md` WF-FR-015 | Còn "Dùng bản này" (CR-005 đã bỏ); chưa có mô tả bộ tiêu chí "Nếu – thì" (CR-014) |
+| `plan.md` §15 | ADR-006…009 chỉ có tên; nên ghi "ngoài phạm vi hiện tại" |
+
+## 6. Khoảng trống đã biết
+
+Khi gặp lại, chỉ ghi mã (ví dụ "chờ G-1").
 
 | Mã | Khoảng trống | Ảnh hưởng |
-|---|---|---|
-| G-1 | Chưa có tệp mẫu trả hàng (WF-Q1) | WF-060, WF-062 |
-| G-2 | Kế toán chưa xác nhận luật và golden data (DISC-008/009/011/012) | Chưa được tuyên bố production-ready |
+| --- | --- | --- |
+| G-1 | Chưa có tệp mẫu trả hàng (WF-Q1) | WF-060, WF-062, WF-061 |
+| G-2 | Kế toán chưa xác nhận luật và golden data (DISC-008/009/011/012) | Chưa được tuyên bố production-ready; luật SALE là cấu hình của chủ dự án |
 | G-3 | Chưa có tài khoản / vai trò (ADR-010) | WF-044, mọi thứ "theo account" |
 | G-4 | `AGENTS.md` §5 (Draft → Active) lệch CR-005 (bỏ duyệt) | Chủ dự án cần sửa `AGENTS.md` nếu giữ lâu dài |
 | G-5 | ADR-011 đã code nhưng file vẫn ghi Proposed | Chủ dự án duyệt hoặc ghi lý do |
 
-**Đã chốt thì không hỏi lại.** Đã ghi trong bảng 1 thì coi là quyết định, trừ khi chủ dự án mở lại.
+**Đã chốt thì không hỏi lại.** Ghi trong bảng 2 là "còn hiệu lực" thì coi là quyết định, trừ khi chủ dự án mở lại.
 
-**Mẫu CR ngắn** (chỉ thêm mục khi thật sự cần):
+## 7. Mẫu CR ngắn
 
 ```text
 # CR-0xx — Tên
 | Trạng thái | PROPOSED / APPROVED <ngày> → task |
+| Thay thế   | CR / task bị thay (nếu có) |
 1. Yêu cầu: 1–3 dòng, theo lời chủ dự án
 2. Làm gì: gạch đầu dòng
 3. Câu hỏi cần chốt: bảng Q / đề xuất / trả lời
@@ -77,28 +99,4 @@ Trạng thái lấy từ `docs/workflow/audit-workflow-plan.md` và `tasks.md`.
 Khoảng trống liên quan: G-x (không viết lại)
 ```
 
----
-
-## 5. Nếu chọn phương án A (một process) cho "chạy thử quy trình"
-
-Đây là việc mới: cần một CR trước khi code.
-
-**Cần làm**
-
-1. Lệnh `test_run_workflow`: lấy bản nháp, kiểm tra, rồi chạy bằng `execute()` có sẵn.
-2. Giữ kết quả chạy thử trong RAM (`AppState`), mỗi lần chạy mới thì ghi đè. Không ghi vào lịch sử lần chạy.
-3. Giao diện: nút "Chạy thử", hiện kết quả từng bước, nhãn rõ "Chạy thử — chưa lưu".
-4. Chặn tệp quá lớn (giới hạn dòng / dung lượng).
-5. Nút Hủy: engine phải kiểm tra cờ hủy giữa các bước (hiện chưa có).
-6. Test: chạy thử không tạo bản ghi lần chạy; cùng đầu vào cho cùng kết quả.
-
-**Không làm** (vì G-3 và app chạy một máy)
-
-- Session theo account, kiểm tra quyền sở hữu, TTL.
-- Trait `ExecutionResultStore` / Redis.
-- Giới hạn số node chạy song song.
-
-**Cần chủ dự án chốt**
-
-- Có làm "chạy thử" không? Nó mở lại WF-081 và đi ngược CR-005 Q-2 ("bỏ chạy thử, bấm Chạy là lưu").
-- Nếu làm: chạy thử trên bản nháp đang sửa, hay trên phiên bản đang xem?
+Khi một CR mới thay phần nào của CR cũ: thêm dòng "Hiện trạng" vào bảng đầu CR cũ và sửa bảng §2 ở đây.

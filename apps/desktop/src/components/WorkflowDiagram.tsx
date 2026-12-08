@@ -11,6 +11,7 @@ import {
 import { formatNumber } from "../lib/format";
 import { fileLabels } from "../lib/plainWorkflow";
 import type { WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
+import { BADGE_HEIGHT, CriteriaBadge, criteriaKeyOf, useCriteriaNames } from "./CriteriaBadge";
 
 interface WorkflowDiagramProps {
   graph: WorkflowGraph;
@@ -62,7 +63,11 @@ function detailLine(node: WorkflowNode, step: WorkflowNodeRun | undefined, techn
  * With a run selected, each step shows its status, counts and duration.
  */
 export function WorkflowDiagram({ graph, steps, selected, onSelect, marks = null, technical = false }: WorkflowDiagramProps) {
-  const { boxes, viewBox } = layout(graph);
+  const { boxes, viewBox: base } = layout(graph);
+  const checks = graph.nodes.filter((node) => criteriaKeyOf(node, node.kind) !== null);
+  const criteriaNames = useCriteriaNames(checks.map((node) => String(node.params.criteria ?? "")).join(","));
+  // Room for the badge of a "Kiểm tra" step on the bottom row.
+  const viewBox = checks.length > 0 ? { ...base, height: base.height + BADGE_HEIGHT } : base;
   const statusOf = (id: string) => steps?.get(id)?.status ?? null;
 
   const handleKey = (event: KeyboardEvent<SVGGElement>, id: string) => {
@@ -126,6 +131,8 @@ export function WorkflowDiagram({ graph, steps, selected, onSelect, marks = null
           }
           const step = steps?.get(node.id);
           const [kicker, title] = splitLabel(node);
+          const criteriaKey = criteriaKeyOf(node, node.kind);
+          const h = NODE_HEIGHT + (criteriaKey === null ? 0 : BADGE_HEIGHT);
           const status = step?.status ?? null;
           const classes = [
             "wf-node",
@@ -152,8 +159,8 @@ export function WorkflowDiagram({ graph, steps, selected, onSelect, marks = null
               onClick={() => onSelect(node.id)}
               onKeyDown={(event) => handleKey(event, node.id)}
             >
-              <rect width={NODE_WIDTH} height={NODE_HEIGHT} rx="6" className="wf-node-box" />
-              <rect width="5" height={NODE_HEIGHT} rx="2" className="wf-node-band" />
+              <rect width={NODE_WIDTH} height={h} rx="6" className="wf-node-box" />
+              <rect width="5" height={h} rx="2" className="wf-node-band" />
               <text x="16" y="19" className="wf-node-kicker">
                 {kicker}
               </text>
@@ -163,6 +170,9 @@ export function WorkflowDiagram({ graph, steps, selected, onSelect, marks = null
               <text x="16" y="56" className="wf-node-detail">
                 {detailLine(node, step, technical)}
               </text>
+              {criteriaKey !== null && (
+                <CriteriaBadge y={NODE_HEIGHT - 4} criteriaKey={criteriaKey} names={criteriaNames} />
+              )}
             </g>
           );
         })}

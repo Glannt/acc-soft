@@ -69,8 +69,6 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         definitions::read_source_rows,
         definitions::list_criteria_sets,
         definitions::list_operators,
-        definitions::criteria_as_table,
-        definitions::criteria_warnings,
         definitions::save_criteria_set,
         definitions::reconcile_table_columns,
         definitions::preview_criteria,

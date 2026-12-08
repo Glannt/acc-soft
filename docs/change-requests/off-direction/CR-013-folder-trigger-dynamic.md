@@ -3,6 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Trạng thái | `PROPOSED` 08/12/2026 — chờ chủ dự án chốt Q-1…Q-4 |
+| Hiện trạng 08/12/2026 | **Khác hướng đi, để riêng**: đưa lại `trigger.folder` mà CR-005 Q-1 đã gỡ. Chỉ mở lại khi chủ dự án chốt Q-1…Q-4. Xem [README](README.md). |
 | Sửa đổi nếu duyệt | CR-005 Q-1 (đưa lại `trigger.folder`); `audit-workflow-spec.md` §node `trigger.folder`, WF-FR-005; WF-050 |
 | Không thay đổi | `spec.md`, `business-rules.md`, `plan.md`, ADR, golden fixtures |
 

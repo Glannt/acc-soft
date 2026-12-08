@@ -7,6 +7,7 @@
 | Người yêu cầu | Chủ dự án: "Trước tiên thì migrate dùng cái này nha để tối ưu về màu sắc, hình ảnh, thiết kế đơn giản và tránh nhiều code" (08/12/2026) |
 | Người phê duyệt | Chủ dự án, **đã duyệt** 08/12/2026 (§10) |
 | Trạng thái | `APPROVED` 08/12/2026; triển khai theo W16 (WF-116…122) |
+| Hiện trạng 08/12/2026 | W16 đã code (`IN_REVIEW`). Còn thiếu: file **ADR-013** (lựa chọn thư viện giao diện) chưa viết — cần chủ dự án duyệt nội dung. |
 | Sửa đổi (nếu duyệt) | `apps/desktop` (package.json, vite.config.ts, tsconfig.json, `src/styles.css`, `src/components/*`, `src/components/ui/*` mới, `e2e/*` nếu cần); ADR mới **ADR-013** ghi lựa chọn thư viện giao diện (ADR-003 để "chọn trong spike"); `docs/workflow/audit-workflow-plan.md` (W16) |
 | Không thay đổi | `spec.md`, `business-rules.md`, `plan.md`, ADR-001…012, golden fixtures; lõi Rust, IPC, `src/api.ts`, `src/lib/*` (logic hiển thị), mock; mọi phép tính tiền vẫn ở Rust |
 

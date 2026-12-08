@@ -7,6 +7,7 @@
 | Người yêu cầu | Chủ dự án, góp ý sau khi dùng thử W7 (06/12/2026) |
 | Người phê duyệt | Chủ dự án, **đã chọn** Q-1 … Q-4 ngày 06/12/2026 |
 | Trạng thái | `APPROVED` 06/12/2026; triển khai theo W8 (WF-082 … WF-086) |
+| Hiện trạng 08/12/2026 | Q-3 ("Dùng bản này") bị thay bởi CR-005 Q-2; WF-085 bị thay bởi WF-095. Phần còn lại vẫn đúng. |
 | Sửa đổi | CR-002 §1 mục 4, §2.4, Q-1; ADR-012 §5 (cổng chạy) — xem §4; `audit-workflow-spec.md` WF-FR-008, 011, 012, 014; thêm WF-FR-015 |
 | Không thay đổi | `spec.md`, `business-rules.md`, `plan.md`, ADR-001..011, golden fixtures; bộ máy tiêu chí / đối soát (WF-074, WF-076); quy tắc CR-001, RT01 |
 

@@ -188,8 +188,6 @@ export {
   previewCriteria,
   reconcileTableColumns,
   saveCriteriaSet,
-  criteriaAsTable,
-  criteriaWarnings,
   listSourceSchemas,
   previewReconcile,
   previewSourceTable,

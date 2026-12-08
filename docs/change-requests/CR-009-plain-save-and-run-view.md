@@ -6,6 +6,7 @@
 | Ngày | 2026-12-07 |
 | Người yêu cầu | Chủ dự án (kết quả kiểm thử tay CR-007 M4 và góp ý màn xem lần chạy, 07/12/2026) |
 | Trạng thái | Phần B `APPROVED` 07/12/2026 ("sửa UI trước") → WF-107 `IN_REVIEW`. Phần A: hoãn, bàn sau (chủ dự án 07/12/2026). Phần C: chờ phần A |
+| Hiện trạng 08/12/2026 | Phần B xong (WF-107). Phần A (WF-106) còn chờ chọn A1 / A2 / A3. Phần C bị thay bởi WF-112 rồi WF-128. |
 | Không thay đổi | `spec.md`, `business-rules.md`, `plan.md`, ADR, golden fixtures |
 
 ## 1. Góp ý (tóm tắt)
