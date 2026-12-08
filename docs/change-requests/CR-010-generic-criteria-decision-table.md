@@ -3,9 +3,9 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Mã | CR-010 |
-| Ngày | 2026-12-07 (sửa lần 1 cùng ngày theo trả lời §7 của chủ dự án) |
+| Ngày | 2026-12-07 (sửa lần 1 cùng ngày theo trả lời §7 bản đầu; sửa lần 2 ngày 08/12/2026 theo trả lời §8) |
 | Người yêu cầu | Chủ dự án (góp ý về WF-105, 07/12/2026) |
-| Trạng thái | `PROPOSED`. Chờ chủ dự án duyệt §4–§6 và các câu hỏi ở §8 |
+| Trạng thái | `APPROVED` 08/12/2026 theo §8 (câu 1, 2 giữ đề xuất; câu 3, 4, 5 theo trả lời của chủ dự án). Còn một câu nhỏ ở §8 câu 4 (làm tròn số âm) |
 | Thay thế | Giao diện và định dạng lưu `PREFIX_TABLE` của WF-105 (CR-008 §4.4). Quy tắc DT- / DN- giữ nguyên ý nghĩa; nó trở thành **một cách dùng** của bảng chung |
 | Không thay đổi | `spec.md`, `business-rules.md`, `plan.md`, ADR, golden fixtures |
 | Hoãn | CR-009 phần A (bấm Lưu có tạo phiên bản mới hay không): bàn sau |
@@ -19,6 +19,10 @@
    - Cách khớp mẫu: **app tự thiết kế**, không bắt buộc theo ví dụ `DT-*` / `*-HN`.
    - "Theo cột" = "Theo bảng": **đúng**.
    - Phép so: phải có **bảng phép so sánh** (lớn, bé, bằng…) và **bảng phép toán số học** (+, −, ×, ÷). Chủ dự án chưa rõ CSDL đang làm thế nào; xem §6.
+4. Trả lời §8 (08/12/2026):
+   - Phép toán là **enum trong mã**, không tạo bảng CSDL, vì chỉ có vài phép.
+   - Phép chia: người dùng **chọn** làm tròn xuống / làm tròn lên / không làm tròn. Kết quả là số nguyên hay số lẻ tùy phép tính, vì ở Việt Nam vài trăm đồng cũng là tiền, cộng lại thành cả nghìn.
+   - "Ô trống tính là 0": báo cáo cuối ngày không có ô trống; mỗi loại tiền có một dòng riêng → bỏ tùy chọn này (§5.3, §6.2).
 
 ## 2. Vì sao WF-105 đang tách riêng
 
@@ -157,15 +161,29 @@ App chỉ cảnh báo khi chắc chắn dòng bị che. Ví dụ: dòng ưu tiê
 | `ADD` | `+` | cộng | tiền + tiền = tiền; số + số = số |
 | `SUB` | `−` | trừ | tiền − tiền = tiền; số − số = số |
 | `MUL` | `×` | nhân | tiền × số = tiền; số × số = số; **không** cho tiền × tiền |
-| `DIV` | `÷` | chia | tiền ÷ số; tiền ÷ tiền = số (tỉ lệ); số ÷ số. **Cần quy tắc làm tròn, xem §8 câu 4** |
+| `DIV` | `÷` | chia | tiền ÷ số; tiền ÷ tiền = số (tỉ lệ); số ÷ số. Người dùng chọn cách làm tròn, xem §6.2.1 |
 | `ABS` | `|x|` | giá trị tuyệt đối | giữ kiểu |
 
 - Tính bằng số chính xác (số nguyên `i128` + số chữ số lẻ, như `reconcile_tables` đang làm), không dùng số thực dấu phẩy động (`AGENTS.md` §4).
 - Tràn số → Không xác định kèm mã lỗi, không bao giờ cho ra số sai.
 - Chia cho 0 → Không xác định ("Không đủ dữ liệu"), không phải 0.
-- Ô trống trong phép tính → Không xác định, trừ khi người dùng chọn "trống tính là 0" cho cột đó. Lựa chọn này lưu rõ trong định nghĩa; không tự coi trống là 0 (`AGENTS.md` §4.9).
+- "Ô trống" là ô Excel không có giá trị nào. Báo cáo cuối ngày không có ô trống: mỗi loại tiền là một dòng, ô số luôn có số (đã đếm trên mẫu 3.12: dòng HD luôn có Thực thu / Ghi nợ). Tệp khác (ví dụ Hóa đơn chi tiết) có thể có. Nếu gặp ô trống trong phép tính thì kết quả là Không xác định ("Không đủ dữ liệu"), không tự coi là 0 (`AGENTS.md` §4.9). **Không có** tùy chọn "trống tính là 0" (chủ dự án 08/12/2026); nếu sau này có tệp thật cần thì làm CR riêng.
 - Giới hạn: biểu thức sâu tối đa 3 tầng, tối đa 8 toán hạng (`AGENTS.md` §5: biểu thức có giới hạn).
-- Kết quả **không làm tròn** khi chỉ dùng + − ×. Riêng ÷ phải khai báo số chữ số lẻ và cách làm tròn ngay trong biểu thức.
+- + − × không làm tròn: kết quả giữ đúng mọi chữ số (tiền × số lượng lẻ cho ra tiền có số lẻ thì giữ số lẻ).
+
+#### 6.2.1. Phép chia: người dùng chọn cách làm tròn (chủ dự án 08/12/2026)
+
+Mỗi phép chia có một ô chọn bắt buộc. Lựa chọn được lưu trong định nghĩa, nên lần chạy cũ chạy lại vẫn cho đúng kết quả.
+
+| Lựa chọn | Lưu (`rounding`) | Ý nghĩa | Ví dụ 10.000 ÷ 3 |
+|---|---|---|---|
+| **Không làm tròn** | `NONE` | Giữ kết quả chính xác: chia hết thì là số nguyên, có lẻ thì giữ số lẻ. Phép so sánh dùng giá trị chính xác (phân số), nên không mất vài trăm đồng nào | 3.333,333… (so sánh dùng đúng 10.000/3) |
+| **Làm tròn xuống** | `DOWN` | Về số nhỏ hơn, tới số chữ số lẻ đã chọn | 3.333 (0 chữ số lẻ) |
+| **Làm tròn lên** | `UP` | Về số lớn hơn, tới số chữ số lẻ đã chọn | 3.334 (0 chữ số lẻ) |
+
+- Với Làm tròn xuống / lên có thêm ô **"đến"**: đồng (0 chữ số lẻ, mặc định cho tiền) hoặc 1–6 chữ số lẻ (cho số lượng, %).
+- "Không làm tròn" được làm bằng phân số chính xác (tử số / mẫu số `i128`), không dùng số thực dấu phẩy động. Nhờ vậy `a ÷ b = c` được so là `a = c × b`, không sai vì cắt số. Khi hiển thị, số lẻ vô hạn được ghi tối đa 6 chữ số kèm dấu "…".
+- Làm tròn xảy ra **ngay tại phép chia đó**, không phải ở cuối biểu thức (`AGENTS.md` §4.5: nói rõ làm tròn ở bước nào).
 
 ### 6.3. Biểu thức trong JSON
 
@@ -175,44 +193,33 @@ App chỉ cảnh báo khi chắc chắn dòng bị che. Ví dụ: dòng ưu tiê
   "right": { "column": "debt" } }
 ```
 
-Toán hạng là một trong ba dạng: `{ "column": "…" }`, `{ "const": "12500" }` (luôn là chữ, không dùng số thực), hoặc một biểu thức lồng. Phép chia mang theo `"scale": 2, "rounding": "HALF_UP"`.
+Toán hạng là một trong ba dạng: `{ "column": "…" }`, `{ "const": "12500" }` (luôn là chữ, không dùng số thực), hoặc một biểu thức lồng. Phép chia mang theo `"rounding": "NONE"`, hoặc `"rounding": "DOWN" | "UP"` kèm `"scale": 0` (0–6).
 
-### 6.4. CSDL — đang làm thế nào, và đề xuất
+### 6.4. Danh mục phép toán: enum trong mã, không thêm bảng CSDL (chủ dự án 08/12/2026)
 
-**Hiện nay:**
+**CSDL hiện nay (không đổi):**
 
 ```
 config_definition   (migration 0009, chỉ thêm, không sửa / xóa)
   kind = 'CRITERIA_SET', def_key, version, definition_json, sha256, author, change_reason, created_at
-  → definition_json chứa cả bộ tiêu chí, nhắc phép thử bằng tên ("op": "GT")
-Danh sách phép thử hợp lệ: viết cứng trong mã Rust (enum Test), không có bảng
+  → definition_json chứa cả bộ tiêu chí, nhắc phép bằng mã ("op": "GTE", "op": "ADD")
 ```
 
-**Đề xuất: thêm migration 0013 `operator_catalog`**, là bảng danh mục, chỉ đọc:
+**Phép toán là ba enum Rust** trong `crates/audit-core` (đúng một nơi định nghĩa):
 
-```
-operator_catalog
-  code          TEXT PRIMARY KEY      -- 'GT', 'ADD', 'STARTS_WITH', …
-  family        TEXT NOT NULL         -- 'COMPARISON' | 'ARITHMETIC' | 'TEXT_MATCH' | 'PRESENCE'
-  symbol        TEXT NOT NULL         -- '>', '+', 'bắt đầu', …
-  name_vi       TEXT NOT NULL         -- 'lớn hơn', 'cộng', …
-  arity         INTEGER NOT NULL      -- 1 | 2 | 3 (BETWEEN)
-  operand_types TEXT NOT NULL         -- JSON: [["MONEY","MONEY"],["QUANTITY","QUANTITY"],…]
-  result_type   TEXT NOT NULL         -- 'BOOL' cho so sánh / khớp; kiểu số cho phép tính
-  blank_default TEXT NOT NULL         -- 'UNKNOWN' | 'FALSE' | 'TRUE' (§5.3)
-  since_version INTEGER NOT NULL      -- phiên bản app thêm phép này
-  status        TEXT NOT NULL         -- 'ACTIVE' | 'DEPRECATED'
-  -- trigger: không UPDATE / DELETE; phép mới = migration mới (INSERT); bỏ phép = dòng DEPRECATED qua migration mới
+```rust
+enum CompareOp { Eq, Ne, Gt, Gte, Lt, Lte, Between }                  // §6.1
+enum ArithOp   { Add, Sub, Mul, Div { rounding: Rounding }, Abs }     // §6.2
+enum TextOp    { TextEq, TextNe, StartsWith, EndsWith, Contains,
+                 NotContains, InList, ContainsKeyword, Matches }       // §5.1
+enum Rounding  { None, Down { scale: u8 }, Up { scale: u8 } }          // §6.2.1
 ```
 
-Bảng này để làm gì:
-
-- Một nơi duy nhất liệt kê phép nào có, ký hiệu và tên tiếng Việt, dùng cho kiểu cột nào. Giao diện đọc danh sách từ bảng (IPC `list_operators`) thay vì tự viết lại.
-- Kiểm tra khi lưu bộ tiêu chí: mọi `op` phải có trong bảng và đang `ACTIVE`; kiểu toán hạng phải khớp `operand_types`.
-- Khi khởi động, app so bảng với danh sách trong mã Rust; lệch → báo lỗi, không chạy.
-- Phép đã `DEPRECATED` vẫn chạy cho bộ đã lưu (chạy lại cho cùng kết quả), nhưng không chọn được cho bộ mới.
-
-Bảng này **không** chứa công thức hay mã chạy: cách tính của mỗi phép vẫn nằm trong mã Rust đã kiểm thử. Như vậy người dùng hay cấu hình không thể thêm một phép có hành vi tùy ý (`AGENTS.md` §5: chỉ phép trong danh sách cho phép, không chạy mã từ cấu hình).
+- Mỗi giá trị enum mang sẵn: ký hiệu, tên tiếng Việt, số toán hạng, kiểu dùng được, ô trống mặc định (§5.3). Tất cả viết ngay cạnh enum, có test để không giá trị nào thiếu thông tin.
+- Lưu trong JSON bằng mã chữ in hoa (`"GTE"`, `"ADD"`), như các phép thử hiện nay. Đọc JSON có mã lạ → báo lỗi khi lưu / khi chạy, không bỏ qua.
+- IPC `list_operators` trả danh sách sinh từ enum, để giao diện không viết lại danh sách.
+- Thêm phép mới = thêm giá trị enum + test + phiên bản app mới. Bỏ một phép: chỉ đánh dấu "không chọn được cho bộ mới"; bộ đã lưu vẫn chạy để chạy lại cho cùng kết quả.
+- Không tạo bảng `operator_catalog`, không migration 0013: chỉ có vài phép, và enum vẫn bảo đảm người dùng hay cấu hình không thêm được phép có hành vi tùy ý (`AGENTS.md` §5).
 
 Kết quả lần chạy không đổi chỗ lưu: `record_outcome`, `criterion_result`, `audit_finding`. Mỗi ô của bảng là một tiêu chí, nên `criterion_result` biết ô nào Đúng / Sai.
 
@@ -225,9 +232,11 @@ Kết quả lần chạy không đổi chỗ lưu: `record_outcome`, `criterion_
 
 1. **Ưu tiên**: số 1–999, nhỏ hơn xét trước, không được trùng; app đề xuất 10, 20, 30…. Đồng ý?
 2. **Phép khớp chữ** như §5.1 (bắt đầu / kết thúc / chứa / mẫu `*` `?` …), mặc định không phân biệt hoa thường. Đồng ý?
-3. **Bảng `operator_catalog`** (migration 0013, chỉ đọc, công thức vẫn trong mã) như §6.4. Duyệt migration 0013?
-4. **Phép chia**: cách làm tròn là quyết định kế toán, app không tự chọn (`AGENTS.md` §4.4–4.5). Đề xuất: mỗi phép chia bắt buộc khai báo số chữ số lẻ (0–6) và cách làm tròn (`HALF_UP` / `HALF_EVEN` / `DOWN`), không có mặc định. Hoặc: chưa làm phép chia trong đợt này.
-5. **"Trống tính là 0"** trong phép tính: cho người dùng chọn từng cột (mặc định tắt = Không xác định), như §6.2. Đồng ý?
+3. ~~Bảng `operator_catalog`~~ → **enum trong mã**, không migration (chủ dự án 08/12/2026, §6.4).
+4. **Phép chia**: người dùng chọn Không làm tròn / Làm tròn xuống / Làm tròn lên (chủ dự án 08/12/2026, §6.2.1). Còn một câu nhỏ, đề xuất: với **số âm** (ví dụ chênh lệch âm), "xuống" = về phía số nhỏ hơn (−3.333,3 → −3.334), "lên" = về phía số lớn hơn (−3.333,3 → −3.333), giống hàm FLOOR / CEILING của Excel. Đồng ý?
+5. ~~"Trống tính là 0"~~ → bỏ tùy chọn; ô trống trong phép tính = Không đủ dữ liệu (chủ dự án 08/12/2026, §6.2).
+
+Câu 1 (ưu tiên) và câu 2 (phép khớp chữ): giữ như đề xuất, chủ dự án không đổi (08/12/2026).
 
 ## 9. Không làm trong CR này
 
@@ -240,11 +249,11 @@ Kết quả lần chạy không đổi chỗ lưu: `record_outcome`, `criterion_
 
 | Task | Nội dung | Phụ thuộc | Tiêu chí xong |
 |---|---|---|---|
-| WF-113 | Migration 0013 `operator_catalog` (chỉ đọc, có trigger), dữ liệu ban đầu §6.1–6.2 + §5.1 + phép cũ; app kiểm tra bảng khớp danh sách Rust khi khởi động; IPC `list_operators` | Duyệt §8 câu 3 | Test: migration chạy trên CSDL mới và CSDL có dữ liệu; UPDATE / DELETE bị chặn; bảng lệch mã → lỗi rõ ràng |
+| WF-113 | Lõi: enum `CompareOp`, `ArithOp`, `TextOp`, `Rounding` kèm ký hiệu / tên / kiểu / ô trống mặc định (§6.4); IPC `list_operators` | Duyệt CR-010 | Test: mỗi giá trị enum có đủ thông tin; JSON mã lạ bị từ chối; danh sách IPC đủ phép |
 | WF-109 | Lõi: phép khớp chữ §5.1 (`TEXT_EQ`, `TEXT_NE`, `STARTS_WITH`, `ENDS_WITH`, `CONTAINS`, `NOT_CONTAINS`, `MATCHES` với `*` `?` `\`), nhiều giá trị mỗi ô, tùy chọn phân biệt hoa thường; ô trống theo §5.3 | WF-113 | Test lõi: từng phép, nhiều giá trị, ký tự thoát, hoa thường, khoảng trắng, ô trống / không hợp lệ; mẫu dài bị từ chối; thời gian so mẫu bị giới hạn; bộ cũ không đổi SHA-256 |
-| WF-114 | Lõi: phép so sánh §6.1 với vế phải là hằng / cột / biểu thức; phép tính §6.2 (số chính xác, kiểu, tràn số, chia 0, trống, giới hạn độ sâu; chia theo §8 câu 4) | WF-113 | Test lõi: bảng kiểu (tiền × tiền bị từ chối…), tràn số, chia 0, trống tính 0 bật / tắt, so cột với cột, test thuộc tính cho + − (giao hoán, kết hợp với số chính xác) |
+| WF-114 | Lõi: phép so sánh §6.1 với vế phải là hằng / cột / biểu thức; phép tính §6.2 (số chính xác, kiểu, tràn số, chia 0, ô trống = Không đủ dữ liệu, giới hạn độ sâu); chia theo §6.2.1 (Không làm tròn = phân số chính xác; xuống / lên tới 0–6 chữ số lẻ) | WF-113 | Test lõi: bảng kiểu (tiền × tiền bị từ chối…), tràn số, chia 0, ô trống, so cột với cột, 10.000 ÷ 3 với cả ba cách làm tròn, `a ÷ b = c` so chính xác không làm tròn, số âm, test thuộc tính cho + − (giao hoán, kết hợp với số chính xác) |
 | WF-110 | Lõi: `DECISION_TABLE` (§4.1) có ưu tiên, dịch thành `RULES`; cảnh báo dòng bị che (§5.4); `PREFIX_TABLE` cũ đọc / chuyển được (§7); IPC xem trước trả dòng áp dụng | WF-109, WF-114 | Test lõi: viết lại toàn bộ ca `staff_prefix_test.rs` bằng bảng, cho cùng kết quả; ưu tiên; ô "không xét"; nhóm với bất kỳ / mọi dòng; biểu thức trong cột điều kiện; chạy Tệp Excel → Kiểm tra → Lưu rồi đọc lại |
-| WF-111 | Giao diện: modal Kiểm tra "Theo luật / Theo bảng"; cột ưu tiên; ô chọn phép đọc từ `list_operators`; ô biểu thức (chọn cột / hằng + phép tính); thay `StaffPrefixTable`; phép mới dùng được trong "Theo luật" | WF-110 | Playwright: tạo bảng DT- / DN-, thêm / bỏ cột và dòng, đổi ưu tiên, trùng ưu tiên bị chặn, cảnh báo dòng bị che, cột biểu thức `Thực thu + Ghi nợ`, mở lại đúng bảng; mở bộ `PREFIX_TABLE` cũ thấy đúng nội dung |
+| WF-111 | Giao diện: modal Kiểm tra "Theo luật / Theo bảng"; cột ưu tiên; ô chọn phép đọc từ `list_operators`; ô biểu thức (chọn cột / hằng + phép tính; phép chia có ô chọn Không làm tròn / Làm tròn xuống / Làm tròn lên + "đến"); thay `StaffPrefixTable`; phép mới dùng được trong "Theo luật" | WF-110 | Playwright: tạo bảng DT- / DN-, thêm / bỏ cột và dòng, đổi ưu tiên, trùng ưu tiên bị chặn, cảnh báo dòng bị che, cột biểu thức `Thực thu + Ghi nợ`, mở lại đúng bảng; mở bộ `PREFIX_TABLE` cũ thấy đúng nội dung |
 | WF-112 | Tài liệu: `manual-test-WF-111.md` (đường đi bấm tới bảng, cơ chế, danh mục phép, dữ liệu thử); thay `manual-test-WF-105.md` và WF-108 | WF-111 | Chủ dự án mở được bảng theo hướng dẫn và kiểm thử tay trên app desktop |
 
 Thứ tự: WF-113 → (WF-109, WF-114) → WF-110 → WF-111 → WF-112. Theo yêu cầu (07/12/2026), lần này chỉ viết spec / plan / task, chưa code và chưa chạy test.
