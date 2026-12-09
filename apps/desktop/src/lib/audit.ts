@@ -70,9 +70,9 @@ export function findingLocation(finding: Finding): string {
 export function severityTone(severity: FindingSeverity): Tone {
   switch (severity) {
     case "ERROR":
-      return "danger";
+      return "error";
     case "WARNING":
-      return "amber";
+      return "warn";
     default:
       return "muted";
   }
@@ -138,11 +138,11 @@ export function statusNeedsNote(status: ReviewStatus): boolean {
 export function reviewStatusTone(status: ReviewStatus): Tone {
   switch (status) {
     case "OPEN":
-      return "accent";
+      return "info";
     case "REVIEWED":
-      return "amber";
+      return "warn";
     case "RESOLVED":
-      return "teal";
+      return "ok";
     default:
       return "muted";
   }

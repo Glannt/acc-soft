@@ -6,6 +6,7 @@ import {
   formatDate,
   formatDateTime,
   formatMoney,
+  formatSignedMoney,
   formatNumber,
   fileNameDate,
   issueLocation,
@@ -64,19 +65,19 @@ describe("labels and tones", () => {
   });
 
   it("uses distinct tones for invoice, return and payment rows", () => {
-    expect(recordTypeTone("INVOICE")).toBe("accent");
-    expect(recordTypeTone("RETURN")).toBe("amber");
-    expect(recordTypeTone("PAYMENT_METHOD")).toBe("teal");
+    expect(recordTypeTone("INVOICE")).toBe("info");
+    expect(recordTypeTone("RETURN")).toBe("warn");
+    expect(recordTypeTone("PAYMENT_METHOD")).toBe("ok");
   });
 
   it("marks cancelled invoices as danger", () => {
-    expect(invoiceStatusTone("Đã hủy")).toBe("danger");
+    expect(invoiceStatusTone("Đã hủy")).toBe("error");
     expect(invoiceStatusTone(null)).toBe("muted");
   });
 
   it("marks failed imports as danger", () => {
-    expect(batchStatusTone("FAILED")).toBe("danger");
-    expect(batchStatusTone("COMPLETED")).toBe("teal");
+    expect(batchStatusTone("FAILED")).toBe("error");
+    expect(batchStatusTone("COMPLETED")).toBe("ok");
   });
 });
 
@@ -141,5 +142,14 @@ describe("validation summary", () => {
     expect(
       validationHeadline({ ...report, importable: false, errorCount: 3, warningCount: 1 }),
     ).toBe("Chưa thể nhập · 3 lỗi cần sửa · 1 cảnh báo");
+  });
+});
+
+describe("formatSignedMoney (WF-136)", () => {
+  it("shows + for in, − for out, no sign for zero, — for missing", () => {
+    expect(formatSignedMoney(2_000)).toEqual({ text: `+${formatMoney(2_000)}`, direction: "in" });
+    expect(formatSignedMoney(-2_000)).toEqual({ text: `−${formatMoney(2_000)}`, direction: "out" });
+    expect(formatSignedMoney(0)).toEqual({ text: formatMoney(0), direction: "zero" });
+    expect(formatSignedMoney(null)).toEqual({ text: "—", direction: "none" });
   });
 });

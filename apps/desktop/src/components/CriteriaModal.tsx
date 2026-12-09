@@ -80,9 +80,9 @@ export type CheckSource =
     };
 
 const SEVERITY: { value: Severity; label: string; tone: Tone }[] = [
-  { value: 'ERROR', label: 'Lỗi', tone: 'danger' },
-  { value: 'WARNING', label: 'Cảnh báo', tone: 'amber' },
-  { value: 'INFO', label: 'Thông tin', tone: 'accent' },
+  { value: 'ERROR', label: 'Lỗi', tone: 'error' },
+  { value: 'WARNING', label: 'Cảnh báo', tone: 'warn' },
+  { value: 'INFO', label: 'Thông tin', tone: 'info' },
 ];
 
 const QUANTIFIERS: { value: Quantifier; label: string }[] = [
@@ -92,8 +92,8 @@ const QUANTIFIERS: { value: Quantifier; label: string }[] = [
 
 const RESULT_WORDS: Record<ScenarioResult, { label: string; tone: Tone }> = {
   PASS: { label: 'Đạt', tone: 'muted' },
-  FAIL: { label: 'Không đạt', tone: 'danger' },
-  INSUFFICIENT_DATA: { label: 'Dừng, báo chỗ lỗi', tone: 'amber' },
+  FAIL: { label: 'Không đạt', tone: 'error' },
+  INSUFFICIENT_DATA: { label: 'Dừng, báo chỗ lỗi', tone: 'warn' },
 };
 
 /** CR-014 Q-1: what an older kind is called when it opens read-only. */

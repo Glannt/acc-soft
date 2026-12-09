@@ -50,14 +50,14 @@ const keys = (list: ReconcileRow[]) => list.map((r) => r.key[0]);
 
 describe("truthMark: colour and symbol per outcome", () => {
   it("is green ✓ for true, red ✗ for false, grey ? for unknown, always with words", () => {
-    expect(truthMark("TRUE")).toEqual({ symbol: "✓", tone: "teal", label: "Khớp" });
-    expect(truthMark("FALSE")).toEqual({ symbol: "✗", tone: "danger", label: "Lệch" });
+    expect(truthMark("TRUE")).toEqual({ symbol: "✓", tone: "ok", label: "Khớp" });
+    expect(truthMark("FALSE")).toEqual({ symbol: "✗", tone: "error", label: "Lệch" });
     expect(truthMark("UNKNOWN")).toEqual({ symbol: "?", tone: "muted", label: "Chưa đủ dữ liệu" });
   });
 
   it("reads a rule the other way round: true means the record fails it", () => {
     expect(ruleMark("TRUE").symbol).toBe("✗");
-    expect(ruleMark("TRUE").tone).toBe("danger");
+    expect(ruleMark("TRUE").tone).toBe("error");
     expect(ruleMark("FALSE").symbol).toBe("✓");
     expect(ruleMark("UNKNOWN").symbol).toBe("?");
   });
@@ -66,7 +66,7 @@ describe("truthMark: colour and symbol per outcome", () => {
     expect(checkMark("INSUFFICIENT_DATA", "INFO").symbol).toBe("?");
     expect(checkMark("FULL_MATCH", "ERROR").symbol).toBe("✗");
     expect(checkMark("NO_MATCH", null).symbol).toBe("✓");
-    expect(checkMark(null, "WARNING").tone).toBe("danger");
+    expect(checkMark(null, "WARNING").tone).toBe("error");
   });
 });
 

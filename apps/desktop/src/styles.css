@@ -160,10 +160,10 @@ ol {
   min-width: 0;
   max-width: 100%;
   padding: 2px 6px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 3px;
-  background-color: var(--paper-raised);
-  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background-color: var(--surface);
+  color: var(--navy);
   text-align: left;
   cursor: default;
 }
@@ -179,7 +179,7 @@ ol {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -1038,37 +1038,51 @@ tr.is-clickable:focus-visible {
   padding: 22px 24px;
 }
 
-.wf-toolbar {
+/* WF-132 (CR-015): workflow tier, then version tier; Chạy stays on the canvas bar. */
+.wf-controls {
+  margin: 18px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.wf-tier {
   display: flex;
   flex-wrap: wrap;
-  gap: 18px;
+  gap: 12px 14px;
   align-items: end;
-  margin: 18px 0;
+  padding: 14px 16px;
 }
 
-.wf-toolbar .audit-field {
-  min-width: 220px;
+/* The version belongs to the workflow above it: one step down, on a sunken band. */
+.wf-tier + .wf-tier {
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 8px 8px;
+  background: var(--surface-sunken);
 }
 
-.wf-version {
-  display: flex;
-  gap: 22px;
-  margin: 0;
+.wf-tier .audit-field {
+  min-width: 260px;
 }
 
-.wf-version dt,
+/* Centred on the 38px controls beside it. */
+.wf-tier-badge {
+  align-self: flex-end;
+  margin-bottom: 9px;
+}
+
+.wf-tier-divider {
+  align-self: stretch;
+  width: 1px;
+  margin: 0 4px;
+  background: var(--line);
+}
+
 .wf-facts dt {
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-faint);
-}
-
-.wf-version dd {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 0 0;
 }
 
 .wf-main {
@@ -1390,7 +1404,7 @@ tr.is-clickable:focus-visible {
     padding: 16px;
   }
 
-  .wf-toolbar .audit-field {
+  .wf-tier .audit-field {
     min-width: 0;
     width: 100%;
   }
@@ -1403,8 +1417,13 @@ tr.is-clickable:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  align-items: end;
+  align-items: center;
   margin-bottom: 10px;
+}
+
+.wf-stage-bar-note {
+  color: var(--navy-soft);
+  font-size: 13px;
 }
 
 /* CR-007: Lưu / Hủy and the note stay in view while editing. */
@@ -2160,12 +2179,12 @@ tr.is-clickable:focus-visible {
   margin: 6px 0;
 }
 
-.result-cell.result-teal {
+.result-cell.result-ok {
   background: var(--teal-wash);
   color: var(--teal);
 }
 
-.result-cell.result-danger {
+.result-cell.result-error {
   background: var(--danger-wash);
   color: var(--danger);
 }
@@ -2223,4 +2242,17 @@ tr.is-clickable:focus-visible {
   gap: 6px 8px;
   padding-left: 8px;
   border-left: 2px solid var(--rule);
+}
+
+/* WF-136 (CR-015 §3.2): a signed amount's colour; the sign carries the meaning too. */
+.amount-in {
+  color: var(--in-text);
+}
+
+.amount-out {
+  color: var(--out-text);
+}
+
+.amount-zero {
+  color: var(--neutral);
 }

@@ -84,9 +84,9 @@ export const runStatusLabels: Record<WorkflowRunStatus, string> = {
 };
 
 export const runStatusTone: Record<WorkflowRunStatus, Tone> = {
-  COMPLETED: "teal",
-  PARTIAL: "amber",
-  FAILED: "danger",
+  COMPLETED: "ok",
+  PARTIAL: "warn",
+  FAILED: "error",
 };
 
 export const nodeStatusLabels: Record<NodeRunStatus, string> = {
@@ -97,10 +97,10 @@ export const nodeStatusLabels: Record<NodeRunStatus, string> = {
 };
 
 export const nodeStatusTone: Record<NodeRunStatus, Tone> = {
-  SUCCEEDED: "teal",
-  FAILED: "danger",
+  SUCCEEDED: "ok",
+  FAILED: "error",
   SKIPPED: "muted",
-  INSUFFICIENT_DATA: "amber",
+  INSUFFICIENT_DATA: "warn",
 };
 
 export const versionStatusLabels: Record<WorkflowVersion["status"], string> = {
@@ -110,8 +110,8 @@ export const versionStatusLabels: Record<WorkflowVersion["status"], string> = {
 };
 
 export const versionStatusTone: Record<WorkflowVersion["status"], Tone> = {
-  ACTIVE: "teal",
-  DRAFT: "amber",
+  ACTIVE: "ok",
+  DRAFT: "warn",
   RETIRED: "muted",
 };
 

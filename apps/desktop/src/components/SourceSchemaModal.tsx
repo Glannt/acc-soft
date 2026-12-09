@@ -421,7 +421,7 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
                                   ))}
                                 </Select>
                                 {c.suggested && (
-                                  <Badge tone="amber" className="ml-1.5" title="App gợi ý theo tên cột và số liệu; đổi nếu sai">
+                                  <Badge tone="warn" className="ml-1.5" title="App gợi ý theo tên cột và số liệu; đổi nếu sai">
                                     Gợi ý
                                   </Badge>
                                 )}

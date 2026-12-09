@@ -632,128 +632,130 @@ export function WorkflowTab() {
           <div className="panel-heading">
             <h2 id="wf-title">Quy trình</h2>
             <p className="panel-lede">
-              Chọn quy trình và phiên bản để xem sơ đồ, chạy và xem lại các lần chạy. Bấm Sửa để thay đổi sơ
-              đồ; chạy lại không đổi lần cũ.
+              Chọn quy trình và phiên bản sơ đồ để xem, chỉnh sửa hoặc thực thi. Chạy lại không đổi lần cũ.
             </p>
           </div>
 
-          <div className="wf-toolbar">
-            <label className="audit-field">
-              <span className="aside-label">Quy trình</span>
-              <Select
-                value={key}
-                onChange={(event) => switchTo(event.target.value)}
-                disabled={loading}
-              >
-                {(listed.length > 0 ? listed : [{ key: "", name: loading ? "…" : "Chưa có quy trình", archived: false }]).map(
-                  (item) => (
-                    <option key={item.key} value={item.key}>
-                      {item.archived ? `${item.name} (đã lưu trữ)` : item.name}
-                    </option>
-                  ),
-                )}
-              </Select>
-            </label>
-            <WorkflowMenu
-              disabled={!current || loading || acting}
-              archived={current?.archived ?? false}
-              onRename={() => startNaming("rename")}
-              onArchive={() => void setArchived(true)}
-              onRestore={() => void setArchived(false)}
-            />
-            <label className="audit-field">
-              <span className="aside-label">Phiên bản sơ đồ</span>
-              <Select
-                value={version ?? ""}
-                onChange={(event) => {
-                  setVersion(event.target.value ? Number(event.target.value) : null);
-                  chooseRun(null);
+          {/* WF-132 (CR-015): two tiers in the order people work: workflow, then its version. */}
+          <div className="wf-controls">
+            <div className="wf-tier" role="group" aria-label="Quản lý quy trình">
+              <label className="audit-field">
+                <span className="aside-label">Quy trình</span>
+                <Select
+                  value={key}
+                  onChange={(event) => switchTo(event.target.value)}
+                  disabled={loading}
+                >
+                  {(listed.length > 0 ? listed : [{ key: "", name: loading ? "…" : "Chưa có quy trình", archived: false }]).map(
+                    (item) => (
+                      <option key={item.key} value={item.key}>
+                        {item.archived ? `${item.name} (đã lưu trữ)` : item.name}
+                      </option>
+                    ),
+                  )}
+                </Select>
+              </label>
+              <WorkflowMenu
+                disabled={!current || loading || acting}
+                archived={current?.archived ?? false}
+                onRename={() => startNaming("rename")}
+                onArchive={() => void setArchived(true)}
+                onRestore={() => void setArchived(false)}
+              />
+              <div
+                ref={newMenu}
+                className="wf-new-menu"
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && newMenuOpen) {
+                    event.preventDefault();
+                    setNewMenuOpen(false);
+                  }
                 }}
-                disabled={loading || versions.length === 0}
               >
-                {versions.map((item) => (
-                  <option key={item.version} value={item.version}>
-                    v{item.version}
-                    {item.note ? ` · ${item.note}` : ""}
-                  </option>
-                ))}
-              </Select>
-            </label>
-            <Button
-              variant="primary"
-              onClick={() => void startEdit()}
-              disabled={!viewed || !catalog || removedStep || acting}
-            >
-              Sửa
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={startNewVersion}
-              disabled={!viewed || !catalog || removedStep}
-            >
-              Tạo phiên bản mới
-            </Button>
-            <div
-              ref={newMenu}
-              className="wf-new-menu"
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && newMenuOpen) {
-                  event.preventDefault();
-                  setNewMenuOpen(false);
-                }
-              }}
-            >
-              <Button
-                variant="secondary"
-                aria-haspopup="menu"
-                aria-expanded={newMenuOpen}
-                onClick={() => setNewMenuOpen((open) => !open)}
-                disabled={loading || acting}
-              >
-                Quy trình mới ▾
-              </Button>
-              {newMenuOpen && (
-                <div className="wf-new-menu-list" role="menu">
-                  <button type="button" role="menuitem" onClick={() => startNaming("new")}>
-                    Tạo quy trình mới…
-                    <span className="finding-sub">Sơ đồ trống, chỉ có bước “Bấm chạy”.</span>
-                  </button>
-                  <button type="button" role="menuitem" disabled={!viewed} onClick={() => startNaming("clone")}>
-                    Nhân bản thành quy trình mới…
-                    <span className="finding-sub">
-                      {viewed ? `Sao chép v${viewed.version.version} của quy trình đang xem.` : "Mở một phiên bản trước."}
-                    </span>
-                  </button>
-                </div>
-              )}
-            </div>
-            {viewedDraft && !detail && <Badge tone="amber">Có bản nháp</Badge>}
-            {currentVersion && (
-              <dl className="wf-version">
-                <div>
-                  <dt>Đang xem</dt>
-                  <dd>
-                    v{currentVersion.version}
-                  </dd>
-                </div>
-                {technical.on && (
-                  <div>
-                    <dt>Mã định nghĩa</dt>
-                    <dd>
-                      <code title={currentVersion.sha256}>{shortHash(currentVersion.sha256)}</code>
-                    </dd>
+                <Button
+                  variant="secondary"
+                  aria-haspopup="menu"
+                  aria-expanded={newMenuOpen}
+                  onClick={() => setNewMenuOpen((open) => !open)}
+                  disabled={loading || acting}
+                >
+                  Quy trình mới ▾
+                </Button>
+                {newMenuOpen && (
+                  <div className="wf-new-menu-list" role="menu">
+                    <button type="button" role="menuitem" onClick={() => startNaming("new")}>
+                      Tạo quy trình mới…
+                      <span className="finding-sub">Sơ đồ trống, chỉ có bước “Bấm chạy”.</span>
+                    </button>
+                    <button type="button" role="menuitem" disabled={!viewed} onClick={() => startNaming("clone")}>
+                      Nhân bản thành quy trình mới…
+                      <span className="finding-sub">
+                        {viewed ? `Sao chép v${viewed.version.version} của quy trình đang xem.` : "Mở một phiên bản trước."}
+                      </span>
+                    </button>
                   </div>
                 )}
-              </dl>
-            )}
-            <span className="wf-tools-gap" />
-            {workflows.some((item) => item.archived) && (
-              <label className="flex items-center gap-1.5 self-end pb-2 text-[13px] text-ink-soft">
-                <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
-                Hiện quy trình đã lưu trữ
+            </div>
+              <span className="wf-tools-gap" />
+              {workflows.some((item) => item.archived) && (
+                <label className="flex items-center gap-1.5 self-end pb-2 text-[13px] text-ink-soft">
+                  <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
+                  Hiện quy trình đã lưu trữ
+                </label>
+              )}
+            </div>
+            <div className="wf-tier" role="group" aria-label="Phiên bản và thao tác">
+              <label className="audit-field">
+                <span className="aside-label">Phiên bản sơ đồ</span>
+                <Select
+                  value={version ?? ""}
+                  onChange={(event) => {
+                    setVersion(event.target.value ? Number(event.target.value) : null);
+                    chooseRun(null);
+                  }}
+                  disabled={loading || versions.length === 0}
+                >
+                  {versions.map((item) => (
+                    <option key={item.version} value={item.version}>
+                      v{item.version}
+                      {item.note ? ` · ${item.note}` : ""}
+                    </option>
+                  ))}
+                </Select>
               </label>
-            )}
-            <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
+              {currentVersion && (
+                <Badge tone="info" className="wf-tier-badge">
+                  Đang xem v{currentVersion.version}
+                </Badge>
+              )}
+              {currentVersion && technical.on && (
+                <code className="wf-tier-badge" title={currentVersion.sha256}>
+                  {shortHash(currentVersion.sha256)}
+                </code>
+              )}
+              {viewedDraft && !detail && (
+                <Badge tone="warn" className="wf-tier-badge">
+                  Có bản nháp
+                </Badge>
+              )}
+              <span className="wf-tier-divider" aria-hidden="true" />
+              <Button
+                variant="secondary"
+                onClick={() => void startEdit()}
+                disabled={!viewed || !catalog || removedStep || acting}
+              >
+                Sửa
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={startNewVersion}
+                disabled={!viewed || !catalog || removedStep}
+              >
+                Tạo phiên bản mới
+              </Button>
+              <span className="wf-tools-gap" />
+              <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
+            </div>
           </div>
         </>
       )}
@@ -857,17 +859,12 @@ export function WorkflowTab() {
         <div className="wf-main">
           {viewed && !runView && (
             <div className="wf-stage-bar">
-              <Button
-                variant="primary"
-                onClick={() => setRunOpen(true)}
-                disabled={removedStep}
-              >
-                Chạy v{viewed.version.version}…
-              </Button>
-              {removedStep && (
+              {removedStep ? (
                 <span className="finding-sub">
                   Phiên bản này có bước không còn trong danh mục: chỉ xem được sơ đồ và các lần chạy cũ.
                 </span>
+              ) : (
+                <span className="wf-stage-bar-note">Đang chọn phiên bản v{viewed.version.version} để thực thi</span>
               )}
               {technical.on && (
                 <label className="audit-field wf-compare">
@@ -887,6 +884,14 @@ export function WorkflowTab() {
                   </Select>
                 </label>
               )}
+              <span className="wf-tools-gap" />
+              <Button
+                variant="primary"
+                onClick={() => setRunOpen(true)}
+                disabled={removedStep}
+              >
+                Chạy v{viewed.version.version}…
+              </Button>
             </div>
           )}
           {detail && (

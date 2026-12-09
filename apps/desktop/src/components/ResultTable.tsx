@@ -6,7 +6,7 @@ import { loadRunResults } from "../api";
 import { severityLabels, severityTone } from "../lib/audit";
 import { errorMessage } from "../lib/errors";
 import { formatNumber } from "../lib/format";
-import { cellText } from "../lib/reconcileSet";
+import { cellText, signedCellText } from "../lib/reconcileSet";
 import {
   NO_FILTER,
   OUTCOME,
@@ -217,7 +217,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
                     {isDuplicate(row) && (
                       <>
                         {" "}
-                        <Badge tone="amber">mã lặp</Badge>
+                        <Badge tone="warn">mã lặp</Badge>
                       </>
                     )}
                   </td>
@@ -233,7 +233,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
                         {cellText(c.right)}
                       </td>,
                       <td key={`${c.id}-d`} className={tone} data-testid="result-mark">
-                        <MarkSymbol mark={mark} /> {c.difference === null ? "" : cellText(c.difference)}
+                        <MarkSymbol mark={mark} /> {c.difference === null ? "" : signedCellText(c.difference).text}
                       </td>,
                     ];
                   })}

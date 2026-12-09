@@ -13,7 +13,7 @@ import {
   USER_DEFINED,
   USER_RULE_LABEL,
 } from "../lib/audit";
-import { formatDate, formatDateTime, formatMoney } from "../lib/format";
+import { formatDate, formatDateTime, formatMoney, formatSignedMoney } from "../lib/format";
 import type { Finding, FindingDetail, ReviewStatus } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
@@ -176,7 +176,7 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
                     </div>
                     <div>
                       <dt>Chênh lệch</dt>
-                      <dd>{formatMoney(finding.difference)}</dd>
+                      <dd className={`amount-${formatSignedMoney(finding.difference).direction}`}>{formatSignedMoney(finding.difference).text}</dd>
                     </div>
                   </>
                 )}
