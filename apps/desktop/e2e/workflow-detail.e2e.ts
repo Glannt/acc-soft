@@ -89,5 +89,5 @@ test("⋯ holds rename, copy, new version and archive; Tạo phiên bản mới 
     "Lưu trữ",
   ]);
   await page.getByRole("menuitem", { name: "Tạo phiên bản mới" }).click();
-  await expect(page.getByRole("heading", { name: /^Phiên bản mới · sao chép từ v1/ })).toBeVisible();
+  await expect(page.getByText(/^Phiên bản mới, sao chép từ v1/)).toBeVisible();
 });

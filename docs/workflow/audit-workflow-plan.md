@@ -313,6 +313,16 @@ Chủ dự án chọn (06/12/2026): Q-1 gỡ 2 quy trình mẫu cố định và
 | WF-156 | M2: nút "Gợi ý cách đọc" | WF-155 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
 | WF-157 | M3: PDF / OCR Windows | duyệt riêng | ngoài phạm vi MVP |
 
+### W22 — Trình sửa sơ đồ: kéo canvas, thanh trên cùng, chạy thử, khung bước (CR-019, 09/12/2026)
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
+|---|---|---|---|
+| WF-180 | Kéo nền canvas; vùng vẽ theo khung nhìn + một khung quanh các bước | CR-019 | `IN_REVIEW` 09/12/2026 (e2e) |
+| WF-181 | "Thêm" đặt bước giữa màn hình và mở hộp cấu hình | CR-019 | `IN_REVIEW` 09/12/2026 (e2e) |
+| WF-182 | Thanh trên cùng: tên + bút, nhãn kiểm tra có danh sách lỗi, gấp hai cột; lý do khóa "Lưu thành phiên bản" | CR-019 | `IN_REVIEW` 09/12/2026 (e2e) |
+| WF-183 | Chạy thử bản đang sửa, không lưu (`run_draft`, `run_workflow_draft`) | CR-019 | `IN_REVIEW` 09/12/2026 (cargo test + e2e) |
+| WF-184 | Nút Lần chạy không đè khung bước; nút đóng ở mọi khung bên phải; khung bước tóm tắt bằng lời | CR-019 | `IN_REVIEW` 09/12/2026 (e2e) |
+
 ## 4. Thứ tự đề xuất
 
 `WF-001 → WF-002 → WF-003 → W1 → W2 → W3 → W4 → W5 → W6 → W7 → W8 → W9 → W10`

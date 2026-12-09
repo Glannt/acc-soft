@@ -907,6 +907,15 @@ export function seedOrderWorkflow(): Promise<void> {
   return orderSeed;
 }
 
+/** CR-019: the editor's unsaved definition; the browser reads no file either. */
+export async function runWorkflowDraft(
+  _definition: WorkflowDefinition,
+  date: string,
+  files: Record<string, string>,
+): Promise<EditorRun> {
+  return runWorkflowFromEditor("", 0, date, files);
+}
+
 export async function runWorkflowFromEditor(
   _key: string,
   _version: number,

@@ -1,11 +1,11 @@
 import { useState } from "react";
 
-import { chooseWorkbook, errorMessage, runWorkflowFromEditor } from "../api";
+import { chooseWorkbook, errorMessage, runWorkflowDraft, runWorkflowFromEditor } from "../api";
 import { Badge } from "./Badge";
 import { FileDetailModal } from "./FileDetailModal";
 import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../lib/audit";
 import { formatDate, formatNumber } from "../lib/format";
-import type { EditorRun, WorkflowNode } from "../types";
+import type { EditorRun, WorkflowDefinition, WorkflowNode } from "../types";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 
@@ -34,6 +34,8 @@ interface RunWorkflowModalProps {
   onClose: () => void;
   /** Shows a stored run with its findings in the Workflow tab (WF-098). */
   onOpenRun: (workflowRunId: string) => void;
+  /** CR-019: "Chạy thử" of the editor's unsaved definition; nothing is stored. */
+  draft?: WorkflowDefinition;
 }
 
 /**
@@ -41,7 +43,7 @@ interface RunWorkflowModalProps {
  * whether it is a real run (stored, reviewed under the diagram) or a trial
  * run (nothing stored) and says why; this dialog only shows the result.
  */
-export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenRun }: RunWorkflowModalProps) {
+export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenRun, draft }: RunWorkflowModalProps) {
   const fileSteps = nodes.filter((node) => FILE_STEPS.has(node.kind));
   const [date, setDate] = useState(vietnamToday);
   const [files, setFiles] = useState<Record<string, string>>({});
@@ -66,7 +68,9 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
     setError(null);
     setResult(null);
     try {
-      setResult(await runWorkflowFromEditor(workflowKey, version, date, files));
+      setResult(
+        draft ? await runWorkflowDraft(draft, date, files) : await runWorkflowFromEditor(workflowKey, version, date, files),
+      );
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -81,9 +85,9 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
       <DialogContent className="max-w-[1180px]">
         <DialogHeader>
           <div>
-            <p className="eyebrow">Chạy quy trình</p>
+            <p className="eyebrow">{draft ? "Chạy thử" : "Chạy quy trình"}</p>
             <DialogTitle asChild>
-              <h3 className="mt-0.5 mb-0">Bản v{version}</h3>
+              <h3 className="mt-0.5 mb-0">{draft ? "Bản đang sửa, chưa lưu" : `Bản v${version}`}</h3>
             </DialogTitle>
           </div>
           <DialogCloseButton label="Đóng" />
@@ -236,10 +240,12 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
             Hủy
           </Button>
           <span className="finding-sub dialog-foot-note">
-            Tệp chỉ được đọc, không bị sửa. Lần chạy thật ghi lại mã SHA-256 của từng tệp để chạy lại đúng như cũ.
+            {draft
+              ? "Tệp chỉ được đọc, không bị sửa. Chạy thử không lưu kết quả và không ghi vào Lịch sử."
+              : "Tệp chỉ được đọc, không bị sửa. Lần chạy thật ghi lại mã SHA-256 của từng tệp để chạy lại đúng như cũ."}
           </span>
           <Button variant="primary" disabled={!ready || running} onClick={() => void run()}>
-            {running ? "Đang chạy…" : "Chạy"}
+            {running ? "Đang chạy…" : draft ? "Chạy thử" : "Chạy"}
           </Button>
         </DialogFooter>
       </DialogContent>

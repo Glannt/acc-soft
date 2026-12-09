@@ -1,0 +1,254 @@
+import { useEffect, useState } from "react";
+
+import { listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
+import { severityLabels } from "../lib/audit";
+import { COLUMN_TYPES } from "../lib/sourceSchema";
+import type {
+  CriteriaSetDefinition,
+  DefinitionVersion,
+  ReconcileSetDefinition,
+  ReconcileTerm,
+  Severity,
+  SourceSchemaDefinition,
+  WorkflowEdge,
+  WorkflowNode,
+} from "../types";
+
+/** How many columns or rules are listed before "và n nữa". */
+const LIST_LIMIT = 12;
+
+type Saved = {
+  schemas: DefinitionVersion<SourceSchemaDefinition>[];
+  sets: DefinitionVersion<ReconcileSetDefinition>[];
+  criteria: DefinitionVersion<CriteriaSetDefinition>[];
+};
+
+/** The version a step uses: its pinned one, else the newest (CR-005). */
+function used<T>(all: DefinitionVersion<T>[], key: unknown, version: unknown): DefinitionVersion<T> | null {
+  if (typeof key !== "string" || !key) {
+    return null;
+  }
+  const versions = all.filter((item) => item.key === key);
+  if (typeof version === "number") {
+    return versions.find((item) => item.version === version) ?? null;
+  }
+  return versions.reduce<DefinitionVersion<T> | null>((best, item) => (!best || item.version > best.version ? item : best), null);
+}
+
+const severityText = (severity: Severity | undefined) => (severity ? severityLabels[severity] : "không báo");
+const typeText = (type: string) => COLUMN_TYPES.find((item) => item.type === type)?.label ?? type;
+
+function Limited({ items }: { items: string[] }) {
+  const shown = items.slice(0, LIST_LIMIT);
+  return (
+    <ul className="wf-summary-list">
+      {shown.map((item, index) => (
+        <li key={index}>{item}</li>
+      ))}
+      {items.length > shown.length && <li className="muted">và {items.length - shown.length} mục nữa</li>}
+    </ul>
+  );
+}
+
+/**
+ * CR-019: what a step does, in words, for the read-only diagram: the saved
+ * definition it uses (columns, keys, rules) and the steps it reads from and
+ * sends to. Display only; nothing is computed here.
+ */
+export function StepSummary({
+  node,
+  nodes,
+  edges,
+}: {
+  node: WorkflowNode;
+  nodes: WorkflowNode[];
+  edges: WorkflowEdge[];
+}) {
+  const [saved, setSaved] = useState<Saved | null>(null);
+  useEffect(() => {
+    let live = true;
+    Promise.all([listSourceSchemas(), listReconcileSets(), listCriteriaSets()])
+      .then(([schemas, sets, criteria]) => live && setSaved({ schemas, sets, criteria }))
+      .catch(() => live && setSaved({ schemas: [], sets: [], criteria: [] }));
+    return () => {
+      live = false;
+    };
+  }, [node.id, node.params]);
+
+  const from = edges.filter((edge) => edge.toNode === node.id);
+  const to = edges.filter((edge) => edge.fromNode === node.id);
+  // Column names by key, from every saved file schema.
+  const columnLabel = new Map<string, string>();
+  for (const schema of saved?.schemas ?? []) {
+    // Preset and order-table columns too (WF-089), not only the declared ones.
+    for (const column of [...schema.definition.columns, ...(schema.columns ?? []), ...(schema.orderColumns ?? [])]) {
+      columnLabel.set(column.key, column.label ?? column.key);
+    }
+  }
+  // Columns of a reconciliation table: presence and each comparison's result.
+  columnLabel.set("presence", "Có ở cả hai tệp");
+  for (const set of saved?.sets ?? []) {
+    for (const comparison of set.definition.comparisons) {
+      columnLabel.set(`${comparison.id}_result`, `Kết quả so sánh “${comparison.id}”`);
+    }
+  }
+  const col = (key: string) => columnLabel.get(key) ?? key;
+  /** A step by its label and, when it uses one, the name of its saved definition. */
+  const labelOf = (id: string) => {
+    const other = nodes.find((item) => item.id === id);
+    if (!other) {
+      return id;
+    }
+    const name =
+      saved &&
+      (other.kind === "source.excel"
+        ? used(saved.schemas, other.params.schema, other.params.schema_version)
+        : other.kind === "reconcile.tables"
+          ? used(saved.sets, other.params.set, other.params.set_version)
+          : other.kind === "check.criteria"
+            ? used(saved.criteria, other.params.criteria, other.params.criteria_version)
+            : null)?.definition.name;
+    return name ? `${other.label} “${name}”` : other.label;
+  };
+  const terms = (items: ReconcileTerm[]) =>
+    items.map((term, index) => `${term.negate ? "− " : index > 0 ? "+ " : ""}${col(term.column)}`).join(" ");
+
+  let body: React.ReactNode = null;
+  if (node.kind === "trigger.manual") {
+    body = <p>Quy trình bắt đầu khi bạn bấm “Chạy” và chọn tệp cho từng bước Tệp Excel.</p>;
+  } else if (node.kind === "flow.merge_findings") {
+    body = <p>Gộp kết quả của {from.length} bước nối vào thành một danh sách.</p>;
+  } else if (node.kind === "output.store_run") {
+    body = <p>Lưu kết quả vào Lịch sử để xem và xác minh; lần chạy ghi lại tệp và phiên bản đã dùng.</p>;
+  } else if (node.kind === "source.excel") {
+    const schema = saved && used(saved.schemas, node.params.schema, node.params.schema_version);
+    body = !saved ? (
+      <p className="muted">Đang đọc khai báo cột…</p>
+    ) : !schema ? (
+      <p>Chưa khai báo cột cho tệp này.</p>
+    ) : (
+      <>
+        <p>
+          Đọc tệp theo khai báo <strong>“{schema.definition.name}”</strong> (v{schema.version}).
+        </p>
+        <dl className="wf-facts">
+          <div>
+            <dt>Trang tính</dt>
+            <dd>{schema.definition.sheet.kind === "NAMED" ? schema.definition.sheet.name : "Trang đầu tiên"}</dd>
+          </div>
+          <div>
+            <dt>Dòng tiêu đề</dt>
+            <dd>
+              {schema.definition.layout.kind === "HEADER"
+                ? (schema.definition.layout.header_row ?? "Tự tìm")
+                : schema.definition.layout.kind === "POSITION"
+                  ? `Không có; dữ liệu từ dòng ${schema.definition.layout.first_data_row}`
+                  : "Báo cáo cuối ngày KiotViet"}
+            </dd>
+          </div>
+          {schema.definition.group_key.length > 0 && (
+            <div>
+              <dt>Gom theo</dt>
+              <dd>{schema.definition.group_key.map(col).join(", ")}</dd>
+            </div>
+          )}
+        </dl>
+        <h4>Cột dùng ({schema.definition.columns.length})</h4>
+        <Limited
+          items={schema.definition.columns.map(
+            (column) => `${column.label ?? column.key} · ${typeText(column.type)}${column.required ? " · bắt buộc" : ""}`,
+          )}
+        />
+      </>
+    );
+  } else if (node.kind === "reconcile.tables") {
+    const set = saved && used(saved.sets, node.params.set, node.params.set_version);
+    body = !saved ? (
+      <p className="muted">Đang đọc cấu hình đối soát…</p>
+    ) : !set ? (
+      <p>Chưa có cấu hình đối soát.</p>
+    ) : (
+      <>
+        <p>
+          Ghép hai tệp theo cấu hình <strong>“{set.definition.name}”</strong> (v{set.version}).
+        </p>
+        <h4>Ghép theo</h4>
+        <Limited items={set.definition.keys.map((key) => `${col(key.left)} ↔ ${col(key.right)}`)} />
+        <h4>So sánh ({set.definition.comparisons.length})</h4>
+        <Limited
+          items={set.definition.comparisons.map(
+            (c) => `${terms(c.left)} ${c.text ? "giống" : "="} ${terms(c.right)}${c.blank_as === "ZERO" ? " (ô trống tính là 0)" : ""}`,
+          )}
+        />
+        <dl className="wf-facts">
+          <div>
+            <dt>Chỉ có ở bên trái</dt>
+            <dd>{severityText(set.definition.missing?.left_only)}</dd>
+          </div>
+          <div>
+            <dt>Chỉ có ở bên phải</dt>
+            <dd>{severityText(set.definition.missing?.right_only)}</dd>
+          </div>
+        </dl>
+      </>
+    );
+  } else if (node.kind === "check.criteria") {
+    const set = saved && used(saved.criteria, node.params.criteria, node.params.criteria_version);
+    const combination = set?.definition.combination;
+    body = !saved ? (
+      <p className="muted">Đang đọc bộ tiêu chí…</p>
+    ) : !set || !combination ? (
+      <p>Chưa có bộ tiêu chí.</p>
+    ) : (
+      <>
+        <p>
+          Kiểm tra {set.definition.grain.kind === "GROUP" ? "từng nhóm" : "từng dòng"} theo bộ tiêu chí{" "}
+          <strong>“{set.definition.name}”</strong> (v{set.version}).
+        </p>
+        {combination.kind === "CONDITIONAL" || combination.kind === "RULES" ? (
+          <>
+            <h4>Quy tắc ({combination.rules.length})</h4>
+            <Limited items={combination.rules.map((rule) => `${rule.name} · ${severityLabels[rule.severity]}`)} />
+          </>
+        ) : combination.kind === "PREFIX_TABLE" ? (
+          <>
+            <h4>Theo mã nhân viên ({col(combination.staff_column)})</h4>
+            <Limited
+              items={combination.rows.map(
+                (row) => `${row.prefix}…: ${col(row.non_zero)} khác 0, ${col(row.zero)} bằng 0 · ${severityLabels[row.severity]}`,
+              )}
+            />
+          </>
+        ) : combination.kind === "DECISION_TABLE" ? (
+          <p>
+            Bảng quyết định theo {col(combination.key_column)}: {combination.rows.length} dòng, {combination.columns.length} cột điều kiện.
+          </p>
+        ) : (
+          <>
+            <h4>Tiêu chí ({set.definition.criteria.length})</h4>
+            <Limited items={set.definition.criteria.map((c) => c.label ?? (c.group ? c.group : col(c.column)))} />
+          </>
+        )}
+        {set.definition.message && (
+          <p className="finding-sub">Nội dung kết quả: {set.definition.message}</p>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="wf-summary">
+      {body}
+      <dl className="wf-facts">
+        <div>
+          <dt>Nhận từ</dt>
+          <dd>{from.length === 0 ? "Không" : from.map((edge) => `${labelOf(edge.fromNode)} (${edge.dataLabel})`).join(", ")}</dd>
+        </div>
+        <div>
+          <dt>Gửi tới</dt>
+          <dd>{to.length === 0 ? "Không" : [...new Set(to.map((edge) => labelOf(edge.toNode)))].join(", ")}</dd>
+        </div>
+      </dl>
+    </div>
+  );
+}

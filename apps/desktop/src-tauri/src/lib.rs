@@ -43,6 +43,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         commands::set_finding_status,
         commands::rerun_workflow_run,
         workflows::run_workflow_from_editor,
+        workflows::run_workflow_draft,
         commands::list_workflow_versions,
         workflows::list_workflows,
         workflows::get_workflow_graph,

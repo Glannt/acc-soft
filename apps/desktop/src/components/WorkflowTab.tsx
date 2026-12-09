@@ -23,6 +23,7 @@ import {
 import { RunResultTables } from "./ResultTable";
 import { RunFindings } from "./RunFindings";
 import { RunWorkflowModal } from "./RunWorkflowModal";
+import { StepSummary } from "./StepSummary";
 import { diffLines, paramValueText } from "../lib/plainWorkflow";
 import type { Side } from "../lib/plainWorkflow";
 import { definitionFromGraph, diffDefinitions, isEmptyDiff } from "../lib/workflowEditor";
@@ -645,12 +646,12 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
           draftSavedAt={editing.draftSavedAt}
           allowUnchanged={editing.newVersion && editing.version !== versions[0]?.version}
           technical={technical}
-          title={
+          context={
             editing.isNew
-              ? `Quy trình mới · ${editing.definition.name}`
+              ? "Quy trình mới, chưa lưu"
               : editing.newVersion
-                ? `Phiên bản mới · sao chép từ v${editing.version}`
-                : `Sửa quy trình · v${editing.version}`
+                ? `Phiên bản mới, sao chép từ v${editing.version}`
+                : `Sửa từ v${editing.version}`
           }
           onCancel={() => {
             // A new workflow left before its first save has nothing to show: back to the list.
@@ -688,7 +689,9 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
               </p>
             )}
             {node.description && <p>{node.description}</p>}
-            {Object.keys(node.params).length > 0 && (
+            {/* CR-019: what the step does, in words; the raw parameters in the technical view. */}
+            {shown && <StepSummary node={node} nodes={shown.nodes} edges={shown.edges} />}
+            {technical.on && Object.keys(node.params).length > 0 && (
               <dl className="wf-facts">
                 {Object.entries(node.params).map(([name, value]) => (
                   <div key={name}>
@@ -850,7 +853,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
             </div>
           )}
           <div
-            className="wf-stage wf-view-stage"
+            className={`wf-stage wf-view-stage${node ? " has-drawer" : ""}`}
             onKeyDown={(event) => {
               // preventDefault: this Esc closed something, so it must not also leave the run page.
               if (event.key === "Escape" && runsOpen) {

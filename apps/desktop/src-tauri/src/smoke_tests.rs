@@ -299,7 +299,12 @@ fn a_remote_origin_cannot_call_the_commands() {
     // not reach the ledger even if it were loaded into the window.
     let data_dir = tempfile::tempdir().unwrap();
     let (_app, webview) = app(data_dir.path());
-    for cmd in ["app_status", "list_workflows", "run_workflow_from_editor"] {
+    for cmd in [
+        "app_status",
+        "list_workflows",
+        "run_workflow_from_editor",
+        "run_workflow_draft",
+    ] {
         let result = invoke_from(&webview, "https://example.com", cmd, json!({ "path": "x" }));
         assert!(result.is_err(), "{cmd} must be refused for a remote origin");
     }
