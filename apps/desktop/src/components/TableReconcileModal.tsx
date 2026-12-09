@@ -57,9 +57,11 @@ interface TableReconcileModalProps {
   leftSchemaKey: string | null;
   rightSchemaKey: string | null;
   onSaved: (saved: Saved) => void;
-  /** Opens the column declaration of an Excel file (WF-084). */
-  onOpenSchema: (schemaKey: string) => void;
+  /** Opens the column declaration of an Excel file (WF-084); absent in the settings dialog. */
+  onOpenSchema?: (schemaKey: string) => void;
   onClose: () => void;
+  /** Drawn inside the settings dialog instead of as its own dialog. */
+  embedded?: boolean;
 }
 
 /**
@@ -75,6 +77,7 @@ export function TableReconcileModal({
   onSaved,
   onOpenSchema,
   onClose,
+  embedded = false,
 }: TableReconcileModalProps) {
   const [schemas, setSchemas] = useState<Schema[] | null>(null);
   const [sets, setSets] = useState<Saved[] | null>(null);
@@ -276,21 +279,25 @@ export function TableReconcileModal({
     row.presence === "BOTH" ? "Cả hai" : row.presence === "LEFT_ONLY" ? `Chỉ ${leftCode}` : `Chỉ ${rightCode}`;
 
   return (
-    <div className="wf-modal-layer">
+    <div className={embedded ? "settings-embed" : "wf-modal-layer"}>
       <div
-        className="wf-modal wf-modal-wide"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="wf-reconcile-set-title"
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onClose();
-          }
-        }}
+        className={embedded ? "settings-embed-inner" : "wf-modal wf-modal-wide"}
+        role={embedded ? undefined : "dialog"}
+        aria-modal={embedded ? undefined : true}
+        aria-labelledby={embedded ? undefined : "wf-reconcile-set-title"}
+        onKeyDown={
+          embedded
+            ? undefined
+            : (event) => {
+                event.stopPropagation();
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  onClose();
+                }
+              }
+        }
       >
-        <header className="wf-modal-head">
+        {!embedded && <header className="wf-modal-head">
           <div>
             <p className="eyebrow">Cấu hình đối soát</p>
             <h3 id="wf-reconcile-set-title">{stepTitle}</h3>
@@ -298,7 +305,7 @@ export function TableReconcileModal({
           <button ref={close} type="button" className="wf-close" aria-label="Đóng cấu hình đối soát" onClick={onClose}>
             ×
           </button>
-        </header>
+        </header>}
 
         <div className="wf-modal-body">
           {!schemas && !errors && <p className="muted">Đang tải…</p>}
@@ -362,13 +369,15 @@ export function TableReconcileModal({
                   hint && (
                     <div key={side} className="notice reconcile-missing" role="status">
                       <span className="notice-body">{hint}</span>
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        onClick={() => onOpenSchema(schema.key)}
-                      >
-                        Cột của tệp {schema.definition.code}…
-                      </button>
+                      {onOpenSchema && (
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          onClick={() => onOpenSchema(schema.key)}
+                        >
+                          Cột của tệp {schema.definition.code}…
+                        </button>
+                      )}
                     </div>
                   )
                 );
@@ -505,7 +514,7 @@ export function TableReconcileModal({
                 </button>
                 <button
                   type="button"
-                  className="button"
+                  className="button button-secondary"
                   disabled={!paths.left || !paths.right || problems.length > 0 || busy !== null}
                   onClick={runPreview}
                 >
@@ -545,7 +554,7 @@ export function TableReconcileModal({
           </button>
           <button
             type="button"
-            className="button"
+            className="button button-primary"
             disabled={!ready || problems.length > 0 || busy !== null || sets === null || !draft.key.trim()}
             onClick={save}
           >

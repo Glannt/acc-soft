@@ -31,14 +31,16 @@ interface RunWorkflowModalProps {
   version: number;
   nodes: WorkflowNode[];
   onClose: () => void;
+  /** Shows a stored run with its findings in the Workflow tab (WF-098). */
+  onOpenRun: (workflowRunId: string) => void;
 }
 
 /**
  * Runs a saved version with one file per file step (WF-078). Rust decides
- * whether it is a real run (stored, reviewed in the Đối soát tab) or a trial
+ * whether it is a real run (stored, reviewed under the diagram) or a trial
  * run (nothing stored) and says why; this dialog only shows the result.
  */
-export function RunWorkflowModal({ workflowKey, version, nodes, onClose }: RunWorkflowModalProps) {
+export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenRun }: RunWorkflowModalProps) {
   const fileSteps = nodes.filter((node) => FILE_STEPS.has(node.kind));
   const [date, setDate] = useState(vietnamToday);
   const [files, setFiles] = useState<Record<string, string>>({});
@@ -161,9 +163,18 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose }: RunWo
                   </span>
                   <span className="notice-body">
                     {result.auditRunId
-                      ? `Xem và xác minh ở tab Đối soát, ngày ${formatDate(date)}.`
+                      ? `Đã lưu lần chạy ngày ${formatDate(date)}; xem và xác minh dưới sơ đồ quy trình.`
                       : "Lần chạy đã ghi vào nhật ký nhưng không có kết quả nào được lưu."}
                   </span>
+                  {result.workflowRunId && (
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => result.workflowRunId && onOpenRun(result.workflowRunId)}
+                    >
+                      Xem và xác minh kết quả
+                    </button>
+                  )}
                 </div>
               )}
               {result.status === "COMPLETED" && stopped.length === 0 && result.findings.length === 0 ? (
@@ -246,7 +257,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose }: RunWo
           <button type="button" className="button button-secondary" onClick={onClose}>
             Đóng
           </button>
-          <button type="button" className="button" disabled={!ready || running} onClick={() => void run()}>
+          <button type="button" className="button button-primary" disabled={!ready || running} onClick={() => void run()}>
             {running ? "Đang chạy…" : "Chạy"}
           </button>
         </footer>

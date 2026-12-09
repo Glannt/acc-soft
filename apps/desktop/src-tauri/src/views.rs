@@ -15,107 +15,6 @@ pub struct AppStatus {
     pub import_batches: i64,
 }
 
-/// Result of one completed import.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImportOutcome {
-    pub batch_id: String,
-    pub file_name: String,
-    pub file_type: String,
-    pub row_count: i64,
-    /// Business day read from the `d.m.yy` token in the file name.
-    pub file_date: Option<String>,
-    /// First and last Vietnam-local business day found in the workbook.
-    pub period_from: Option<String>,
-    pub period_to: Option<String>,
-    pub completed_at: String,
-}
-
-/// One row of the end-of-day report.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DailySummaryRowView {
-    pub id: String,
-    pub document_code: Option<String>,
-    pub record_type: String,
-    pub payment_method: String,
-    pub report_date: String,
-    pub quantity: Option<String>,
-    pub gross_amount: Option<i64>,
-    pub paid_amount: Option<i64>,
-    pub debt_amount: Option<i64>,
-    pub source_row: Option<i64>,
-}
-
-/// One invoice header with its line count.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InvoiceRowView {
-    pub id: String,
-    pub invoice_code: String,
-    pub invoice_date: String,
-    pub customer_name: Option<String>,
-    pub status: Option<String>,
-    pub payable_amount: Option<i64>,
-    pub paid_amount: Option<i64>,
-    pub debt_amount: Option<i64>,
-    pub line_count: i64,
-}
-
-/// One import attempt joined with its source file.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ImportBatchView {
-    pub id: String,
-    pub file_name: String,
-    pub file_type: String,
-    pub status: String,
-    pub imported_at: String,
-    pub period_from: Option<String>,
-    pub period_to: Option<String>,
-    pub record_count: i64,
-}
-
-/// One located validation issue (DATA-010).
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ValidationIssueView {
-    /// `ERROR` blocks the import; `WARNING` needs review only.
-    pub severity: String,
-    pub code: String,
-    pub sheet: Option<String>,
-    /// 1-based Excel row.
-    pub row: Option<i64>,
-    /// Source header label, or Excel column letter when the export has none.
-    pub column: Option<String>,
-    pub message: String,
-}
-
-/// Validation summary shown before the user confirms an import.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ValidationReportView {
-    pub file_name: String,
-    pub sheet: Option<String>,
-    pub data_rows: i64,
-    pub blank_rows: i64,
-    pub file_date: Option<String>,
-    pub error_count: i64,
-    pub warning_count: i64,
-    pub importable: bool,
-    pub issues: Vec<ValidationIssueView>,
-}
-
-/// One business day and the files imported for it.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BusinessDayView {
-    /// `YYYY-MM-DD`, Vietnam-local.
-    pub date: String,
-    pub invoice_file: Option<String>,
-    pub daily_file: Option<String>,
-}
-
 /// One audit finding located in the source files (CR-001).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -253,114 +152,6 @@ pub struct FindingDetailView {
     pub daily_rows: Vec<ReportRowView>,
 }
 
-/// One version of the SALE keyword list.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KeywordVersionView {
-    pub version: i64,
-    pub keywords: Vec<String>,
-    pub note: Option<String>,
-    pub created_at: String,
-}
-
-/// The active SALE keyword list and every earlier version.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct KeywordSetView {
-    pub active: KeywordVersionView,
-    pub history: Vec<KeywordVersionView>,
-}
-
-/// One stored version of a mapping profile. `definition` is the profile as
-/// stored (snake_case keys), edited by the UI and sent back unchanged.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProfileVersionView {
-    pub version: i64,
-    pub definition: serde_json::Value,
-    pub note: Option<String>,
-    pub created_at: String,
-}
-
-/// The active version of one profile kind and every version, newest first.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProfileSetView {
-    pub kind: &'static str,
-    pub active: ProfileVersionView,
-    pub history: Vec<ProfileVersionView>,
-}
-
-/// A field the user can map or compare.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FieldView {
-    pub key: &'static str,
-    pub label: &'static str,
-    /// Plain-language meaning shown under the field.
-    pub description: &'static str,
-    pub required: bool,
-    /// `invoice` / `line` for invoice-detail fields, otherwise empty.
-    pub level: &'static str,
-}
-
-/// What can be mapped and compared (closed catalog, ADR-011).
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MappingCatalogView {
-    pub daily_fields: Vec<FieldView>,
-    pub invoice_fields: Vec<FieldView>,
-    /// Columns of the returns export (WF-060).
-    pub return_fields: Vec<FieldView>,
-    /// Kinds of source file that have a short code (BC, HDCT, HDTH).
-    pub source_kinds: Vec<SourceKindView>,
-    pub report_fields: Vec<FieldView>,
-    pub detail_fields: Vec<FieldView>,
-    pub reserved_codes: Vec<&'static str>,
-    pub max_pairs: usize,
-}
-
-/// A kind of source file and its built-in short code.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SourceKindView {
-    pub kind: &'static str,
-    pub default_code: &'static str,
-    pub name: &'static str,
-}
-
-/// One header cell of a workbook: column letter and label.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HeaderCellView {
-    pub column: String,
-    pub label: String,
-}
-
-/// The header row of a workbook (labels only, never data values).
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkbookHeadersView {
-    pub file_name: String,
-    pub sheet: String,
-    /// 1-based row number.
-    pub header_row: u32,
-    pub columns: Vec<HeaderCellView>,
-}
-
-/// Every mapping profile with its catalog (WF-003).
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MappingView {
-    pub daily: ProfileSetView,
-    pub invoice: ProfileSetView,
-    pub reconcile: ProfileSetView,
-    pub returns: ProfileSetView,
-    /// Short codes of the source files (owner, 05/12/2026).
-    pub source_codes: ProfileSetView,
-    pub catalog: MappingCatalogView,
-}
-
 /// One version of a workflow (WF-020).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -489,4 +280,13 @@ pub struct WorkflowRunDetailView {
     pub inputs: Option<WorkflowInputsView>,
     pub nodes: Vec<WorkflowNodeRunView>,
     pub graph: WorkflowGraphView,
+}
+
+/// The working draft of one version (CR-007, WF-101).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionDraftView {
+    pub base_version: i64,
+    pub definition: serde_json::Value,
+    pub updated_at: String,
 }

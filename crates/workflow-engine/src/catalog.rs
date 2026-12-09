@@ -179,24 +179,6 @@ const fn output(name: &'static str, data: DataType) -> PortSpec {
     }
 }
 
-const fn by_file(name: &'static str, required: bool) -> PortSpec {
-    PortSpec {
-        name,
-        data: PortType::ByFile,
-        required,
-        many: false,
-    }
-}
-
-const FILE_PARAM: ParamSpec = ParamSpec {
-    name: "file",
-    label: "Loại tệp",
-    kind: ParamKind::Choice {
-        options: FILE_KINDS,
-    },
-    required: true,
-};
-
 const fn version(name: &'static str, label: &'static str) -> ParamSpec {
     ParamSpec {
         name,
@@ -208,10 +190,7 @@ const fn version(name: &'static str, label: &'static str) -> ParamSpec {
 
 const START: &[PortSpec] = &[output("start", DataType::Signal)];
 const NEEDS_START: &[PortSpec] = &[input("start", DataType::Signal)];
-const FILE_OUT: &[PortSpec] = &[output("file", DataType::SourceFile)];
 const FINDINGS_OUT: &[PortSpec] = &[output("findings", DataType::Findings)];
-const INVOICES_IN: &[PortSpec] = &[input("invoices", DataType::InvoiceDetail)];
-
 /// Every node, in display order.
 pub const CATALOG: &[NodeSpec] = &[
     // --- Triggers (WF-Q3: manual and folder only) -------------------------
@@ -224,48 +203,7 @@ pub const CATALOG: &[NodeSpec] = &[
         outputs: START,
         params: &[],
     },
-    NodeSpec {
-        kind: "trigger.folder",
-        label: "Theo thư mục",
-        description: "Tự chạy khi thư mục đã chọn có đủ các tệp của cùng một ngày; mỗi bộ tệp chỉ chạy một lần.",
-        status: NodeStatus::Available,
-        inputs: &[],
-        outputs: START,
-        params: &[ParamSpec {
-            name: "folder",
-            label: "Thư mục",
-            kind: ParamKind::Text { max: 260 },
-            required: true,
-        }],
-    },
     // --- Sources -----------------------------------------------------------
-    NodeSpec {
-        kind: "source.daily_report",
-        label: "Tệp báo cáo cuối ngày ({BC})",
-        description: "Tệp báo cáo cuối ngày ({BC}) được chọn hoặc tìm thấy trong thư mục.",
-        status: NodeStatus::Available,
-        inputs: NEEDS_START,
-        outputs: FILE_OUT,
-        params: &[],
-    },
-    NodeSpec {
-        kind: "source.invoice_detail",
-        label: "Tệp hóa đơn chi tiết ({HDCT})",
-        description: "Tệp hóa đơn chi tiết ({HDCT}) được chọn hoặc tìm thấy trong thư mục.",
-        status: NodeStatus::Available,
-        inputs: NEEDS_START,
-        outputs: FILE_OUT,
-        params: &[],
-    },
-    NodeSpec {
-        kind: "source.return_detail",
-        label: "Tệp hóa đơn trả hàng ({HDTH})",
-        description: "Danh sách chi tiết trả hàng ({HDTH}) xuất từ KiotViet, mỗi dòng một sản phẩm trả.",
-        status: NodeStatus::Reserved,
-        inputs: NEEDS_START,
-        outputs: FILE_OUT,
-        params: &[],
-    },
     NodeSpec {
         kind: "source.excel",
         label: "Tệp Excel",
@@ -283,61 +221,7 @@ pub const CATALOG: &[NodeSpec] = &[
             version("schema_version", "Phiên bản khai báo cột"),
         ],
     },
-    NodeSpec {
-        kind: "source.ledger",
-        label: "Dữ liệu đã nhập",
-        description: "Dùng dữ liệu đã có trong sổ cho ngày bán thay vì nhập lại tệp.",
-        status: NodeStatus::Available,
-        inputs: NEEDS_START,
-        outputs: &[by_file("data", false)],
-        params: &[FILE_PARAM],
-    },
     // --- Import ------------------------------------------------------------
-    NodeSpec {
-        kind: "import.validate",
-        label: "Kiểm tra tệp",
-        description: "Kiểm tra tiêu đề cột, kiểu dữ liệu và ngày trong tệp. Có lỗi thì dừng nhánh này.",
-        status: NodeStatus::Available,
-        inputs: &[input("file", DataType::SourceFile)],
-        outputs: &[
-            output("file", DataType::SourceFile),
-            output("report", DataType::ValidationReport),
-        ],
-        params: &[FILE_PARAM],
-    },
-    NodeSpec {
-        kind: "import.duplicate_check",
-        label: "Chống nhập trùng",
-        description: "Không nhận lại tệp đã nhập (cùng nội dung) hoặc hóa đơn đã có trong sổ.",
-        status: NodeStatus::Available,
-        inputs: &[input("file", DataType::SourceFile)],
-        outputs: &[
-            output("file", DataType::SourceFile),
-            output("report", DataType::ValidationReport),
-        ],
-        params: &[FILE_PARAM],
-    },
-    NodeSpec {
-        kind: "import.map_columns",
-        label: "Đọc cột theo cấu hình",
-        description: "Đọc tệp theo cấu hình cột đang dùng; mỗi lần đổi cấu hình là một phiên bản mới.",
-        status: NodeStatus::Available,
-        inputs: &[input("file", DataType::SourceFile)],
-        outputs: &[by_file("data", false)],
-        params: &[
-            FILE_PARAM,
-            version("profile_version", "Phiên bản cấu hình cột"),
-        ],
-    },
-    NodeSpec {
-        kind: "import.persist",
-        label: "Ghi vào sổ",
-        description: "Ghi dữ liệu đã đọc vào sổ cục bộ, kèm phiên bản cấu hình đã dùng.",
-        status: NodeStatus::Available,
-        inputs: &[by_file("data", true)],
-        outputs: &[by_file("data", false)],
-        params: &[FILE_PARAM],
-    },
     // --- Reconcile (CR-002, ADR-012 §2) -------------------------------------
     NodeSpec {
         kind: "reconcile.tables",
@@ -381,57 +265,6 @@ pub const CATALOG: &[NodeSpec] = &[
         ],
     },
     // --- Rules (the four steps) -------------------------------------------
-    NodeSpec {
-        kind: "rule.dg06_sale_line_discount",
-        label: "Bước 1 · SALE không giảm giá",
-        description: "Sản phẩm có từ khóa SALE thì không được giảm giá thêm trên dòng.",
-        status: NodeStatus::Available,
-        inputs: INVOICES_IN,
-        outputs: FINDINGS_OUT,
-        params: &[version("keyword_version", "Phiên bản từ khóa SALE")],
-    },
-    NodeSpec {
-        kind: "rule.dg01_stacked_discount",
-        label: "Bước 1 · Không giảm hai lần",
-        description: "Mỗi hóa đơn chỉ được giảm ở dòng sản phẩm hoặc ở tổng hóa đơn, không cả hai.",
-        status: NodeStatus::Available,
-        inputs: INVOICES_IN,
-        outputs: FINDINGS_OUT,
-        params: &[],
-    },
-    NodeSpec {
-        kind: "rule.bc_reconcile",
-        label: "Bước 2 · {HDCT} ↔ {BC}",
-        description: "Ghép hóa đơn chi tiết ({HDCT}) với báo cáo cuối ngày ({BC}) theo mã hóa đơn, rồi so các khoản tiền theo cấu hình đối soát.",
-        status: NodeStatus::Available,
-        inputs: &[
-            input("daily", DataType::DailyReport),
-            input("invoices", DataType::InvoiceDetail),
-        ],
-        outputs: FINDINGS_OUT,
-        params: &[version("profile_version", "Phiên bản quy tắc so sánh")],
-    },
-    NodeSpec {
-        kind: "rule.return_reconcile",
-        label: "Bước 3 · {HDTH} ↔ {BC}",
-        description: "So hóa đơn trả hàng ({HDTH}) với báo cáo cuối ngày ({BC}): mã phiếu trả, khách hàng, tiền hàng trả, tiền trả khách.",
-        status: NodeStatus::Reserved,
-        inputs: &[
-            input("daily", DataType::DailyReport),
-            input("returns", DataType::ReturnDetail),
-        ],
-        outputs: FINDINGS_OUT,
-        params: &[version("profile_version", "Phiên bản quy tắc so sánh")],
-    },
-    NodeSpec {
-        kind: "rule.return_pairing",
-        label: "Bước 4 · Ghép đơn trả với đơn bán",
-        description: "Trong báo cáo cuối ngày ({BC}), ghép mỗi đơn trả với một đơn bán cùng khách, cùng nhân viên, tiền cộng lại bằng 0.",
-        status: NodeStatus::Available,
-        inputs: &[input("daily", DataType::DailyReport)],
-        outputs: FINDINGS_OUT,
-        params: &[version("profile_version", "Phiên bản quy tắc so sánh")],
-    },
     // --- Flow ----------------------------------------------------------------
     NodeSpec {
         kind: "flow.merge_findings",
@@ -447,26 +280,6 @@ pub const CATALOG: &[NodeSpec] = &[
         outputs: FINDINGS_OUT,
         params: &[],
     },
-    NodeSpec {
-        kind: "flow.if_findings",
-        label: "Rẽ nhánh theo kết quả",
-        description: "Có kết quả ở mức đã chọn trở lên thì đi nhánh “có”, không thì nhánh “không”.",
-        status: NodeStatus::Available,
-        inputs: &[input("findings", DataType::Findings)],
-        outputs: &[
-            output("findings", DataType::Findings),
-            output("yes", DataType::Signal),
-            output("no", DataType::Signal),
-        ],
-        params: &[ParamSpec {
-            name: "min_severity",
-            label: "Từ mức",
-            kind: ParamKind::Choice {
-                options: &["ERROR", "WARNING", "INFO"],
-            },
-            required: false,
-        }],
-    },
     // --- Output --------------------------------------------------------------
     NodeSpec {
         kind: "output.store_run",
@@ -475,37 +288,6 @@ pub const CATALOG: &[NodeSpec] = &[
         status: NodeStatus::Available,
         inputs: &[input("findings", DataType::Findings)],
         outputs: FINDINGS_OUT,
-        params: &[],
-    },
-    NodeSpec {
-        kind: "output.export_excel",
-        label: "Xuất Excel",
-        description: "Xuất kết quả ra tệp Excel vào thư mục kết quả đã chọn. Chức năng này chưa có trong bản hiện tại.",
-        status: NodeStatus::Reserved,
-        inputs: &[
-            input("findings", DataType::Findings),
-            PortSpec {
-                name: "when",
-                data: PortType::Fixed(DataType::Signal),
-                required: false,
-                many: false,
-            },
-        ],
-        outputs: &[],
-        params: &[ParamSpec {
-            name: "folder",
-            label: "Thư mục kết quả",
-            kind: ParamKind::Text { max: 260 },
-            required: true,
-        }],
-    },
-    NodeSpec {
-        kind: "output.notify_local",
-        label: "Thông báo trong app",
-        description: "Hiện thông báo trong ứng dụng; không gửi ra ngoài.",
-        status: NodeStatus::Reserved,
-        inputs: &[input("findings", DataType::Findings)],
-        outputs: &[],
         params: &[],
     },
 ];

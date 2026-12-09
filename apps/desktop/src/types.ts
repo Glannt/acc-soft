@@ -817,3 +817,10 @@ export interface SourceRows {
   blankRows: number;
   issues: TableIssue[];
 }
+
+/** The working draft of one workflow version (CR-007, WF-101); never run. */
+export interface VersionDraft {
+  baseVersion: number;
+  definition: WorkflowDefinition;
+  updatedAt: string;
+}

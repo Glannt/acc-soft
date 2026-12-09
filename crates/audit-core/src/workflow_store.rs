@@ -10,22 +10,14 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
-use workflow_engine::execute::{NodeRun, NodeRunStatus, RunStatus};
-use workflow_engine::template::BUILTIN;
+use workflow_engine::execute::{NodeRun, RunStatus};
 use workflow_engine::{ValidatedWorkflow, WorkflowError, validate_json};
 
 use crate::definition_store::RunMode;
 use crate::finding::Finding;
-use crate::repository::{
-    AuditError, AuditRun, ReviewError, active_keywords, active_reconcile, latest_batch, load_run,
-};
-use crate::workflow::{
-    Data, DayRequest, ExcelInput, FindingSet, Pins, Used, WorkflowRun, run_workflow,
-};
+use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
+use crate::workflow::{Data, DayRequest, ExcelInput, FindingSet, Used, WorkflowRun, run_workflow};
 use import_engine::time::now_vietnam_iso;
-
-/// What the Đối soát tab runs.
-pub const BUILTIN_LEDGER: &str = "daily-audit-ledger";
 
 fn sha256(text: &str) -> String {
     use std::fmt::Write;
@@ -212,44 +204,6 @@ pub fn versions(conn: &Connection, key: &str) -> Result<Vec<VersionInfo>, Workfl
     Ok(versions_of(conn, &id)?)
 }
 
-fn event(
-    tx: &Transaction<'_>,
-    id: &str,
-    version: i64,
-    status: VersionStatus,
-    note: Option<&str>,
-) -> rusqlite::Result<()> {
-    tx.execute(
-        "INSERT INTO workflow_version_event (workflow_id, version, status, note, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![id, version, status.as_str(), note, now_vietnam_iso()],
-    )?;
-    Ok(())
-}
-
-/// Makes `version` the only active one; the previously active ones retire.
-fn activate_in(
-    tx: &Transaction<'_>,
-    id: &str,
-    version: i64,
-    note: Option<&str>,
-) -> Result<(), WorkflowStoreError> {
-    let all = versions_of(tx, id)?;
-    let target = all
-        .iter()
-        .find(|v| v.version == version)
-        .ok_or(WorkflowStoreError::VersionNotFound)?;
-    if target.status == VersionStatus::Active {
-        return Err(WorkflowStoreError::AlreadyActive);
-    }
-    for other in all.iter().filter(|v| v.status == VersionStatus::Active) {
-        event(tx, id, other.version, VersionStatus::Retired, None)?;
-    }
-    event(tx, id, version, VersionStatus::Active, note)?;
-    log::info!("workflow version activated: version={version}");
-    Ok(())
-}
-
 fn insert_version(
     tx: &Transaction<'_>,
     id: &str,
@@ -291,68 +245,12 @@ fn definition_json(conn: &Connection, id: &str, version: i64) -> rusqlite::Resul
     .optional()
 }
 
-fn problem(code: &'static str, message: &str, node: Option<&str>) -> WorkflowError {
-    WorkflowError {
-        code,
-        message: message.to_string(),
-        node: node.map(str::to_string),
-        edge: None,
-    }
-}
-
-/// What the Đối soát tab needs from its workflow, beyond a valid graph: it
-/// is started by the "Chạy đối soát" button for a day already imported, so
-/// it reads the ledger (no file sources or import steps) and must read the
-/// invoice detail (a run without it can never store anything).
-fn ledger_problems(workflow: &workflow_engine::Workflow) -> Vec<WorkflowError> {
-    let mut problems = Vec::new();
-    for node in &workflow.nodes {
-        let kind = node.kind.as_str();
-        if kind.starts_with("trigger.") && kind != "trigger.manual" {
-            problems.push(problem(
-                "WORKFLOW_LEDGER_TRIGGER",
-                "Quy trình của tab Đối soát chỉ chạy khi bấm nút: dùng bước “Bấm chạy”.",
-                Some(&node.id),
-            ));
-        }
-        if (kind.starts_with("source.") && kind != "source.ledger") || kind.starts_with("import.") {
-            problems.push(problem(
-                "WORKFLOW_LEDGER_FILES",
-                "Quy trình của tab Đối soát đọc dữ liệu đã nhập; nhập tệp làm ở tab 01/02. Dùng bước “Dữ liệu đã nhập”.",
-                Some(&node.id),
-            ));
-        }
-    }
-    let reads_invoices = workflow.nodes.iter().any(|node| {
-        node.kind == "source.ledger"
-            && node.params.get("file").and_then(Value::as_str) == Some("invoice_detail")
-    });
-    if !reads_invoices {
-        problems.push(problem(
-            "WORKFLOW_LEDGER_NO_INVOICES",
-            "Cần một bước “Dữ liệu đã nhập” đọc chi tiết hóa đơn; thiếu nó thì không lưu được lần đối soát nào.",
-            None,
-        ));
-    }
-    problems
-}
-
-/// Every problem that keeps `definition` from being saved as a version of
-/// `key`: the validator's (WF-010) plus what the workflow's place in the app
-/// requires. Empty when it can be saved and activated.
+/// Every problem that keeps `definition` from being saved (WF-010): a step
+/// outside the catalog, such as one CR-005 removed, is one of them. Empty
+/// when it can be saved.
 #[must_use]
-pub fn check(key: &str, definition: &str) -> Vec<WorkflowError> {
-    let parsed: Result<workflow_engine::Workflow, _> = serde_json::from_str(definition);
-    let mut problems = match validate_json(definition) {
-        Ok(_) => Vec::new(),
-        Err(errors) => errors,
-    };
-    if key == BUILTIN_LEDGER {
-        if let Ok(workflow) = parsed {
-            problems.extend(ledger_problems(&workflow));
-        }
-    }
-    problems
+pub fn check(definition: &str) -> Vec<WorkflowError> {
+    validate_json(definition).err().unwrap_or_default()
 }
 
 /// Saves `definition` as a new DRAFT version of `key`; it does not run until
@@ -368,7 +266,7 @@ pub fn save_draft(
     definition: &str,
     note: Option<&str>,
 ) -> Result<i64, WorkflowStoreError> {
-    let problems = check(key, definition);
+    let problems = check(definition);
     if !problems.is_empty() {
         return Err(WorkflowStoreError::Invalid(problems));
     }
@@ -398,6 +296,102 @@ pub fn save_draft(
     tx.commit()?;
     log::info!("workflow draft saved: key={key} version={version}");
     Ok(version)
+}
+
+/// The working draft of one version (CR-007, WF-101). Never run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VersionDraft {
+    pub base_version: i64,
+    pub definition: String,
+    pub updated_at: String,
+}
+
+fn existing_version(
+    conn: &Connection,
+    key: &str,
+    version: i64,
+) -> Result<String, WorkflowStoreError> {
+    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    definition_json(conn, &id, version)?.ok_or(WorkflowStoreError::VersionNotFound)?;
+    Ok(id)
+}
+
+/// The draft kept for `version` of `key`, if any.
+///
+/// # Errors
+///
+/// `WORKFLOW_NOT_FOUND`, `WORKFLOW_VERSION_NOT_FOUND`, or a database error.
+pub fn version_draft(
+    conn: &Connection,
+    key: &str,
+    version: i64,
+) -> Result<Option<VersionDraft>, WorkflowStoreError> {
+    let id = existing_version(conn, key, version)?;
+    Ok(conn
+        .query_row(
+            "SELECT definition_json, updated_at FROM workflow_draft
+             WHERE workflow_id = ?1 AND base_version = ?2",
+            params![id, version],
+            |row| {
+                Ok(VersionDraft {
+                    base_version: version,
+                    definition: row.get(0)?,
+                    updated_at: row.get(1)?,
+                })
+            },
+        )
+        .optional()?)
+}
+
+/// "Lưu nháp": overwrites the draft of `version`. A draft may still have
+/// problems (it is work in progress); it only has to be a JSON object.
+/// The version itself and every run stay as they are.
+///
+/// # Errors
+///
+/// `WORKFLOW_INVALID` when not a JSON object, `WORKFLOW_NOT_FOUND`,
+/// `WORKFLOW_VERSION_NOT_FOUND`, or a database error.
+pub fn save_version_draft(
+    conn: &Connection,
+    key: &str,
+    version: i64,
+    definition: &str,
+) -> Result<(), WorkflowStoreError> {
+    if !matches!(
+        serde_json::from_str::<Value>(definition),
+        Ok(Value::Object(_))
+    ) {
+        return Err(WorkflowStoreError::Invalid(check(definition)));
+    }
+    let id = existing_version(conn, key, version)?;
+    conn.execute(
+        "INSERT INTO workflow_draft (workflow_id, base_version, definition_json, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (workflow_id, base_version)
+         DO UPDATE SET definition_json = excluded.definition_json, updated_at = excluded.updated_at",
+        params![id, version, definition, now_vietnam_iso()],
+    )?;
+    log::info!("workflow version draft saved: key={key} version={version}");
+    Ok(())
+}
+
+/// Removes the draft of `version` (after "Lưu thành phiên bản", or "Bỏ bản
+/// nháp"). No draft is not an error.
+///
+/// # Errors
+///
+/// `WORKFLOW_NOT_FOUND`, `WORKFLOW_VERSION_NOT_FOUND`, or a database error.
+pub fn discard_version_draft(
+    conn: &Connection,
+    key: &str,
+    version: i64,
+) -> Result<(), WorkflowStoreError> {
+    let id = existing_version(conn, key, version)?;
+    conn.execute(
+        "DELETE FROM workflow_draft WHERE workflow_id = ?1 AND base_version = ?2",
+        params![id, version],
+    )?;
+    Ok(())
 }
 
 /// Longest name of a workflow the user creates (WF-FR-015).
@@ -436,7 +430,7 @@ pub fn create_workflow(
         _ => definition.to_string(),
     };
     let key = format!("user-{}", Uuid::new_v4().simple());
-    let problems = check(&key, &definition);
+    let problems = check(&definition);
     if !problems.is_empty() {
         return Err(WorkflowStoreError::Invalid(problems));
     }
@@ -458,146 +452,6 @@ pub fn create_workflow(
     tx.commit()?;
     log::info!("workflow created: key={key}");
     Ok(key)
-}
-
-/// Activates `version` of `key`; the previously active version retires.
-///
-/// # Errors
-///
-/// `WORKFLOW_VERSION_NOT_FOUND`, `WORKFLOW_ALREADY_ACTIVE`,
-/// `WORKFLOW_NOT_FOUND`, or a database error.
-pub fn activate(
-    conn: &Connection,
-    key: &str,
-    version: i64,
-    note: Option<&str>,
-) -> Result<(), WorkflowStoreError> {
-    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
-    if let Some(definition) = definition_json(conn, &id, version)? {
-        let problems = check(key, &definition);
-        if !problems.is_empty() {
-            return Err(WorkflowStoreError::Invalid(problems));
-        }
-    }
-    let tx = conn.unchecked_transaction()?;
-    activate_in(&tx, &id, version, note)?;
-    tx.commit()?;
-    Ok(())
-}
-
-/// Restores an old version: it is copied as a new version and activated
-/// (spec §10.2); history is never rewritten.
-///
-/// # Errors
-///
-/// `WORKFLOW_VERSION_NOT_FOUND`, `WORKFLOW_INVALID` (a definition this build
-/// cannot run), `WORKFLOW_NOT_FOUND`, or a database error.
-pub fn restore(
-    conn: &Connection,
-    key: &str,
-    version: i64,
-    note: Option<&str>,
-) -> Result<i64, WorkflowStoreError> {
-    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
-    let definition: String = conn
-        .query_row(
-            "SELECT definition_json FROM workflow_version WHERE workflow_id = ?1 AND version = ?2",
-            params![id, version],
-            |row| row.get(0),
-        )
-        .optional()?
-        .ok_or(WorkflowStoreError::VersionNotFound)?;
-    let problems = check(key, &definition);
-    if !problems.is_empty() {
-        return Err(WorkflowStoreError::Invalid(problems));
-    }
-    let validated = validate_json(&definition).map_err(WorkflowStoreError::Invalid)?;
-    let tx = conn.unchecked_transaction()?;
-    let new = insert_version(
-        &tx,
-        &id,
-        &definition,
-        validated.workflow.schema_version,
-        Origin::User,
-        note,
-    )?;
-    activate_in(&tx, &id, new, note)?;
-    tx.commit()?;
-    Ok(new)
-}
-
-/// Stores this build's built-in workflows (see [`ensure_builtin_with`]).
-///
-/// # Errors
-///
-/// A database error.
-pub fn ensure_builtin_workflows(conn: &Connection) -> rusqlite::Result<()> {
-    ensure_builtin_with(conn, &BUILTIN)
-}
-
-/// Stores each built-in definition once. A definition that differs from the
-/// newest built-in version becomes a new version: active when no version the
-/// user saved is active, otherwise a draft, so it never replaces a version
-/// the user activated.
-///
-/// # Errors
-///
-/// A database error.
-///
-/// # Panics
-///
-/// When a built-in definition is invalid (covered by tests).
-pub fn ensure_builtin_with(conn: &Connection, builtin: &[(&str, &str)]) -> rusqlite::Result<()> {
-    for &(key, definition) in builtin {
-        let validated = validate_json(definition).expect("built-in workflow is valid");
-        let hash = sha256(definition);
-        let tx = conn.unchecked_transaction()?;
-        let id = if let Some(id) = workflow_id(&tx, key)? {
-            id
-        } else {
-            let id = Uuid::new_v4().to_string();
-            tx.execute(
-                "INSERT INTO workflow (id, key, name, created_at) VALUES (?1, ?2, ?3, ?4)",
-                params![id, key, validated.workflow.name, now_vietnam_iso()],
-            )?;
-            id
-        };
-        let all = versions_of(&tx, &id)?;
-        if all
-            .iter()
-            .find(|v| v.origin == Origin::Builtin)
-            .is_some_and(|newest| newest.sha256 == hash)
-        {
-            continue;
-        }
-        let user_active = all
-            .iter()
-            .any(|v| v.status == VersionStatus::Active && v.origin == Origin::User);
-        let note = if all.is_empty() {
-            "Mẫu có sẵn"
-        } else if user_active {
-            "Mẫu mới của ứng dụng; chưa kích hoạt vì đang dùng bản tự chỉnh"
-        } else {
-            "Mẫu có sẵn, cập nhật theo phiên bản ứng dụng"
-        };
-        let version = insert_version(
-            &tx,
-            &id,
-            definition,
-            validated.workflow.schema_version,
-            Origin::Builtin,
-            Some(note),
-        )?;
-        if !user_active {
-            activate_in(&tx, &id, version, Some(note)).map_err(|error| match error {
-                WorkflowStoreError::Sqlite(inner) => inner,
-                other => rusqlite::Error::InvalidParameterName(other.to_string()),
-            })?;
-        }
-        tx.commit()?;
-        log::info!("built-in workflow stored: key={key} version={version}");
-    }
-    Ok(())
 }
 
 /// A version of a workflow, validated, ready to run.
@@ -627,8 +481,20 @@ fn load_version(
         .ok_or_else(|| AuditError::Workflow {
             code: "WORKFLOW_VERSION_NOT_FOUND".to_string(),
         })?;
+    // CR-005: a version with a removed step stays viewable but never runs again.
+    let removed = parse_definition(&definition).is_ok_and(|workflow| {
+        workflow
+            .nodes
+            .iter()
+            .any(|node| workflow_engine::catalog::spec(&node.kind).is_none())
+    });
+    let code = if removed {
+        "WORKFLOW_STEP_REMOVED"
+    } else {
+        "WORKFLOW_INVALID"
+    };
     let validated = validate_json(&definition).map_err(|_| AuditError::Workflow {
-        code: "WORKFLOW_INVALID".to_string(),
+        code: code.to_string(),
     })?;
     Ok(ActiveWorkflow {
         workflow_id: workflow_id.to_string(),
@@ -637,24 +503,6 @@ fn load_version(
         sha256,
         validated,
     })
-}
-
-/// The ACTIVE version of `key`. A draft never runs here (WF-FR-002).
-///
-/// # Errors
-///
-/// `WORKFLOW_NOT_FOUND`, `WORKFLOW_NO_ACTIVE`, `WORKFLOW_INVALID`, or a
-/// database error.
-pub fn active_workflow(conn: &Connection, key: &str) -> Result<ActiveWorkflow, AuditError> {
-    let missing = |code: &str| AuditError::Workflow {
-        code: code.to_string(),
-    };
-    let id = workflow_id(conn, key)?.ok_or_else(|| missing("WORKFLOW_NOT_FOUND"))?;
-    let active = versions_of(conn, &id)?
-        .into_iter()
-        .find(|v| v.status == VersionStatus::Active)
-        .ok_or_else(|| missing("WORKFLOW_NO_ACTIVE"))?;
-    load_version(conn, &id, key, active.version)
 }
 
 // ---------------------------------------------------------------------------
@@ -732,47 +580,6 @@ pub fn record_run(
     Ok(id)
 }
 
-/// Pins for a new run of `date`: the active keywords and comparison pairs,
-/// and the latest imported batches.
-fn pin_day(conn: &Connection, date: &str) -> Result<Pins, AuditError> {
-    Ok(Pins {
-        keyword_version: Some(active_keywords(conn)?.version),
-        reconcile_profile_version: Some(active_reconcile(conn)?.0),
-        batches_pinned: true,
-        daily_batch_id: latest_batch(conn, "DAILY_SUMMARY", date)?.map(|b| b.id),
-        invoice_batch_id: latest_batch(conn, "INVOICE_DETAIL", date)?.map(|b| b.id),
-    })
-}
-
-/// Pins plus the source files behind the batches (name, SHA-256, profile).
-fn inputs_of(conn: &Connection, pins: &Pins) -> rusqlite::Result<Value> {
-    let mut sources = Vec::new();
-    for id in [&pins.daily_batch_id, &pins.invoice_batch_id]
-        .into_iter()
-        .flatten()
-    {
-        let mut statement = conn.prepare(
-            "SELECT file_type, file_name, file_hash, profile_version FROM source_file
-             WHERE import_batch_id = ?1",
-        )?;
-        let rows = statement.query_map([id], |row| {
-            Ok(json!({
-                "file_type": row.get::<_, String>(0)?,
-                "file_name": row.get::<_, String>(1)?,
-                "sha256": row.get::<_, String>(2)?,
-                "profile_version": row.get::<_, Option<i64>>(3)?,
-                "batch_id": id,
-            }))
-        })?;
-        for row in rows {
-            sources.push(row?);
-        }
-    }
-    let mut inputs = serde_json::to_value(pins).unwrap_or_else(|_| json!({}));
-    inputs["sources"] = Value::Array(sources);
-    Ok(inputs)
-}
-
 /// A day audited through a workflow.
 #[derive(Debug, Clone)]
 pub struct DayRun {
@@ -784,29 +591,11 @@ pub struct DayRun {
 
 fn finish(
     conn: &Connection,
-    date: &str,
     workflow: &ActiveWorkflow,
     run: &WorkflowRun,
     workflow_run_id: String,
 ) -> Result<DayRun, AuditError> {
     let Some(audit_run_id) = run.audit_run_id.clone() else {
-        // By the step's `file` parameter, not its id: users may rename steps.
-        let reads_invoices = |id: &str| {
-            workflow.validated.workflow.nodes.iter().any(|node| {
-                node.id == id
-                    && node.params.get("file").and_then(Value::as_str) == Some("invoice_detail")
-            })
-        };
-        let invoices_missing = run.report.nodes.iter().any(|node| {
-            node.node_kind == "source.ledger"
-                && node.status == NodeRunStatus::InsufficientData
-                && reads_invoices(&node.node_id)
-        });
-        if invoices_missing {
-            return Err(AuditError::MissingInvoiceDetail {
-                date: date.to_string(),
-            });
-        }
         let code = run
             .report
             .nodes
@@ -829,45 +618,15 @@ fn finish(
     })
 }
 
-/// The Đối soát tab: runs the active "from the ledger" workflow for `date`
-/// with its inputs pinned, and logs it. Same results and error codes as
-/// [`crate::repository::run_audit`].
-///
-/// # Errors
-///
-/// [`AuditError::MissingInvoiceDetail`] when no invoice detail is imported
-/// for the day (the run is still logged as `FAILED`); another
-/// [`AuditError`] when the workflow stored nothing or the ledger fails.
-pub fn run_day(conn: &mut Connection, date: &str) -> Result<DayRun, AuditError> {
-    ensure_builtin_workflows(conn)?;
-    let workflow = active_workflow(conn, BUILTIN_LEDGER)?;
-    let pins = pin_day(conn, date)?;
-    let inputs = inputs_of(conn, &pins)?;
-    let request = DayRequest {
-        date: date.to_string(),
-        pins,
-        ..DayRequest::default()
-    };
-    let started_at = now_vietnam_iso();
-    let run = run_workflow(conn, &workflow.validated, &request);
-    let origin = RunOrigin {
-        trigger: "manual",
-        started_at: &started_at,
-        inputs: Some(&inputs),
-        rerun_of: None,
-    };
-    let id = record_run(conn, &workflow, &request, &origin, &run)?;
-    finish(conn, date, &workflow, &run, id)
-}
-
-/// Runs a logged run again with the same workflow version, keywords,
-/// comparison pairs and imported batches (WF-021). The new run is logged
-/// with `rerun_of` and stored as a new audit run; the old one is untouched.
+/// Runs a logged run again with the same workflow version, files and
+/// definition versions (WF-021, WF-078). The new run is logged with
+/// `rerun_of` and stored as a new audit run; the old one is untouched.
 ///
 /// # Errors
 ///
 /// `WORKFLOW_RUN_NOT_FOUND`; `RERUN_NOT_POSSIBLE` for a run logged before
-/// inputs were recorded; the errors of [`run_day`].
+/// inputs were recorded; `WORKFLOW_STEP_REMOVED` for a version with a step
+/// CR-005 removed; `WORKFLOW_FAILED` or a step's code when nothing was stored.
 pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, AuditError> {
     type RunRow = (String, String, i64, String, Option<String>);
     let row: Option<RunRow> = conn
@@ -896,11 +655,9 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
     let inputs: Value = inputs
         .and_then(|json| serde_json::from_str(&json).ok())
         .ok_or_else(not_possible)?;
-    let pins: Pins = serde_json::from_value(inputs.clone()).map_err(|_| not_possible())?;
     let workflow = load_version(conn, &id, &key, version)?;
     let request = DayRequest {
         date: date.clone(),
-        pins,
         // The same files, refused if their SHA-256 changed (WF-078).
         excel: excel_inputs(&inputs),
         // The same definition versions, even if another one is active now.
@@ -916,7 +673,7 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
         rerun_of: Some(workflow_run_id),
     };
     let new_id = record_run(conn, &workflow, &request, &origin, &run)?;
-    finish(conn, &date, &workflow, &run, new_id)
+    finish(conn, &workflow, &run, new_id)
 }
 
 // ---------------------------------------------------------------------------
@@ -1036,7 +793,7 @@ fn excel_inputs(inputs: &Value) -> BTreeMap<String, ExcelInput> {
 }
 
 /// Runs one saved version of a workflow for `date` with the files given
-/// per step (`source.excel`, `source.daily_report`, `source.invoice_detail`).
+/// per "Tệp Excel" step (`source.excel`).
 /// Every run is logged and stored (CR-005); each user step uses its pinned
 /// definition version, else the newest.
 ///
@@ -1062,44 +819,26 @@ pub fn run_from_editor(
     // CR-005: every run of a saved version is stored; no trial.
     let trial_reasons = Vec::new();
     let mode = RunMode::Production;
-    let nodes = &workflow.validated.workflow.nodes;
-    let pins = if nodes.iter().any(|node| node.kind == "source.ledger") {
-        pin_day(conn, date)?
-    } else {
-        Pins {
-            batches_pinned: true,
-            ..Pins::default()
-        }
-    };
     let mut request = DayRequest {
         date: date.to_string(),
-        pins,
         mode,
         ..DayRequest::default()
     };
-    for node in nodes {
-        let Some(path) = files.get(&node.id) else {
-            continue;
-        };
-        match node.kind.as_str() {
-            "source.excel" => {
-                request.excel.insert(
-                    node.id.clone(),
-                    ExcelInput {
-                        path: path.clone(),
-                        sha256: None,
-                    },
-                );
-            }
-            "source.daily_report" => request.daily_file = Some(path.clone()),
-            "source.invoice_detail" => request.invoice_file = Some(path.clone()),
-            _ => {}
+    for node in &workflow.validated.workflow.nodes {
+        if let (Some(path), "source.excel") = (files.get(&node.id), node.kind.as_str()) {
+            request.excel.insert(
+                node.id.clone(),
+                ExcelInput {
+                    path: path.clone(),
+                    sha256: None,
+                },
+            );
         }
     }
     let started_at = now_vietnam_iso();
     let run = run_workflow(conn, &workflow.validated, &request);
     let workflow_run_id = if mode == RunMode::Production {
-        let mut inputs = inputs_of(conn, &request.pins)?;
+        let mut inputs = json!({ "sources": [] });
         add_used(&mut inputs, &run.used);
         let origin = RunOrigin {
             trigger: "manual",

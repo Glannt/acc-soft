@@ -173,24 +173,6 @@ pub(crate) struct Batch {
     pub(crate) file_name: String,
 }
 
-/// A completed batch by id, with its file name.
-pub(crate) fn batch_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<Batch>> {
-    conn.query_row(
-        "SELECT batch.id, file.file_name
-         FROM import_batch batch
-         JOIN source_file file ON file.import_batch_id = batch.id
-         WHERE batch.id = ?1 AND batch.status = 'COMPLETED'",
-        [id],
-        |row| {
-            Ok(Batch {
-                id: row.get(0)?,
-                file_name: row.get(1)?,
-            })
-        },
-    )
-    .optional()
-}
-
 /// The latest completed batch of `file_type` whose period covers `date`.
 pub(crate) fn latest_batch(
     conn: &Connection,

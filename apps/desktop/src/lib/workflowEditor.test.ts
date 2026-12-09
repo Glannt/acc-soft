@@ -3,9 +3,7 @@ import { describe, expect, it } from "vitest";
 import { catalog } from "../mockWorkflowEdit";
 import {
   addNode,
-  columnFileOf,
   compatibleTargets,
-  completedCompare,
   connect,
   definitionFromGraph,
   diffDefinitions,
@@ -27,8 +25,8 @@ const base = (): Definition => ({
   name: "Thử",
   nodes: [
     { id: "start", type: "trigger.manual", params: {}, position: { x: 0, y: 0 } },
-    { id: "invoices", type: "source.ledger", params: { file: "invoice_detail" }, position: { x: 200, y: 0 } },
-    { id: "daily", type: "source.ledger", params: { file: "daily_report" }, position: { x: 200, y: 100 } },
+    { id: "invoices", type: "source.excel", params: { schema: "hdct" }, position: { x: 200, y: 0 } },
+    { id: "daily", type: "source.excel", params: { schema: "bc" }, position: { x: 200, y: 100 } },
     { id: "merge", type: "flow.merge_findings", params: {}, position: { x: 600, y: 0 } },
     { id: "save", type: "output.store_run", params: {} },
   ],
@@ -73,12 +71,13 @@ describe("definitionFromGraph", () => {
 
 describe("editing steps", () => {
   it("adds a step with a free id, a snapped position and required choices filled", () => {
-    const first = addNode(base(), spec("source.ledger"), { x: 13, y: 27 });
-    expect(first.id).toBe("ledger");
-    const added = first.definition.nodes.find((n) => n.id === "ledger");
+    const first = addNode(base(), spec("source.excel"), { x: 13, y: 27 });
+    expect(first.id).toBe("excel");
+    const added = first.definition.nodes.find((n) => n.id === "excel");
     expect(added?.position).toEqual({ x: 10, y: 30 });
-    expect(added?.params).toEqual({ file: "daily_report" });
-    expect(addNode(first.definition, spec("source.ledger"), { x: 0, y: 0 }).id).toBe("ledger_2");
+    // A text parameter is left for the user; only choices get a first value.
+    expect(added?.params).toEqual({});
+    expect(addNode(first.definition, spec("source.excel"), { x: 0, y: 0 }).id).toBe("excel_2");
     expect(freeId(base(), "output.store_run")).toBe("store_run");
   });
 
@@ -104,24 +103,24 @@ describe("editing steps", () => {
 
 describe("connections", () => {
   it("replaces the connection of a single input and keeps several on a collecting input", () => {
-    let def = addNode(base(), spec("rule.dg01_stacked_discount"), { x: 400, y: 0 }).definition;
-    def = connect(def, catalog, { node: "dg01_stacked_discount", port: "findings" }, { node: "save", port: "findings" });
+    let def = addNode(base(), spec("check.criteria"), { x: 400, y: 0 }).definition;
+    def = connect(def, catalog, { node: "criteria", port: "findings" }, { node: "save", port: "findings" });
     const intoSave = def.edges.filter((e) => e.to.node === "save");
-    expect(intoSave).toEqual([{ from: { node: "dg01_stacked_discount", port: "findings" }, to: { node: "save", port: "findings" } }]);
+    expect(intoSave).toEqual([{ from: { node: "criteria", port: "findings" }, to: { node: "save", port: "findings" } }]);
 
-    def = connect(def, catalog, { node: "dg01_stacked_discount", port: "findings" }, { node: "merge", port: "findings" });
-    def = connect(def, catalog, { node: "invoices", port: "data" }, { node: "dg01_stacked_discount", port: "invoices" });
-    const again = connect(def, catalog, { node: "dg01_stacked_discount", port: "findings" }, { node: "merge", port: "findings" });
+    def = connect(def, catalog, { node: "criteria", port: "findings" }, { node: "merge", port: "findings" });
+    def = connect(def, catalog, { node: "invoices", port: "table" }, { node: "criteria", port: "table" });
+    const again = connect(def, catalog, { node: "criteria", port: "findings" }, { node: "merge", port: "findings" });
     expect(again).toBe(def);
     expect(removeEdge(def, 0).edges).toHaveLength(def.edges.length - 1);
   });
 
   it("offers only inputs of the same data type", () => {
-    const def = addNode(base(), spec("rule.bc_reconcile"), { x: 400, y: 0 }).definition;
-    const fromInvoices = compatibleTargets(def, catalog, { node: "invoices", port: "data" }).map((t) => `${t.node}.${t.port}`);
-    expect(fromInvoices).toEqual(["bc_reconcile.invoices"]);
-    const fromDaily = compatibleTargets(def, catalog, { node: "daily", port: "data" }).map((t) => `${t.node}.${t.port}`);
-    expect(fromDaily).toEqual(["bc_reconcile.daily"]);
+    const def = addNode(base(), spec("reconcile.tables"), { x: 400, y: 0 }).definition;
+    const fromFile = compatibleTargets(def, catalog, { node: "invoices", port: "table" }).map((t) => `${t.node}.${t.port}`);
+    expect(fromFile).toEqual(["tables.left", "tables.right"]);
+    const fromFindings = compatibleTargets(def, catalog, { node: "merge", port: "findings" }).map((t) => `${t.node}.${t.port}`);
+    expect(fromFindings).not.toContain("tables.left");
   });
 });
 
@@ -129,15 +128,15 @@ describe("diffDefinitions", () => {
   it("lists added, removed and changed steps and connections", () => {
     const before = base();
     let after = removeNode(base(), "daily");
-    after = setParam(after, "invoices", "file", "daily_report");
+    after = setParam(after, "invoices", "schema", "bc");
     after = moveNode(after, "merge", 700, 0);
-    after = addNode(after, spec("flow.if_findings"), { x: 0, y: 300 }).definition;
-    after = connect(after, catalog, { node: "merge", port: "findings" }, { node: "if_findings", port: "findings" });
+    after = addNode(after, spec("check.criteria"), { x: 0, y: 300 }).definition;
+    after = connect(after, catalog, { node: "invoices", port: "table" }, { node: "criteria", port: "table" });
     after = { ...after, name: "Mới" };
 
     const diff = diffDefinitions(before, after);
     expect(diff.nameChanged).toBe(true);
-    expect(diff.added).toEqual(["if_findings"]);
+    expect(diff.added).toEqual(["criteria"]);
     expect(diff.removed).toEqual(["daily"]);
     expect(diff.changed).toEqual([
       { id: "invoices", fields: ["params"] },
@@ -156,21 +155,3 @@ describe("diffDefinitions", () => {
   });
 });
 
-describe("opening the reconcile configuration", () => {
-  it("names the compare step once its last input is connected", () => {
-    const { definition: withStep, id } = addNode(base(), spec("rule.bc_reconcile"), { x: 400, y: 0 });
-    const one = connect(withStep, catalog, { node: "daily", port: "data" }, { node: id, port: "daily" });
-    expect(completedCompare(withStep, one, catalog)).toBeNull();
-    const both = connect(one, catalog, { node: "invoices", port: "data" }, { node: id, port: "invoices" });
-    expect(completedCompare(one, both, catalog)).toBe(id);
-    // Already complete before: moving it or reconnecting does not reopen.
-    expect(completedCompare(both, moveNode(both, id, 10, 10), catalog)).toBeNull();
-  });
-
-  it("knows which steps have file columns", () => {
-    expect(columnFileOf({ type: "source.return_detail", params: {} })).toBe("return_detail");
-    expect(columnFileOf({ type: "import.map_columns", params: { file: "daily_report" } })).toBe("daily_report");
-    expect(columnFileOf({ type: "import.map_columns", params: {} })).toBeNull();
-    expect(columnFileOf({ type: "rule.bc_reconcile", params: {} })).toBeNull();
-  });
-});

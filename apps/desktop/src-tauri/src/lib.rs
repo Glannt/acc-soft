@@ -6,7 +6,6 @@
 mod commands;
 mod db;
 mod definitions;
-mod mapping;
 mod views;
 mod window;
 mod workflows;
@@ -39,25 +38,9 @@ impl AppState {
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         commands::app_status,
-        commands::validate_daily_summary,
-        commands::validate_invoice_detail,
-        commands::import_daily_summary,
-        commands::import_invoice_detail,
-        commands::list_daily_summary,
-        commands::list_invoices,
-        commands::list_import_batches,
-        commands::list_business_days,
-        commands::run_audit,
-        commands::list_audit_runs,
         commands::load_audit_run,
         commands::get_finding_detail,
         commands::set_finding_status,
-        commands::get_sale_keywords,
-        commands::save_sale_keywords,
-        mapping::get_mapping,
-        mapping::save_mapping,
-        mapping::check_with_mapping,
-        mapping::read_workbook_headers,
         commands::rerun_workflow_run,
         workflows::run_workflow_from_editor,
         commands::list_workflow_versions,
@@ -68,8 +51,10 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         workflows::get_workflow_catalog,
         workflows::check_workflow,
         workflows::save_workflow_draft,
+        workflows::get_version_draft,
+        workflows::save_version_draft,
+        workflows::discard_version_draft,
         workflows::create_workflow,
-        workflows::activate_workflow_version,
         definitions::inspect_workbook_columns,
         definitions::list_source_schemas,
         definitions::save_source_schema,
