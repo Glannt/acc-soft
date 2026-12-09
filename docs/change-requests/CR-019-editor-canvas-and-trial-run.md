@@ -31,11 +31,11 @@ Nút "Lưu thành phiên bản" chỉ bấm được khi sơ đồ hợp lệ **
 
 | # | Thay đổi | Chỗ |
 | --- | --- | --- |
-| 3.1 | Kéo chỗ trống trên canvas để di chuyển (con trỏ bàn tay); bấm chỗ trống mà không kéo thì bỏ chọn | `WorkflowCanvas.tsx` |
+| 3.1 | Kéo chỗ trống trên canvas để di chuyển (con trỏ mũi tên thường; mũi tên bốn chiều khi đang kéo và trên bước, vì bàn tay "grab" của Windows màu trắng); bấm chỗ trống mà không kéo thì bỏ chọn | `WorkflowCanvas.tsx` |
 | 3.2 | Vùng vẽ ở mức thu phóng cố định rộng hơn các bước đúng một khung nhìn mỗi phía, lớn dần khi bước ra mép; lớn về trái / lên trên thì cuộn bù để màn không nhảy; mở ra và đổi thu phóng thì các bước nằm giữa | `WorkflowCanvas.tsx` |
 | 3.3 | "Thêm" đặt bước vào giữa phần đang nhìn, lệch chéo 40 px nếu chỗ đó đã có bước | `WorkflowEditor.tsx` |
 | 3.4 | Thêm Tệp Excel / Đối soát / Kiểm tra mở ngay hộp cấu hình của bước | `WorkflowEditor.tsx` |
-| 3.5 | Thanh trên cùng: nút thu gọn danh mục, tên quy trình, nút bút (hộp Tên và mô tả), "Sửa từ vN", nhãn kiểm tra (Hợp lệ / n lỗi, bấm xem danh sách lỗi), …, nút thu gọn khung thuộc tính. Chọn một bước thì khung thuộc tính tự mở | `WorkflowEditor.tsx`, `styles.css` |
+| 3.5 | Thanh trên cùng: tên quy trình, nút bút (hộp Tên và mô tả), "Sửa từ vN", nhãn kiểm tra (Hợp lệ / n lỗi, bấm xem danh sách lỗi). Không có nút thu gọn trên thanh (chủ dự án 09/12/2026): danh mục bước gấp bằng một tab trên mép trái-trên của canvas, dính vào danh mục khi mở, về mép canvas khi gấp; khung thuộc tính đóng bằng nút đóng của nó, chọn một bước thì mở lại | `WorkflowEditor.tsx`, `styles.css` |
 | 3.6 | Lý do "Lưu thành phiên bản" bị khóa, bằng lời (§2) | `WorkflowEditor.tsx` |
 | 3.7 | "Chạy thử": chạy bản đang sửa trên tệp thật, chế độ thử, **không lưu kết quả, không ghi lần chạy**. Sơ đồ còn lỗi kiểm tra thì không chạy được (máy không chạy được đồ thị sai) và báo `WORKFLOW_INVALID`; bước lỗi hay thiếu tệp vẫn chạy và hiện từng bước | `workflow_store::run_draft`, lệnh `run_workflow_draft`, `RunWorkflowModal` |
 | 3.8 | Nút "Lần chạy" dời sang trái khung bước khi khung mở; màn hẹp thì ẩn tới khi đóng khung | `WorkflowTab.tsx`, `styles.css` |

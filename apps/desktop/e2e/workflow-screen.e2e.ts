@@ -178,25 +178,49 @@ test("Sửa: step list, canvas and inspector side by side under one bar", async 
   // A step selected: its properties instead.
   await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: "Bấm chạy", exact: true }).focus();
   await expect(page.getByRole("button", { name: "Xóa bước này" })).toBeVisible();
+  // Closing hides the panel; the canvas takes its room.
   await page.getByRole("button", { name: "Đóng thuộc tính" }).click();
-  await expect(page.getByText("Bấm một bước hoặc một đường nối để xem và sửa.")).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Thuộc tính" })).toBeHidden();
 });
 
-test("CR-019: side panels fold away and the canvas takes their room", async ({ page }) => {
+test("CR-019: the step list folds from a tab on the canvas edge; the inspector from its close button", async ({ page }) => {
   await createWorkflow(page, "Gấp");
   await page.getByRole("button", { name: "Sửa" }).click();
+  const bar = page.getByRole("group", { name: "Lưu sơ đồ" });
+  // No fold buttons on the bar.
+  await expect(bar.getByRole("button", { name: /Thu gọn|Mở danh mục/ })).toHaveCount(0);
   const canvas = page.locator(".wf-editor-canvas");
-  const before = (await canvas.boundingBox())!.width;
-  await page.getByRole("button", { name: "Thu gọn danh mục bước" }).click();
-  await page.getByRole("button", { name: "Thu gọn khung thuộc tính" }).click();
-  await expect(page.getByRole("complementary", { name: "Danh mục bước" })).toBeHidden();
-  await expect(page.getByRole("complementary", { name: "Thuộc tính" })).toBeHidden();
-  expect((await canvas.boundingBox())!.width).toBeGreaterThan(before + 400);
-  // Selecting a step brings its properties back.
-  await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: "Bấm chạy", exact: true }).focus();
-  await expect(page.getByRole("complementary", { name: "Thuộc tính" })).toBeVisible();
+  const list = page.getByRole("complementary", { name: "Danh mục bước" });
+  const before = (await canvas.boundingBox())!;
+
+  // Open: the tab sits on the list's right edge, at the top of the canvas.
+  const tab = page.getByRole("button", { name: "Thu gọn danh mục bước" });
+  const listBox = (await list.boundingBox())!;
+  const tabBox = (await tab.boundingBox())!;
+  expect(Math.abs(tabBox.x - (listBox.x + listBox.width))).toBeLessThan(3);
+  expect(tabBox.y - before.y).toBeLessThan(20);
+
+  // Folded: the list is gone and the tab is back on the canvas's left edge.
+  await tab.click();
+  await expect(list).toBeHidden();
+  const after = (await canvas.boundingBox())!;
+  expect(after.width).toBeGreaterThan(before.width + 200);
+  const folded = (await page.getByRole("button", { name: "Mở danh mục bước" }).boundingBox())!;
+  expect(Math.abs(folded.x - after.x)).toBeLessThan(3);
   await page.getByRole("button", { name: "Mở danh mục bước" }).click();
-  await expect(page.getByRole("complementary", { name: "Danh mục bước" })).toBeVisible();
+  await expect(list).toBeVisible();
+
+  // The inspector closes from its own button and comes back with a selected step.
+  const inspector = page.getByRole("complementary", { name: "Thuộc tính" });
+  await inspector.getByRole("button", { name: "Đóng khung thuộc tính" }).click();
+  await expect(inspector).toBeHidden();
+  await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: "Bấm chạy", exact: true }).focus();
+  await expect(inspector).toBeVisible();
+  await inspector.getByRole("button", { name: "Đóng thuộc tính" }).click();
+  await expect(inspector).toBeHidden();
+
+  // The ordinary arrow on the canvas, not the white grab hand.
+  expect(await page.locator(".wf-canvas-edit").evaluate((el) => getComputedStyle(el).cursor)).toBe("auto");
 });
 
 test("CR-019: the check state on the bar lists the problems", async ({ page }) => {
@@ -356,12 +380,4 @@ test("CR-019: a step's drawer says what it does; the runs badge stays left of it
   expect(badge.x + badge.width).toBeLessThanOrEqual(box.x);
   await drawer.getByRole("button", { name: "Đóng chi tiết bước" }).click();
   await expect(drawer).toHaveCount(0);
-});
-
-test("CR-019: the editor's inspector closes from its own button", async ({ page }) => {
-  await createWorkflow(page, "Đóng khung");
-  await page.getByRole("button", { name: "Sửa" }).click();
-  const inspector = page.getByRole("complementary", { name: "Thuộc tính" });
-  await inspector.getByRole("button", { name: "Đóng khung thuộc tính" }).click();
-  await expect(inspector).toBeHidden();
 });

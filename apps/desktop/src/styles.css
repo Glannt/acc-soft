@@ -1896,16 +1896,16 @@ tr.is-clickable:focus-visible {
 
 .wf-canvas-edit {
   height: 100%;
-  /* CR-019: empty space drags the view. */
-  cursor: grab;
 }
 
+/* CR-019: the ordinary arrow on the canvas (the Windows grab hand is white);
+   a step, and the view while it is dragged, show the move cursor. */
 .wf-canvas-edit.is-panning {
-  cursor: grabbing;
+  cursor: move;
 }
 
 .wf-node.is-editable {
-  cursor: grab;
+  cursor: move;
 }
 
 .wf-node.is-problem .wf-node-box {
@@ -3158,4 +3158,34 @@ tr.is-clickable:focus-visible {
   .wf-view-stage.has-drawer .wf-runs-anchor {
     display: none;
   }
+}
+
+/* CR-019: the step list's tab, on the canvas's top-left edge. */
+.wf-palette-tab {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-left: 0;
+  border-radius: 0 6px 6px 0;
+  background: var(--surface);
+  color: var(--navy-soft);
+  cursor: pointer;
+}
+
+.wf-palette-tab:hover {
+  color: var(--navy);
+  background: var(--blue-wash);
+}
+
+.wf-palette-tab:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
 }

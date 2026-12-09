@@ -1,4 +1,4 @@
-import { CircleHelp, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Play, Redo2, Undo2, X } from "lucide-react";
+import { ChevronsLeft, ChevronsRight, CircleHelp, Pencil, Play, Redo2, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 
@@ -488,16 +488,6 @@ export function WorkflowEditor({
       )}
       {/* WF-163 (CR-015 §5.4): one bar on top; palette, canvas, inspector below. */}
       <div className="wf-detail-bar wf-save" role="group" aria-label="Lưu sơ đồ">
-        <Button
-          variant="secondary"
-          onClick={() => setPaletteOpen((open) => !open)}
-          aria-expanded={paletteOpen}
-          aria-controls="wf-palette"
-          aria-label={paletteOpen ? "Thu gọn danh mục bước" : "Mở danh mục bước"}
-          title={paletteOpen ? "Thu gọn danh mục bước" : "Mở danh mục bước"}
-        >
-          {paletteOpen ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
-        </Button>
         {/* CR-019: the workflow's name on the bar; name and description in a dialog. */}
         <h2 id="wf-edit-title" className="wf-editor-title" title={definition.name}>
           {definition.name || "Chưa đặt tên"}
@@ -645,16 +635,6 @@ export function WorkflowEditor({
         <Button variant="secondary" onClick={onCancel}>
           Hủy
         </Button>
-        <Button
-          variant="secondary"
-          onClick={() => setInspectorOpen((open) => !open)}
-          aria-expanded={inspectorOpen}
-          aria-controls="wf-inspector"
-          aria-label={inspectorOpen ? "Thu gọn khung thuộc tính" : "Mở khung thuộc tính"}
-          title={inspectorOpen ? "Thu gọn khung thuộc tính" : "Mở khung thuộc tính"}
-        >
-          {inspectorOpen ? <PanelRightClose size={16} aria-hidden /> : <PanelRightOpen size={16} aria-hidden />}
-        </Button>
       </div>
       {error && (
         <div className="notice notice-error" role="alert">
@@ -708,6 +688,18 @@ export function WorkflowEditor({
           </aside>
 
         <div className="wf-editor-canvas">
+          {/* CR-019: the step list's tab sits on the canvas's top-left edge, so it rides along the list when open. */}
+          <button
+            type="button"
+            className="wf-palette-tab"
+            onClick={() => setPaletteOpen((open) => !open)}
+            aria-expanded={paletteOpen}
+            aria-controls="wf-palette"
+            aria-label={paletteOpen ? "Thu gọn danh mục bước" : "Mở danh mục bước"}
+            title={paletteOpen ? "Thu gọn danh mục bước" : "Mở danh mục bước"}
+          >
+            {paletteOpen ? <ChevronsLeft size={16} aria-hidden /> : <ChevronsRight size={16} aria-hidden />}
+          </button>
         <WorkflowCanvas
           definition={definition}
           catalog={catalog}
@@ -743,7 +735,10 @@ export function WorkflowEditor({
               type="button"
               className="wf-close"
               aria-label="Đóng thuộc tính"
-              onClick={() => setSelection(null)}
+              onClick={() => {
+                setSelection(null);
+                setInspectorOpen(false);
+              }}
             >
               <X size={16} aria-hidden />
             </button>
