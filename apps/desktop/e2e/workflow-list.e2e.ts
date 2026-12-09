@@ -31,7 +31,7 @@ test("search keeps the cards whose name or code matches, accents ignored", async
 
 test("a card opens its workflow; the back button and the bar come back to the list", async ({ page }) => {
   await page.getByRole("listitem", { name: "Đối soát theo đơn (HDCT ↔ BC)" }).getByRole("button").click();
-  await expect(page.getByRole("combobox", { name: "Quy trình", exact: true })).toHaveText(/Đối soát theo đơn/);
+  await expect(page.getByRole("heading", { name: "Đối soát theo đơn (HDCT ↔ BC)", level: 2 })).toBeVisible();
   await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
   await expect(page.getByRole("searchbox", { name: "Tìm quy trình" })).toBeVisible();
 

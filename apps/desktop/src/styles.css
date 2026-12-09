@@ -260,20 +260,143 @@ main.is-full > .wf-panel {
   background: var(--surface);
 }
 
-.wf-bar-group {
+/* WF-161: the name, then the tabs, then the actions. */
+.wf-tabs-root {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
 }
 
-.wf-bar-group + .wf-bar-group {
-  padding-left: 8px;
-  border-left: 1px solid var(--line);
+.wf-detail-title {
+  display: grid;
+  min-width: 0;
+  max-width: 300px;
+  margin-right: 8px;
+}
+
+.wf-detail-title h2 {
+  overflow: hidden;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-detail-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--neutral);
+  font-size: 12px;
+}
+
+.wf-tabs {
+  display: flex;
+  align-self: stretch;
+  gap: 2px;
+  margin-block: -8px;
+}
+
+.wf-detail-bar .wf-tabs button {
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -2px 0 transparent;
+  color: var(--navy-soft);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wf-detail-bar .wf-tabs button:hover {
+  color: var(--navy);
+}
+
+.wf-detail-bar .wf-tabs button[data-state="active"] {
+  box-shadow: inset 0 -2px 0 var(--blue);
+  color: var(--blue);
+}
+
+.wf-detail-bar .wf-tabs button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -4px;
+}
+
+.wf-tab-diagram {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.wf-tab-diagram:focus-visible,
+.wf-tab-page:focus-visible {
+  outline: 0;
+}
+
+.wf-tab-page {
+  padding: 20px 24px;
+}
+
+.wf-overview {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 60ch);
+  gap: 10px 32px;
+  margin: 0;
+}
+
+.wf-overview > div {
+  display: contents;
+}
+
+.wf-overview dt {
+  color: var(--navy-soft);
+}
+
+.wf-overview dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.wf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.wf-table th,
+.wf-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.wf-table th {
+  background: var(--surface-sunken);
+  color: var(--navy-soft);
+  font-weight: 600;
+}
+
+.wf-table-actions {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.wf-table-actions button {
+  padding: 4px 12px;
 }
 
 /* The bar is labelled by what it holds: field names stay for screen readers only. */
-.wf-detail-bar .aside-label {
+.wf-detail-bar .aside-label,
+.wf-detail .wf-stage-bar .aside-label {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -288,8 +411,14 @@ main.is-full > .wf-panel {
   padding: 6px 10px;
 }
 
-.wf-detail-bar [role="group"][aria-label="Phiên bản và thao tác"] .select-trigger {
-  max-width: 180px;
+.wf-detail .wf-stage-bar .select-trigger {
+  min-width: 0;
+  max-width: 200px;
+  padding: 5px 10px;
+}
+
+.wf-detail .wf-stage-bar button {
+  padding: 5px 12px;
 }
 
 .wf-detail-bar button {
@@ -301,8 +430,10 @@ main.is-full > .wf-panel {
 }
 
 .wf-detail > .wf-confirm,
-.wf-detail > .wf-diff,
-.wf-detail > .notice {
+.wf-detail > .notice,
+.wf-tabs-root > .wf-confirm,
+.wf-tabs-root > .notice,
+.wf-tab-diagram > .wf-diff {
   margin: 8px 12px 0;
 }
 
@@ -317,6 +448,7 @@ main.is-full > .wf-panel {
 }
 
 .wf-detail .wf-stage-bar {
+  gap: 8px;
   margin: 0;
   padding: 6px 12px;
   border-bottom: 1px solid var(--line);
@@ -2272,11 +2404,6 @@ tr.is-clickable:focus-visible {
 }
 
 /* WF-086: "Quy trình mới" dropdown ------------------------------------- */
-.wf-new-menu {
-  position: relative;
-  align-self: flex-end;
-}
-
 .wf-new-menu-list {
   position: absolute;
   top: calc(100% + 4px);

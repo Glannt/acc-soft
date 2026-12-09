@@ -1,27 +1,27 @@
 # CR-015 — Hệ thiết kế mới (Navy / Blue) cho mọi màn hình
 
-| Thuộc tính     | Giá trị |
-| -------------- | ------- |
-| Ngày           | 09/12/2026 |
-| Người yêu cầu  | Chủ dự án |
-| Trạng thái     | `APPROVED` 09/12/2026 (chủ dự án: "Duyệt, làm WF-130") → W18 (WF-130…137) |
-| Thay thế       | Bảng màu "giấy / mực / đỏ rượu" của `styles.css` (giữ ở CR-012 Q-4) |
+| Thuộc tính     | Giá trị                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Ngày           | 09/12/2026                                                                                                          |
+| Người yêu cầu  | Chủ dự án                                                                                                           |
+| Trạng thái     | `APPROVED` 09/12/2026 (chủ dự án: "Duyệt, làm WF-130") → W18 (WF-130…137)                                           |
+| Thay thế       | Bảng màu "giấy / mực / đỏ rượu" của `styles.css` (giữ ở CR-012 Q-4)                                                 |
 | Không thay đổi | `spec.md`, `business-rules.md`, ADR, lõi Rust, hợp đồng IPC, dữ liệu đã lưu. Tailwind 4 + Radix (CR-012) giữ nguyên |
 
 ## 1. Yêu cầu
 
 Chủ dự án (09/12/2026): mọi màn hình đang "toàn màu vàng khè"; đổi sang bảng màu dưới đây, thiết kế lại cho chuẩn và đẹp hơn, sửa luôn màn xem lần chạy.
 
-| Vai trò | Màu |
-| --- | --- |
-| Navy | `#172B4D` |
-| Blue | `#2563EB` |
-| Background | `#F8FAFC` |
-| Surface | `#FFFFFF` |
+| Vai trò             | Màu       |
+| ------------------- | --------- |
+| Navy                | `#172B4D` |
+| Blue                | `#2563EB` |
+| Background          | `#F8FAFC` |
+| Surface             | `#FFFFFF` |
 | Thu / Có (tiền vào) | `#16A34A` |
-| Chi / Nợ (tiền ra) | `#DC2626` |
-| Cảnh báo | `#D97706` |
-| Trung tính | `#64748B` |
+| Chi / Nợ (tiền ra)  | `#DC2626` |
+| Cảnh báo            | `#D97706` |
+| Trung tính          | `#64748B` |
 
 **Nghĩa Nợ / Có (chủ dự án chốt 09/12/2026):** cặp "Có = tiền vào, Nợ = tiền ra" là **cách đọc sao kê ngân hàng** (phía ngân hàng). Chỉ dùng nhãn Nợ / Có ở dữ liệu ngân hàng (CR-017). Dữ liệu của chính doanh nghiệp (KiotViet) dùng nhãn **Thu / Chi**, không dùng Nợ / Có.
 
@@ -38,21 +38,21 @@ Chủ dự án (09/12/2026): mọi màn hình đang "toàn màu vàng khè"; đ�
 
 Thay `:root` trong `styles.css`, map lại `@theme inline` trong `app.css`. Tên token mới theo vai trò; tên cũ (`--paper`, `--ink`, `--accent`…) giữ tạm làm bí danh trỏ sang token mới để không phải sửa hết CSS cũ trong một commit, xóa ở WF-137.
 
-| Token | Giá trị | Dùng cho |
-| --- | --- | --- |
-| `--bg` | `#F8FAFC` | Nền ứng dụng, nền canvas sơ đồ |
-| `--surface` | `#FFFFFF` | Bảng, hộp thoại, thẻ bước |
-| `--surface-sunken` | `#F1F5F9` | Đầu bảng, ô chỉ đọc, dòng chẵn khi bật kẻ sọc |
-| `--navy` | `#172B4D` | Thanh bên, tiêu đề màn, chữ chính |
-| `--navy-soft` | `#334766` | Chữ phụ trên nền trắng |
-| `--blue` | `#2563EB` | Nút chính, lựa chọn, focus |
-| `--blue-wash` | `#EFF4FF` | Nền dòng / bước đang chọn |
-| `--line` | `#E2E8F0` | Viền, kẻ bảng |
-| `--line-strong` | `#CBD5E1` | Viền ô nhập |
-| `--neutral` | `#64748B` | Chữ mờ, trạng thái "Không xác định", "Bỏ qua" |
-| `--in` | `#16A34A` / nền `#ECFDF3` | Thu / Có, kết quả Đạt |
-| `--out` | `#DC2626` / nền `#FEF2F2` | Chi / Nợ, lỗi chặn |
-| `--warn` | `#D97706` / nền `#FFFBEB` | Chênh lệch cần kiểm tra, cảnh báo nhập |
+| Token              | Giá trị                   | Dùng cho                                      |
+| ------------------ | ------------------------- | --------------------------------------------- |
+| `--bg`             | `#F8FAFC`                 | Nền ứng dụng, nền canvas sơ đồ                |
+| `--surface`        | `#FFFFFF`                 | Bảng, hộp thoại, thẻ bước                     |
+| `--surface-sunken` | `#F1F5F9`                 | Đầu bảng, ô chỉ đọc, dòng chẵn khi bật kẻ sọc |
+| `--navy`           | `#172B4D`                 | Thanh bên, tiêu đề màn, chữ chính             |
+| `--navy-soft`      | `#334766`                 | Chữ phụ trên nền trắng                        |
+| `--blue`           | `#2563EB`                 | Nút chính, lựa chọn, focus                    |
+| `--blue-wash`      | `#EFF4FF`                 | Nền dòng / bước đang chọn                     |
+| `--line`           | `#E2E8F0`                 | Viền, kẻ bảng                                 |
+| `--line-strong`    | `#CBD5E1`                 | Viền ô nhập                                   |
+| `--neutral`        | `#64748B`                 | Chữ mờ, trạng thái "Không xác định", "Bỏ qua" |
+| `--in`             | `#16A34A` / nền `#ECFDF3` | Thu / Có, kết quả Đạt                         |
+| `--out`            | `#DC2626` / nền `#FEF2F2` | Chi / Nợ, lỗi chặn                            |
+| `--warn`           | `#D97706` / nền `#FFFBEB` | Chênh lệch cần kiểm tra, cảnh báo nhập        |
 
 Chữ trên nền màu nghĩa dùng bản đậm hơn để đạt tương phản 4.5:1 (`#15803D`, `#B91C1C`, `#B45309`); bản gốc dùng cho biểu tượng, chấm, viền.
 
@@ -132,16 +132,16 @@ Masthead hiện tại gộp vào thanh bên: tên app + danh sách quy trình + 
 
 > Bổ sung 09/12/2026: §5 thay §3.1. Task WF-160…166 ở §5.6.
 
-| ID | Việc | Nghiệm thu |
-| --- | --- | --- |
-| WF-130 | Token mới (§2.1), font (§2.2), bí danh tên cũ; bỏ nền vân giấy | Mọi màn đổi màu không vỡ bố cục; vitest + e2e hiện có xanh |
-| WF-131 | `Button`, `Badge`, `Tooltip`, `Dialog`, `Select`, `Popover` theo token mới; biến thể Badge theo nghĩa (`in`, `out`, `warn`, `neutral`) | Ảnh chụp từng biến thể; tương phản ≥ 4.5:1 |
-| WF-132 | Thanh công cụ tab Quy trình thành 2 tầng (§5.1, chủ dự án 09/12/2026); thanh bên chuyển sang WF-166 | e2e quản lý quy trình, bố cục màn xanh |
-| WF-133 | Sơ đồ §3.4 | e2e sơ đồ xanh |
-| WF-134 | Màn xem lần chạy §3.2 + WF-129 (chỗ không xác định của bước dừng) | Mở lần chạy cũ đúng số liệu; lọc theo chip / bước; e2e mới |
-| WF-135 | Hộp thoại §3.3 (5 hộp) | e2e các hộp xanh |
-| WF-136 | Hàm định dạng số có dấu + màu nghĩa (`formatMoney` mở rộng, không tính toán ở UI) | vitest dấu / 0 / trống / âm |
-| WF-137 | Xóa bí danh tên cũ và CSS thừa; đo bundle; tài liệu thử tay `manual-test-WF-130.md` | Không còn `--paper*`, `--ink*`, `--accent*` trong mã |
+| ID     | Việc                                                                                                                                   | Nghiệm thu                                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| WF-130 | Token mới (§2.1), font (§2.2), bí danh tên cũ; bỏ nền vân giấy                                                                         | Mọi màn đổi màu không vỡ bố cục; vitest + e2e hiện có xanh |
+| WF-131 | `Button`, `Badge`, `Tooltip`, `Dialog`, `Select`, `Popover` theo token mới; biến thể Badge theo nghĩa (`in`, `out`, `warn`, `neutral`) | Ảnh chụp từng biến thể; tương phản ≥ 4.5:1                 |
+| WF-132 | Thanh công cụ tab Quy trình thành 2 tầng (§5.1, chủ dự án 09/12/2026); thanh bên chuyển sang WF-166                                    | e2e quản lý quy trình, bố cục màn xanh                     |
+| WF-133 | Sơ đồ §3.4                                                                                                                             | e2e sơ đồ xanh                                             |
+| WF-134 | Màn xem lần chạy §3.2 + WF-129 (chỗ không xác định của bước dừng)                                                                      | Mở lần chạy cũ đúng số liệu; lọc theo chip / bước; e2e mới |
+| WF-135 | Hộp thoại §3.3 (5 hộp)                                                                                                                 | e2e các hộp xanh                                           |
+| WF-136 | Hàm định dạng số có dấu + màu nghĩa (`formatMoney` mở rộng, không tính toán ở UI)                                                      | vitest dấu / 0 / trống / âm                                |
+| WF-137 | Xóa bí danh tên cũ và CSS thừa; đo bundle; tài liệu thử tay `manual-test-WF-130.md`                                                    | Không còn `--paper*`, `--ink*`, `--accent*` trong mã       |
 
 Thứ tự: 130 → 131 → 136 → (132, 133, 135 song song được) → 134 → 137.
 
@@ -157,11 +157,11 @@ Thanh công cụ một hàng thành hai tầng: tầng 1 chọn quy trình + "�
 
 ### 5.2. Ba khái niệm, tách rõ trên giao diện
 
-| Khái niệm | Là gì | Ở đâu |
-| --- | --- | --- |
+| Khái niệm | Là gì                                                         | Ở đâu                               |
+| --------- | ------------------------------------------------------------- | ----------------------------------- |
 | Quy trình | Định danh: tên, mã (`key`), trạng thái Đang dùng / Đã lưu trữ | Trang danh sách, đầu trang chi tiết |
-| Phiên bản | Một sơ đồ đã lưu, không sửa được (CR-005, CR-007) | Tab Phiên bản, tab Sơ đồ |
-| Lần chạy | Một lần thực thi một phiên bản | Tab Lịch sử, màn lần chạy (§3.2) |
+| Phiên bản | Một sơ đồ đã lưu, không sửa được (CR-005, CR-007)             | Tab Phiên bản, tab Sơ đồ            |
+| Lần chạy  | Một lần thực thi một phiên bản                                | Tab Lịch sử, màn lần chạy (§3.2)    |
 
 ### 5.3. Điều hướng
 
@@ -179,7 +179,7 @@ Trang chi tiết: Quy trình / Tên quy trình            [Chạy vN] [⋯]
 ### 5.4. Từng phần
 
 - **Thanh bên trái** trắng, viền phải `--line`; mục đang chọn nền `--blue-wash`, chữ Blue (như ảnh tham khảo). Tên app + biểu tượng Navy ở đầu, menu tài khoản ở chân. Thay Masthead.
-- **Trang danh sách:** ô tìm theo tên / mã, lọc "Hiện đã lưu trữ". Mỗi thẻ: tên, mã, phiên bản mới nhất, lần chạy gần nhất (ngày + trạng thái), nút **Chạy** và **Mở**.
+- **Trang danh sách:** ô tìm theo tên / mã, lọc "Hiện đã lưu trữ". Mỗi thẻ: tên, mã, phiên bản mới nhất, lần chạy gần nhất (ngày + trạng thái). Chủ dự án 09/12/2026: bấm cả thẻ để vào trang chi tiết, không có nút Chạy / Mở trên thẻ; thanh bên thu gọn được; trang chi tiết không lề, sơ đồ chiếm hết phần còn lại.
 - **Đầu trang chi tiết:** đường dẫn "Quy trình / Tên", tên + mã, nhãn trạng thái, nút chính **Chạy vN** (vN = phiên bản đang chọn), menu ⋯: Đổi tên, Nhân bản, Tạo phiên bản mới, Lưu trữ / Đưa lại.
 - **Tổng quan:** trái là thông tin chung (mã, mô tả, ngày tạo, người tạo = "Người dùng cục bộ" vì chưa có tài khoản — G-3); phải là thống kê: số lần chạy, tỷ lệ lần chạy xong không lỗi, thời gian chạy trung bình. Số đếm lấy từ lõi, giao diện chỉ hiện.
 - **Sơ đồ:** trái danh mục bước (kéo vào sơ đồ), giữa sơ đồ, phải thuộc tính bước đang chọn; thanh trên sơ đồ: phóng to / thu nhỏ / vừa khung, hoàn tác / làm lại (đã có), Lưu. Phiên bản cũ chỉ xem; nút Sửa mở bản nháp.
@@ -188,21 +188,21 @@ Trang chi tiết: Quy trình / Tên quy trình            [Chạy vN] [⋯]
 
 ### 5.5. Câu hỏi cần chốt
 
-| Q | Câu hỏi | Đề xuất |
-| --- | --- | --- |
+| Q   | Câu hỏi                                                                                                           | Đề xuất                                                                                                                                                                              |
+| --- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Q-1 | Đề xuất "bản nháp cho phép thử nghiệm trước khi tạo phiên bản" mở lại "chạy thử" đã bỏ ở CR-005 Q-2 (chạy là lưu) | Không mở lại: "thử nghiệm" = **xem trước** trên tệp thật ở từng hộp cấu hình (đã có), không ghi lần chạy. Muốn chạy thử cả sơ đồ thì cần CR riêng — **Chốt 09/12/2026** theo đề xuất |
-| Q-2 | "Danh mục" quy trình chưa có trong dữ liệu | Bỏ khỏi Tổng quan; thêm sau nếu cần (cần migration) — **Chốt 09/12/2026** theo đề xuất |
+| Q-2 | "Danh mục" quy trình chưa có trong dữ liệu                                                                        | Bỏ khỏi Tổng quan; thêm sau nếu cần (cần migration) — **Chốt 09/12/2026** theo đề xuất                                                                                               |
 
 ### 5.6. Task
 
-| ID | Việc | Nghiệm thu |
-| --- | --- | --- |
-| WF-160 | Lõi: lệnh thống kê một quy trình (số lần chạy theo trạng thái, thời gian trung bình) và lần chạy gần nhất cho danh sách | Test Rust trên lần chạy mẫu |
-| WF-161 | Trang chi tiết: đầu trang + 4 tab; giữ đường dẫn quy trình / phiên bản / tab khi quay lại | e2e điều hướng; e2e hiện có viết lại theo tab |
-| WF-162 | Tab Tổng quan | e2e số liệu khớp dữ liệu mẫu |
-| WF-163 | Tab Sơ đồ: bố cục 3 vùng, thanh phóng to / hoàn tác / Lưu | e2e trình sửa xanh |
-| WF-164 | Tab Phiên bản + Khôi phục | e2e: khôi phục v1 tạo v(n+1) giống v1 |
-| WF-165 | Tab Lịch sử, bỏ popover lần chạy trên sơ đồ | e2e mở lần chạy cũ |
-| WF-166 | Thanh bên + trang danh sách (tìm, lọc, thẻ, Chạy / Mở); thay Masthead | e2e tạo / mở / chạy từ thẻ |
+| ID     | Việc                                                                                                                              | Nghiệm thu                                    |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| WF-160 | Lõi: lệnh thống kê một quy trình (số lần chạy theo trạng thái, thời gian trung bình) và lần chạy gần nhất cho danh sách           | Test Rust trên lần chạy mẫu                   |
+| WF-161 | Trang chi tiết: đầu trang + 4 tab; giữ đường dẫn quy trình / phiên bản / tab khi quay lại                                         | e2e điều hướng; e2e hiện có viết lại theo tab |
+| WF-162 | Tab Tổng quan                                                                                                                     | e2e số liệu khớp dữ liệu mẫu                  |
+| WF-163 | Tab Sơ đồ: bố cục 3 vùng, thanh phóng to / hoàn tác / Lưu                                                                         | e2e trình sửa xanh                            |
+| WF-164 | Tab Phiên bản + Khôi phục                                                                                                         | e2e: khôi phục v1 tạo v(n+1) giống v1         |
+| WF-165 | Tab Lịch sử, giữ popover lần chạy trên sơ đồ nhưng không để ở giữa mà ở top right corner trong canvas có margin top và right 1rem | e2e mở lần chạy cũ                            |
+| WF-166 | Thanh bên + trang danh sách (tìm, lọc, thẻ, Chạy / Mở); thay Masthead                                                             | e2e tạo / mở / chạy từ thẻ                    |
 
 Thứ tự: 160 → 166 → 161 → (162, 163, 164, 165). WF-133 (thẻ bước) và WF-134 (màn lần chạy) làm trong 163 / 165 cho khỏi sửa hai lần.

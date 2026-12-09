@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openWorkflowScreen } from "./open";
+import { openWorkflowScreen, startNewWorkflow } from "./open";
 import { optionTexts } from "./select";
 
 // CR-007 (WF-101, WF-102, WF-103) on the browser preview. The preview keeps
@@ -10,8 +10,7 @@ const saveVersion = (page: Page) => page.getByRole("button", { name: "Lưu thàn
 const description = (page: Page) => page.getByLabel("Mô tả");
 
 async function createWorkflow(page: Page, name: string) {
-  await page.getByRole("button", { name: "Quy trình mới ▾" }).click();
-  await page.getByRole("menuitem", { name: /Tạo quy trình mới/ }).click();
+  await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill(name);
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
   await page.getByRole("button", { name: "Lưu", exact: true }).click();
@@ -35,22 +34,28 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
 });
 
-test("one bar on top of the canvas holds every control; the canvas fills the window below it", async ({ page }) => {
+test("one header line, then the version bar, then the canvas down to the bottom of the window", async ({ page }) => {
   await createWorkflow(page, "Bố cục");
-  const box = async (name: string) => (await page.getByRole("button", { name }).boundingBox())!;
-  const edit = await box("Sửa");
-  const back = await box("Về danh sách quy trình");
-  const run = await box("Chạy v1…");
-  // Chủ dự án 09/12/2026: one row, back first, Chạy last.
-  for (const other of [await box("Tạo phiên bản mới"), await box("Quy trình mới ▾"), back, run]) {
-    expect(Math.abs(other.y - edit.y)).toBeLessThan(30);
+  const header = page.getByRole("group", { name: "Quản lý quy trình" });
+  const versionBar = page.getByRole("group", { name: "Phiên bản và thao tác" });
+  const at = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!;
+  const back = await at(header.getByRole("button", { name: "Về danh sách quy trình" }));
+  const tabs = await at(header.getByRole("tablist", { name: "Phần của quy trình" }));
+  const run = await at(header.getByRole("button", { name: "Chạy v1…" }));
+  // WF-161: back, name, tabs, Chạy on one line, in that order.
+  for (const other of [tabs, run]) {
+    expect(Math.abs(other.y + other.height / 2 - (back.y + back.height / 2))).toBeLessThan(12);
   }
-  expect(back.x).toBeLessThan(edit.x);
-  expect(run.x).toBeGreaterThan(edit.x);
-  const stage = (await page.locator(".wf-view-stage").boundingBox())!;
-  const window = page.viewportSize()!;
-  expect(stage.y).toBeGreaterThan(run.y + run.height - 1);
-  expect(stage.y + stage.height).toBeGreaterThan(window.height - 4);
+  expect(back.x).toBeLessThan(tabs.x);
+  expect(tabs.x).toBeLessThan(run.x);
+  await expect(page.getByRole("tab", { name: "Sơ đồ" })).toHaveAttribute("aria-selected", "true");
+  // Sửa and Tạo phiên bản mới belong to the diagram, under the header.
+  const edit = await at(versionBar.getByRole("button", { name: "Sửa" }));
+  expect(edit.y).toBeGreaterThan(run.y + run.height - 1);
+  await expect(versionBar.getByRole("button", { name: "Tạo phiên bản mới" })).toBeVisible();
+  const stage = await at(page.locator(".wf-view-stage"));
+  expect(stage.y).toBeGreaterThan(edit.y + edit.height - 1);
+  expect(stage.y + stage.height).toBeGreaterThan(page.viewportSize()!.height - 4);
 });
 
 test("a version with removed steps is view-only", async ({ page }) => {

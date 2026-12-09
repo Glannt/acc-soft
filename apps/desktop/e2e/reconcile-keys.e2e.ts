@@ -29,7 +29,6 @@ test.beforeEach(async ({ page }) => {
   await openWorkflowScreen(page);
   await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
   // The order-grain sample is loaded with the workflow list; wait for it before Cài đặt reads the schemas.
-  await expectOption(page, page.getByRole("combobox", { name: "Quy trình", exact: true }), "Đối soát theo đơn (HDCT ↔ BC)");
   await openSettings(page);
 });
 
