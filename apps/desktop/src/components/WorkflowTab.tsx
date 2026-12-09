@@ -151,6 +151,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
   const [stats, setStats] = useState<WorkflowStats | null>(null);
   // Runs as a badge over the canvas (WF-045); its list opens as a popover.
   const [runsOpen, setRunsOpen] = useState(false);
+  const [runFilter, setRunFilter] = useState<"all" | WorkflowRun["status"]>("all");
 
   // A success notice is a short confirmation: it closes by itself (WF-045).
   useEffect(() => {
@@ -333,6 +334,8 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
 
   const chooseRun = (id: string | null) => {
     setRunId(id);
+    setRunsOpen(false);
+    setNodeId(null);
     setNotice(null);
   };
 
@@ -518,9 +521,12 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
         event.key !== "Escape" ||
         event.defaultPrevented ||
         runsOpen ||
-        nodeId !== null ||
         document.querySelector('[aria-modal="true"]')
       ) {
+        return;
+      }
+      if (nodeId !== null) {
+        setNodeId(null);
         return;
       }
       setRunId(null);
@@ -672,7 +678,121 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
     );
   }
 
-  // WF-161: the run page and the Sơ đồ tab share the canvas.
+  // The selected step: shown in the canvas drawer, and on the run page (WF-134).
+  const nodeDetail = node && (
+    <>
+            <h3 id="wf-node-title">{node.label}</h3>
+            {technical.on && (
+              <p className="wf-node-kind">
+                <code>{node.kind}</code> · <code>{node.id}</code>
+              </p>
+            )}
+            {node.description && <p>{node.description}</p>}
+            {Object.keys(node.params).length > 0 && (
+              <dl className="wf-facts">
+                {Object.entries(node.params).map(([name, value]) => (
+                  <div key={name}>
+                    <dt>{technical.on ? name : (paramLabelOf(node.kind, name) ?? name)}</dt>
+                    <dd>
+                      {technical.on ? (
+                        <code>{typeof value === "string" ? value : JSON.stringify(value)}</code>
+                      ) : (
+                        paramValueText(name, value)
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+
+            {detail && !step && (
+              <p className="muted">Bước này không có trong nhật ký của lần chạy.</p>
+            )}
+            {step && (
+              <dl className="wf-facts">
+                <div>
+                  <dt>Trạng thái</dt>
+                  <dd>
+                    <Badge tone={nodeStatusTone[step.status]}>{nodeStatusLabels[step.status]}</Badge>
+                  </dd>
+                </div>
+                {skipText(step, labelOf) && (
+                  <div>
+                    <dt>Vì sao</dt>
+                    <dd>{skipText(step, labelOf)}</dd>
+                  </div>
+                )}
+                {step.errorCode && (
+                  <div>
+                    <dt>{technical.on ? "Mã" : "Lý do"}</dt>
+                    <dd>
+                      {technical.on ? (
+                        <>
+                          <code>{step.errorCode}</code>
+                          {stepCodeText(step.errorCode) && ` · ${stepCodeText(step.errorCode)}`}
+                        </>
+                      ) : (
+                        (stepCodeText(step.errorCode) ?? "Bước gặp lỗi; bật “Kỹ thuật” để xem mã lỗi.")
+                      )}
+                    </dd>
+                  </div>
+                )}
+                <div>
+                  <dt>Bản ghi</dt>
+                  <dd>
+                    vào {formatNumber(step.recordsIn)} · ra {formatNumber(step.recordsOut)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Thời gian</dt>
+                  <dd>{formatDuration(step.durationMs)}</dd>
+                </div>
+                {step.missingInputs.length > 0 && (
+                  <div>
+                    <dt>Không nhận được</dt>
+                    <dd>{step.missingInputs.map(labelOf).join(", ")}</dd>
+                  </div>
+                )}
+              </dl>
+            )}
+
+            {step && step.ruleCodes.length > 0 && (
+              <div className="wf-findings">
+                <h4>
+                  Kết quả của bước{technical.on ? ` (${step.ruleCodes.join(", ")})` : ""}:{" "}
+                  {auditRun ? formatNumber(stepFindings.length) : "…"}
+                </h4>
+                {step.status !== "SUCCEEDED" ? (
+                  <p className="muted">Bước không chạy nên không có kết quả.</p>
+                ) : !detail?.run.auditRunId ? (
+                  <p className="muted">Lần chạy này không lưu được lần đối soát.</p>
+                ) : stepFindings.length === 0 && auditRun ? (
+                  <p className="muted">Không có chênh lệch cần kiểm tra ở bước này.</p>
+                ) : (
+                  <ul>
+                    {stepFindings.slice(0, 50).map((finding) => (
+                      <li key={finding.id}>
+                        <Badge tone={severityTone(finding.severity)}>
+                          {severityLabels[finding.severity]}
+                        </Badge>{" "}
+                        {technical.on && <code>{finding.ruleCode}</code>} {finding.invoiceCode ?? ""} ·{" "}
+                        {ruleLabel(finding.ruleCode, finding.title)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {stepFindings.length > 50 && (
+                  <p className="muted">
+                    Còn {formatNumber(stepFindings.length - 50)} kết quả; xem hết và xác minh ở bảng
+                    kết quả dưới sơ đồ.
+                  </p>
+                )}
+              </div>
+            )}
+    </>
+  );
+
+  // WF-165: the Sơ đồ tab's canvas.
   const diagramView = (
       <div className="wf-view">
         <div className="wf-main">
@@ -729,13 +849,6 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
               )}
             </div>
           )}
-          {detail && (
-            <p className="wf-caption">
-              Lần chạy ngày bán {formatDate(detail.run.businessDate)} lúc{" "}
-              {formatDateTime(detail.run.startedAt)} dùng sơ đồ v{detail.graph.version.version}
-              . Bấm một bước để xem chi tiết.
-            </p>
-          )}
           <div
             className="wf-stage wf-view-stage"
             onKeyDown={(event) => {
@@ -767,13 +880,6 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                 <PopoverTrigger className={`wf-runs-badge${runsOpen ? " is-open" : ""}`}>
                   {runs.length > 0 && <span className="wf-runs-count">{formatNumber(runs.length)}</span>}
                   {runs.length === 0 ? "Chưa có lần chạy" : "Lần chạy"}
-                  {selectedRun && (
-                    <>
-                      <span className="wf-runs-sep" aria-hidden="true">·</span>
-                      Đang xem ngày {formatDate(selectedRun.businessDate)}
-                      <Badge tone={runStatusTone[selectedRun.status]}>{runStatusLabels[selectedRun.status]}</Badge>
-                    </>
-                  )}
                   <span className="wf-runs-caret" aria-hidden="true">{runsOpen ? "▴" : "▾"}</span>
                 </PopoverTrigger>
                 <PopoverContent className="wf-popover w-[min(380px,calc(100vw-48px))]" aria-labelledby="wf-runs-title">
@@ -788,16 +894,6 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                       </p>
                     ) : (
                       <ul className="wf-runs">
-                        <li>
-                          <button
-                            type="button"
-                            className={`wf-run${runId === null ? " is-active" : ""}`}
-                            aria-pressed={runId === null}
-                            onClick={() => chooseRun(null)}
-                          >
-                            <span className="wf-run-date">Chỉ xem sơ đồ</span>
-                          </button>
-                        </li>
                         {runs.map((item) => (
                           <li key={item.id}>
                             <button
@@ -820,91 +916,6 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                     )}
                   </section>
 
-                  {selectedRun && (
-                    <section className="wf-pop-section" aria-labelledby="wf-run-title">
-                      <h3 id="wf-run-title">Lần chạy đang xem</h3>
-                      <dl className="wf-facts">
-                        <div>
-                          <dt>Kết quả</dt>
-                          <dd>
-                            <Badge tone={runStatusTone[selectedRun.status]}>
-                              {runStatusLabels[selectedRun.status]}
-                            </Badge>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Kích hoạt</dt>
-                          <dd>
-                            {triggerLabel(selectedRun.trigger)}
-                            {selectedRun.rerunOf && (
-                              <>
-                                {" "}
-                                của{" "}
-                                <button
-                                  type="button"
-                                  className="link-button"
-                                  onClick={() => chooseRun(selectedRun.rerunOf)}
-                                >
-                                  {(() => {
-                                    const original = runs.find((item) => item.id === selectedRun.rerunOf);
-                                    return original ? formatDateTime(original.startedAt) : "lần gốc";
-                                  })()}
-                                </button>
-                              </>
-                            )}
-                          </dd>
-                        </div>
-                        {detail?.inputs && (
-                          <>
-                            <div>
-                              <dt>Đã ghim</dt>
-                              <dd>
-                                từ khóa SALE v{detail.inputs.keywordVersion ?? "—"} · cặp đối soát v
-                                {detail.inputs.reconcileProfileVersion ?? "—"}
-                              </dd>
-                            </div>
-                            {detail.inputs.sources.map((source) => (
-                              <div key={`${source.fileType}-${source.sha256}`}>
-                                <dt>{sourceLabels[source.fileType] ?? source.fileType}</dt>
-                                <dd>
-                                  {source.fileName}
-                                  <br />
-                                  {technical.on && <code title={source.sha256}>SHA-256 {shortHash(source.sha256)}</code>}
-                                  {source.profileVersion !== null && ` · cấu hình cột v${source.profileVersion}`}
-                                </dd>
-                              </div>
-                            ))}
-                          </>
-                        )}
-                      </dl>
-                      <div className="wf-actions">
-                        <Button
-                          variant="primary"
-                          onClick={() => void rerun()}
-                          disabled={!selectedRun.rerunnable || rerunning}
-                          title={
-                            selectedRun.rerunnable
-                              ? "Chạy lại với đúng những gì lần này đã dùng"
-                              : "Lần chạy này được ghi trước khi lưu đầu vào nên không chạy lại được"
-                          }
-                        >
-                          {rerunning ? (
-                            <>
-                              <span className="spinner" aria-hidden="true" />
-                              Đang chạy lại…
-                            </>
-                          ) : (
-                            "Chạy lại"
-                          )}
-                        </Button>
-                      </div>
-                      {!selectedRun.rerunnable && (
-                        <p className="muted wf-hint">
-                          Lần chạy này được ghi trước khi ứng dụng lưu đầu vào nên không chạy lại được.
-                        </p>
-                      )}
-                    </section>
-                  )}
                 </PopoverContent>
               </Popover>
             </div>
@@ -914,181 +925,12 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                 <button type="button" className="wf-close" aria-label="Đóng chi tiết bước" onClick={() => setNodeId(null)}>
                   <X size={16} aria-hidden />
                 </button>
-                <h3 id="wf-node-title">{node.label}</h3>
-                {technical.on && (
-                  <p className="wf-node-kind">
-                    <code>{node.kind}</code> · <code>{node.id}</code>
-                  </p>
-                )}
-                {node.description && <p>{node.description}</p>}
-                {Object.keys(node.params).length > 0 && (
-                  <dl className="wf-facts">
-                    {Object.entries(node.params).map(([name, value]) => (
-                      <div key={name}>
-                        <dt>{technical.on ? name : (paramLabelOf(node.kind, name) ?? name)}</dt>
-                        <dd>
-                          {technical.on ? (
-                            <code>{typeof value === "string" ? value : JSON.stringify(value)}</code>
-                          ) : (
-                            paramValueText(name, value)
-                          )}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-
-                {detail && !step && (
-                  <p className="muted">Bước này không có trong nhật ký của lần chạy.</p>
-                )}
-                {step && (
-                  <dl className="wf-facts">
-                    <div>
-                      <dt>Trạng thái</dt>
-                      <dd>
-                        <Badge tone={nodeStatusTone[step.status]}>{nodeStatusLabels[step.status]}</Badge>
-                      </dd>
-                    </div>
-                    {skipText(step, labelOf) && (
-                      <div>
-                        <dt>Vì sao</dt>
-                        <dd>{skipText(step, labelOf)}</dd>
-                      </div>
-                    )}
-                    {step.errorCode && (
-                      <div>
-                        <dt>{technical.on ? "Mã" : "Lý do"}</dt>
-                        <dd>
-                          {technical.on ? (
-                            <>
-                              <code>{step.errorCode}</code>
-                              {stepCodeText(step.errorCode) && ` · ${stepCodeText(step.errorCode)}`}
-                            </>
-                          ) : (
-                            (stepCodeText(step.errorCode) ?? "Bước gặp lỗi; bật “Kỹ thuật” để xem mã lỗi.")
-                          )}
-                        </dd>
-                      </div>
-                    )}
-                    <div>
-                      <dt>Bản ghi</dt>
-                      <dd>
-                        vào {formatNumber(step.recordsIn)} · ra {formatNumber(step.recordsOut)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Thời gian</dt>
-                      <dd>{formatDuration(step.durationMs)}</dd>
-                    </div>
-                    {step.missingInputs.length > 0 && (
-                      <div>
-                        <dt>Không nhận được</dt>
-                        <dd>{step.missingInputs.map(labelOf).join(", ")}</dd>
-                      </div>
-                    )}
-                  </dl>
-                )}
-
-                {step && step.ruleCodes.length > 0 && (
-                  <div className="wf-findings">
-                    <h4>
-                      Kết quả của bước{technical.on ? ` (${step.ruleCodes.join(", ")})` : ""}:{" "}
-                      {auditRun ? formatNumber(stepFindings.length) : "…"}
-                    </h4>
-                    {step.status !== "SUCCEEDED" ? (
-                      <p className="muted">Bước không chạy nên không có kết quả.</p>
-                    ) : !detail?.run.auditRunId ? (
-                      <p className="muted">Lần chạy này không lưu được lần đối soát.</p>
-                    ) : stepFindings.length === 0 && auditRun ? (
-                      <p className="muted">Không có chênh lệch cần kiểm tra ở bước này.</p>
-                    ) : (
-                      <ul>
-                        {stepFindings.slice(0, 50).map((finding) => (
-                          <li key={finding.id}>
-                            <Badge tone={severityTone(finding.severity)}>
-                              {severityLabels[finding.severity]}
-                            </Badge>{" "}
-                            {technical.on && <code>{finding.ruleCode}</code>} {finding.invoiceCode ?? ""} ·{" "}
-                            {ruleLabel(finding.ruleCode, finding.title)}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {stepFindings.length > 50 && (
-                      <p className="muted">
-                        Còn {formatNumber(stepFindings.length - 50)} kết quả; xem hết và xác minh ở bảng
-                        kết quả dưới sơ đồ.
-                      </p>
-                    )}
-                  </div>
-                )}
+                {nodeDetail}
               </aside>
             )}
           </div>
           {shown?.description && <p className="wf-description">{shown.description}</p>}
 
-          {detail && (
-            <div className="table-frame wf-steps-frame">
-              <table className="wf-steps">
-                <caption className="sr-only">Các bước của lần chạy theo thứ tự chạy</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">#</th>
-                    <th scope="col">Bước</th>
-                    <th scope="col">Trạng thái</th>
-                    <th scope="col" className="numeric">
-                      Vào
-                    </th>
-                    <th scope="col" className="numeric">
-                      Ra
-                    </th>
-                    <th scope="col" className="numeric">
-                      Thời gian
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {detail.nodes.map((item) => (
-                    <tr key={item.seq} className={item.nodeId === nodeId ? "is-selected" : undefined}>
-                      <td className="numeric">{item.seq + 1}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="link-button"
-                          onClick={() => setNodeId(item.nodeId)}
-                          aria-pressed={item.nodeId === nodeId}
-                        >
-                          {labelOf(item.nodeId)}
-                        </button>
-                        {technical.on && <code className="wf-node-id">{item.nodeId}</code>}
-                      </td>
-                      <td>
-                        <Badge tone={nodeStatusTone[item.status]}>{nodeStatusLabels[item.status]}</Badge>
-                      </td>
-                      <td className="numeric">{formatNumber(item.recordsIn)}</td>
-                      <td className="numeric">{formatNumber(item.recordsOut)}</td>
-                      <td className="numeric">{formatDuration(item.durationMs)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {auditRun && <RunResultTables key={`results-${auditRun.id}`} runId={auditRun.id} />}
-          {auditRun && (
-            <RunFindings
-              key={auditRun.id}
-              run={auditRun}
-              onChanged={(updated) =>
-                setAuditRun((current) =>
-                  current
-                    ? { ...current, findings: current.findings.map((f) => (f.id === updated.id ? updated : f)) }
-                    : current,
-                )
-              }
-            />
-          )}
         </div>
       </div>
   );
@@ -1159,42 +1001,127 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
   }
 
   if (runView) {
+    // WF-134 (CR-015 §3.2): the run's own page. Every number comes from the core's run log.
     return (
-      <section className="panel wf-panel wf-detail" aria-label={workflowName || "Quy trình"}>
+      <section className="panel wf-panel wf-detail wf-run-page" aria-label={workflowName || "Quy trình"}>
         <div className="wf-run-head">
           <Button variant="secondary" onClick={() => chooseRun(null)}>
-            ← Quay lại sơ đồ
+            ← Sơ đồ
           </Button>
           <div className="wf-run-head-title">
-            <h2 id="wf-title">{workflowName}</h2>
+            <h2 id="wf-title">
+              {workflowName}
+              {selectedRun && <span className="wf-run-head-when"> · lần chạy {formatDateTime(selectedRun.startedAt)}</span>}
+            </h2>
             <p className="wf-run-head-meta">
               v{detail?.graph.version.version ?? selectedRun?.version ?? "…"}
               {selectedRun && (
                 <>
                   {" "}
-                  · Ngày bán {formatDate(selectedRun.businessDate)} · chạy lúc {formatDateTime(selectedRun.startedAt)}{" "}
+                  · Ngày bán {formatDate(selectedRun.businessDate)} · {triggerLabel(selectedRun.trigger)}{" "}
                   <Badge tone={runStatusTone[selectedRun.status]}>{runStatusLabels[selectedRun.status]}</Badge>
                 </>
               )}
+              {detail?.inputs?.sources.map((source) => (
+                <span key={`${source.fileType}-${source.sha256}`} className="wf-run-head-file">
+                  {" "}
+                  · {sourceLabels[source.fileType] ?? source.fileType}: {source.fileName}
+                  {technical.on && <code title={source.sha256}> {shortHash(source.sha256)}</code>}
+                </span>
+              ))}
             </p>
           </div>
           <span className="wf-tools-gap" />
           <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
+          {selectedRun && (
+            <Button
+              variant="secondary"
+              onClick={() => void rerun()}
+              disabled={!selectedRun.rerunnable || rerunning}
+              title={
+                selectedRun.rerunnable
+                  ? "Chạy lại với đúng những gì lần này đã dùng"
+                  : "Lần chạy này được ghi trước khi lưu đầu vào nên không chạy lại được"
+              }
+            >
+              {rerunning ? "Đang chạy lại…" : "Chạy lại"}
+            </Button>
+          )}
         </div>
-      {error && (
-        <div className="notice notice-error" role="alert">
-          <span className="notice-kicker">Không đọc được quy trình</span>
-          <span className="notice-body">{error}</span>
-        </div>
-      )}
-      {notice && (
-        <div className="notice notice-success" role="status">
-          <span className="notice-kicker">{notice.title}</span>
-          <span className="notice-body">{notice.text}</span>
-        </div>
-      )}
+        {error && (
+          <div className="notice notice-error" role="alert">
+            <span className="notice-kicker">Không đọc được quy trình</span>
+            <span className="notice-body">{error}</span>
+          </div>
+        )}
+        {notice && (
+          <div className="notice notice-success" role="status">
+            <span className="notice-kicker">{notice.title}</span>
+            <span className="notice-body">{notice.text}</span>
+          </div>
+        )}
 
-        {diagramView}
+        <div className="wf-run-body">
+          <nav className="wf-run-steps" aria-label="Các bước của lần chạy">
+            <h3>Các bước</h3>
+            {!detail ? (
+              <p className="muted">{loading ? "Đang mở lần chạy…" : "Không đọc được nhật ký lần chạy."}</p>
+            ) : detail.nodes.length === 0 ? (
+              <p className="muted">Lần chạy này không ghi nhật ký từng bước.</p>
+            ) : (
+              <ol>
+                {detail.nodes.map((item) => (
+                  <li key={item.seq}>
+                    <button
+                      type="button"
+                      className={`wf-run-step${item.nodeId === nodeId ? " is-selected" : ""}`}
+                      aria-pressed={item.nodeId === nodeId}
+                      onClick={() => setNodeId(item.nodeId === nodeId ? null : item.nodeId)}
+                    >
+                      <span className="wf-run-step-name">
+                        {labelOf(item.nodeId)}
+                        {technical.on && <code className="wf-node-id">{item.nodeId}</code>}
+                      </span>
+                      <Badge tone={nodeStatusTone[item.status]}>{nodeStatusLabels[item.status]}</Badge>
+                      <span className="wf-run-step-meta">
+                        vào {formatNumber(item.recordsIn)} · ra {formatNumber(item.recordsOut)} ·{" "}
+                        {formatDuration(item.durationMs)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </nav>
+
+          <div className="wf-run-main">
+            {node && (
+              <section className="wf-run-step-detail" aria-labelledby="wf-node-title">
+                <button type="button" className="wf-close" aria-label="Đóng chi tiết bước" onClick={() => setNodeId(null)}>
+                  <X size={16} aria-hidden />
+                </button>
+                {nodeDetail}
+              </section>
+            )}
+            {auditRun && <RunResultTables key={`results-${auditRun.id}`} runId={auditRun.id} />}
+            {auditRun && (
+              <RunFindings
+                key={auditRun.id}
+                run={auditRun}
+                onChanged={(updated) =>
+                  setAuditRun((current) =>
+                    current
+                      ? { ...current, findings: current.findings.map((f) => (f.id === updated.id ? updated : f)) }
+                      : current,
+                  )
+                }
+              />
+            )}
+            {detail && !detail.run.auditRunId && (
+              <p className="muted">Lần chạy này không lưu được lần đối soát nên không có bảng kết quả.</p>
+            )}
+          </div>
+        </div>
       </section>
     );
   }
@@ -1550,6 +1477,21 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
           {runs.length === 0 ? (
             <p className="wf-list-empty">Chưa có lần chạy nào. Bấm “Chạy” ở đầu trang, lần chạy sẽ hiện ở đây.</p>
           ) : (
+            <>
+            <div className="segmented wf-run-filter" role="group" aria-label="Lọc theo kết quả">
+              {(["all", "COMPLETED", "PARTIAL", "FAILED"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={runFilter === value ? "is-active" : undefined}
+                  aria-pressed={runFilter === value}
+                  onClick={() => setRunFilter(value)}
+                >
+                  {value === "all" ? "Tất cả" : runStatusLabels[value]} (
+                  {formatNumber(value === "all" ? runs.length : runs.filter((item) => item.status === value).length)})
+                </button>
+              ))}
+            </div>
             <div className="table-frame">
               <table className="wf-table">
                 <caption className="sr-only">Các lần chạy của mọi phiên bản, mới nhất trước</caption>
@@ -1566,7 +1508,9 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                   </tr>
                 </thead>
                 <tbody>
-                  {runs.map((item) => (
+                  {runs
+                    .filter((item) => runFilter === "all" || item.status === runFilter)
+                    .map((item) => (
                     <tr key={item.id}>
                       <td>{formatDate(item.businessDate)}</td>
                       <td>{formatDateTime(item.startedAt)}</td>
@@ -1589,6 +1533,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </Tabs.Content>
       </Tabs.Root>

@@ -2185,12 +2185,12 @@ tr.is-clickable:focus-visible {
   width: 340px;
 }
 
+/* WF-165 (owner 09/12/2026): top right corner of the canvas, 1rem in. */
 .wf-runs-anchor {
   position: absolute;
-  top: 10px;
-  left: 50%;
+  top: 1rem;
+  right: 1rem;
   z-index: 20;
-  transform: translateX(-50%);
 }
 
 .wf-runs-badge {
@@ -2965,4 +2965,102 @@ tr.is-clickable:focus-visible {
   .wf-editor-stage {
     grid-template-columns: 200px minmax(0, 1fr) 280px;
   }
+}
+
+/* WF-134 (CR-015 §3.2): the run page; steps on the left, the step and the results on the right. */
+.wf-run-page > .wf-run-head {
+  margin-bottom: 0;
+}
+
+.wf-run-head-when {
+  font-weight: 500;
+  color: var(--neutral);
+}
+
+.wf-run-head-file code {
+  font-size: 12px;
+}
+
+.wf-run-body {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.wf-run-steps {
+  overflow-y: auto;
+  padding: 12px;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.wf-run-steps h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--neutral);
+}
+
+.wf-run-steps ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-run-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--navy);
+  text-align: left;
+  cursor: pointer;
+}
+
+.wf-run-step:hover {
+  border-color: var(--line-strong);
+}
+
+.wf-run-step.is-selected {
+  border-color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+
+.wf-run-step-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.wf-run-step-meta {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--neutral);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-run-main {
+  overflow-y: auto;
+  padding: 16px;
+  min-width: 0;
+}
+
+.wf-run-step-detail {
+  position: relative;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--blue);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.wf-run-filter {
+  margin-bottom: 12px;
 }

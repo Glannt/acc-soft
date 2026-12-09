@@ -210,6 +210,7 @@ function seedOrderRun(): void {
   if (!order || !found || log.some((entry) => entry.run.auditRunId === SEEDED_RUN_ID)) {
     return;
   }
+  const graph = edit.graphOf(order.key, found);
   log = [
     ...log,
     {
@@ -227,8 +228,22 @@ function seedOrderRun(): void {
         rerunnable: false,
       },
       inputs: null,
-      nodes: [],
-      graph: edit.graphOf(order.key, found),
+      // Preview sample only: every step logged as done; counts are not made up, so 0.
+      nodes: graph.nodes.map((node, seq) => ({
+        seq,
+        nodeId: node.id,
+        nodeKind: node.kind,
+        status: "SUCCEEDED",
+        skipKind: null,
+        skipNode: null,
+        errorCode: null,
+        recordsIn: 0,
+        recordsOut: 0,
+        durationMs: 0,
+        missingInputs: [],
+        ruleCodes: [],
+      })),
+      graph,
     },
   ];
 }

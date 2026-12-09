@@ -66,12 +66,17 @@ test("Phiên bản lists the versions; Xem opens one on Sơ đồ", async ({ pag
 
 test("Lịch sử opens a run; coming back lands on Lịch sử again", async ({ page }) => {
   await page.getByRole("tab", { name: "Lịch sử" }).click();
+  // WF-165: a filter by result, with its counts.
+  const filter = page.getByRole("group", { name: "Lọc theo kết quả" });
+  await filter.getByRole("button", { name: "Một phần (0)" }).click();
+  await expect(page.getByRole("row")).toHaveCount(1); // header only
+  await filter.getByRole("button", { name: "Tất cả (1)" }).click();
   const row = page.getByRole("row", { name: /03\/12\/2026/ });
   await expect(row.getByText("Bấm chạy")).toBeVisible();
   await row.getByRole("button", { name: /^Mở lần chạy / }).click();
 
   await expect(page.locator(".wf-run-head-meta")).toContainText("Ngày bán 03/12/2026");
-  await page.getByRole("button", { name: "← Quay lại sơ đồ" }).click();
+  await page.getByRole("button", { name: "← Sơ đồ" }).click();
   await expect(page.getByRole("tab", { name: "Lịch sử" })).toHaveAttribute("aria-selected", "true");
 });
 
