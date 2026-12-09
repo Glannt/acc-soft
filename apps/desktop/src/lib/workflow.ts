@@ -136,6 +136,9 @@ const stepCodes: Record<string, string> = {
   PROFILE_CORRUPT: "Cấu hình đã lưu bị hỏng",
   FILE_UNREADABLE: "Không đọc được tệp",
   DATABASE_ERROR: "Lỗi đọc/ghi sổ cục bộ",
+  // CR-014 §3.7: the run stopped; the preview lists each row and column.
+  CRITERIA_UNDETERMINED:
+    "Dữ liệu có ô không xác định được (sai định dạng, trống, thiếu mã nhóm) nên bước dừng. Mở “Xem trước” của bộ tiêu chí với tệp này để thấy từng dòng, cột cần sửa",
   // WF-104: the set used reports one-sided keys, but this version does not store them.
   FINDINGS_NOT_STORED:
     "Cấu hình đối soát đang bật báo đơn chỉ có ở một tệp, nhưng cổng “Kết quả” của bước chưa nối tới “Lưu lần đối soát” trong phiên bản quy trình này",

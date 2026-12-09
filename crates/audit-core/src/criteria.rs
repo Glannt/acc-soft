@@ -46,7 +46,12 @@ use import_engine::source_schema::{
 use import_engine::source_table::{CellValue, TableRecord, group_of};
 use serde::{Deserialize, Serialize};
 
+mod conditional;
 mod decision_table;
+pub use conditional::{
+    Action, Condition, ConditionalRule, MAX_CONDITIONAL_CRITERIA, MAX_CONDITIONAL_RULES,
+    MAX_CONDITIONS, MAX_STOP_PLACES, MAX_TARGETS, RuleScope, STOP_CODES, Target,
+};
 pub use decision_table::{MAX_PRIORITY, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, TableColumn, TableRow};
 
 use crate::compare::{
@@ -361,6 +366,13 @@ pub struct Criterion {
     pub quantifier: Option<Quantifier>,
     #[serde(default)]
     pub on_missing: OnMissing,
+    /// WF-124 (CR-014): the name shown to the user; required in a
+    /// `CONDITIONAL` set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// WF-124: the heading it is listed under (display only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
 }
 
 impl Criterion {
@@ -490,6 +502,8 @@ pub enum Combination {
         rows: Vec<TableRow>,
         unmatched: Unmatched,
     },
+    /// WF-124 (CR-014 §3): "Nếu – thì" rules; see `criteria/conditional.rs`.
+    Conditional { rules: Vec<ConditionalRule> },
 }
 
 /// WF-105: one row of a prefix table. A record whose staff value starts with
@@ -749,6 +763,9 @@ impl CriteriaSet {
             Combination::Expression { expr } => check_bounded_expr(expr, &ids, &mut errors),
             Combination::Rules { rules } => self.validate_rules(rules, &ids, &mut errors),
             Combination::Classify => {}
+            Combination::Conditional { rules } => {
+                conditional::validate(self, rules, &ids, &mut errors);
+            }
             Combination::PrefixTable {
                 staff_column, rows, ..
             } => self.validate_prefix_table(staff_column, rows, &mut errors),
@@ -924,6 +941,22 @@ impl CriteriaSet {
                 columns,
             ));
         }
+        if let Combination::Conditional { rules } = &self.combination {
+            // For the rule names and messages only: `evaluate` runs each part.
+            let parts = conditional::parts(self, rules);
+            let mut criteria: Vec<Criterion> = Vec::new();
+            for criterion in parts.iter().flat_map(|p| &p.criteria) {
+                if !criteria.iter().any(|c| c.id == criterion.id) {
+                    criteria.push(criterion.clone());
+                }
+            }
+            let rules = parts.iter().flat_map(|p| p.rules().to_vec()).collect();
+            return Cow::Owned(Self {
+                criteria,
+                combination: Combination::Rules { rules },
+                ..self.clone()
+            });
+        }
         let Combination::PrefixTable {
             staff_column,
             rows,
@@ -946,6 +979,8 @@ impl CriteriaSet {
             test,
             quantifier: None,
             on_missing,
+            label: None,
+            section: None,
         };
         let leaf = |id: &str| Expr::Criterion { id: id.to_string() };
         let staff = label(staff_column);
@@ -1150,6 +1185,9 @@ impl CriteriaSet {
         columns: &[ColumnSpec],
         groups: &[ColumnGroup],
     ) -> Result<(), Vec<ProfileError>> {
+        if let Combination::Conditional { rules } = &self.combination {
+            return conditional::check_columns(self, rules, columns, groups);
+        }
         let mut errors = Vec::new();
         let find = |key: &str| columns.iter().find(|c| c.key == key);
         if let Combination::PrefixTable {
@@ -1707,7 +1745,9 @@ fn finish(
             }
             Outcome::of_expression(any)
         }
-        Combination::PrefixTable { .. } | Combination::DecisionTable { .. } => {
+        Combination::PrefixTable { .. }
+        | Combination::DecisionTable { .. }
+        | Combination::Conditional { .. } => {
             unreachable!("evaluate compiles a table first")
         }
     };
@@ -1741,26 +1781,56 @@ pub fn evaluate(
 ) -> Result<Vec<RecordResult>, Vec<ProfileError>> {
     set.validate()?;
     set.check_columns(columns, groups)?;
-    let compiled = set.compiled(columns);
-    let set = compiled.as_ref();
-    // The columns each criterion reads (checked above to exist).
-    let reads: Vec<Vec<&str>> = set
-        .criteria
-        .iter()
-        .map(|c| match &c.group {
-            Some(name) => find_group(groups, name)
-                .map(|g| g.columns.iter().map(String::as_str).collect())
-                .unwrap_or_default(),
-            None if matches!(c.test, Test::Compare { .. }) => c.reads(),
-            None => vec![c.column.as_str()],
-        })
-        .collect();
+    if let Combination::Conditional { rules } = &set.combination {
+        let mut results = Vec::new();
+        let mut stops = Vec::new();
+        for part in conditional::parts(set, rules) {
+            let part_results = run(&part, columns, groups, records);
+            stops.extend(conditional::undetermined(
+                &part,
+                columns,
+                groups,
+                records,
+                &part_results,
+            ));
+            results.extend(part_results);
+        }
+        // CR-014 §3.7: a record the rules cannot conclude stops the run.
+        if !stops.is_empty() {
+            return Err(conditional::stop_list(stops));
+        }
+        // Stable: a line's row result comes before the group it starts.
+        results.sort_by_key(|r| r.rows.first().copied());
+        return Ok(results);
+    }
+    Ok(run(&set.compiled(columns), columns, groups, records))
+}
+
+/// The columns a criterion reads (checked to exist).
+fn reads<'a>(c: &'a Criterion, groups: &'a [ColumnGroup]) -> Vec<&'a str> {
+    match &c.group {
+        Some(name) => find_group(groups, name)
+            .map(|g| g.columns.iter().map(String::as_str).collect())
+            .unwrap_or_default(),
+        None if matches!(c.test, Test::Compare { .. }) => c.reads(),
+        None => vec![c.column.as_str()],
+    }
+}
+
+/// Evaluates a valid, compiled set that fits the columns.
+fn run(
+    set: &CriteriaSet,
+    columns: &[ColumnSpec],
+    groups: &[ColumnGroup],
+    records: &[TableRecord],
+) -> Vec<RecordResult> {
+    let reads: Vec<Vec<&str>> = set.criteria.iter().map(|c| reads(c, groups)).collect();
     let on_record = |c: &Criterion, keys: &[&str], record: &TableRecord| {
         let values: Vec<&CellValue> = keys.iter().map(|k| cell_value(record, k)).collect();
         criterion_truth(c, keys, &values)
     };
     let Grain::Group { key } = &set.grain else {
-        return Ok(records
+        return records
             .iter()
             .map(|record| {
                 let truths = set
@@ -1771,7 +1841,7 @@ pub fn evaluate(
                     .collect();
                 finish(set, record.source_rows(), None, truths)
             })
-            .collect());
+            .collect();
     };
     let group_values: HashSet<&str> = columns
         .iter()
@@ -1827,5 +1897,5 @@ pub fn evaluate(
             }
         }
     }
-    Ok(results)
+    results
 }

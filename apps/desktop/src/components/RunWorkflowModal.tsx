@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useState } from "react";
 
 import { chooseWorkbook, errorMessage, runWorkflowFromEditor } from "../api";
 import { Badge } from "./Badge";
@@ -7,6 +6,8 @@ import { FileDetailModal } from "./FileDetailModal";
 import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../lib/audit";
 import { formatDate, formatNumber } from "../lib/format";
 import type { EditorRun, WorkflowNode } from "../types";
+import { Button } from "./ui/button";
+import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 
 /** Steps that read a file the user picks for the run. */
 const FILE_STEPS = new Set(["source.excel", "source.daily_report", "source.invoice_detail"]);
@@ -49,11 +50,6 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
   const [error, setError] = useState<string | null>(null);
   // WF-097: the "Tệp Excel" step whose picked file is shown in detail.
   const [detailOf, setDetailOf] = useState<WorkflowNode | null>(null);
-  const close = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    close.current?.focus();
-  }, []);
 
   const ready = /^\d{4}-\d{2}-\d{2}$/.test(date) && fileSteps.every((node) => files[node.id]);
 
@@ -80,34 +76,20 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
 
   const stopped = result?.nodes.filter((node) => node.status === "FAILED" || node.status === "INSUFFICIENT_DATA") ?? [];
 
-  // Over the whole window: the tab panel's entry animation leaves a transform
-  // that would pin a fixed layer to the panel.
-  return createPortal(
-    <div className="wf-modal-layer is-page">
-      <div
-        className="wf-modal wf-modal-wide"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="wf-run-title"
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (event.key === "Escape") {
-            event.preventDefault();
-            onClose();
-          }
-        }}
-      >
-        <header className="wf-modal-head">
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-[1180px]">
+        <DialogHeader>
           <div>
             <p className="eyebrow">Chạy quy trình</p>
-            <h3 id="wf-run-title">Bản v{version}</h3>
+            <DialogTitle asChild>
+              <h3 className="mt-0.5 mb-0">Bản v{version}</h3>
+            </DialogTitle>
           </div>
-          <button ref={close} type="button" className="wf-close" aria-label="Đóng" onClick={onClose}>
-            ×
-          </button>
-        </header>
+          <DialogCloseButton label="Đóng" />
+        </DialogHeader>
 
-        <div className="wf-modal-body">
+        <DialogBody>
           <label className="audit-field">
             <span className="aside-label">Ngày bán</span>
             <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
@@ -126,13 +108,13 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
                     {files[node.id] ? fileName(files[node.id]) : <span className="muted">Chưa chọn tệp</span>}
                   </span>
                   <span className="run-file-actions">
-                    <button type="button" className="button button-secondary" onClick={() => void pick(node.id)}>
+                    <Button variant="secondary" onClick={() => void pick(node.id)}>
                       Chọn tệp…
-                    </button>
+                    </Button>
                     {files[node.id] && node.kind === "source.excel" && typeof node.params.schema === "string" && (
-                      <button type="button" className="button button-secondary" onClick={() => setDetailOf(node)}>
+                      <Button variant="secondary" onClick={() => setDetailOf(node)}>
                         Xem chi tiết
-                      </button>
+                      </Button>
                     )}
                   </span>
                 </li>
@@ -167,13 +149,12 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
                       : "Lần chạy đã ghi vào nhật ký nhưng không có kết quả nào được lưu."}
                   </span>
                   {result.workflowRunId && (
-                    <button
-                      type="button"
-                      className="button button-secondary"
+                    <Button
+                      variant="secondary"
                       onClick={() => result.workflowRunId && onOpenRun(result.workflowRunId)}
                     >
                       Xem và xác minh kết quả
-                    </button>
+                    </Button>
                   )}
                 </div>
               )}
@@ -238,7 +219,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
               )}
             </section>
           )}
-        </div>
+        </DialogBody>
 
         {detailOf && files[detailOf.id] && (
           <FileDetailModal
@@ -250,19 +231,18 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
           />
         )}
 
-        <footer className="wf-modal-foot">
+        <DialogFooter>
           <span className="finding-sub">
             Tệp chỉ được đọc, không bị sửa. Lần chạy thật ghi lại mã SHA-256 của từng tệp để chạy lại đúng như cũ.
           </span>
-          <button type="button" className="button button-secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={onClose}>
             Đóng
-          </button>
-          <button type="button" className="button button-primary" disabled={!ready || running} onClick={() => void run()}>
+          </Button>
+          <Button variant="primary" disabled={!ready || running} onClick={() => void run()}>
             {running ? "Đang chạy…" : "Chạy"}
-          </button>
-        </footer>
-      </div>
-    </div>,
-    document.body,
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

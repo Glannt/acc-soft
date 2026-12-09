@@ -1,0 +1,158 @@
+import { X } from "lucide-react";
+import { Dialog as DialogPrimitive } from "radix-ui";
+import type { ComponentProps, ReactNode } from "react";
+
+import { cn } from "@/lib/utils";
+
+/**
+ * shadcn/ui Dialog on Radix (CR-012), in the app's paper palette. Radix gives
+ * the focus trap, Esc, focus return and `role="dialog"`; the title names it.
+ */
+export const Dialog = DialogPrimitive.Root;
+export const DialogTitle = DialogPrimitive.Title;
+
+/**
+ * A page-wide modal: dimmed page, centred panel. A click outside never closes
+ * it (an editor inside may hold unsaved changes); Esc closes it, or only an
+ * open Select list (Radix closes the top layer first). Keys typed inside never reach the page behind: React
+ * events cross the portal, and the diagram listens for arrows and Delete (WF-048).
+ */
+export function DialogContent({ className, children, onKeyDown, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
+  return (
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Overlay className="fixed inset-0 z-60 flex items-center justify-center bg-ink/12 p-3">
+        <DialogPrimitive.Content
+          aria-describedby={undefined}
+          onInteractOutside={(event) => event.preventDefault()}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            onKeyDown?.(event);
+          }}
+          className={cn(
+            "flex max-h-full w-full max-w-[920px] flex-col rounded-lg border border-rule-strong bg-paper-raised shadow-paper",
+            className,
+          )}
+          {...props}
+        >
+          {children}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Overlay>
+    </DialogPrimitive.Portal>
+  );
+}
+
+export function DialogHeader({ className, ...props }: ComponentProps<"header">) {
+  return (
+    <header
+      className={cn("flex items-start justify-between gap-3 border-b border-rule px-[18px] pt-3.5 pb-2.5", className)}
+      {...props}
+    />
+  );
+}
+
+/** The × button; `label` is its accessible name (e.g. "Đóng cài đặt"). */
+export function DialogCloseButton({ label }: { label: string }) {
+  return (
+    <DialogPrimitive.Close
+      aria-label={label}
+      className="grid size-7 shrink-0 cursor-pointer place-items-center rounded border border-transparent bg-transparent text-ink-soft hover:border-rule-strong hover:text-ink focus-visible:border-rule-strong focus-visible:text-ink"
+    >
+      <X size={16} aria-hidden="true" />
+    </DialogPrimitive.Close>
+  );
+}
+
+/** The scrolling middle of a dialog. */
+export function DialogBody({ className, ...props }: ComponentProps<"div">) {
+  return <div className={cn("min-h-0 flex-1 overflow-y-auto px-[18px] py-3", className)} {...props} />;
+}
+
+/** The bottom bar: status on the left, actions on the right. */
+export function DialogFooter({ className, ...props }: ComponentProps<"footer">) {
+  return (
+    <footer
+      className={cn("flex items-center justify-between gap-3 border-t border-rule px-[18px] py-2.5", className)}
+      {...props}
+    />
+  );
+}
+
+/**
+ * A panel along the right edge over a dimmed page (shadcn/ui Sheet). Unlike
+ * DialogContent, a click outside closes it: it holds no unsaved editor.
+ */
+export function SheetContent({ className, children, onKeyDown, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
+  return (
+    <DialogPrimitive.Portal>
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgba(28,27,24,0.32)]" />
+      <DialogPrimitive.Content
+        aria-describedby={undefined}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          onKeyDown?.(event);
+        }}
+        className={cn(
+          "fixed inset-y-0 right-0 z-50 h-full w-[min(860px,100%)] overflow-y-auto bg-paper px-[26px] pt-[22px] pb-10 shadow-[-20px_0_40px_-30px_rgba(28,27,24,0.6)]",
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </DialogPrimitive.Content>
+    </DialogPrimitive.Portal>
+  );
+}
+
+export const DialogClose = DialogPrimitive.Close;
+
+/**
+ * The modal frame of an editor, or, when `embedded`, the same body and footer
+ * inline in the settings dialog (CR-006).
+ */
+export function DialogFrame({
+  embedded = false,
+  eyebrow,
+  eyebrowClassName,
+  title,
+  closeLabel,
+  onClose,
+  className,
+  footer,
+  children,
+}: {
+  embedded?: boolean;
+  eyebrow: string;
+  eyebrowClassName?: string;
+  title: ReactNode;
+  closeLabel: string;
+  onClose: () => void;
+  className?: string;
+  footer: ReactNode;
+  children: ReactNode;
+}) {
+  if (embedded) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col border-t border-rule">
+        <DialogBody className="px-0">{children}</DialogBody>
+        <DialogFooter className="px-0">{footer}</DialogFooter>
+      </div>
+    );
+  }
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className={className}>
+        <DialogHeader>
+          <div>
+            <p className={cn("eyebrow", eyebrowClassName)}>{eyebrow}</p>
+            <DialogTitle asChild>
+              <h3 className="mt-0.5 mb-0">{title}</h3>
+            </DialogTitle>
+          </div>
+          <DialogCloseButton label={closeLabel} />
+        </DialogHeader>
+        <DialogBody>{children}</DialogBody>
+        <DialogFooter>{footer}</DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

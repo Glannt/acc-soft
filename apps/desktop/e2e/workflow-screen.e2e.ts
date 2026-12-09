@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { optionTexts } from "./select";
 
 // CR-007 (WF-101, WF-102, WF-103) on the browser preview. The preview keeps
 // its data in memory: every test starts from the sample workflow only.
@@ -14,18 +15,18 @@ async function createWorkflow(page: Page, name: string) {
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
   await page.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
-  await expect(versionSelect(page)).toHaveValue("1");
+  await expect(versionSelect(page)).toHaveAttribute("data-value", "1");
 }
 
 /** The house Select opens its own list; pick like a user does. */
 async function pickVersion(page: Page, version: number) {
   await versionSelect(page).click();
   await page.getByRole("listbox").getByRole("option", { name: new RegExp(`^v${version}( |$)`) }).click();
-  await expect(versionSelect(page)).toHaveValue(String(version));
+  await expect(versionSelect(page)).toHaveAttribute("data-value", String(version));
 }
 
 async function versionsListed(page: Page) {
-  return versionSelect(page).locator("option").allTextContents();
+  return optionTexts(page, versionSelect(page));
 }
 
 test.beforeEach(async ({ page }) => {
@@ -100,7 +101,7 @@ test("Lưu thành phiên bản makes the next version and clears the draft", asy
   await page.getByLabel("Ghi chú cho phiên bản").fill("quy định mới");
   await saveVersion(page).click();
 
-  await expect(versionSelect(page)).toHaveValue("2");
+  await expect(versionSelect(page)).toHaveAttribute("data-value", "2");
   expect(await versionsListed(page)).toEqual(["v2 · quy định mới", "v1"]);
   await expect(page.getByText("Có bản nháp")).toHaveCount(0);
   await pickVersion(page, 1);
@@ -115,7 +116,7 @@ test("Tạo phiên bản mới copies the version on screen into the editor", as
   await expect(saveVersion(page)).toBeDisabled();
   await description(page).fill("bản 2");
   await saveVersion(page).click();
-  await expect(versionSelect(page)).toHaveValue("2");
+  await expect(versionSelect(page)).toHaveAttribute("data-value", "2");
 
   // From an older version the copy can be saved as it is.
   await pickVersion(page, 1);
@@ -124,7 +125,7 @@ test("Tạo phiên bản mới copies the version on screen into the editor", as
   await expect(page.getByRole("heading", { name: "Phiên bản mới · sao chép từ v1" })).toBeVisible();
   await expect(saveVersion(page)).toBeEnabled();
   await saveVersion(page).click();
-  await expect(versionSelect(page)).toHaveValue("3");
+  await expect(versionSelect(page)).toHaveAttribute("data-value", "3");
 });
 
 test("So sánh với shows only in the technical view", async ({ page }) => {

@@ -62,7 +62,7 @@ test("turns the filter on, sets a condition, saves it, then turns it off", async
   await expect(excel(page).getByRole("button", { name: "Lưu phiên bản mới" })).toBeDisabled();
 
   await pick(page, section(page).getByLabel("Cột lọc dòng"), "Mã hóa đơn");
-  await expect(section(page).getByLabel("Điều kiện lọc dòng")).toHaveValue("PREFIX_IN");
+  await expect(section(page).getByLabel("Điều kiện lọc dòng")).toHaveAttribute("data-value", "PREFIX_IN");
   await expect(excel(page).getByText(/nhập 1–50 tiền tố/)).toBeVisible();
   await section(page).getByLabel("Tiền tố cần giữ").fill("HD, CHHD");
 
@@ -78,7 +78,7 @@ test("turns the filter on, sets a condition, saves it, then turns it off", async
   // Reopened: the filter is kept as saved; then turned off into v2.
   await page.getByRole("button", { name: "Khai báo cột…" }).click();
   await expect(toggle(page)).toBeChecked();
-  await expect(section(page).getByLabel("Cột lọc dòng")).toHaveValue("ma_hoa_don");
+  await expect(section(page).getByLabel("Cột lọc dòng")).toHaveAttribute("data-value", "ma_hoa_don");
   await expect(section(page).getByLabel("Tiền tố cần giữ")).toHaveValue("HD, CHHD");
   await toggle(page).uncheck();
   await expect(section(page).getByLabel("Cột lọc dòng")).toHaveCount(0);

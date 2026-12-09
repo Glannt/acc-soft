@@ -3,20 +3,17 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  GROUP_TESTS,
-  criteriaProblems,
-  emptyCriteriaDraft,
-  fromCriteriaDefinition,
-  newCriterion,
-  pickTarget,
-  targetOf,
-  toCriteriaDefinition,
-  usableGroups,
-} from "./criteriaSet";
-import type { CriteriaDraft } from "./criteriaSet";
+  conditionalProblems,
+  emptyConditionalDraft,
+  fromConditionalDefinition,
+  newCriterionItem,
+  toConditionalDefinition,
+} from "./conditionalDraft";
+import type { ConditionalDraft, RuleItem } from "./conditionalDraft";
+import { GROUP_TESTS, pickTarget, targetOf, usableGroups } from "./criteriaSet";
 import { blankColumn, draftProblems, emptyDraft, fromDefinition, newGroup, toDefinition } from "./sourceSchema";
 import type { SchemaDraft } from "./sourceSchema";
-import type { ColumnGroupDefinition, SchemaColumn } from "../types";
+import type { ColumnGroupDefinition, ConditionalRule, SchemaColumn } from "../types";
 
 const invoice = (): SchemaDraft => ({
   ...emptyDraft(),
@@ -47,6 +44,17 @@ const lines = [
   col("invoice_discount", "MONEY", true),
 ];
 const orders = [col("invoice", "CODE"), col("invoice_discount", "MONEY")];
+
+/** "Nếu `when` thì cấm `then`" — enough to use two criteria in a rule. */
+const rule = (scope: RuleItem["scope"], when: string, then: string): RuleItem => ({
+  id: "r1",
+  name: "Quy tắc",
+  scope,
+  when: [{ criterion: when, holds: true, quantifier: "ANY_LINE" }],
+  then: [{ criterion: then, action: "FORBID", quantifier: "ANY_LINE", message: "Cần kiểm tra", otherwiseMessage: "" }],
+  otherwise: false,
+  severity: "WARNING",
+});
 
 const groups: ColumnGroupDefinition[] = [
   { name: "Giảm giá sản phẩm", columns: ["discount_pct", "discount"] },
@@ -106,70 +114,67 @@ describe("a column group as a criterion target (WF-090)", () => {
   });
 
   it("stores a group criterion without a column and round-trips it", () => {
-    const draft: CriteriaDraft = {
-      ...emptyCriteriaDraft(),
+    const base = newCriterionItem(emptyConditionalDraft());
+    const draft: ConditionalDraft = {
+      ...emptyConditionalDraft(),
       name: "SALE có giảm giá sản phẩm",
       criteria: [
-        { ...newCriterion(emptyCriteriaDraft()), id: "c1", column: "item", op: "CONTAINS_KEYWORD", text: "SALE" },
-        { ...newCriterion(emptyCriteriaDraft()), id: "c2", group: "Giảm giá sản phẩm", op: "HAS_VALUE" },
+        { ...base, id: "c1", label: "SALE", column: "item", op: "CONTAINS_KEYWORD", text: "SALE" },
+        { ...base, id: "c2", label: "Giảm giá SP", group: "Giảm giá sản phẩm", op: "HAS_VALUE" },
       ],
-      expression: "c1 VÀ c2",
-      message: "Sản phẩm SALE có giảm giá trên sản phẩm",
+      rules: [rule("ROW", "c1", "c2")],
     };
-    expect(criteriaProblems(draft, lines, groups)).toEqual([]);
-    const stored = toCriteriaDefinition(draft, lines, groups);
+    expect(conditionalProblems(draft, lines, groups)).toEqual([]);
+    const stored = toConditionalDefinition(draft, lines, groups);
     expect(stored.criteria[1]).toEqual({
       id: "c2",
+      label: "Giảm giá SP",
       column: "",
       group: "Giảm giá sản phẩm",
       test: { op: "HAS_VALUE" },
       on_missing: "UNKNOWN",
     });
-    // A column criterion is stored exactly as before WF-090.
     expect("group" in stored.criteria[0]).toBe(false);
-    expect(toCriteriaDefinition(fromCriteriaDefinition("sale", stored), lines, groups)).toEqual(stored);
+    expect(toConditionalDefinition(fromConditionalDefinition("sale", stored), lines, groups)).toEqual(stored);
   });
 
-  it("asks for “có dòng nào / mọi dòng” only for a group of line columns", () => {
-    const draft: CriteriaDraft = {
-      ...emptyCriteriaDraft(["invoice"]),
+  it("asks for “ít nhất 1 dòng / mọi dòng” only for a group of line columns", () => {
+    const base = newCriterionItem(emptyConditionalDraft());
+    const draft: ConditionalDraft = {
+      ...emptyConditionalDraft(["invoice"]),
       name: "Giảm giá hai lần",
-      grain: "GROUP",
       criteria: [
-        { ...newCriterion(emptyCriteriaDraft()), id: "c1", group: "Giảm giá sản phẩm" },
-        { ...newCriterion(emptyCriteriaDraft()), id: "c2", group: "Giảm giá hóa đơn" },
+        { ...base, id: "c1", label: "Giảm giá SP", group: "Giảm giá sản phẩm" },
+        { ...base, id: "c2", label: "Giảm giá HĐ", group: "Giảm giá hóa đơn" },
       ],
-      expression: "c1 VÀ c2",
-      message: "Giảm giá hai lần, cần kiểm tra",
+      rules: [rule("GROUP", "c1", "c2")],
     };
-    expect(criteriaProblems(draft, lines, groups)).toEqual([]);
-    expect(toCriteriaDefinition(draft, lines, groups).criteria.map((c) => c.quantifier)).toEqual([
-      "ANY_LINE",
-      undefined,
-    ]);
+    expect(conditionalProblems(draft, lines, groups)).toEqual([]);
+    const [stored] = (toConditionalDefinition(draft, lines, groups).combination as { rules: ConditionalRule[] }).rules;
+    expect(stored.when[0].quantifier).toBe("ANY_LINE");
+    expect(stored.then[0].quantifier).toBeUndefined();
   });
 
   it("explains a group that cannot be used", () => {
-    const base = newCriterion(emptyCriteriaDraft());
-    const draft: CriteriaDraft = {
-      ...emptyCriteriaDraft(["invoice"]),
+    const base = newCriterionItem(emptyConditionalDraft());
+    const draft: ConditionalDraft = {
+      ...emptyConditionalDraft(["invoice"]),
       name: "X",
-      grain: "GROUP",
       criteria: [
-        { ...base, id: "c1", group: "Giảm giá sản phẩm" },
-        { ...base, id: "c2", group: "Giảm giá hóa đơn", op: "GT", text: "0" },
-        { ...base, id: "c3", group: "Trộn" },
+        { ...base, id: "c1", label: "A", group: "Giảm giá sản phẩm" },
+        { ...base, id: "c2", label: "B", group: "Giảm giá hóa đơn", op: "GT", text: "0" },
+        { ...base, id: "c3", label: "C", group: "Trộn" },
       ],
-      expression: "c1 VÀ c2 VÀ c3",
-      message: "Chênh lệch cần kiểm tra",
+      rules: [rule("GROUP", "c1", "c3")],
     };
-    expect(criteriaProblems(draft, orders, groups)).toEqual([
-      "Tiêu chí c1: nhóm cột “Giảm giá sản phẩm” không có trong bảng đang đọc.",
-      "Tiêu chí c2: nhóm cột chỉ dùng “có giá trị” hoặc “để trống”.",
-      "Tiêu chí c3: nhóm cột “Trộn” không có trong bảng đang đọc.",
+    expect(conditionalProblems(draft, orders, groups)).toEqual([
+      "A: nhóm cột “Giảm giá sản phẩm” không có trong bảng đang đọc.",
+      "B: nhóm cột chỉ dùng “có giá trị” hoặc “để trống”.",
+      "C: nhóm cột “Trộn” không có trong bảng đang đọc.",
     ]);
-    expect(criteriaProblems(draft, lines, groups)).toContain(
-      "Tiêu chí c3: nhóm “Trộn” trộn cột theo dòng và cột giá trị của nhóm.",
-    );
+    expect(conditionalProblems(draft, lines, groups)).toEqual([
+      "B: nhóm cột chỉ dùng “có giá trị” hoặc “để trống”.",
+      "C: nhóm “Trộn” trộn cột theo dòng và cột giá trị của nhóm.",
+    ]);
   });
 });

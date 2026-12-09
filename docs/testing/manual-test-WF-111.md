@@ -1,5 +1,7 @@
 # Kiểm thử tay — WF-111 (CR-010: bộ tiêu chí "Theo luật / Theo bảng")
 
+**Đã thay** (08/12/2026, WF-128, CR-014) bởi [`manual-test-WF-125.md`](manual-test-WF-125.md). Giao diện "Theo luật / Theo bảng" không còn; bộ đã lưu theo kiểu này mở ra chỉ xem.
+
 Ngày soạn: 08/12/2026 · Task: WF-112 (tài liệu cho WF-109, WF-110, WF-111, WF-113, WF-114) · Đặc tả: `docs/change-requests/CR-010-generic-criteria-decision-table.md`
 
 Tài liệu này **thay** `manual-test-WF-105.md` (bảng mẫu mã nhân viên) và WF-108. Bảng mẫu mã cũ nay là một trường hợp của "Theo bảng".

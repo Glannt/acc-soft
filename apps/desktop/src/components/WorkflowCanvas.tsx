@@ -3,6 +3,7 @@ import type { DragEvent, KeyboardEvent, PointerEvent } from "react";
 
 import { NODE_WIDTH } from "../lib/workflow";
 import { fileLabels, portLabel, stepName } from "../lib/plainWorkflow";
+import { BADGE_HEIGHT, StepBadge, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
 import { specOf } from "../lib/workflowEditor";
 import type { Definition, PortRef } from "../lib/workflowEditor";
 import type { WorkflowCatalog } from "../types";
@@ -40,10 +41,10 @@ type Drag =
   | { kind: "move"; id: string; dx: number; dy: number; moved: boolean }
   | { kind: "connect"; from: PortRef; x1: number; y1: number; x: number; y: number };
 
-const height = (inputs: number, outputs: number) =>
-  HEADER + Math.max(inputs, outputs, 1) * PORT_GAP + 4;
+const height = (inputs: number, outputs: number, head: number) =>
+  head + Math.max(inputs, outputs, 1) * PORT_GAP + 4;
 
-const portY = (index: number) => HEADER + index * PORT_GAP + PORT_GAP / 2 - 2;
+const portY = (index: number, head: number) => head + index * PORT_GAP + PORT_GAP / 2 - 2;
 
 const familyKicker: Record<string, string> = {
   trigger: "Kích hoạt",
@@ -80,6 +81,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     const found = definition.nodes.find((node) => node.id === id);
     return found ? stepName(found, catalog) : id;
   };
+  const stepNames = useStepNames(stepRefsKey(definition.nodes.map((node) => ({ kind: node.type, params: node.params }))));
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
 
@@ -88,12 +90,14 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       const spec = specOf(catalog, node.type);
       const x = node.position?.x ?? (index % 5) * 240;
       const y = node.position?.y ?? Math.floor(index / 5) * 140;
+      const head = HEADER + (stepRefOf(node, node.type) === null ? 0 : BADGE_HEIGHT);
       return [
         node.id,
         {
           x,
           y,
-          h: height(spec?.inputs.length ?? 0, spec?.outputs.length ?? 0),
+          head,
+          h: height(spec?.inputs.length ?? 0, spec?.outputs.length ?? 0, head),
           inputs: spec?.inputs.map((p) => p.name) ?? [],
           outputs: spec?.outputs.map((p) => p.name) ?? [],
         },
@@ -151,7 +155,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       kind: "connect",
       from: { node, port },
       x1: box.x + NODE_WIDTH,
-      y1: box.y + portY(index),
+      y1: box.y + portY(index, box.head),
       x: point.x,
       y: point.y,
     });
@@ -267,7 +271,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
           }
           const out = Math.max(0, from.outputs.indexOf(edge.from.port));
           const into = Math.max(0, to.inputs.indexOf(edge.to.port));
-          const d = curve(from.x + NODE_WIDTH, from.y + portY(out), to.x, to.y + portY(into));
+          const d = curve(from.x + NODE_WIDTH, from.y + portY(out, from.head), to.x, to.y + portY(into, to.head));
           const selected = selection?.kind === "edge" && selection.index === index;
           return (
             <g key={`${index}-${edge.from.node}-${edge.to.node}`}>
@@ -301,6 +305,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
             return null;
           }
           const selected = selection?.kind === "node" && selection.id === node.id;
+          const stepRef = stepRefOf(node, node.type);
           const classes = [
             "wf-node",
             "is-editable",
@@ -331,11 +336,12 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
               <text x="16" y="36" className="wf-node-title">
                 {(spec?.label ?? node.type).replace(/^Bước \d · /, "")}
               </text>
+              {stepRef && <StepBadge y={HEADER - 2} stepRef={stepRef} names={stepNames} />}
               {box.inputs.map((port, index) => (
                 <g key={`in-${port}`} data-in-port={port} data-node={node.id} className="wf-port wf-port-in">
-                  <circle cx="0" cy={portY(index)} r="9" className="wf-port-hit" />
-                  <circle cx="0" cy={portY(index)} r="5" className="wf-port-dot" />
-                  <text x="10" y={portY(index) + 3} className="wf-port-label">
+                  <circle cx="0" cy={portY(index, box.head)} r="9" className="wf-port-hit" />
+                  <circle cx="0" cy={portY(index, box.head)} r="5" className="wf-port-dot" />
+                  <text x="10" y={portY(index, box.head) + 3} className="wf-port-label">
                     {technical ? port : portLabel(node, port, catalog)}
                   </text>
                 </g>
@@ -343,20 +349,20 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
               {box.outputs.map((port, index) => (
                 <g key={`out-${port}`} className="wf-port wf-port-out">
                   {technical && (
-                    <text x={NODE_WIDTH - 10} y={portY(index) + 3} className="wf-port-label" textAnchor="end">
+                    <text x={NODE_WIDTH - 10} y={portY(index, box.head) + 3} className="wf-port-label" textAnchor="end">
                       {port}
                     </text>
                   )}
                   <circle
                     cx={NODE_WIDTH}
-                    cy={portY(index)}
+                    cy={portY(index, box.head)}
                     r="9"
                     className="wf-port-hit"
                     onPointerDown={(event) => startConnect(event, node.id, port, index)}
                   >
                     <title>{`Kéo tới bước khác để nối (${portLabel(node, port, catalog)})`}</title>
                   </circle>
-                  <circle cx={NODE_WIDTH} cy={portY(index)} r="5" className="wf-port-dot" />
+                  <circle cx={NODE_WIDTH} cy={portY(index, box.head)} r="5" className="wf-port-dot" />
                 </g>
               ))}
             </g>

@@ -115,6 +115,8 @@ pub struct WorkflowSummaryView {
     pub key: String,
     pub name: String,
     pub active_version: Option<i64>,
+    /// "Lưu trữ" (WF-086): the list hides it unless asked.
+    pub archived: bool,
 }
 
 /// One step of the diagram.

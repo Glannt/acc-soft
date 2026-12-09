@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expectOption } from "./select";
 
 // WF-093 (CR-004 §4.6, D-4, P-5): the result table on the browser preview.
 // Its tables are stand-ins (synthetic values); the real ones are Rust's.
@@ -24,7 +25,7 @@ async function sampleFile(page: Page, button: Locator, name: string) {
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
-  await expect(page.locator("option", { hasText: "Đối soát theo đơn (HDCT ↔ BC)" })).toHaveCount(1);
+  await expectOption(page, page.getByRole("combobox", { name: "Quy trình", exact: true }), "Đối soát theo đơn (HDCT ↔ BC)");
 });
 
 test("the Đối soát preview shows ✓ / ✗ / ?, filters and source rows", async ({ page }) => {

@@ -20,7 +20,7 @@ use workflow_engine::catalog::NodeSpec;
 use workflow_engine::execute::{Inputs, NodeHandler, Outcome, RunReport, execute};
 use workflow_engine::{Node, ValidatedWorkflow, findings_reach_store};
 
-use crate::criteria::CriteriaSet;
+use crate::criteria::{self, CriteriaSet};
 use crate::definition_store::{self, DefinitionKind, RunMode};
 use crate::finding::{Finding, Severity};
 use crate::reconcile_profile::ReconcileProfile;
@@ -438,8 +438,17 @@ impl AuditHandler<'_> {
                 ),
                 _ => return failed("NODE_INPUT_INVALID"),
             };
-        let (findings, checked_outcomes) =
-            checked.or_else(|_| failed("DEFINITION_COLUMNS_MISMATCH"))?;
+        let (findings, checked_outcomes) = checked.or_else(|errors| {
+            // CR-014 §3.7: the places are listed in the criteria preview.
+            if errors
+                .iter()
+                .any(|e| criteria::STOP_CODES.contains(&e.code))
+            {
+                failed("CRITERIA_UNDETERMINED")
+            } else {
+                failed("DEFINITION_COLUMNS_MISMATCH")
+            }
+        })?;
         outcomes.extend(checked_outcomes);
         let count = findings.len();
         Ok(findings_out(

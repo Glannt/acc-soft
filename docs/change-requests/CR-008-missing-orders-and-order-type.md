@@ -6,6 +6,7 @@
 | Ngày | 2026-12-07 |
 | Người yêu cầu | Chủ dự án (góp ý review 07/12/2026) |
 | Trạng thái | Phần A `APPROVED` 07/12/2026 (yêu cầu trực tiếp: "báo các đơn không có, cấu hình trong đối soát bằng checkbox") → WF-104. Phần B `APPROVED` 07/12/2026 theo §4.4 (bảng mẫu mã nhân viên, không cần migration) → WF-105 |
+| Hiện trạng 08/12/2026 | Phần A đúng hướng. Phần B (bảng mẫu mã nhân viên, WF-105): giao diện bị thay bởi CR-010 rồi CR-014; bộ đã lưu vẫn chạy, mở ra chỉ xem. Muốn sửa thì viết lại theo "Nếu – thì" (CR-014 Q-2). |
 | Không thay đổi | `spec.md`, `business-rules.md`, `plan.md`, ADR, golden fixtures. Phần B là cấu hình của người dùng, không phải quy tắc kế toán |
 
 ## 1. Góp ý (tóm tắt)

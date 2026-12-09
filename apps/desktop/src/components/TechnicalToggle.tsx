@@ -1,6 +1,9 @@
+import { CodeXml } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { canUseTechnicalView } from "../lib/plainWorkflow";
+import { Button } from "./ui/button";
+import { Tooltip } from "./ui/tooltip";
 
 const STORAGE_KEY = "acc.workflow.technical";
 
@@ -45,29 +48,16 @@ export function TechnicalToggle({
     return null;
   }
   return (
-    <button
-      type="button"
-      className={`button button-secondary wf-tech-toggle${on ? " is-on" : ""}`}
-      aria-pressed={on}
-      onClick={() => onChange(!on)}
-      title={on ? "Ẩn mã bước, mã lỗi và các ký hiệu" : "Hiện mã bước, tên cổng, mã lỗi và các ký hiệu"}
-    >
-      <span className="wf-tech-mark" aria-hidden="true">
-        {"</>"}
-      </span>
-      Kỹ thuật{on ? ": bật" : ""}
-    </button>
-  );
-}
-
-/** Menu icon: hamburger (three equal lines) when closed, "fries" when open. */
-export function MenuIcon({ open }: { open: boolean }) {
-  const widths = open ? [16, 10, 13] : [16, 16, 16];
-  return (
-    <svg width="18" height="14" viewBox="0 0 18 14" aria-hidden="true" className="wf-menu-icon">
-      {widths.map((width, index) => (
-        <rect key={index} x="1" y={1 + index * 5} width={width} height="2" rx="1" />
-      ))}
-    </svg>
+    <Tooltip content={on ? "Ẩn mã bước, mã lỗi và các ký hiệu" : "Hiện mã bước, tên cổng, mã lỗi và các ký hiệu"}>
+      <Button
+        variant="secondary"
+        className={on ? "border-accent text-accent" : undefined}
+        aria-pressed={on}
+        onClick={() => onChange(!on)}
+      >
+        <CodeXml size={15} aria-hidden />
+        Kỹ thuật{on ? ": bật" : ""}
+      </Button>
+    </Tooltip>
   );
 }

@@ -2,7 +2,7 @@
 // of line / order table in reconcile and check definitions.
 import { describe, expect, it } from "vitest";
 
-import { emptyCriteriaDraft, fromCriteriaDefinition, toCriteriaDefinition } from "./criteriaSet";
+import { emptyConditionalDraft, fromConditionalDefinition, toConditionalDefinition } from "./conditionalDraft";
 import { emptySetDraft, fromSetDefinition, toSetDefinition } from "./reconcileSet";
 import {
   blankColumn,
@@ -179,11 +179,11 @@ describe("line or order table (WF-089)", () => {
   });
 
   it("a check on a file keeps the line table unless ORDER is chosen", () => {
-    const draft = { ...emptyCriteriaDraft(), name: "Kiểm tra", message: "Cần kiểm tra" };
-    expect("table" in toCriteriaDefinition(draft, [])).toBe(false);
-    const order = toCriteriaDefinition({ ...draft, table: "ORDER" }, []);
+    const draft = { ...emptyConditionalDraft(), name: "Kiểm tra" };
+    expect("table" in toConditionalDefinition(draft, [])).toBe(false);
+    const order = toConditionalDefinition({ ...draft, table: "ORDER" }, []);
     expect(order.table).toBe("ORDER");
-    expect(fromCriteriaDefinition("k", order).table).toBe("ORDER");
-    expect(fromCriteriaDefinition("k", toCriteriaDefinition(draft, [])).table).toBe("LINE");
+    expect(fromConditionalDefinition("k", order).table).toBe("ORDER");
+    expect(fromConditionalDefinition("k", toConditionalDefinition(draft, [])).table).toBe("LINE");
   });
 });

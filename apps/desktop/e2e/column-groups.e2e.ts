@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // WF-090 (CR-004 §4.5, D-5): "Nhóm cột" in the Tệp Excel modal and a group as
-// a criterion target in the Kiểm tra editor, on the browser preview. The
+// a criterion target in the “Nếu – thì” editor (CR-014), on the browser preview. The
 // preview keeps definitions in memory; truth values are the Rust core's.
 
 const excel = (page: Page) => page.getByRole("dialog", { name: /Tệp Excel/ });
@@ -102,21 +102,17 @@ test("a Kiểm tra criterion can test a group with “có giá trị” or “đ
   await pick(page, settings(page).getByRole("combobox", { name: "Tệp Excel", exact: true }), /^Hóa đơn nhóm cột \(HDNC\)/);
 
   await settings(page).getByRole("button", { name: "Thêm tiêu chí" }).click();
-  await settings(page).getByRole("button", { name: "Thêm tiêu chí" }).click();
-  // c1: Tên hàng có từ khóa SALE; c2: the group has a value.
-  await pick(page, settings(page).getByLabel("Cột của tiêu chí c1"), /^Tên hàng/);
-  await pick(page, settings(page).getByLabel("Phép tiêu chí c1"), "chứa từ khóa (nguyên từ)");
-  await settings(page).getByLabel("Giá trị tiêu chí c1").fill("SALE");
-  const target = settings(page).getByLabel("Cột của tiêu chí c2");
+  await settings(page).getByLabel("Tên tiêu chí 1", { exact: true }).fill("Có giảm giá");
+  const target = settings(page).getByLabel("Cột của Có giảm giá");
   await pick(page, target, "Nhóm cột: Giảm giá sản phẩm · 2 cột");
-  await expect(target).toHaveValue("group:Giảm giá sản phẩm");
+  await expect(target).toHaveAttribute("data-value", "group:Giảm giá sản phẩm");
 
   // Only the two tests are offered for a group.
-  const test2 = settings(page).getByLabel("Phép tiêu chí c2");
+  const test2 = settings(page).getByLabel("Phép Có giảm giá");
   await test2.click();
   await expect(page.getByRole("listbox").getByRole("option")).toHaveText(["có giá trị", "trống"]);
   await page.getByRole("listbox").getByRole("option", { name: "trống", exact: true }).click();
-  await expect(test2).toHaveValue("IS_EMPTY");
+  await expect(test2).toHaveAttribute("data-value", "IS_EMPTY");
   await pick(page, test2, "có giá trị");
 
   // Picking a column gives back its own tests; picking the group again keeps “có giá trị”.
@@ -125,11 +121,5 @@ test("a Kiểm tra criterion can test a group with “có giá trị” or “đ
   await expect(page.getByRole("listbox").getByRole("option", { name: "> lớn hơn", exact: true })).toHaveCount(1);
   await page.keyboard.press("Escape");
   await pick(page, target, "Nhóm cột: Giảm giá sản phẩm · 2 cột");
-  await expect(test2).toHaveValue("HAS_VALUE");
-
-  await settings(page).getByLabel("Tên bộ tiêu chí").fill("SALE có giảm giá sản phẩm");
-  await settings(page).getByLabel("Biểu thức (VÀ, HOẶC, KHÔNG, dấu ngoặc)").fill("c1 VÀ c2");
-  await settings(page).getByLabel("Câu thông báo (trung tính)").fill("Sản phẩm SALE có giảm giá trên sản phẩm");
-  await settings(page).getByRole("button", { name: "Lưu phiên bản mới" }).click();
-  await expect(settings(page).getByText(/Đã lưu bộ tiêu chí “sale_co_giam_gia_san_pham” v1/)).toBeVisible();
+  await expect(test2).toHaveAttribute("data-value", "HAS_VALUE");
 });

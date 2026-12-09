@@ -1,4 +1,5 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 
 import { loadRunResults } from "../api";
@@ -24,8 +25,41 @@ import type { ReconcileTableData, RunResults } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
 
-// shortcut: draws the first 500 rows after filtering; add paging if real files need more on screen.
-const MAX_ROWS = 500;
+/**
+ * Every row stays reachable but only those near the view of the scrolling
+ * `.table-frame` are drawn (WF-120, replaces the 500-row cap). Each row and
+ * its opened source row form one `<tbody>`, measured together.
+ */
+function useVirtualRows(count: number) {
+  const frame = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count,
+    getScrollElement: () => frame.current,
+    estimateSize: () => 41,
+    overscan: 10,
+    // `.table-frame` is at most 520 px high; draw a first screen before it is measured.
+    initialRect: { width: 0, height: 520 },
+  });
+  const items = virtualizer.getVirtualItems();
+  return {
+    frame,
+    items,
+    measure: virtualizer.measureElement,
+    before: items[0]?.start ?? 0,
+    after: virtualizer.getTotalSize() - (items.at(-1)?.end ?? 0),
+  };
+}
+
+/** Keeps the scroll height of the rows not drawn. */
+function Spacer({ height, span }: { height: number; span: number }) {
+  return height > 0 ? (
+    <tbody aria-hidden="true">
+      <tr>
+        <td colSpan={span} style={{ height, padding: 0, border: 0 }} />
+      </tr>
+    </tbody>
+  ) : null;
+}
 
 /** A side of the table: its short code / name, file and sheet. */
 export interface TableSide {
@@ -83,6 +117,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
   };
   const set = (change: Partial<ReconcileFilter>) => setFilter((current) => ({ ...current, ...change }));
   const width = 3 + shownIds.length * 3;
+  const view = useVirtualRows(rows.length);
 
   return (
     <div className="result-table">
@@ -129,7 +164,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
           </Select>
         )}
       </div>
-      <div className="table-frame">
+      <div className="table-frame" ref={view.frame}>
         <table>
           <caption className="sr-only">Bảng kết quả đối soát, mỗi mã một dòng; bấm một dòng để xem dòng nguồn</caption>
           <thead>
@@ -162,76 +197,72 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
               </tr>
             )}
           </thead>
-          <tbody>
-            {rows.slice(0, MAX_ROWS).map((row) => {
-              const id = row.key.join("\u0001");
-              const toggle = () => setOpen(open === id ? null : id);
-              return (
-                <Fragment key={id}>
-                  <tr
-                    className="is-clickable"
-                    tabIndex={0}
-                    aria-expanded={open === id}
-                    data-testid="result-row"
-                    onClick={toggle}
-                    onKeyDown={onActivate(toggle)}
-                  >
-                    <td>
-                      {row.key.join(" · ")}
-                      {isDuplicate(row) && (
-                        <>
-                          {" "}
-                          <Badge tone="amber">mã lặp</Badge>
-                        </>
-                      )}
-                    </td>
-                    <td>{presenceLabel(row, left.code, right.code)}</td>
-                    {shownComparisons(row, filter).map((c) => {
-                      const mark = truthMark(c.truth);
-                      const tone = `numeric result-cell result-${mark.tone}`;
-                      return [
-                        <td key={`${c.id}-l`} className={tone}>
-                          {cellText(c.left)}
-                        </td>,
-                        <td key={`${c.id}-r`} className={tone}>
-                          {cellText(c.right)}
-                        </td>,
-                        <td key={`${c.id}-d`} className={tone} data-testid="result-mark">
-                          <MarkSymbol mark={mark} /> {c.difference === null ? "" : cellText(c.difference)}
-                        </td>,
-                      ];
-                    })}
-                    <td>
-                      <Badge tone={OUTCOME[row.outcome].tone}>{OUTCOME[row.outcome].label}</Badge>
+          <Spacer height={view.before} span={width} />
+          {view.items.map((item) => {
+            const row = rows[item.index];
+            const id = row.key.join("\u0001");
+            const toggle = () => setOpen(open === id ? null : id);
+            return (
+              <tbody key={id} data-index={item.index} ref={view.measure}>
+                <tr
+                  className="is-clickable"
+                  tabIndex={0}
+                  aria-expanded={open === id}
+                  data-testid="result-row"
+                  onClick={toggle}
+                  onKeyDown={onActivate(toggle)}
+                >
+                  <td>
+                    {row.key.join(" · ")}
+                    {isDuplicate(row) && (
+                      <>
+                        {" "}
+                        <Badge tone="amber">mã lặp</Badge>
+                      </>
+                    )}
+                  </td>
+                  <td>{presenceLabel(row, left.code, right.code)}</td>
+                  {shownComparisons(row, filter).map((c) => {
+                    const mark = truthMark(c.truth);
+                    const tone = `numeric result-cell result-${mark.tone}`;
+                    return [
+                      <td key={`${c.id}-l`} className={tone}>
+                        {cellText(c.left)}
+                      </td>,
+                      <td key={`${c.id}-r`} className={tone}>
+                        {cellText(c.right)}
+                      </td>,
+                      <td key={`${c.id}-d`} className={tone} data-testid="result-mark">
+                        <MarkSymbol mark={mark} /> {c.difference === null ? "" : cellText(c.difference)}
+                      </td>,
+                    ];
+                  })}
+                  <td>
+                    <Badge tone={OUTCOME[row.outcome].tone}>{OUTCOME[row.outcome].label}</Badge>
+                  </td>
+                </tr>
+                {open === id && (
+                  <tr className="result-sources">
+                    <td colSpan={width} data-testid="result-sources">
+                      <ul>
+                        <li>
+                          {left.code}: {sourceLine({ fileName: left.fileName, sheet: left.sheet, rows: row.left_rows })}
+                        </li>
+                        <li>
+                          {right.code}:{" "}
+                          {sourceLine({ fileName: right.fileName, sheet: right.sheet, rows: row.right_rows })}
+                        </li>
+                      </ul>
                     </td>
                   </tr>
-                  {open === id && (
-                    <tr className="result-sources">
-                      <td colSpan={width} data-testid="result-sources">
-                        <ul>
-                          <li>
-                            {left.code}: {sourceLine({ fileName: left.fileName, sheet: left.sheet, rows: row.left_rows })}
-                          </li>
-                          <li>
-                            {right.code}:{" "}
-                            {sourceLine({ fileName: right.fileName, sheet: right.sheet, rows: row.right_rows })}
-                          </li>
-                        </ul>
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
+                )}
+              </tbody>
+            );
+          })}
+          <Spacer height={view.after} span={width} />
         </table>
         {rows.length === 0 && <p className="muted">Không có mã nào theo bộ lọc này.</p>}
       </div>
-      {rows.length > MAX_ROWS && (
-        <p className="finding-sub">
-          Đang hiện {formatNumber(MAX_ROWS)} / {formatNumber(rows.length)} mã.
-        </p>
-      )}
     </div>
   );
 }
@@ -246,6 +277,7 @@ export function CheckResultTable({ items }: { items: CheckItem[] }) {
   const flagged = items.filter((item) => item.severity !== null).length;
   const rows = flaggedOnly ? items.filter((item) => item.severity !== null) : items;
   const truthNames = items[0]?.truths?.map((t) => t.name) ?? [];
+  const view = useVirtualRows(rows.length);
   return (
     <div className="result-table">
       <div className="data-toolbar">
@@ -257,7 +289,7 @@ export function CheckResultTable({ items }: { items: CheckItem[] }) {
           />
         </div>
       </div>
-      <div className="table-frame">
+      <div className="table-frame" ref={view.frame}>
         <table>
           <caption className="sr-only">Kết quả kiểm tra theo đơn; bấm một dòng để xem dòng nguồn</caption>
           <thead>
@@ -273,78 +305,74 @@ export function CheckResultTable({ items }: { items: CheckItem[] }) {
               <th scope="col">Mức độ</th>
             </tr>
           </thead>
-          <tbody>
-            {rows.slice(0, MAX_ROWS).map((item, index) => {
-              const mark = checkMark(item.outcome, item.severity);
-              const toggle = () => setOpen(open === index ? null : index);
-              return (
-                <Fragment key={`${item.label}-${index}`}>
-                  <tr
-                    className="is-clickable"
-                    tabIndex={0}
-                    aria-expanded={open === index}
-                    data-testid="check-row"
-                    onClick={toggle}
-                    onKeyDown={onActivate(toggle)}
-                  >
-                    <td>{item.label}</td>
-                    {(item.truths ?? []).map((t) => (
-                      <td key={t.name} className={t.mark ? `result-cell result-${t.mark.tone}` : undefined}>
-                        {t.mark ? <MarkSymbol mark={t.mark} /> : t.text}
-                      </td>
-                    ))}
-                    <td className={`result-cell result-${mark.tone}`}>
-                      <MarkSymbol mark={mark} /> {mark.label}
+          <Spacer height={view.before} span={4 + truthNames.length} />
+          {view.items.map(({ index }) => {
+            const item = rows[index];
+            const mark = checkMark(item.outcome, item.severity);
+            const toggle = () => setOpen(open === index ? null : index);
+            return (
+              <tbody key={`${item.label}-${index}`} data-index={index} ref={view.measure}>
+                <tr
+                  className="is-clickable"
+                  tabIndex={0}
+                  aria-expanded={open === index}
+                  data-testid="check-row"
+                  onClick={toggle}
+                  onKeyDown={onActivate(toggle)}
+                >
+                  <td>{item.label}</td>
+                  {(item.truths ?? []).map((t) => (
+                    <td key={t.name} className={t.mark ? `result-cell result-${t.mark.tone}` : undefined}>
+                      {t.mark ? <MarkSymbol mark={t.mark} /> : t.text}
                     </td>
-                    <td>
-                      {item.failed.length === 0 ? (
-                        "—"
+                  ))}
+                  <td className={`result-cell result-${mark.tone}`}>
+                    <MarkSymbol mark={mark} /> {mark.label}
+                  </td>
+                  <td>
+                    {item.failed.length === 0 ? (
+                      "—"
+                    ) : (
+                      <ul className="result-rules">
+                        {item.failed.map((rule, i) => (
+                          <li key={i}>
+                            {rule.name && <strong>{rule.name}: </strong>}
+                            {rule.message}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </td>
+                  <td>
+                    {item.severity ? (
+                      <Badge tone={severityTone(item.severity)}>{severityLabels[item.severity]}</Badge>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                </tr>
+                {open === index && (
+                  <tr className="result-sources">
+                    <td colSpan={4 + truthNames.length} data-testid="result-sources">
+                      {item.sources.length === 0 ? (
+                        "Không có dòng nguồn."
                       ) : (
-                        <ul className="result-rules">
-                          {item.failed.map((rule, i) => (
-                            <li key={i}>
-                              {rule.name && <strong>{rule.name}: </strong>}
-                              {rule.message}
-                            </li>
+                        <ul>
+                          {item.sources.map((source, i) => (
+                            <li key={i}>{sourceLine(source)}</li>
                           ))}
                         </ul>
                       )}
                     </td>
-                    <td>
-                      {item.severity ? (
-                        <Badge tone={severityTone(item.severity)}>{severityLabels[item.severity]}</Badge>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
                   </tr>
-                  {open === index && (
-                    <tr className="result-sources">
-                      <td colSpan={4 + truthNames.length} data-testid="result-sources">
-                        {item.sources.length === 0 ? (
-                          "Không có dòng nguồn."
-                        ) : (
-                          <ul>
-                            {item.sources.map((source, i) => (
-                              <li key={i}>{sourceLine(source)}</li>
-                            ))}
-                          </ul>
-                        )}
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
-              );
-            })}
-          </tbody>
+                )}
+              </tbody>
+            );
+          })}
+          <Spacer height={view.after} span={4 + truthNames.length} />
         </table>
         {rows.length === 0 && <p className="muted">Không có đơn nào theo bộ lọc này.</p>}
       </div>
-      {rows.length > MAX_ROWS && (
-        <p className="finding-sub">
-          Đang hiện {formatNumber(MAX_ROWS)} / {formatNumber(rows.length)} kết quả.
-        </p>
-      )}
     </div>
   );
 }

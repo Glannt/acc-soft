@@ -688,3 +688,344 @@ fn r1_to_r3_on_the_real_3_12_invoice_detail() {
     assert_eq!(both_discounts, 0);
     assert_eq!(failing.len(), 0);
 }
+
+// ---------------------------------------------------------------------------
+// WF-124 (CR-014): the same R1–R3 written as Nếu – thì rules (CONDITIONAL).
+
+const CONDITIONAL: &str = include_str!("fixtures/sale_rules_conditional.json");
+
+fn conditional_set() -> CriteriaSet {
+    let fixture: Value = serde_json::from_str(CONDITIONAL).unwrap();
+    serde_json::from_value(fixture["criteria_set"].clone()).unwrap()
+}
+
+type Summary = (
+    Vec<u32>,
+    Option<Vec<String>>,
+    Vec<Truth>,
+    Outcome,
+    Option<Severity>,
+);
+
+/// CR-014 §3.7: `lines()` without the three records a CONDITIONAL set cannot
+/// conclude (row 7: blank name; row 8, row 12: invalid amount).
+fn determined_lines() -> Vec<TableRecord> {
+    lines()
+        .into_iter()
+        .filter(|l| ![7, 8, 12].contains(&l.row))
+        .collect()
+}
+
+fn summary(results: &[RecordResult]) -> Vec<Summary> {
+    results
+        .iter()
+        .map(|r| {
+            (
+                r.rows.clone(),
+                r.group.clone(),
+                rule_truths(r),
+                r.outcome,
+                r.severity,
+            )
+        })
+        .collect()
+}
+
+/// One CONDITIONAL set gives, record by record, what the two RULES sets give:
+/// the line records of R1/R3, then each order of R2 at its first row.
+#[test]
+fn conditional_sale_set_matches_the_two_rules_sets() {
+    let groups = fixture_groups();
+    let lines = determined_lines();
+    let mut old = evaluate(&fixture_set("sale_theo_dong"), &columns(), &groups, &lines).unwrap();
+    old.extend(evaluate(&fixture_set("sale_theo_don"), &columns(), &groups, &lines).unwrap());
+    old.sort_by_key(|r| r.rows[0]);
+
+    let new = evaluate(&conditional_set(), &columns(), &groups, &lines).unwrap();
+    assert_eq!(summary(&new), summary(&old));
+    // R2's OPTIONAL target makes no rule: an order record has R2's one rule.
+    let ids = |r: &RecordResult| r.rules.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&new[0]), ["r1.giam_sp", "r3.giam_hd"]);
+    assert_eq!(ids(&new[1]), ["r2.giam_hd"]);
+}
+
+#[test]
+fn conditional_findings_carry_each_rule_message() {
+    let input = user_table(determined_lines());
+    let (findings, _) =
+        check_file("sale", &criteria_ref("sale"), &conditional_set(), &input).unwrap();
+    let order = findings
+        .iter()
+        .find(|f| f.evidence["record"] == "HD7")
+        .unwrap();
+    assert_eq!(
+        order.evidence["failed_rules"],
+        json!([{
+            "id": "r2.giam_hd",
+            "name": "R2 · Đơn có SALE và giảm giá hóa đơn",
+            "message": "Đơn có sản phẩm SALE nhưng có giảm giá hóa đơn",
+            "severity": "WARNING"
+        }])
+    );
+    let line10 = findings
+        .iter()
+        .find(|f| {
+            f.evidence["record_ref"]["rows"] == json!([10])
+                && f.evidence["record_ref"]["group"].is_null()
+        })
+        .unwrap();
+    assert_eq!(line10.message, "Giảm giá hai lần (sản phẩm và hóa đơn)");
+}
+
+/// CR-014 §3.4, cell by cell: `w` is the "Nếu" criterion, `b` the next one.
+/// "x" makes a criterion true, "y" false, a blank unknown.
+#[test]
+fn conditional_actions_follow_the_cr014_table() {
+    let cols = vec![
+        column("w", "Nếu", ColumnType::Text, false),
+        column("b", "Tiếp theo", ColumnType::Text, false),
+    ];
+    let cell = |value: Truth| match value {
+        Truth::True => Some("x"),
+        Truth::False => Some("y"),
+        Truth::Unknown => None,
+    };
+    let all = [T, F, U];
+    let records: Vec<TableRecord> = all
+        .iter()
+        .flat_map(|w| all.iter().map(move |b| (*w, *b)))
+        .enumerate()
+        .map(|(i, (w, b))| {
+            let mut record = line(u32::try_from(i).unwrap() + 2, "X", None, None, None, None);
+            record.cells.clear();
+            for (key, value) in [("w", cell(w)), ("b", cell(b))] {
+                if let Some(value) = value {
+                    record.cells.insert(
+                        key.into(),
+                        TableCell {
+                            raw: Some(value.into()),
+                            value: text(value),
+                            column: "A".into(),
+                            row: None,
+                        },
+                    );
+                }
+            }
+            record
+        })
+        .collect();
+    // Each record alone: `None` = the run stops (CR-014 §3.7).
+    let outcomes = |action: &str, when: bool, otherwise: bool| -> Vec<Option<Outcome>> {
+        let set: CriteriaSet = serde_json::from_value(json!({
+            "name": "Bảng CR-014",
+            "grain": { "kind": "ROW" },
+            "criteria": [
+                { "id": "w", "label": "W", "column": "w", "test": { "op": "EQUALS", "value": "x" } },
+                { "id": "b", "label": "B", "column": "b", "test": { "op": "EQUALS", "value": "x" } }
+            ],
+            "combination": { "kind": "CONDITIONAL", "rules": [{
+                "id": "r", "name": "R", "scope": "ROW",
+                "when": if when { json!([{ "criterion": "w", "holds": true }]) } else { json!([]) },
+                "then": [{ "criterion": "b", "action": action, "message": "Cần kiểm tra",
+                           "otherwise_message": "Cần kiểm tra (ngược lại)" }],
+                "otherwise": otherwise,
+                "severity": "WARNING"
+            }]},
+            "severity": { "INSUFFICIENT_DATA": "INFO" },
+            "message": "Dữ liệu chưa đủ để kết luận"
+        }))
+        .unwrap();
+        set.validate().unwrap();
+        records
+            .iter()
+            .map(|record| {
+                evaluate(&set, &cols, &[], std::slice::from_ref(record))
+                    .ok()
+                    .map(|results| results[0].outcome)
+            })
+            .collect()
+    };
+    let (fail, pass, unk) = (Some(Outcome::FullMatch), Some(Outcome::NoMatch), None);
+    // Order of the records: (w, b) = TT TF TU FT FF FU UT UF UU.
+    assert_eq!(
+        outcomes("FORBID", true, false),
+        [fail, pass, unk, pass, pass, pass, unk, pass, unk]
+    );
+    assert_eq!(
+        outcomes("REQUIRE", true, false),
+        [pass, fail, unk, pass, pass, pass, pass, unk, unk]
+    );
+    assert_eq!(outcomes("OPTIONAL", true, false), [pass; 9]);
+    // Ngược lại: "Nếu" false → the opposite action on the same criterion.
+    assert_eq!(
+        outcomes("FORBID", true, true),
+        [fail, pass, unk, pass, fail, unk, unk, unk, unk]
+    );
+    assert_eq!(
+        outcomes("REQUIRE", true, true),
+        [pass, fail, unk, fail, pass, unk, unk, unk, unk]
+    );
+    assert_eq!(outcomes("OPTIONAL", true, true), [pass; 9]);
+    // Luôn luôn (no condition): only the next criterion counts.
+    assert_eq!(
+        outcomes("FORBID", false, false),
+        [fail, pass, unk, fail, pass, unk, fail, pass, unk]
+    );
+}
+
+/// CR-014 §3.7: a record the rules cannot conclude stops the whole run; every
+/// such place is listed (row, column, criterion, reason), never a cell value.
+#[test]
+fn conditional_undetermined_records_stop_the_run_with_each_place() {
+    let groups = fixture_groups();
+    let mut lines = lines();
+    // A SALE line without an invoice code: R2 (by order) cannot place it.
+    let mut keyless = line(14, "X", Some("Áo SALE"), None, None, Some(money(1_000)));
+    keyless.cells.remove("ma_hoa_don");
+    lines.push(keyless);
+    let errors = evaluate(&conditional_set(), &columns(), &groups, &lines).unwrap_err();
+    let got: Vec<(&str, &str)> = errors
+        .iter()
+        .map(|e| (e.code, e.message.as_str()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "CONDITIONAL_CELL_BLANK",
+                "Dòng 7, cột “Tên hàng” — tiêu chí “Sản phẩm SALE” (quy tắc R1 · SALE có giảm giá sản phẩm): ô trống, tiêu chí đặt ô trống là không xác định."
+            ),
+            (
+                "CONDITIONAL_CELL_INVALID",
+                "Dòng 8, cột A “Giảm giá” — tiêu chí “Có giảm giá sản phẩm” (quy tắc R1 · SALE có giảm giá sản phẩm): ô sai định dạng (MONEY_NOT_A_NUMBER)."
+            ),
+            (
+                "CONDITIONAL_CELL_INVALID",
+                "Dòng 12, cột A “Giảm giá hóa đơn” — tiêu chí “Có giảm giá hóa đơn” (quy tắc R2 · Đơn có SALE và giảm giá hóa đơn, nhóm HD9): ô sai định dạng (MONEY_NOT_A_NUMBER)."
+            ),
+            (
+                "CONDITIONAL_GROUP_KEY_BLANK",
+                "Dòng 14: cột nhóm “Mã hóa đơn” trống, không xét được quy tắc theo nhóm (quy tắc R2 · Đơn có SALE và giảm giá hóa đơn)."
+            ),
+        ]
+    );
+    // The same stop in a workflow step.
+    let input = user_table(lines);
+    assert!(check_file("sale", &criteria_ref("sale"), &conditional_set(), &input).is_err());
+}
+
+/// CR-014 §3.7: at most 100 places, then one line with how many more.
+#[test]
+fn conditional_undetermined_places_are_capped() {
+    let lines: Vec<TableRecord> = (0..150)
+        .map(|i| {
+            line(
+                i + 2,
+                &format!("HD{i}"),
+                Some("Áo SALE"),
+                None,
+                Some(invalid()),
+                None,
+            )
+        })
+        .collect();
+    let errors = evaluate(&conditional_set(), &columns(), &fixture_groups(), &lines).unwrap_err();
+    assert_eq!(errors.len(), 101);
+    assert!(
+        errors[..100]
+            .iter()
+            .all(|e| e.code == "CONDITIONAL_CELL_INVALID")
+    );
+    assert_eq!(errors[100].code, "CONDITIONAL_UNDETERMINED_MORE");
+    assert_eq!(errors[100].message, "Còn 50 chỗ không xác định khác.");
+}
+
+#[test]
+fn conditional_problems_have_stable_codes() {
+    let base: Value = serde_json::from_str::<Value>(CONDITIONAL).unwrap()["criteria_set"].clone();
+    assert!(conditional_set().validate().is_ok());
+    let with = |edit: &dyn Fn(&mut Value)| {
+        let mut set = base.clone();
+        edit(&mut set);
+        codes(&set)
+    };
+    assert_eq!(
+        with(&|s| s["combination"]["rules"] = json!([])),
+        ["CONDITIONAL_RULES_COUNT_INVALID"]
+    );
+    assert_eq!(
+        with(&|s| s["combination"]["rules"][0]["when"][0]["criterion"] = json!("nope")),
+        ["RULE_CRITERION_UNKNOWN"]
+    );
+    assert_eq!(
+        with(&|s| s["combination"]["rules"][0]["then"][0]["criterion"] = json!("nope")),
+        ["RULE_CRITERION_UNKNOWN"]
+    );
+    assert_eq!(
+        with(&|s| s["grain"] = json!({ "kind": "ROW" })),
+        ["RULE_SCOPE_NEEDS_GROUP"]
+    );
+    assert_eq!(
+        with(&|s| s["combination"]["rules"][0]["when"][0]["quantifier"] = json!("ANY_LINE")),
+        ["RULE_QUANTIFIER_UNEXPECTED"]
+    );
+    let four = json!([
+        { "criterion": "sale" }, { "criterion": "giam_sp" },
+        { "criterion": "giam_hd" }, { "criterion": "sale", "holds": false }
+    ]);
+    assert_eq!(
+        with(&|s| s["combination"]["rules"][0]["when"] = four.clone()),
+        ["RULE_CONDITIONS_TOO_MANY"]
+    );
+    assert_eq!(
+        with(&|s| s["combination"]["rules"][0]["then"] = json!([])),
+        ["RULE_TARGETS_COUNT_INVALID"]
+    );
+    assert_eq!(
+        with(&|s| {
+            let target = s["combination"]["rules"][1]["then"][1].clone();
+            s["combination"]["rules"][1]["then"][0] = target;
+        }),
+        ["RULE_TARGET_DUPLICATE"]
+    );
+    assert_eq!(
+        with(&|s| {
+            s["combination"]["rules"][0]["when"] = json!([]);
+            s["combination"]["rules"][0]["otherwise"] = json!(true);
+            s["combination"]["rules"][0]["then"][0]["otherwise_message"] = json!("Cần kiểm tra");
+        }),
+        ["RULE_OTHERWISE_NEEDS_CONDITION"]
+    );
+    assert_eq!(
+        with(&|s| s["combination"]["rules"][0]["otherwise"] = json!(true)),
+        ["RULE_MESSAGE_INVALID"]
+    );
+    assert_eq!(
+        with(&|s| s["combination"]["rules"][0]["then"][0]["message"] = json!("")),
+        ["RULE_MESSAGE_INVALID"]
+    );
+    assert_eq!(
+        with(&|s| s["criteria"][0]["label"] = json!(" ")),
+        ["CRITERION_LABEL_INVALID"]
+    );
+    assert_eq!(
+        with(&|s| s["criteria"][0]["quantifier"] = json!("ANY_LINE")),
+        ["CRITERION_QUANTIFIER_UNEXPECTED"]
+    );
+    // A line column in a GROUP rule needs "ít nhất 1 dòng / mọi dòng":
+    // checked against the columns, with the existing code.
+    let mut set = base.clone();
+    set["combination"]["rules"][1]["when"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("quantifier");
+    let set: CriteriaSet = serde_json::from_value(set).unwrap();
+    let errors = set
+        .check_columns(&columns(), &fixture_groups())
+        .unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.code == "CRITERION_QUANTIFIER_MISSING")
+    );
+}

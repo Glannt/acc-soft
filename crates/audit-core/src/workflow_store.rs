@@ -102,6 +102,10 @@ pub enum WorkflowStoreError {
     NameInvalid,
     /// Another workflow already has this name.
     NameTaken,
+    /// "Lưu trữ" on a workflow that is already archived.
+    AlreadyArchived,
+    /// "Hiện lại" on a workflow that is not archived.
+    NotArchived,
     Sqlite(rusqlite::Error),
 }
 
@@ -117,6 +121,8 @@ impl WorkflowStoreError {
             Self::RunNotFound => "WORKFLOW_RUN_NOT_FOUND",
             Self::NameInvalid => "WORKFLOW_NAME_INVALID",
             Self::NameTaken => "WORKFLOW_NAME_TAKEN",
+            Self::AlreadyArchived => "WORKFLOW_ALREADY_ARCHIVED",
+            Self::NotArchived => "WORKFLOW_NOT_ARCHIVED",
             Self::Sqlite(_) => "DATABASE_ERROR",
         }
     }
@@ -145,6 +151,8 @@ impl fmt::Display for WorkflowStoreError {
             Self::RunNotFound => write!(f, "Không tìm thấy lần chạy này."),
             Self::NameInvalid => write!(f, "Tên quy trình cần 1–{MAX_WORKFLOW_NAME_CHARS} ký tự."),
             Self::NameTaken => write!(f, "Đã có quy trình mang tên này; chọn tên khác."),
+            Self::AlreadyArchived => write!(f, "Quy trình này đã được lưu trữ."),
+            Self::NotArchived => write!(f, "Quy trình này đang hiện, không cần hiện lại."),
             Self::Sqlite(error) => write!(f, "database error: {error}"),
         }
     }
@@ -456,21 +464,30 @@ pub fn create_workflow(
     name: &str,
     definition: &str,
 ) -> Result<String, WorkflowStoreError> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > MAX_WORKFLOW_NAME_CHARS {
-        return Err(WorkflowStoreError::NameInvalid);
-    }
-    let taken = list_workflows(conn)?
-        .iter()
-        .any(|w| w.name.trim().to_lowercase() == name.to_lowercase());
-    if taken {
-        return Err(WorkflowStoreError::NameTaken);
+    create_workflow_from(conn, name, definition, None)
+}
+
+/// [`create_workflow`], recording a clone of version `source.1` of the
+/// workflow keyed `source.0` as a `CLONED_FROM` event instead of `CREATED`.
+///
+/// # Errors
+///
+/// As [`create_workflow`]; `WORKFLOW_NOT_FOUND` when the source is unknown.
+pub fn create_workflow_from(
+    conn: &Connection,
+    name: &str,
+    definition: &str,
+    source: Option<(&str, i64)>,
+) -> Result<String, WorkflowStoreError> {
+    let name = checked_name(conn, name, None)?;
+    if let Some((source_key, _)) = source {
+        workflow_id(conn, source_key)?.ok_or(WorkflowStoreError::NotFound)?;
     }
     // The definition carries the workflow's name too; keep the two equal.
     // Unreadable JSON is left as it is for the validator to report.
     let definition = match serde_json::from_str::<Value>(definition) {
         Ok(Value::Object(mut object)) => {
-            object.insert("name".to_string(), Value::String(name.to_string()));
+            object.insert("name".to_string(), Value::String(name.clone()));
             Value::Object(object).to_string()
         }
         _ => definition.to_string(),
@@ -495,9 +512,250 @@ pub fn create_workflow(
         Origin::User,
         None,
     )?;
+    let event = match source {
+        Some(source) => WorkflowEventKind::ClonedFrom.with_source(source),
+        None => WorkflowEventKind::Created.event(),
+    };
+    record_event(
+        &tx,
+        &id,
+        &WorkflowEvent {
+            new_name: Some(name.clone()),
+            ..event
+        },
+    )?;
     tx.commit()?;
     log::info!("workflow created: key={key}");
     Ok(key)
+}
+
+/// What happened to a workflow (WF-086). Append-only, migration 0014.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkflowEventKind {
+    Created,
+    ClonedFrom,
+    Renamed,
+    Archived,
+    Restored,
+}
+
+impl WorkflowEventKind {
+    const ALL: [Self; 5] = [
+        Self::Created,
+        Self::ClonedFrom,
+        Self::Renamed,
+        Self::Archived,
+        Self::Restored,
+    ];
+
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Created => "CREATED",
+            Self::ClonedFrom => "CLONED_FROM",
+            Self::Renamed => "RENAMED",
+            Self::Archived => "ARCHIVED",
+            Self::Restored => "RESTORED",
+        }
+    }
+
+    fn event(self) -> WorkflowEvent {
+        WorkflowEvent {
+            kind: self,
+            old_name: None,
+            new_name: None,
+            source_key: None,
+            source_version: None,
+            actor: definition_store::LOCAL_USER.to_string(),
+            at: String::new(),
+        }
+    }
+
+    fn with_source(self, (key, version): (&str, i64)) -> WorkflowEvent {
+        WorkflowEvent {
+            source_key: Some(key.to_string()),
+            source_version: Some(version),
+            ..self.event()
+        }
+    }
+}
+
+/// One stored [`WorkflowEventKind`], oldest first in [`workflow_events`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkflowEvent {
+    pub kind: WorkflowEventKind,
+    pub old_name: Option<String>,
+    pub new_name: Option<String>,
+    pub source_key: Option<String>,
+    pub source_version: Option<i64>,
+    pub actor: String,
+    pub at: String,
+}
+
+fn record_event(tx: &Connection, workflow_id: &str, event: &WorkflowEvent) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO workflow_event
+             (workflow_id, kind, old_name, new_name, source_key, source_version, actor, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            workflow_id,
+            event.kind.as_str(),
+            event.old_name,
+            event.new_name,
+            event.source_key,
+            event.source_version,
+            event.actor,
+            now_vietnam_iso(),
+        ],
+    )?;
+    Ok(())
+}
+
+/// The trimmed `name` when it is 1–80 characters and no other live
+/// (not archived) workflow has it, case ignored.
+fn checked_name(
+    conn: &Connection,
+    name: &str,
+    except_key: Option<&str>,
+) -> Result<String, WorkflowStoreError> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > MAX_WORKFLOW_NAME_CHARS {
+        return Err(WorkflowStoreError::NameInvalid);
+    }
+    let taken = list_workflows(conn)?.iter().any(|w| {
+        !w.archived
+            && Some(w.key.as_str()) != except_key
+            && w.name.trim().to_lowercase() == name.to_lowercase()
+    });
+    if taken {
+        return Err(WorkflowStoreError::NameTaken);
+    }
+    Ok(name.to_string())
+}
+
+fn is_archived(conn: &Connection, workflow_id: &str) -> rusqlite::Result<bool> {
+    let newest: Option<String> = conn
+        .query_row(
+            "SELECT kind FROM workflow_event
+             WHERE workflow_id = ?1 AND kind IN ('ARCHIVED', 'RESTORED')
+             ORDER BY id DESC LIMIT 1",
+            [workflow_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(newest.as_deref() == Some("ARCHIVED"))
+}
+
+/// The name given by the newest "Đổi tên", if any.
+fn renamed_to(conn: &Connection, workflow_id: &str) -> rusqlite::Result<Option<String>> {
+    conn.query_row(
+        "SELECT new_name FROM workflow_event
+         WHERE workflow_id = ?1 AND kind = 'RENAMED' ORDER BY id DESC LIMIT 1",
+        [workflow_id],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// "Đổi tên": only the display name changes; versions, their SHA-256 and
+/// past runs stay as they are (WF-FR-015).
+///
+/// # Errors
+///
+/// `WORKFLOW_NOT_FOUND`, `WORKFLOW_NAME_INVALID`, `WORKFLOW_NAME_TAKEN`, or a
+/// database error.
+pub fn rename_workflow(conn: &Connection, key: &str, name: &str) -> Result<(), WorkflowStoreError> {
+    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    let name = checked_name(conn, name, Some(key))?;
+    let old = list_workflows(conn)?
+        .into_iter()
+        .find(|w| w.key == key)
+        .map(|w| w.name);
+    let tx = conn.unchecked_transaction()?;
+    record_event(
+        &tx,
+        &id,
+        &WorkflowEvent {
+            old_name: old,
+            new_name: Some(name),
+            ..WorkflowEventKind::Renamed.event()
+        },
+    )?;
+    tx.commit()?;
+    log::info!("workflow renamed: key={key}");
+    Ok(())
+}
+
+/// "Lưu trữ": hidden from the default list, never deleted; its runs still open.
+///
+/// # Errors
+///
+/// `WORKFLOW_NOT_FOUND`, `WORKFLOW_ALREADY_ARCHIVED`, or a database error.
+pub fn archive_workflow(conn: &Connection, key: &str) -> Result<(), WorkflowStoreError> {
+    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    if is_archived(conn, &id)? {
+        return Err(WorkflowStoreError::AlreadyArchived);
+    }
+    record_event(conn, &id, &WorkflowEventKind::Archived.event())?;
+    log::info!("workflow archived: key={key}");
+    Ok(())
+}
+
+/// "Hiện lại" an archived workflow. Refused while another live workflow has
+/// its name, so names stay unique among live workflows.
+///
+/// # Errors
+///
+/// `WORKFLOW_NOT_FOUND`, `WORKFLOW_NOT_ARCHIVED`, `WORKFLOW_NAME_TAKEN`, or a
+/// database error.
+pub fn restore_workflow(conn: &Connection, key: &str) -> Result<(), WorkflowStoreError> {
+    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    if !is_archived(conn, &id)? {
+        return Err(WorkflowStoreError::NotArchived);
+    }
+    let name = list_workflows(conn)?
+        .into_iter()
+        .find(|w| w.key == key)
+        .map_or_else(String::new, |w| w.name);
+    checked_name(conn, &name, Some(key))?;
+    record_event(conn, &id, &WorkflowEventKind::Restored.event())?;
+    log::info!("workflow restored: key={key}");
+    Ok(())
+}
+
+/// Every event of a workflow, oldest first.
+///
+/// # Errors
+///
+/// `WORKFLOW_NOT_FOUND`, or a database error.
+pub fn workflow_events(
+    conn: &Connection,
+    key: &str,
+) -> Result<Vec<WorkflowEvent>, WorkflowStoreError> {
+    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    let mut statement = conn.prepare(
+        "SELECT kind, old_name, new_name, source_key, source_version, actor, at
+         FROM workflow_event WHERE workflow_id = ?1 ORDER BY id",
+    )?;
+    let events = statement
+        .query_map([&id], |row| {
+            let kind: String = row.get(0)?;
+            Ok(WorkflowEvent {
+                // The CHECK constraint keeps `kind` to these five.
+                kind: WorkflowEventKind::ALL
+                    .into_iter()
+                    .find(|k| k.as_str() == kind)
+                    .unwrap_or(WorkflowEventKind::Created),
+                old_name: row.get(1)?,
+                new_name: row.get(2)?,
+                source_key: row.get(3)?,
+                source_version: row.get(4)?,
+                actor: row.get(5)?,
+                at: row.get(6)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(events)
 }
 
 /// A version of a workflow, validated, ready to run.
@@ -917,6 +1175,8 @@ pub struct WorkflowInfo {
     pub name: String,
     /// The version that runs, if any.
     pub active_version: Option<i64>,
+    /// "Lưu trữ" (WF-086): hidden from the default list.
+    pub archived: bool,
 }
 
 /// Every stored workflow, in the order they were first stored.
@@ -936,17 +1196,20 @@ pub fn list_workflows(conn: &Connection) -> rusqlite::Result<Vec<WorkflowInfo>> 
                 .into_iter()
                 .find(|v| v.status == VersionStatus::Active)
                 .map(|v| v.version);
-            // A rename is a new version: show the name of the version that runs.
-            let name = match active_version {
-                Some(version) => definition_json(conn, &id, version)?
+            // "Đổi tên" (WF-086) wins. Before it, a rename was a new version:
+            // show the name of the version that runs.
+            let name = match (renamed_to(conn, &id)?, active_version) {
+                (Some(renamed), _) => renamed,
+                (None, Some(version)) => definition_json(conn, &id, version)?
                     .and_then(|json| parse_definition(&json).ok())
                     .map_or(name, |workflow| workflow.name),
-                None => name,
+                (None, None) => name,
             };
             Ok(WorkflowInfo {
                 key,
                 name,
                 active_version,
+                archived: is_archived(conn, &id)?,
             })
         })
         .collect()

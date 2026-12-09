@@ -101,3 +101,144 @@ fn a_definition_with_a_removed_step_is_not_created() {
     assert_eq!(unknown.node.as_deref(), Some("step2_reconcile"));
     assert_eq!(list_workflows(&conn).unwrap(), Vec::new());
 }
+
+// --- WF-086: rename, archive / restore, append-only events ---------------
+
+use audit_core::workflow_store::{
+    WorkflowEventKind, archive_workflow, create_workflow_from, rename_workflow, restore_workflow,
+    workflow_events,
+};
+
+fn sha_of(conn: &rusqlite::Connection, key: &str) -> Vec<String> {
+    versions(conn, key)
+        .unwrap()
+        .into_iter()
+        .map(|v| v.sha256)
+        .collect()
+}
+
+#[test]
+fn a_rename_changes_only_the_name_and_is_recorded() {
+    let conn = database();
+    let key = create_workflow(&conn, "Đối soát A", &empty("a")).unwrap();
+    create_workflow(&conn, "Đối soát B", &empty("b")).unwrap();
+    let before = sha_of(&conn, &key);
+
+    let code = |name: &str| rename_workflow(&conn, &key, name).unwrap_err().code();
+    assert_eq!(code(" "), "WORKFLOW_NAME_INVALID");
+    assert_eq!(code("đối soát b"), "WORKFLOW_NAME_TAKEN");
+    assert_eq!(
+        rename_workflow(&conn, "user-none", "X").unwrap_err().code(),
+        "WORKFLOW_NOT_FOUND"
+    );
+
+    rename_workflow(&conn, &key, "  Đối soát mới ").unwrap();
+    let info = list_workflows(&conn)
+        .unwrap()
+        .into_iter()
+        .find(|w| w.key == key)
+        .unwrap();
+    assert_eq!(info.name, "Đối soát mới");
+    assert_eq!(sha_of(&conn, &key), before);
+
+    let events = workflow_events(&conn, &key).unwrap();
+    let kinds: Vec<WorkflowEventKind> = events.iter().map(|e| e.kind).collect();
+    assert_eq!(
+        kinds,
+        [WorkflowEventKind::Created, WorkflowEventKind::Renamed]
+    );
+    assert_eq!(events[1].old_name.as_deref(), Some("Đối soát A"));
+    assert_eq!(events[1].new_name.as_deref(), Some("Đối soát mới"));
+    assert_eq!(events[1].actor, "LOCAL_USER");
+}
+
+#[test]
+fn archive_hides_without_deleting_and_restore_brings_it_back() {
+    let conn = database();
+    let key = create_workflow(&conn, "Đối soát A", &empty("a")).unwrap();
+
+    archive_workflow(&conn, &key).unwrap();
+    let info = list_workflows(&conn)
+        .unwrap()
+        .into_iter()
+        .find(|w| w.key == key)
+        .unwrap();
+    assert!(info.archived);
+    assert_eq!(versions(&conn, &key).unwrap().len(), 1);
+    // An archived workflow frees its name.
+    let other = create_workflow(&conn, "Đối soát A", &empty("a")).unwrap();
+    assert_eq!(
+        archive_workflow(&conn, &key).unwrap_err().code(),
+        "WORKFLOW_ALREADY_ARCHIVED"
+    );
+
+    // Restoring would make two live workflows share a name.
+    assert_eq!(
+        restore_workflow(&conn, &key).unwrap_err().code(),
+        "WORKFLOW_NAME_TAKEN"
+    );
+    rename_workflow(&conn, &other, "Đối soát C").unwrap();
+    restore_workflow(&conn, &key).unwrap();
+    assert!(
+        !list_workflows(&conn)
+            .unwrap()
+            .into_iter()
+            .find(|w| w.key == key)
+            .unwrap()
+            .archived
+    );
+    assert_eq!(
+        restore_workflow(&conn, &key).unwrap_err().code(),
+        "WORKFLOW_NOT_ARCHIVED"
+    );
+
+    let kinds: Vec<WorkflowEventKind> = workflow_events(&conn, &key)
+        .unwrap()
+        .iter()
+        .map(|e| e.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            WorkflowEventKind::Created,
+            WorkflowEventKind::Archived,
+            WorkflowEventKind::Restored
+        ]
+    );
+}
+
+#[test]
+fn a_clone_records_where_it_came_from() {
+    let mut conn = database();
+    let source = user_workflow(&mut conn);
+    let key = create_workflow_from(
+        &conn,
+        "Bản sao",
+        &user_workflow_definition().to_string(),
+        Some((&source, 1)),
+    )
+    .unwrap();
+
+    let events = workflow_events(&conn, &key).unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].kind, WorkflowEventKind::ClonedFrom);
+    assert_eq!(events[0].source_key.as_deref(), Some(source.as_str()));
+    assert_eq!(events[0].source_version, Some(1));
+    assert_eq!(
+        create_workflow_from(&conn, "Bản sao 2", &empty("x"), Some(("user-none", 1)))
+            .unwrap_err()
+            .code(),
+        "WORKFLOW_NOT_FOUND"
+    );
+}
+
+#[test]
+fn workflow_events_cannot_be_changed_or_deleted() {
+    let conn = database();
+    create_workflow(&conn, "Đối soát A", &empty("a")).unwrap();
+    assert!(
+        conn.execute("UPDATE workflow_event SET new_name = 'x'", [])
+            .is_err()
+    );
+    assert!(conn.execute("DELETE FROM workflow_event", []).is_err());
+}

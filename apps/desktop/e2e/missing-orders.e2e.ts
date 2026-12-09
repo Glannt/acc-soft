@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expectOption } from "./select";
 
 // WF-104 (CR-008 §3, phần A): "Đơn chỉ có ở một tệp" in the Đối soát editor,
 // on the browser preview. A ticked side starts at Cảnh báo and its severity
@@ -34,7 +35,7 @@ async function openSettings(page: Page) {
 test.beforeEach(async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
-  await expect(page.locator("option", { hasText: "Đối soát theo đơn (HDCT ↔ BC)" })).toHaveCount(1);
+  await expectOption(page, page.getByRole("combobox", { name: "Quy trình", exact: true }), "Đối soát theo đơn (HDCT ↔ BC)");
   await openSettings(page);
 });
 
@@ -60,9 +61,9 @@ test("ticks a side, changes its severity, previews the counts and saves", async 
   // Ticked: Cảnh báo by default, changed to Lỗi.
   await rightBox.check();
   const rightSeverity = rightSide.getByLabel(/^Mức độ khi đơn chỉ có ở/);
-  await expect(rightSeverity).toHaveValue("WARNING");
+  await expect(rightSeverity).toHaveAttribute("data-value", "WARNING");
   await pick(page, rightSeverity, "Lỗi");
-  await expect(rightSeverity).toHaveValue("ERROR");
+  await expect(rightSeverity).toHaveAttribute("data-value", "ERROR");
   await expect(leftSide.getByLabel(/^Mức độ khi đơn chỉ có ở/)).toHaveCount(0);
 
   // The preview counts keys on one side only (stand-in: HD3 and CHHD9).
@@ -79,14 +80,14 @@ test("ticks a side, changes its severity, previews the counts and saves", async 
   await openSettings(page);
   await pick(page, settings(page).getByRole("combobox", { name: "Cấu hình", exact: true }), /^HDCT ↔ BC đơn thiếu/);
   await expect(settings(page).getByTestId("missing-right").getByRole("checkbox")).toBeChecked();
-  await expect(settings(page).getByTestId("missing-right").getByLabel(/^Mức độ khi đơn chỉ có ở/)).toHaveValue("ERROR");
+  await expect(settings(page).getByTestId("missing-right").getByLabel(/^Mức độ khi đơn chỉ có ở/)).toHaveAttribute("data-value", "ERROR");
   await expect(settings(page).getByTestId("missing-left").getByRole("checkbox")).not.toBeChecked();
 });
 
 test("unticking a side removes its severity", async ({ page }) => {
   const side = settings(page).getByTestId("missing-left");
   await side.getByRole("checkbox").check();
-  await expect(side.getByLabel(/^Mức độ khi đơn chỉ có ở/)).toHaveValue("WARNING");
+  await expect(side.getByLabel(/^Mức độ khi đơn chỉ có ở/)).toHaveAttribute("data-value", "WARNING");
   await side.getByRole("checkbox").uncheck();
   await expect(side.getByLabel(/^Mức độ khi đơn chỉ có ở/)).toHaveCount(0);
 });

@@ -145,6 +145,7 @@ pub fn list_workflows(
                     key: w.key,
                     name: w.name,
                     active_version: w.active_version,
+                    archived: w.archived,
                 })
                 .collect()
         })
@@ -374,11 +375,40 @@ pub fn discard_version_draft(
 pub fn create_workflow(
     name: String,
     definition: serde_json::Value,
+    source_key: Option<String>,
+    source_version: Option<i64>,
     state: State<'_, AppState>,
 ) -> Result<String, CommandError> {
     let database = lock_database(&state)?;
-    workflow_store::create_workflow(&database.conn, &name, &definition.to_string())
+    let source = source_key.as_deref().zip(source_version);
+    workflow_store::create_workflow_from(&database.conn, &name, &definition.to_string(), source)
         .map_err(|error| store_error(&error))
+}
+
+/// "Đổi tên": only the display name; versions and runs stay (WF-086).
+#[tauri::command]
+pub fn rename_workflow(
+    key: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    let database = lock_database(&state)?;
+    workflow_store::rename_workflow(&database.conn, &key, &name)
+        .map_err(|error| store_error(&error))
+}
+
+/// "Lưu trữ": hidden from the default list, never deleted (WF-086).
+#[tauri::command]
+pub fn archive_workflow(key: String, state: State<'_, AppState>) -> Result<(), CommandError> {
+    let database = lock_database(&state)?;
+    workflow_store::archive_workflow(&database.conn, &key).map_err(|error| store_error(&error))
+}
+
+/// "Hiện lại" an archived workflow (WF-086).
+#[tauri::command]
+pub fn restore_workflow(key: String, state: State<'_, AppState>) -> Result<(), CommandError> {
+    let database = lock_database(&state)?;
+    workflow_store::restore_workflow(&database.conn, &key).map_err(|error| store_error(&error))
 }
 
 // ---------------------------------------------------------------------------

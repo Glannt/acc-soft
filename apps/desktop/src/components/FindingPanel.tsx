@@ -17,6 +17,8 @@ import { formatDate, formatDateTime, formatMoney } from "../lib/format";
 import type { Finding, FindingDetail, ReviewStatus } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
+import { Button } from "./ui/button";
+import { Dialog, DialogClose, DialogTitle, SheetContent } from "./ui/dialog";
 
 interface FindingPanelProps {
   findingId: string;
@@ -124,24 +126,18 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
   const noteMissing = next !== "" && statusNeedsNote(next) && note.trim() === "";
 
   return (
-    <div className="finding-overlay" role="presentation" onClick={onClose}>
-      <aside
-        className="finding-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="finding-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header className="finding-panel-head">
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent>
+        <header className="mb-3.5 flex items-start justify-between gap-4">
           <div>
             <p className="eyebrow">
               {finding ? `${finding.ruleCode} · ${detail?.run.policyVersion ?? ""}` : "Đang mở…"}
             </p>
-            <h2 id="finding-title">{finding ? ruleLabel(finding.ruleCode, finding.title) : "Kết quả đối soát"}</h2>
+            <DialogTitle asChild>
+              <h2>{finding ? ruleLabel(finding.ruleCode, finding.title) : "Kết quả đối soát"}</h2>
+            </DialogTitle>
           </div>
-          <button type="button" className="link-button" onClick={onClose}>
-            Đóng ✕
-          </button>
+          <DialogClose className="link-button">Đóng ✕</DialogClose>
         </header>
 
         {error && (
@@ -222,14 +218,13 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
                     placeholder="Lý do xác minh, kết quả xử lý trên KiotViet…"
                   />
                 </label>
-                <button
-                  type="button"
-                  className="button button-primary"
+                <Button
+                  variant="primary"
                   onClick={save}
                   disabled={next === "" || noteMissing || saving}
                 >
                   {saving ? "Đang lưu…" : "Lưu xác minh"}
-                </button>
+                </Button>
               </div>
 
               {detail.events.length > 0 ? (
@@ -250,7 +245,7 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
             </section>
           </div>
         )}
-      </aside>
-    </div>
+      </SheetContent>
+    </Dialog>
   );
 }

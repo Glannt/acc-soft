@@ -10,9 +10,9 @@ import type {
   EditorRun,
   CheckInput,
   CheckPreview,
+  ConditionalRule,
   CriteriaRule,
   CriteriaSetDefinition,
-  CriteriaTest,
   ReconcilePreview,
   ReconcilePreviewSide,
   ReconcileSetDefinition,
@@ -27,6 +27,7 @@ import type {
   VersionDraft,
 } from "./types";
 import orderSeedJson from "./seeds/hdct-bc-theo-don.json";
+import saleConditionalJson from "../../../crates/audit-core/tests/fixtures/sale_rules_conditional.json";
 import { findingsReachStore } from "./lib/workflowEditor";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -269,10 +270,7 @@ export async function createWorkflow(name: string, definition: WorkflowDefinitio
   if (!trimmed || trimmed.length > 80) {
     throw { code: "WORKFLOW_NAME_INVALID", message: "Tên quy trình cần 1–80 ký tự." };
   }
-  const names = [stored.find((entry) => entry.info.status === "ACTIVE")?.definition.name ?? "", ...[...created.values()].map((w) => w.name)];
-  if (names.some((n) => n.trim().toLowerCase() === trimmed.toLowerCase())) {
-    throw { code: "WORKFLOW_NAME_TAKEN", message: "Đã có quy trình mang tên này; chọn tên khác." };
-  }
+  // Name clashes are checked by mockWorkflow.createWorkflow, which sees renames and archives.
   const key = `user-${created.size + 1}`;
   created.set(key, {
     name: trimmed,
@@ -612,72 +610,21 @@ const legacyPrefixSet: DefinitionVersion<CriteriaSetDefinition> = {
   createdAt: "2026-12-05T08:00:00.000Z",
 };
 
+// WF-125: CR-014 §3.5 written as "Nếu – thì" rules (the WF-124 fixture), to open in the preview.
+const saleConditionalSet: DefinitionVersion<CriteriaSetDefinition> = {
+  key: "sale_va_giam_gia",
+  version: 1,
+  status: "DRAFT",
+  definition: saleConditionalJson.criteria_set as unknown as CriteriaSetDefinition,
+  sha256: "preview",
+  changeReason: "Luật SALE R1–R3 theo CR-014",
+  createdAt: "2026-12-08T08:00:00.000Z",
+};
+
 const criteriaSets = new Map<string, DefinitionVersion<CriteriaSetDefinition>[]>([
   [legacyPrefixSet.key, [legacyPrefixSet]],
+  [saleConditionalSet.key, [saleConditionalSet]],
 ]);
-
-// shortcut: mirrors CriteriaSet::prefix_as_table for the browser preview only;
-// the desktop app asks Rust (`criteria_as_table`).
-export async function criteriaAsTable(
-  definition: CriteriaSetDefinition,
-  columns: SchemaColumn[],
-): Promise<CriteriaSetDefinition> {
-  await wait(40);
-  const c = definition.combination;
-  if (c.kind !== "PREFIX_TABLE") {
-    return definition;
-  }
-  const label = (key: string) => columns.find((col) => col.key === key)?.label ?? key;
-  const keys = [...new Set(c.rows.flatMap((r) => [r.non_zero, r.zero]))];
-  const id = (key: string) => `c${keys.indexOf(key) + 1}`;
-  return {
-    ...definition,
-    criteria: [],
-    combination: {
-      kind: "DECISION_TABLE",
-      key_column: c.staff_column,
-      columns: keys.map((key) => ({ id: id(key), column: key })),
-      rows: c.rows.map((r, i) => ({
-        id: `m${i + 1}`,
-        priority: (i + 1) * 10,
-        name: `Mẫu ${r.prefix.trim()}`,
-        key: { op: "STARTS_WITH", values: [r.prefix.trim()] },
-        cells: {
-          [id(r.non_zero)]: { op: "HAS_VALUE" },
-          [id(r.zero)]: { op: "COMPARE", cmp: "EQ", right: { const: "0" } },
-        },
-        message: `${label(c.staff_column)} mã ${r.prefix.trim()}: ${label(r.non_zero)} cần khác 0 và ${label(r.zero)} cần bằng 0 — cần kiểm tra`,
-        severity: r.severity,
-      })),
-      unmatched: c.unmatched,
-    },
-  };
-}
-
-// shortcut: only "bắt đầu" / "bằng" / "mẫu *" rows, like the sure cases of
-// CriteriaSet::warnings; the desktop app asks Rust (`criteria_warnings`).
-export async function criteriaWarnings(definition: CriteriaSetDefinition): Promise<string[]> {
-  await wait(20);
-  const c = definition.combination;
-  if (c.kind !== "DECISION_TABLE") {
-    return [];
-  }
-  const values = (t: CriteriaTest) =>
-    t.op === "STARTS_WITH" || t.op === "TEXT_EQ" || t.op === "MATCHES" ? t.values.map((v) => v.trim().toLowerCase()) : [];
-  const covers = (a: CriteriaTest, b: CriteriaTest) =>
-    (a.op === "MATCHES" && values(a).includes("*")) ||
-    (a.op === "STARTS_WITH" &&
-      (b.op === "STARTS_WITH" || b.op === "TEXT_EQ") &&
-      values(b).length > 0 &&
-      values(b).every((v) => values(a).some((p) => v.startsWith(p))));
-  const rows = [...c.rows].sort((x, y) => x.priority - y.priority);
-  return rows.flatMap((row, i) => {
-    const cover = rows.slice(0, i).find((r) => covers(r.key, row.key));
-    return cover
-      ? [`Dòng “${row.name}” không bao giờ được dùng: dòng “${cover.name}” (ưu tiên ${cover.priority}) luôn khớp trước.`]
-      : [];
-  });
-}
 
 export async function listCriteriaSets(): Promise<DefinitionVersion<CriteriaSetDefinition>[]> {
   await wait(80);
@@ -714,6 +661,9 @@ export async function saveCriteriaSet(
       code: "DEFINITION_INVALID",
       message: `Tiêu chí “${groupTest.id}”: nhóm cột chỉ dùng phép thử “có giá trị” hoặc “trống”.`,
     };
+  }
+  if (definition.combination.kind === "CONDITIONAL" && definition.combination.rules.length === 0) {
+    throw { code: "DEFINITION_INVALID", message: "Cần 1–20 quy tắc." };
   }
   if (definition.combination.kind === "RULES" && definition.combination.rules.length === 0) {
     throw { code: "DEFINITION_INVALID", message: "Cần 1–20 luật." };
@@ -784,6 +734,9 @@ export async function previewCriteria(input: CheckInput, definition: CriteriaSet
   }
   if (definition.combination.kind === "DECISION_TABLE") {
     return tablePreview(files, labels, definition, definition.combination);
+  }
+  if (definition.combination.kind === "CONDITIONAL") {
+    return conditionalPreview(files, labels, definition, definition.combination.rules);
   }
   return {
     sides: files.map((path) => ({ fileName: path.split(/[\\/]/).pop() ?? path, sheet: "Sheet1", records: 4, issues: [] })),
@@ -872,11 +825,33 @@ function tablePreview(
   return rulesPreview(files, labels, definition, rules);
 }
 
+// shortcut: mirrors criteria/conditional.rs rule ids and messages for the browser
+// preview only; CR-014 §3.7 stops instead of reporting undetermined records.
+function conditionalPreview(
+  files: string[],
+  labels: string[],
+  definition: CriteriaSetDefinition,
+  conditional: ConditionalRule[],
+): CheckPreview {
+  const rules: CriteriaRule[] = conditional.flatMap((rule) =>
+    rule.then
+      .filter((t) => t.action !== "OPTIONAL")
+      .flatMap((t) => [
+        { id: `${rule.id}.${t.criterion}`, name: rule.name, expr: { op: "CRITERION" as const, id: t.criterion }, message: t.message ?? "", severity: rule.severity },
+        ...(rule.otherwise
+          ? [{ id: `${rule.id}.${t.criterion}.nguoc_lai`, name: rule.name, expr: { op: "CRITERION" as const, id: t.criterion }, message: t.otherwise_message ?? "", severity: rule.severity }]
+          : []),
+      ]),
+  );
+  return rulesPreview(files, labels, definition, rules, false);
+}
+
 function rulesPreview(
   files: string[],
   labels: string[],
   definition: CriteriaSetDefinition,
   rules: CriteriaRule[],
+  lastUnknown = true,
 ): CheckPreview {
   const fileOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
   // Record n fails rule n (if any); the last record lacks data.
@@ -884,7 +859,7 @@ function rulesPreview(
     sides: files.map((path) => ({ fileName: fileOf(path), sheet: "Sheet1", records: labels.length, issues: [] })),
     rules,
     results: labels.map((label, index) => {
-      const unknown = index === labels.length - 1;
+      const unknown = lastUnknown && index === labels.length - 1;
       const failing = unknown ? undefined : rules[index];
       return {
         label,

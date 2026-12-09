@@ -7,6 +7,7 @@
 | Người yêu cầu / phê duyệt | Chủ dự án (Glannt), chỉ thị trực tiếp trong phiên làm việc 04/12/2026 |
 | Phiên bản định nghĩa | `CR-001/1` (lưu ở `audit_run.rule_policy_version` và `evidence_json.policy_version`) |
 | Trạng thái quy tắc | `ACTIVE` theo chỉ thị chủ dự án; chờ kế toán xác nhận lại trong DISC-008/009/011 |
+| Hiện trạng 08/12/2026 | **Không còn chạy trong app** từ CR-005 Q-1 (gỡ bước `rule.bc_reconcile`); code lõi còn để đọc lại lần chạy cũ. Thay bằng đối soát người dùng khai báo (CR-002, CR-004). Câu hỏi DG02 và xác nhận kế toán (G-2) vẫn mở nếu muốn dùng lại. |
 | Không thay đổi | `spec.md`, `business-rules.md`, `plan.md` (đề xuất cập nhật ở mục 5) |
 
 ## 1. Chỉ thị

@@ -1,0 +1,49 @@
+{
+  "about": "WF-124 (CR-014 §3.5): luật SALE R1–R3 viết bằng quy tắc Nếu – thì (CONDITIONAL), một bộ thay cho hai bộ sale_theo_dong / sale_theo_don của sale_rules_r1_r3.json. Phải cho đúng kết quả của hai bộ đó. Cấu hình của người dùng, không phải quy tắc kế toán đã duyệt.",
+  "criteria_set": {
+    "name": "SALE và giảm giá",
+    "grain": { "kind": "GROUP", "key": ["ma_hoa_don"] },
+    "criteria": [
+      { "id": "sale", "label": "Sản phẩm SALE", "section": "Tên hàng", "column": "ten_hang", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["SALE"] }, "on_missing": "UNKNOWN" },
+      { "id": "giam_sp", "label": "Có giảm giá sản phẩm", "section": "Giảm giá", "column": "", "group": "Giảm giá sản phẩm", "test": { "op": "HAS_VALUE" }, "on_missing": "UNKNOWN" },
+      { "id": "giam_hd", "label": "Có giảm giá hóa đơn", "section": "Giảm giá", "column": "", "group": "Giảm giá hóa đơn", "test": { "op": "HAS_VALUE" }, "on_missing": "UNKNOWN" }
+    ],
+    "combination": {
+      "kind": "CONDITIONAL",
+      "rules": [
+        {
+          "id": "r1",
+          "name": "R1 · SALE có giảm giá sản phẩm",
+          "scope": "ROW",
+          "when": [{ "criterion": "sale", "holds": true }],
+          "then": [{ "criterion": "giam_sp", "action": "FORBID", "message": "Sản phẩm SALE có giảm giá trên sản phẩm" }],
+          "severity": "WARNING"
+        },
+        {
+          "id": "r2",
+          "name": "R2 · Đơn có SALE và giảm giá hóa đơn",
+          "scope": "GROUP",
+          "when": [{ "criterion": "sale", "holds": true, "quantifier": "ANY_LINE" }],
+          "then": [
+            { "criterion": "giam_sp", "action": "OPTIONAL", "quantifier": "ANY_LINE" },
+            { "criterion": "giam_hd", "action": "FORBID", "message": "Đơn có sản phẩm SALE nhưng có giảm giá hóa đơn" }
+          ],
+          "severity": "WARNING"
+        },
+        {
+          "id": "r3",
+          "name": "R3 · Giảm giá hai lần",
+          "scope": "ROW",
+          "when": [
+            { "criterion": "sale", "holds": false },
+            { "criterion": "giam_sp", "holds": true }
+          ],
+          "then": [{ "criterion": "giam_hd", "action": "FORBID", "message": "Giảm giá hai lần (sản phẩm và hóa đơn)" }],
+          "severity": "WARNING"
+        }
+      ]
+    },
+    "severity": { "INSUFFICIENT_DATA": "INFO" },
+    "message": "Dữ liệu chưa đủ để kết luận"
+  }
+}

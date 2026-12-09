@@ -129,7 +129,12 @@ const TRUTH_WORDS: Record<Truth, string> = { TRUE: "Đúng", FALSE: "Sai", UNKNO
  * A preview row as a check item: each failing rule with its own message
  * (WF-091), or the set's message when a set without rules flags the record.
  */
-export function checkItemFromPreview(row: CheckRow, definition: CriteriaSetDefinition): CheckItem {
+export function checkItemFromPreview(
+  row: CheckRow,
+  definition: CriteriaSetDefinition,
+  /** WF-125: a criterion id in words (a "Nếu – thì" set names criteria by label). */
+  nameOf: (id: string) => string = (id) => id,
+): CheckItem {
   const rules = definition.combination.kind === "RULES" ? definition.combination.rules : [];
   const ruleTruths = row.rules ?? [];
   const failed = ruleTruths
@@ -145,7 +150,7 @@ export function checkItemFromPreview(row: CheckRow, definition: CriteriaSetDefin
     failed: failed.length === 0 && row.severity ? [{ name: "", message: definition.message }] : failed,
     sources: row.sources ?? [],
     truths: [
-      ...row.criteria.map(([id, truth]) => ({ name: id, text: TRUTH_WORDS[truth], mark: null })),
+      ...row.criteria.map(([id, truth]) => ({ name: nameOf(id), text: TRUTH_WORDS[truth], mark: null })),
       ...ruleTruths.map(([id, truth]) => ({ name: `Luật ${id}`, text: ruleMark(truth).label, mark: ruleMark(truth) })),
     ],
   };

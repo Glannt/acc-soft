@@ -631,6 +631,8 @@ fn a_check_reads_the_reconciliation_table_columns() {
         test,
         quantifier: None,
         on_missing: OnMissing::Unknown,
+        label: None,
+        section: None,
     };
     let check = |criteria: Vec<Criterion>, expr: Expr| CriteriaSet {
         name: "Trên bảng đối soát".into(),

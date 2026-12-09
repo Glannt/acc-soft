@@ -5,6 +5,7 @@
 import type {
   AuditRun,
   NodeRunStatus,
+  WorkflowDefinition,
   WorkflowGraph,
   WorkflowNodeRun,
   WorkflowRun,
@@ -155,7 +156,50 @@ export async function listWorkflows(): Promise<WorkflowSummary[]> {
   return [
     { key: KEY, name: active?.definition.name ?? graph.name, activeVersion: active?.info.version ?? null },
     ...edit.createdWorkflows(),
-  ];
+  ].map((w) => ({ ...w, name: renamed.get(w.key) ?? w.name, archived: archived.has(w.key) }));
+}
+
+// --- WF-086: rename, archive, restore, like the core ---------------------
+
+const renamed = new Map<string, string>();
+const archived = new Set<string>();
+
+/** The trimmed name when it is 1–80 characters and no other live workflow has it. */
+async function checkedName(name: string, exceptKey: string | null): Promise<string> {
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.length > 80) {
+    throw { code: "WORKFLOW_NAME_INVALID", message: "Tên quy trình cần 1–80 ký tự." };
+  }
+  const live = (await listWorkflows()).filter((w) => !w.archived && w.key !== exceptKey);
+  if (live.some((w) => w.name.trim().toLowerCase() === trimmed.toLowerCase())) {
+    throw { code: "WORKFLOW_NAME_TAKEN", message: "Đã có quy trình mang tên này; chọn tên khác." };
+  }
+  return trimmed;
+}
+
+export async function createWorkflow(name: string, definition: WorkflowDefinition): Promise<string> {
+  return edit.createWorkflow(await checkedName(name, null), definition);
+}
+
+export async function renameWorkflow(key: string, name: string): Promise<void> {
+  renamed.set(key, await checkedName(name, key));
+}
+
+export async function archiveWorkflow(key: string): Promise<void> {
+  await wait(40);
+  if (archived.has(key)) {
+    throw { code: "WORKFLOW_ALREADY_ARCHIVED", message: "Quy trình này đã được lưu trữ." };
+  }
+  archived.add(key);
+}
+
+export async function restoreWorkflow(key: string): Promise<void> {
+  if (!archived.has(key)) {
+    throw { code: "WORKFLOW_NOT_ARCHIVED", message: "Quy trình này đang hiện, không cần hiện lại." };
+  }
+  const name = (await listWorkflows()).find((w) => w.key === key)?.name ?? "";
+  await checkedName(name, key);
+  archived.delete(key);
 }
 
 /** WF-093: the seeded run of the order-grain workflow, logged once. */

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { chooseWorkbook, listReconcileSets, listSourceSchemas, previewReconcile, saveReconcileSet } from "../api";
 import { severityLabels } from "../lib/audit";
@@ -40,6 +40,8 @@ import { Badge } from "./Badge";
 import { ReconcileResultTable } from "./ResultTable";
 import { Select } from "./Select";
 import { TableIssues } from "./TableIssues";
+import { Button } from "./ui/button";
+import { DialogFrame } from "./ui/dialog";
 
 type Saved = DefinitionVersion<ReconcileSetDefinition>;
 type Schema = DefinitionVersion<SourceSchemaDefinition>;
@@ -84,10 +86,7 @@ export function TableReconcileModal({
   const [preview, setPreview] = useState<ReconcilePreview | null>(null);
   const [busy, setBusy] = useState<"preview" | "saving" | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
-  const close = useRef<HTMLButtonElement>(null);
-
   useEffect(() => {
-    close.current?.focus();
     Promise.all([listSourceSchemas(), listReconcileSets()])
       .then(([allSchemas, allSets]) => {
         setSchemas(allSchemas);
@@ -302,368 +301,344 @@ export function TableReconcileModal({
     );
   };
 
-  return (
-    <div className={embedded ? "settings-embed" : "wf-modal-layer"}>
-      <div
-        className={embedded ? "settings-embed-inner" : "wf-modal wf-modal-wide"}
-        role={embedded ? undefined : "dialog"}
-        aria-modal={embedded ? undefined : true}
-        aria-labelledby={embedded ? undefined : "wf-reconcile-set-title"}
-        onKeyDown={
-          embedded
-            ? undefined
-            : (event) => {
-                event.stopPropagation();
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  onClose();
-                }
-              }
-        }
+  const footer = (
+    <>
+      <span className="finding-sub">
+        {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới."}
+      </span>
+      <Button variant="secondary" onClick={onClose}>
+        Đóng
+      </Button>
+      <Button
+        variant="primary"
+        disabled={!ready || problems.length > 0 || busy !== null || sets === null || !draft.key.trim()}
+        onClick={save}
       >
-        {!embedded && <header className="wf-modal-head">
-          <div>
-            <p className="eyebrow">Cấu hình đối soát</p>
-            <h3 id="wf-reconcile-set-title">{stepTitle}</h3>
+        {busy === "saving" ? "Đang lưu…" : "Lưu phiên bản mới"}
+      </Button>
+    </>
+  );
+
+  return (
+    <DialogFrame
+      embedded={embedded}
+      eyebrow="Cấu hình đối soát"
+      title={stepTitle}
+      closeLabel="Đóng cấu hình đối soát"
+      onClose={onClose}
+      className="max-w-[1180px]"
+      footer={footer}
+    >
+      {!schemas && !errors && <p className="muted">Đang tải…</p>}
+
+      {schemas && !ready && (
+        <div className="notice" role="status">
+          Nối hai bước <strong>Tệp Excel</strong> đã khai báo cột vào bên trái và bên phải của bước này trước.
+        </div>
+      )}
+
+      {sets && left && right && (
+        <>
+          <label className="audit-field">
+            <span className="aside-label">Cấu hình</span>
+            <Select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
+              <option value="">Tạo cấu hình mới</option>
+              {sets.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.definition.name} · v{s.version} 
+                </option>
+              ))}
+            </Select>
+          </label>
+
+          <div className="schema-grid">
+            <label className="audit-field">
+              <span className="aside-label">Tên cấu hình</span>
+              <input
+                type="text"
+                value={draft.name}
+                maxLength={80}
+                placeholder={`Ví dụ: ${leftCode} ↔ ${rightCode}`}
+                onChange={(event) => {
+                  const name = event.target.value;
+                  update(keyTouched ? { name } : { name, key: keyFromLabel(name, new Set(), 64) });
+                }}
+              />
+            </label>
+            <label className="audit-field">
+              <span className="aside-label">Mã lưu</span>
+              <input
+                type="text"
+                value={draft.key}
+                maxLength={64}
+                disabled={existingKey !== null}
+                title="Định danh của cấu hình; không đổi sau khi lưu."
+                onChange={(event) => {
+                  setKeyTouched(true);
+                  update({ key: event.target.value.toLowerCase() });
+                }}
+              />
+            </label>
           </div>
-          <button ref={close} type="button" className="wf-close" aria-label="Đóng cấu hình đối soát" onClick={onClose}>
-            ×
-          </button>
-        </header>}
 
-        <div className="wf-modal-body">
-          {!schemas && !errors && <p className="muted">Đang tải…</p>}
+          {[
+            { schema: left, columns: leftColumns },
+            { schema: right, columns: rightColumns },
+          ].map(({ schema, columns }, side) => {
+            const hint = missingColumnsHint(schema.definition.code, columns);
+            return (
+              hint && (
+                <div key={side} className="notice reconcile-missing" role="status">
+                  <span className="notice-body">{hint}</span>
+                  {onOpenSchema && (
+                    <Button
+                      variant="secondary"
+                      onClick={() => onOpenSchema(schema.key)}
+                    >
+                      Cột của tệp {schema.definition.code}…
+                    </Button>
+                  )}
+                </div>
+              )
+            );
+          })}
 
-          {schemas && !ready && (
-            <div className="notice" role="status">
-              Nối hai bước <strong>Tệp Excel</strong> đã khai báo cột vào bên trái và bên phải của bước này trước.
+          <h4 className="reconcile-heading">Cột khóa để ghép</h4>
+          {draft.keys.map((pair, index) => (
+            <div key={index} className="reconcile-key-row">
+              <Select
+                aria-label={`Cột khóa ${leftCode}`}
+                value={pair.left}
+                onChange={(event) => setKeyPair(index, { left: event.target.value })}
+              >
+                <option value="">Cột của {leftCode}</option>
+                {keyColumns(leftColumns).map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {columnName(c)}
+                  </option>
+                ))}
+              </Select>
+              <span aria-hidden="true">↔</span>
+              <Select
+                aria-label={`Cột khóa ${rightCode}`}
+                value={pair.right}
+                onChange={(event) => setKeyPair(index, { right: event.target.value })}
+              >
+                <option value="">Cột của {rightCode}</option>
+                {keyColumns(rightColumns).map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {columnName(c)}
+                  </option>
+                ))}
+              </Select>
+              <label className="reconcile-check">
+                <input
+                  type="checkbox"
+                  checked={pair.trim}
+                  onChange={(event) => setKeyPair(index, { trim: event.target.checked })}
+                />
+                Bỏ khoảng trắng hai đầu
+              </label>
+              <label className="reconcile-check">
+                <input
+                  type="checkbox"
+                  checked={pair.ignoreCase}
+                  onChange={(event) => setKeyPair(index, { ignoreCase: event.target.checked })}
+                />
+                Không phân biệt hoa thường
+              </label>
+              {draft.keys.length > 1 && (
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => update({ keys: draft.keys.filter((_, i) => i !== index) })}
+                >
+                  Bỏ
+                </button>
+              )}
             </div>
+          ))}
+          {draft.keys.length < MAX_KEYS && (
+            <button
+              type="button"
+              className="link-button"
+              onClick={() =>
+                update({ keys: [...draft.keys, { left: "", right: "", trim: true, ignoreCase: false }] })
+              }
+            >
+              + cặp cột khóa
+            </button>
           )}
 
-          {sets && left && right && (
-            <>
+          <h4 className="reconcile-heading">Gom dòng trước khi so</h4>
+          <div className="reconcile-sides">
+            {aggregationField("left", left)}
+            {aggregationField("right", right)}
+          </div>
+
+          <h4 className="reconcile-heading">Phép so</h4>
+          <p className="finding-sub">
+            Mỗi phép so: tổng các cột bên {leftCode} so với tổng các cột bên {rightCode}, phải bằng nhau đúng
+            từng đồng (chênh lệch cho phép: 0). Chênh lệch = {leftCode} − {rightCode}. Phép so chữ: một cột Chữ / Mã
+            mỗi bên, Trái = Phải; ô trống hoặc không hợp lệ là chưa biết.
+          </p>
+          {draft.comparisons.map((c, index) => (
+            <div key={index} className="reconcile-comparison" data-testid="reconcile-comparison">
               <label className="audit-field">
-                <span className="aside-label">Cấu hình</span>
-                <Select value={existingKey ?? ""} onChange={(event) => pick(event.target.value)}>
-                  <option value="">Tạo cấu hình mới</option>
-                  {sets.map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.definition.name} · v{s.version} 
-                    </option>
-                  ))}
-                </Select>
+                <span className="aside-label">Mã phép so</span>
+                <input
+                  type="text"
+                  value={c.id}
+                  maxLength={20}
+                  onChange={(event) => setComparison(index, { id: event.target.value.toLowerCase() })}
+                />
               </label>
-
-              <div className="schema-grid">
-                <label className="audit-field">
-                  <span className="aside-label">Tên cấu hình</span>
-                  <input
-                    type="text"
-                    value={draft.name}
-                    maxLength={80}
-                    placeholder={`Ví dụ: ${leftCode} ↔ ${rightCode}`}
-                    onChange={(event) => {
-                      const name = event.target.value;
-                      update(keyTouched ? { name } : { name, key: keyFromLabel(name, new Set(), 64) });
-                    }}
-                  />
-                </label>
-                <label className="audit-field">
-                  <span className="aside-label">Mã lưu</span>
-                  <input
-                    type="text"
-                    value={draft.key}
-                    maxLength={64}
-                    disabled={existingKey !== null}
-                    title="Định danh của cấu hình; không đổi sau khi lưu."
-                    onChange={(event) => {
-                      setKeyTouched(true);
-                      update({ key: event.target.value.toLowerCase() });
-                    }}
-                  />
-                </label>
-              </div>
-
-              {[
-                { schema: left, columns: leftColumns },
-                { schema: right, columns: rightColumns },
-              ].map(({ schema, columns }, side) => {
-                const hint = missingColumnsHint(schema.definition.code, columns);
-                return (
-                  hint && (
-                    <div key={side} className="notice reconcile-missing" role="status">
-                      <span className="notice-body">{hint}</span>
-                      {onOpenSchema && (
-                        <button
-                          type="button"
-                          className="button button-secondary"
-                          onClick={() => onOpenSchema(schema.key)}
-                        >
-                          Cột của tệp {schema.definition.code}…
-                        </button>
-                      )}
-                    </div>
-                  )
-                );
-              })}
-
-              <h4 className="reconcile-heading">Cột khóa để ghép</h4>
-              {draft.keys.map((pair, index) => (
-                <div key={index} className="reconcile-key-row">
-                  <Select
-                    aria-label={`Cột khóa ${leftCode}`}
-                    value={pair.left}
-                    onChange={(event) => setKeyPair(index, { left: event.target.value })}
-                  >
-                    <option value="">Cột của {leftCode}</option>
-                    {keyColumns(leftColumns).map((c) => (
-                      <option key={c.key} value={c.key}>
-                        {columnName(c)}
-                      </option>
-                    ))}
-                  </Select>
-                  <span aria-hidden="true">↔</span>
-                  <Select
-                    aria-label={`Cột khóa ${rightCode}`}
-                    value={pair.right}
-                    onChange={(event) => setKeyPair(index, { right: event.target.value })}
-                  >
-                    <option value="">Cột của {rightCode}</option>
-                    {keyColumns(rightColumns).map((c) => (
-                      <option key={c.key} value={c.key}>
-                        {columnName(c)}
-                      </option>
-                    ))}
-                  </Select>
+              {c.text && <span className="aside-label">Phép so chữ</span>}
+              {termsField(index, "left", c.left, leftColumns, leftCode, c.text !== null)}
+              <span aria-hidden="true">=</span>
+              {termsField(index, "right", c.right, rightColumns, rightCode, c.text !== null)}
+              {c.text ? (
+                <>
                   <label className="reconcile-check">
                     <input
                       type="checkbox"
-                      checked={pair.trim}
-                      onChange={(event) => setKeyPair(index, { trim: event.target.checked })}
+                      checked={c.text.trim}
+                      onChange={(event) => setComparison(index, { text: { ...c.text!, trim: event.target.checked } })}
                     />
                     Bỏ khoảng trắng hai đầu
                   </label>
                   <label className="reconcile-check">
                     <input
                       type="checkbox"
-                      checked={pair.ignoreCase}
-                      onChange={(event) => setKeyPair(index, { ignoreCase: event.target.checked })}
+                      checked={c.text.ignoreCase}
+                      onChange={(event) =>
+                        setComparison(index, { text: { ...c.text!, ignoreCase: event.target.checked } })
+                      }
                     />
                     Không phân biệt hoa thường
                   </label>
-                  {draft.keys.length > 1 && (
-                    <button
-                      type="button"
-                      className="link-button"
-                      onClick={() => update({ keys: draft.keys.filter((_, i) => i !== index) })}
-                    >
-                      Bỏ
-                    </button>
-                  )}
-                </div>
-              ))}
-              {draft.keys.length < MAX_KEYS && (
-                <button
-                  type="button"
-                  className="link-button"
-                  onClick={() =>
-                    update({ keys: [...draft.keys, { left: "", right: "", trim: true, ignoreCase: false }] })
-                  }
-                >
-                  + cặp cột khóa
-                </button>
+                </>
+              ) : (
+                <label className="reconcile-check">
+                  <input
+                    type="checkbox"
+                    checked={c.blankAsZero}
+                    onChange={(event) => setComparison(index, { blankAsZero: event.target.checked })}
+                  />
+                  Ô trống tính là 0
+                </label>
               )}
-
-              <h4 className="reconcile-heading">Gom dòng trước khi so</h4>
-              <div className="reconcile-sides">
-                {aggregationField("left", left)}
-                {aggregationField("right", right)}
-              </div>
-
-              <h4 className="reconcile-heading">Phép so</h4>
-              <p className="finding-sub">
-                Mỗi phép so: tổng các cột bên {leftCode} so với tổng các cột bên {rightCode}, phải bằng nhau đúng
-                từng đồng (chênh lệch cho phép: 0). Chênh lệch = {leftCode} − {rightCode}. Phép so chữ: một cột Chữ / Mã
-                mỗi bên, Trái = Phải; ô trống hoặc không hợp lệ là chưa biết.
-              </p>
-              {draft.comparisons.map((c, index) => (
-                <div key={index} className="reconcile-comparison" data-testid="reconcile-comparison">
-                  <label className="audit-field">
-                    <span className="aside-label">Mã phép so</span>
-                    <input
-                      type="text"
-                      value={c.id}
-                      maxLength={20}
-                      onChange={(event) => setComparison(index, { id: event.target.value.toLowerCase() })}
-                    />
-                  </label>
-                  {c.text && <span className="aside-label">Phép so chữ</span>}
-                  {termsField(index, "left", c.left, leftColumns, leftCode, c.text !== null)}
-                  <span aria-hidden="true">=</span>
-                  {termsField(index, "right", c.right, rightColumns, rightCode, c.text !== null)}
-                  {c.text ? (
-                    <>
-                      <label className="reconcile-check">
-                        <input
-                          type="checkbox"
-                          checked={c.text.trim}
-                          onChange={(event) => setComparison(index, { text: { ...c.text!, trim: event.target.checked } })}
-                        />
-                        Bỏ khoảng trắng hai đầu
-                      </label>
-                      <label className="reconcile-check">
-                        <input
-                          type="checkbox"
-                          checked={c.text.ignoreCase}
-                          onChange={(event) =>
-                            setComparison(index, { text: { ...c.text!, ignoreCase: event.target.checked } })
-                          }
-                        />
-                        Không phân biệt hoa thường
-                      </label>
-                    </>
-                  ) : (
-                    <label className="reconcile-check">
-                      <input
-                        type="checkbox"
-                        checked={c.blankAsZero}
-                        onChange={(event) => setComparison(index, { blankAsZero: event.target.checked })}
-                      />
-                      Ô trống tính là 0
-                    </label>
-                  )}
-                  <button
-                    type="button"
-                    className="link-button"
-                    onClick={() => update({ comparisons: draft.comparisons.filter((_, i) => i !== index) })}
-                  >
-                    Xóa phép so
-                  </button>
-                </div>
-              ))}
-              {draft.comparisons.length < MAX_COMPARISONS && (
-                <div className="mapping-file-bar">
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={() =>
-                      update({ comparisons: [...draft.comparisons, newComparison(draft, leftColumns, rightColumns)] })
-                    }
-                  >
-                    Thêm phép so
-                  </button>
-                  <button
-                    type="button"
-                    className="button button-secondary"
-                    onClick={() =>
-                      update({
-                        comparisons: [...draft.comparisons, newTextComparison(draft, leftColumns, rightColumns)],
-                      })
-                    }
-                  >
-                    Thêm phép so chữ
-                  </button>
-                </div>
-              )}
-
-              <h4 className="reconcile-heading">Đơn chỉ có ở một tệp</h4>
-              <p className="finding-sub">
-                Khi chạy, mỗi mã chỉ thấy ở một tệp thành một kết quả cần xác minh với chứng từ nguồn (dòng trống cột
-                khóa không tính). Nối cổng “Kết quả” của bước này tới “Lưu lần đối soát”.
-              </p>
-              {(
-                [
-                  ["left", leftName, rightName, draft.missingLeft],
-                  ["right", rightName, leftName, draft.missingRight],
-                ] as const
-              ).map(([side, found, absent, severity]) => {
-                const setSeverity = (next: FindingSeverity | null) =>
-                  update(side === "left" ? { missingLeft: next } : { missingRight: next });
-                return (
-                  <div key={side} className="reconcile-key-row" data-testid={`missing-${side}`}>
-                    <label className="reconcile-check">
-                      <input
-                        type="checkbox"
-                        checked={severity !== null}
-                        onChange={(event) => setSeverity(event.target.checked ? DEFAULT_MISSING_SEVERITY : null)}
-                      />
-                      Báo đơn có ở {found} nhưng không có ở {absent}
-                    </label>
-                    {severity && (
-                      <Select
-                        aria-label={`Mức độ khi đơn chỉ có ở ${found}`}
-                        value={severity}
-                        onChange={(event) => setSeverity(event.target.value as FindingSeverity)}
-                      >
-                        {(Object.keys(severityLabels) as FindingSeverity[]).map((level) => (
-                          <option key={level} value={level}>
-                            {severityLabels[level]}
-                          </option>
-                        ))}
-                      </Select>
-                    )}
-                  </div>
-                );
-              })}
-
-              <h4 className="reconcile-heading">Xem bảng đối soát trên tệp mẫu</h4>
-              <div className="mapping-file-bar">
-                <button type="button" className="button button-secondary" onClick={() => choose("left")}>
-                  {paths.left ? fileName(paths.left) : `Tệp mẫu ${leftCode}…`}
-                </button>
-                <button type="button" className="button button-secondary" onClick={() => choose("right")}>
-                  {paths.right ? fileName(paths.right) : `Tệp mẫu ${rightCode}…`}
-                </button>
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  disabled={!paths.left || !paths.right || problems.length > 0 || busy !== null}
-                  onClick={runPreview}
-                >
-                  {busy === "preview" ? "Đang đối soát…" : "Xem bảng đối soát"}
-                </button>
-                <span className="finding-sub">Chỉ để xem, không lưu kết quả.</span>
-              </div>
-
-              {preview && (
-                <PreviewTable
-                  preview={preview}
-                  leftCode={leftCode}
-                  rightCode={rightCode}
-                />
-              )}
-            </>
-          )}
-
-          {errors && (
-            <div className="notice notice-error" role="alert">
-              <span className="notice-kicker">Chưa làm được</span>
-              <ul className="mapping-errors">
-                {errors.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => update({ comparisons: draft.comparisons.filter((_, i) => i !== index) })}
+              >
+                Xóa phép so
+              </button>
+            </div>
+          ))}
+          {draft.comparisons.length < MAX_COMPARISONS && (
+            <div className="mapping-file-bar">
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  update({ comparisons: [...draft.comparisons, newComparison(draft, leftColumns, rightColumns)] })
+                }
+              >
+                Thêm phép so
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() =>
+                  update({
+                    comparisons: [...draft.comparisons, newTextComparison(draft, leftColumns, rightColumns)],
+                  })
+                }
+              >
+                Thêm phép so chữ
+              </Button>
             </div>
           )}
+
+          <h4 className="reconcile-heading">Đơn chỉ có ở một tệp</h4>
+          <p className="finding-sub">
+            Khi chạy, mỗi mã chỉ thấy ở một tệp thành một kết quả cần xác minh với chứng từ nguồn (dòng trống cột
+            khóa không tính). Nối cổng “Kết quả” của bước này tới “Lưu lần đối soát”.
+          </p>
+          {(
+            [
+              ["left", leftName, rightName, draft.missingLeft],
+              ["right", rightName, leftName, draft.missingRight],
+            ] as const
+          ).map(([side, found, absent, severity]) => {
+            const setSeverity = (next: FindingSeverity | null) =>
+              update(side === "left" ? { missingLeft: next } : { missingRight: next });
+            return (
+              <div key={side} className="reconcile-key-row" data-testid={`missing-${side}`}>
+                <label className="reconcile-check">
+                  <input
+                    type="checkbox"
+                    checked={severity !== null}
+                    onChange={(event) => setSeverity(event.target.checked ? DEFAULT_MISSING_SEVERITY : null)}
+                  />
+                  Báo đơn có ở {found} nhưng không có ở {absent}
+                </label>
+                {severity && (
+                  <Select
+                    aria-label={`Mức độ khi đơn chỉ có ở ${found}`}
+                    value={severity}
+                    onChange={(event) => setSeverity(event.target.value as FindingSeverity)}
+                  >
+                    {(Object.keys(severityLabels) as FindingSeverity[]).map((level) => (
+                      <option key={level} value={level}>
+                        {severityLabels[level]}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </div>
+            );
+          })}
+
+          <h4 className="reconcile-heading">Xem bảng đối soát trên tệp mẫu</h4>
+          <div className="mapping-file-bar">
+            <Button variant="secondary" onClick={() => choose("left")}>
+              {paths.left ? fileName(paths.left) : `Tệp mẫu ${leftCode}…`}
+            </Button>
+            <Button variant="secondary" onClick={() => choose("right")}>
+              {paths.right ? fileName(paths.right) : `Tệp mẫu ${rightCode}…`}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!paths.left || !paths.right || problems.length > 0 || busy !== null}
+              onClick={runPreview}
+            >
+              {busy === "preview" ? "Đang đối soát…" : "Xem bảng đối soát"}
+            </Button>
+            <span className="finding-sub">Chỉ để xem, không lưu kết quả.</span>
+          </div>
+
+          {preview && (
+            <PreviewTable
+              preview={preview}
+              leftCode={leftCode}
+              rightCode={rightCode}
+            />
+          )}
+        </>
+      )}
+
+      {errors && (
+        <div className="notice notice-error" role="alert">
+          <span className="notice-kicker">Chưa làm được</span>
+          <ul className="mapping-errors">
+            {errors.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
         </div>
-        <footer className="wf-modal-foot">
-          <span className="finding-sub">
-            {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới."}
-          </span>
-          <button type="button" className="button button-secondary" onClick={onClose}>
-            Đóng
-          </button>
-          <button
-            type="button"
-            className="button button-primary"
-            disabled={!ready || problems.length > 0 || busy !== null || sets === null || !draft.key.trim()}
-            onClick={save}
-          >
-            {busy === "saving" ? "Đang lưu…" : "Lưu phiên bản mới"}
-          </button>
-        </footer>
-      </div>
-    </div>
+      )}
+    </DialogFrame>
   );
 }
 

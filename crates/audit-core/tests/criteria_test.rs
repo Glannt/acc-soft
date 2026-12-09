@@ -84,6 +84,8 @@ fn criterion(id: &str, column: &str, test: Test) -> Criterion {
         test,
         quantifier: None,
         on_missing: OnMissing::Unknown,
+        label: None,
+        section: None,
     }
 }
 

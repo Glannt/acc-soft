@@ -218,6 +218,57 @@ fn reopening_the_ledger_keeps_created_workflows() {
     assert_eq!(workflows[0]["key"], key.as_str());
 }
 
+// WF-086: clone, rename, archive and restore through IPC.
+#[test]
+fn a_workflow_is_cloned_renamed_archived_and_restored_through_ipc() {
+    let data_dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    let key = create_file_check_workflow(&webview);
+
+    let copy = invoke(
+        &webview,
+        "create_workflow",
+        json!({
+            "name": "Bản sao",
+            "definition": { "schema_version": 1, "name": "x", "nodes": [
+                { "id": "start", "type": "trigger.manual" }], "edges": [] },
+            "sourceKey": key,
+            "sourceVersion": 1
+        }),
+    )
+    .unwrap();
+    invoke(
+        &webview,
+        "rename_workflow",
+        json!({ "key": copy, "name": "Đổi tên" }),
+    )
+    .unwrap();
+    let taken = invoke(
+        &webview,
+        "rename_workflow",
+        json!({ "key": copy, "name": "kiểm tra tệp" }),
+    )
+    .unwrap_err();
+    assert_eq!(taken["code"], "WORKFLOW_NAME_TAKEN", "{taken}");
+    invoke(&webview, "archive_workflow", json!({ "key": copy })).unwrap();
+
+    let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
+    let listed = workflows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["key"] == copy)
+        .unwrap();
+    assert_eq!(
+        (listed["name"].as_str(), listed["archived"].as_bool()),
+        (Some("Đổi tên"), Some(true))
+    );
+
+    invoke(&webview, "restore_workflow", json!({ "key": copy })).unwrap();
+    let again = invoke(&webview, "restore_workflow", json!({ "key": copy })).unwrap_err();
+    assert_eq!(again["code"], "WORKFLOW_NOT_ARCHIVED", "{again}");
+}
+
 #[test]
 fn the_operator_catalog_is_listed() {
     // WF-113: the UI reads the operators from the enums.
@@ -233,58 +284,6 @@ fn the_operator_catalog_is_listed() {
     for code in ["GTE", "DIV", "STARTS_WITH", "MATCHES", "IS_EMPTY"] {
         assert!(codes.contains(&code), "{listed}");
     }
-}
-
-#[test]
-fn an_old_prefix_table_opens_as_a_decision_table() {
-    // WF-111 (CR-010 §7): converted by the core, with its shadow warnings.
-    let data_dir = tempfile::tempdir().unwrap();
-    let (_app, webview) = app(data_dir.path());
-    let prefix = json!({
-        "name": "Loại đơn",
-        "grain": { "kind": "ROW" },
-        "criteria": [],
-        "combination": {
-            "kind": "PREFIX_TABLE",
-            "staff_column": "staff_name",
-            "rows": [
-                { "prefix": "DT-", "non_zero": "debt_amount", "zero": "paid_amount", "severity": "WARNING" }
-            ],
-            "unmatched": { "report": true, "severity": "INFO" }
-        },
-        "severity": { "INSUFFICIENT_DATA": "INFO" },
-        "message": "Dữ liệu chưa đủ để kết luận — cần xác minh với chứng từ nguồn"
-    });
-    let columns = json!([
-        { "key": "staff_name", "label": "Nhân viên", "type": "TEXT" },
-        { "key": "paid_amount", "label": "Thực thu", "type": "MONEY" },
-        { "key": "debt_amount", "label": "Ghi nợ", "type": "MONEY" }
-    ]);
-    let table = invoke(
-        &webview,
-        "criteria_as_table",
-        json!({ "definition": prefix, "columns": columns }),
-    )
-    .unwrap();
-    assert_eq!(table["combination"]["kind"], "DECISION_TABLE", "{table}");
-    assert_eq!(table["combination"]["rows"][0]["priority"], 10, "{table}");
-
-    let mut shadowed = table.clone();
-    let mut row = shadowed["combination"]["rows"][0].clone();
-    row["id"] = json!("m2");
-    row["priority"] = json!(20);
-    row["key"]["values"] = json!(["DT-HN"]);
-    shadowed["combination"]["rows"]
-        .as_array_mut()
-        .unwrap()
-        .push(row);
-    let warnings = invoke(
-        &webview,
-        "criteria_warnings",
-        json!({ "definition": shadowed }),
-    )
-    .unwrap();
-    assert_eq!(warnings.as_array().map(Vec::len), Some(1), "{warnings}");
 }
 
 #[test]
