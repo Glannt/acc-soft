@@ -199,32 +199,303 @@ ol {
    Shell
    -------------------------------------------------------------------------- */
 
-/* Full width: no outer margin; one gutter for header, page and footer. */
+/* WF-166 (CR-015 §5.4): a left bar beside the page; the page scrolls, the bar stays. */
 .app-shell {
   --gutter: 24px;
+  --sidebar: 240px;
+  display: grid;
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
   width: 100%;
-  display: flex;
   min-height: 100vh;
-  flex-direction: column;
 }
 
 main {
-  flex: 1;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
   padding: 0 var(--gutter);
 }
 
+main > footer {
+  margin-top: auto;
+}
+
+main > .preview-note {
+  align-self: flex-start;
+}
+
+main.is-full {
+  height: 100vh;
+  padding: 0;
+  overflow: auto;
+}
+
+main.is-full > .preview-note {
+  margin: 6px 12px 0;
+}
+
+.wf-detail {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+main.is-full > .wf-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.wf-detail-bar,
+.wf-detail > .wf-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.wf-bar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wf-bar-group + .wf-bar-group {
+  padding-left: 8px;
+  border-left: 1px solid var(--line);
+}
+
+/* The bar is labelled by what it holds: field names stay for screen readers only. */
+.wf-detail-bar .aside-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.wf-detail-bar .audit-field .select-trigger {
+  min-width: 0;
+  max-width: 200px;
+  padding: 6px 10px;
+}
+
+.wf-detail-bar [role="group"][aria-label="Phiên bản và thao tác"] .select-trigger {
+  max-width: 180px;
+}
+
+.wf-detail-bar button {
+  padding: 6px 12px;
+}
+
+.wf-detail-bar .wf-back {
+  padding-inline: 9px;
+}
+
+.wf-detail > .wf-confirm,
+.wf-detail > .wf-diff,
+.wf-detail > .notice {
+  margin: 8px 12px 0;
+}
+
+.wf-detail .wf-view,
+.wf-detail .wf-main {
+  flex: 1;
+  min-height: 0;
+}
+
+.wf-detail .wf-main {
+  gap: 0;
+}
+
+.wf-detail .wf-stage-bar {
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wf-detail .wf-caption {
+  margin: 0;
+  padding: 6px 12px;
+}
+
+.wf-detail .wf-view-stage {
+  flex: 1;
+  height: auto;
+  min-height: 420px;
+}
+
+.wf-detail .wf-view-stage .wf-canvas {
+  border: 0;
+  border-radius: 0;
+}
+
 /* --------------------------------------------------------------------------
-   Masthead
+   Sidebar
    -------------------------------------------------------------------------- */
 
-.masthead {
+.sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  height: 100vh;
+  flex-direction: column;
+  gap: 20px;
+  padding: 16px 12px;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.sidebar .brand {
+  padding: 0 6px;
+  padding-right: 34px;
+}
+
+.sidebar-toggle {
+  position: absolute;
+  top: 16px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--neutral);
+  cursor: pointer;
+}
+
+.sidebar-toggle:hover {
+  background: var(--surface-sunken);
+  color: var(--navy);
+}
+
+/* Folded: icons only; names come back as tooltips. */
+.app-shell.is-collapsed {
+  --sidebar: 64px;
+}
+
+.sidebar.is-collapsed {
+  align-items: center;
+  padding-top: 56px;
+}
+
+.sidebar.is-collapsed .sidebar-toggle {
+  right: 17px;
+}
+
+.sidebar.is-collapsed .brand {
+  padding: 0;
+}
+
+.sidebar.is-collapsed .brand-copy,
+.sidebar.is-collapsed .sidebar-label,
+.sidebar.is-collapsed .runtime-label,
+.sidebar.is-collapsed .runtime-path,
+.sidebar.is-collapsed .account-name {
+  display: none;
+}
+
+.sidebar.is-collapsed .sidebar-link {
+  justify-content: center;
+  width: 40px;
+  padding: 10px 0;
+}
+
+.sidebar.is-collapsed .sidebar-foot {
+  justify-items: center;
+  padding-inline: 0;
+}
+
+.sidebar-nav {
+  display: grid;
+  gap: 2px;
+}
+
+.sidebar-link {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  padding: 12px var(--gutter);
-  border-bottom: 1px solid var(--rule);
-  background: var(--paper-raised);
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--navy-soft);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-link:hover {
+  background: var(--surface-sunken);
+  color: var(--navy);
+}
+
+.sidebar-link[aria-current="page"] {
+  background: var(--blue-wash);
+  color: var(--blue);
+}
+
+.sidebar-foot {
+  display: grid;
+  gap: 12px;
+  margin-top: auto;
+  padding: 12px 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.sidebar-foot .runtime {
+  flex-wrap: wrap;
+}
+
+.sidebar-foot .runtime-path {
+  max-width: 100%;
+}
+
+/* In the foot the account menu opens upward. */
+.sidebar .account-menu {
+  top: auto;
+  bottom: calc(100% + 4px);
+  left: 0;
+  right: auto;
+}
+
+@media (max-width: 760px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar {
+    position: relative;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .sidebar-nav {
+    display: flex;
+  }
+
+  .sidebar-foot {
+    margin: 0 0 0 auto;
+    padding: 0;
+    border-top: 0;
+  }
 }
 
 .brand {
@@ -234,8 +505,9 @@ main {
 }
 
 .brand-mark {
-  width: 46px;
-  height: 46px;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
   border-radius: 8px;
   background: var(--navy);
   color: var(--surface);
@@ -243,7 +515,7 @@ main {
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  padding: 0 11px;
+  padding: 0 9px;
 }
 
 .brand-mark span {
@@ -277,7 +549,7 @@ main {
 
 .brand-name {
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: 0.01em;
 }
@@ -761,12 +1033,6 @@ th.numeric {
 }
 
 @media (max-width: 720px) {
-  .masthead {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 12px;
-  }
-
   .runtime-path {
     display: none;
   }
@@ -1023,8 +1289,8 @@ tr.is-clickable:focus-visible {
    -------------------------------------------------------------------------- */
 
 @media (max-height: 760px), (max-width: 980px) {
-  .masthead {
-    padding-block: 8px;
+  .sidebar {
+    padding-block: 10px;
   }
 
   .preview-note {
@@ -1036,46 +1302,6 @@ tr.is-clickable:focus-visible {
 
 .wf-panel {
   padding: 22px 24px;
-}
-
-/* WF-132 (CR-015): workflow tier, then version tier; Chạy stays on the canvas bar. */
-.wf-controls {
-  margin: 18px 0;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-}
-
-.wf-tier {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 14px;
-  align-items: end;
-  padding: 14px 16px;
-}
-
-/* The version belongs to the workflow above it: one step down, on a sunken band. */
-.wf-tier + .wf-tier {
-  border-top: 1px solid var(--line);
-  border-radius: 0 0 8px 8px;
-  background: var(--surface-sunken);
-}
-
-.wf-tier .audit-field {
-  min-width: 260px;
-}
-
-/* Centred on the 38px controls beside it. */
-.wf-tier-badge {
-  align-self: flex-end;
-  margin-bottom: 9px;
-}
-
-.wf-tier-divider {
-  align-self: stretch;
-  width: 1px;
-  margin: 0 4px;
-  background: var(--line);
 }
 
 .wf-facts dt {
@@ -1404,7 +1630,7 @@ tr.is-clickable:focus-visible {
     padding: 16px;
   }
 
-  .wf-tier .audit-field {
+  .wf-detail-bar .audit-field {
     min-width: 0;
     width: 100%;
   }
@@ -1419,11 +1645,6 @@ tr.is-clickable:focus-visible {
   gap: 12px;
   align-items: center;
   margin-bottom: 10px;
-}
-
-.wf-stage-bar-note {
-  color: var(--navy-soft);
-  font-size: 13px;
 }
 
 /* CR-007: Lưu / Hủy and the note stay in view while editing. */
@@ -2101,13 +2322,6 @@ tr.is-clickable:focus-visible {
 }
 
 /* Account menu and settings dialog (CR-006). */
-.masthead-end {
-  display: inline-flex;
-  align-items: center;
-  gap: 18px;
-  min-width: 0;
-}
-
 .account {
   position: relative;
 }
@@ -2156,6 +2370,151 @@ tr.is-clickable:focus-visible {
 
 .run-findings {
   margin-top: 18px;
+}
+
+/* WF-166 (CR-015 §5.4): the workflow list. */
+.wf-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.wf-list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin: 18px 0;
+}
+
+.wf-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(380px, 100%);
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--neutral);
+}
+
+.wf-search:focus-within {
+  border-color: var(--blue);
+}
+
+.wf-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--navy);
+  font: inherit;
+}
+
+.wf-list-archived {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--navy-soft);
+  font-size: 13px;
+}
+
+.wf-list-empty {
+  padding: 28px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  color: var(--navy-soft);
+  text-align: center;
+}
+
+.wf-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-card-item {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--navy);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+.wf-card-item:hover {
+  border-color: var(--blue-line);
+}
+
+.wf-card-item:hover .wf-card-go {
+  color: var(--blue);
+}
+
+.wf-card-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-card-name {
+  margin-right: auto;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.wf-card-go {
+  flex: 0 0 auto;
+  color: var(--neutral);
+}
+
+.wf-card-code {
+  margin: -6px 0 0;
+  color: var(--neutral);
+  font-size: 12px;
+}
+
+.wf-card-facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.wf-card-facts > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wf-card-facts > span > span:first-child {
+  color: var(--navy-soft);
+}
+
+.wf-card-facts > span > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 /* WF-089: "Cột tính theo đơn" in the Excel-file modal. */

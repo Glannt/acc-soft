@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openWorkflowScreen } from "./open";
 import { expectOption } from "./select";
 
 // WF-093 (CR-004 §4.6, D-4, P-5): the result table on the browser preview.
@@ -23,8 +24,8 @@ async function sampleFile(page: Page, button: Locator, name: string) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
+  await openWorkflowScreen(page);
+  await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
   await expectOption(page, page.getByRole("combobox", { name: "Quy trình", exact: true }), "Đối soát theo đơn (HDCT ↔ BC)");
 });
 

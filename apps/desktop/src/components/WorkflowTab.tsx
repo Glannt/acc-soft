@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { ArrowLeft, Play, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -83,15 +83,26 @@ function sideOf(graph: WorkflowGraph): Side {
  * diagram, the run log, each step of one run, and running a past run again
  * with exactly what it used (WF-021). Nothing here edits a workflow.
  */
-export function WorkflowTab() {
+interface WorkflowTabProps {
+  /** Back to the workflow list (chủ dự án 09/12/2026). */
+  onBack?: () => void;
+  /** WF-166: the workflow opened from the list; empty = the first one listed. */
+  initialKey?: string;
+  /** WF-166: a run opened from the list's run dialog. */
+  initialRunId?: string | null;
+  /** WF-166: "Quy trình mới" on the list opens straight on the name field. */
+  startCreating?: boolean;
+}
+
+export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, startCreating = false }: WorkflowTabProps = {}) {
   const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
   // Empty until the list says which workflow opens first (WF-096: there may be none).
-  const [key, setKey] = useState("");
+  const [key, setKey] = useState(initialKey);
   const [versions, setVersions] = useState<WorkflowVersion[]>([]);
   const [version, setVersion] = useState<number | null>(null);
   const [graph, setGraph] = useState<WorkflowGraph | null>(null);
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
-  const [runId, setRunId] = useState<string | null>(null);
+  const [runId, setRunId] = useState<string | null>(initialRunId);
   const [detail, setDetail] = useState<WorkflowRunDetail | null>(null);
   const [auditRun, setAuditRun] = useState<AuditRun | null>(null);
   const [nodeId, setNodeId] = useState<string | null>(null);
@@ -120,7 +131,7 @@ export function WorkflowTab() {
   const [compareGraph, setCompareGraph] = useState<WorkflowGraph | null>(null);
   // WF-086: a new workflow, empty or cloned from the version on screen.
   const [newMenuOpen, setNewMenuOpen] = useState(false);
-  const [naming, setNaming] = useState<"new" | "clone" | "rename" | null>(null);
+  const [naming, setNaming] = useState<"new" | "clone" | "rename" | null>(startCreating ? "new" : null);
   // WF-086: archived workflows are listed only on request.
   const [showArchived, setShowArchived] = useState(false);
   const [newName, setNewName] = useState("");
@@ -605,7 +616,7 @@ export function WorkflowTab() {
   }
 
   return (
-    <section className="panel wf-panel" aria-labelledby="wf-title">
+    <section className="panel wf-panel wf-detail" aria-label={workflowName || "Quy trình"}>
       {runView ? (
         <div className="wf-run-head">
           <Button variant="secondary" onClick={() => chooseRun(null)}>
@@ -629,16 +640,20 @@ export function WorkflowTab() {
         </div>
       ) : (
         <>
-          <div className="panel-heading">
-            <h2 id="wf-title">Quy trình</h2>
-            <p className="panel-lede">
-              Chọn quy trình và phiên bản sơ đồ để xem, chỉnh sửa hoặc thực thi. Chạy lại không đổi lần cũ.
-            </p>
-          </div>
-
-          {/* WF-132 (CR-015): two tiers in the order people work: workflow, then its version. */}
-          <div className="wf-controls">
-            <div className="wf-tier" role="group" aria-label="Quản lý quy trình">
+          {/* Chủ dự án 09/12/2026: one compact bar on top of the canvas; back to the list first. */}
+          <div className="wf-detail-bar">
+            {onBack && (
+              <Button
+                variant="secondary"
+                className="wf-back"
+                onClick={onBack}
+                aria-label="Về danh sách quy trình"
+                title="Về danh sách quy trình"
+              >
+                <ArrowLeft size={16} aria-hidden />
+              </Button>
+            )}
+            <div className="wf-bar-group" role="group" aria-label="Quản lý quy trình">
               <label className="audit-field">
                 <span className="aside-label">Quy trình</span>
                 <Select
@@ -696,7 +711,6 @@ export function WorkflowTab() {
                   </div>
                 )}
             </div>
-              <span className="wf-tools-gap" />
               {workflows.some((item) => item.archived) && (
                 <label className="flex items-center gap-1.5 self-end pb-2 text-[13px] text-ink-soft">
                   <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
@@ -704,7 +718,7 @@ export function WorkflowTab() {
                 </label>
               )}
             </div>
-            <div className="wf-tier" role="group" aria-label="Phiên bản và thao tác">
+            <div className="wf-bar-group" role="group" aria-label="Phiên bản và thao tác">
               <label className="audit-field">
                 <span className="aside-label">Phiên bản sơ đồ</span>
                 <Select
@@ -723,22 +737,16 @@ export function WorkflowTab() {
                   ))}
                 </Select>
               </label>
-              {currentVersion && (
-                <Badge tone="info" className="wf-tier-badge">
-                  Đang xem v{currentVersion.version}
-                </Badge>
-              )}
               {currentVersion && technical.on && (
-                <code className="wf-tier-badge" title={currentVersion.sha256}>
+                <code title={currentVersion.sha256}>
                   {shortHash(currentVersion.sha256)}
                 </code>
               )}
               {viewedDraft && !detail && (
-                <Badge tone="warn" className="wf-tier-badge">
+                <Badge tone="warn">
                   Có bản nháp
                 </Badge>
               )}
-              <span className="wf-tier-divider" aria-hidden="true" />
               <Button
                 variant="secondary"
                 onClick={() => void startEdit()}
@@ -753,9 +761,15 @@ export function WorkflowTab() {
               >
                 Tạo phiên bản mới
               </Button>
-              <span className="wf-tools-gap" />
-              <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
             </div>
+            <span className="wf-tools-gap" />
+            <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
+            {viewed && (
+              <Button variant="primary" onClick={() => setRunOpen(true)} disabled={removedStep}>
+                <Play size={15} aria-hidden />
+                Chạy v{viewed.version.version}…
+              </Button>
+            )}
           </div>
         </>
       )}
@@ -857,14 +871,12 @@ export function WorkflowTab() {
 
       <div className="wf-view">
         <div className="wf-main">
-          {viewed && !runView && (
+          {viewed && !runView && (removedStep || technical.on) && (
             <div className="wf-stage-bar">
-              {removedStep ? (
+              {removedStep && (
                 <span className="finding-sub">
                   Phiên bản này có bước không còn trong danh mục: chỉ xem được sơ đồ và các lần chạy cũ.
                 </span>
-              ) : (
-                <span className="wf-stage-bar-note">Đang chọn phiên bản v{viewed.version.version} để thực thi</span>
               )}
               {technical.on && (
                 <label className="audit-field wf-compare">
@@ -884,14 +896,6 @@ export function WorkflowTab() {
                   </Select>
                 </label>
               )}
-              <span className="wf-tools-gap" />
-              <Button
-                variant="primary"
-                onClick={() => setRunOpen(true)}
-                disabled={removedStep}
-              >
-                Chạy v{viewed.version.version}…
-              </Button>
             </div>
           )}
           {detail && (

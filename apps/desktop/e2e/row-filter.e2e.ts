@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openWorkflowScreen } from "./open";
 
 // WF-088 (CR-004 §4.2, P-2): "Chỉ giữ dòng" in the Tệp Excel modal, on the
 // browser preview. Which rows are left out is the Rust core's; the preview
@@ -45,8 +46,8 @@ async function newFileStep(page: Page, name: string, code: string) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
+  await openWorkflowScreen(page);
+  await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
 });
 
 test("turns the filter on, sets a condition, saves it, then turns it off", async ({ page }) => {

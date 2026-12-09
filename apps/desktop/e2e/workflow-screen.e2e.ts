@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openWorkflowScreen } from "./open";
 import { optionTexts } from "./select";
 
 // CR-007 (WF-101, WF-102, WF-103) on the browser preview. The preview keeps
@@ -14,7 +15,7 @@ async function createWorkflow(page: Page, name: string) {
   await page.getByLabel("Tên quy trình mới").fill(name);
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
   await page.getByRole("button", { name: "Lưu", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
   await expect(versionSelect(page)).toHaveAttribute("data-value", "1");
 }
 
@@ -30,25 +31,26 @@ async function versionsListed(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
+  await openWorkflowScreen(page);
+  await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
 });
 
-test("the screen is called Quy trình and its buttons sit where they are used", async ({ page }) => {
+test("one bar on top of the canvas holds every control; the canvas fills the window below it", async ({ page }) => {
   await createWorkflow(page, "Bố cục");
   const box = async (name: string) => (await page.getByRole("button", { name }).boundingBox())!;
   const edit = await box("Sửa");
-  const newVersion = await box("Tạo phiên bản mới");
-  const newWorkflow = await box("Quy trình mới ▾");
-  // Tạo mới next to Sửa: same row band, within 400 px.
-  expect(Math.abs(newVersion.y - edit.y)).toBeLessThan(60);
-  expect(Math.abs(newVersion.x - edit.x)).toBeLessThan(400);
-  expect(Math.hypot(newWorkflow.x - edit.x, newWorkflow.y - edit.y)).toBeLessThan(500);
-  // Chạy just above the canvas.
+  const back = await box("Về danh sách quy trình");
   const run = await box("Chạy v1…");
+  // Chủ dự án 09/12/2026: one row, back first, Chạy last.
+  for (const other of [await box("Tạo phiên bản mới"), await box("Quy trình mới ▾"), back, run]) {
+    expect(Math.abs(other.y - edit.y)).toBeLessThan(30);
+  }
+  expect(back.x).toBeLessThan(edit.x);
+  expect(run.x).toBeGreaterThan(edit.x);
   const stage = (await page.locator(".wf-view-stage").boundingBox())!;
-  expect(run.y + run.height).toBeLessThanOrEqual(stage.y + 1);
-  expect(stage.y - (run.y + run.height)).toBeLessThan(40);
+  const window = page.viewportSize()!;
+  expect(stage.y).toBeGreaterThan(run.y + run.height - 1);
+  expect(stage.y + stage.height).toBeGreaterThan(window.height - 4);
 });
 
 test("a version with removed steps is view-only", async ({ page }) => {

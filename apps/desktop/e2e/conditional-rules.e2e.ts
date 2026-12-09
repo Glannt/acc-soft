@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openWorkflowScreen } from "./open";
 import { expectOption } from "./select";
 
 // WF-127 (CR-014 §3–§5): the "Nếu – thì" criteria editor on the browser
@@ -50,9 +51,9 @@ async function openSettings(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
+  await openWorkflowScreen(page);
   await expect(
-    page.getByRole("heading", { name: "Quy trình", exact: true }),
+    page.getByRole("group", { name: "Quản lý quy trình" }),
   ).toBeVisible();
 });
 

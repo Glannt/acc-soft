@@ -280,7 +280,7 @@ Chủ dự án chọn (06/12/2026): Q-1 gỡ 2 quy trình mẫu cố định và
 | WF-163 | Tab Sơ đồ 3 vùng (gồm WF-133) | WF-161 | `TODO` |
 | WF-164 | Tab Phiên bản + Khôi phục | WF-161 | `TODO` |
 | WF-165 | Tab Lịch sử (gồm WF-134) | WF-161 | `TODO` |
-| WF-166 | Thanh bên + trang danh sách quy trình | WF-160 | `TODO` |
+| WF-166 | Thanh bên + trang danh sách quy trình | WF-160 | `IN_REVIEW` 09/12/2026: `Sidebar` (thay `Masthead`: thương hiệu, Quy trình, Cài đặt, chân là tệp dữ liệu + menu tài khoản mở lên trên); `WorkflowList` là trang mở đầu: tìm theo tên / mã (bỏ dấu), lọc đã lưu trữ, cả thẻ bấm được để vào quy trình (chủ dự án 09/12/2026: bỏ nút Mở / Chạy trên thẻ), thẻ có mã, phiên bản mới nhất, lần chạy gần nhất + trạng thái, số lần chạy. Thanh bên thu gọn thành biểu tượng (nhớ trên máy). Màn quy trình: toàn chiều rộng, không lề; một thanh gọn trên sơ đồ (← về danh sách, quy trình, ⋯, Quy trình mới, phiên bản, Sửa, Tạo phiên bản mới, Kỹ thuật, Chạy vN…); sơ đồ chiếm phần còn lại của cửa sổ. Chưa có mục "Lần chạy" toàn cục (cần lệnh mới, làm cùng WF-165). e2e: `workflow-list.e2e.ts` (5), các e2e cũ vào qua `openWorkflowScreen`. build, vitest 164, e2e 33 xanh |
 | WF-133 | Sơ đồ: thẻ bước, cạnh nối | WF-131 | `TODO` |
 | WF-134 | Màn xem lần chạy mới + WF-129 | WF-131, WF-136 | `TODO` |
 | WF-135 | 5 hộp thoại cấu hình: form + xem trước | WF-131 | `TODO` |

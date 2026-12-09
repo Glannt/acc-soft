@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openWorkflowScreen } from "./open";
 import { optionTexts } from "./select";
 
 // WF-086 (WF-FR-015) on the browser preview: rename, archive and bring back.
@@ -18,8 +19,8 @@ async function createWorkflow(page: Page, name: string) {
 const listed = (page: Page) => optionTexts(page, workflowSelect(page));
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
+  await openWorkflowScreen(page);
+  await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
 });
 
 test("a workflow is renamed, archived and brought back", async ({ page }) => {

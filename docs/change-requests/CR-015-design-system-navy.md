@@ -166,7 +166,7 @@ Thanh công cụ một hàng thành hai tầng: tầng 1 chọn quy trình + "�
 ### 5.3. Điều hướng
 
 ```
-Thanh bên: Quy trình · Lần chạy · Cài đặt            (WF-166)
+Thanh bên: Quy trình · Cài đặt (· Lần chạy cùng WF-165)   (WF-166)
 Quy trình → [tìm / lọc] → thẻ quy trình ─┬─ Chạy (hộp Chạy hiện có)
                                          └─ Mở → trang chi tiết
 Trang chi tiết: Quy trình / Tên quy trình            [Chạy vN] [⋯]

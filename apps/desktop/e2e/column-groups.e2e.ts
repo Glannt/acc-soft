@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openWorkflowScreen } from "./open";
 
 // WF-090 (CR-004 §4.5, D-5): "Nhóm cột" in the Tệp Excel modal and a group as
 // a criterion target in the “Nếu – thì” editor (CR-014), on the browser preview. The
@@ -42,8 +43,8 @@ async function declareFile(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
+  await openWorkflowScreen(page);
+  await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
   await declareFile(page);
 });
 

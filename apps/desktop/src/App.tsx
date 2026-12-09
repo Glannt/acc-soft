@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 
 import { errorMessage, getStatus, isDesktop } from "./api";
-import { Masthead } from "./components/Masthead";
 import { SettingsModal } from "./components/SettingsModal";
+import { Sidebar } from "./components/Sidebar";
+import { WorkflowList } from "./components/WorkflowList";
 import { WorkflowTab } from "./components/WorkflowTab";
 import type { AppStatus } from "./types";
 
@@ -12,10 +13,29 @@ import type { AppStatus } from "./types";
  * data they imported stays in the database. Saved reconcile configurations and
  * criteria sets open from the account menu (CR-006).
  */
+const SIDEBAR_KEY = "acc-soft.sidebar-collapsed";
+
 export default function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  // WF-166 (CR-015 §5.3): the workflow list first; a card opens its workflow.
+  const [page, setPage] = useState<
+    { kind: "list" } | { kind: "workflow"; key: string; runId: string | null; creating: boolean }
+  >({ kind: "list" });
+  // Chủ dự án 09/12/2026: the bar folds to icons; remembered on this machine.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "1");
+  const toggleSidebar = () =>
+    setSidebarCollapsed((value) => {
+      localStorage.setItem(SIDEBAR_KEY, value ? "0" : "1");
+      return !value;
+    });
+  // Remounts the workflow screen on each opening, so it starts from what was asked.
+  const [opening, setOpening] = useState(0);
+  const openWorkflow = (key: string, runId: string | null = null, creating = false) => {
+    setOpening((n) => n + 1);
+    setPage({ kind: "workflow", key, runId, creating });
+  };
 
   useEffect(() => {
     getStatus()
@@ -24,10 +44,17 @@ export default function App() {
   }, []);
 
   return (
-    <div className="app-shell">
-      <Masthead status={status} onOpenSettings={() => setSettingsOpen(true)} />
+    <div className={`app-shell${sidebarCollapsed ? " is-collapsed" : ""}`}>
+      <Sidebar
+        status={status}
+        onWorkflows
+        onOpenWorkflows={() => setPage({ kind: "list" })}
+        onOpenSettings={() => setSettingsOpen(true)}
+        collapsed={sidebarCollapsed}
+        onToggle={toggleSidebar}
+      />
 
-      <main>
+      <main className={page.kind === "workflow" ? "is-full" : undefined}>
         {!isDesktop && (
           <p className="preview-note">Bản xem trước trong trình duyệt dùng dữ liệu mẫu. Bản desktop mới ghi vào SQLite.</p>
         )}
@@ -39,15 +66,28 @@ export default function App() {
           </div>
         )}
 
-        <WorkflowTab />
+        {page.kind === "list" ? (
+          <WorkflowList onOpen={(key) => openWorkflow(key)} onCreate={() => openWorkflow("", null, true)} />
+        ) : (
+          <WorkflowTab
+            key={opening}
+            onBack={() => setPage({ kind: "list" })}
+            initialKey={page.key}
+            initialRunId={page.runId}
+            startCreating={page.creating}
+          />
+        )}
+
+        {/* The workflow page gives the canvas the whole height. */}
+        {page.kind === "list" && (
+          <footer className="app-footer">
+            <span>Sổ cục bộ · dữ liệu không rời khỏi máy này</span>
+            <span>UTC+7 · VND · hợp đồng giao diện 0.11.0</span>
+          </footer>
+        )}
       </main>
 
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
-
-      <footer className="app-footer">
-        <span>Sổ cục bộ · dữ liệu không rời khỏi máy này</span>
-        <span>UTC+7 · VND · hợp đồng giao diện 0.11.0</span>
-      </footer>
     </div>
   );
 }
