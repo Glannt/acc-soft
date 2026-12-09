@@ -220,3 +220,12 @@ test("Phiên bản: Sửa on the newest row opens the editor on it", async ({ pa
   await page.getByRole("button", { name: "Sửa v1" }).click();
   await expect(page.getByRole("heading", { name: "Sửa quy trình · v1" })).toBeVisible();
 });
+
+test("edges carry a flowing dash, and none when the system asks for less motion", async ({ page }) => {
+  await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
+  const flow = page.locator(".wf-view-stage .wf-edge-flow");
+  await expect(flow.first()).toBeAttached();
+  expect(await flow.first().evaluate((el) => getComputedStyle(el).animationName)).toBe("wf-edge-flow");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(flow.first()).toBeHidden();
+});

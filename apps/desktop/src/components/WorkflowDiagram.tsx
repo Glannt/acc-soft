@@ -123,15 +123,15 @@ export function WorkflowDiagram({
             const target = statusOf(edge.toNode);
             const muted = target === "SKIPPED" || statusOf(edge.fromNode) === "SKIPPED";
             const touches = selected === edge.fromNode || selected === edge.toNode;
+            const d = edgePath(from, to);
             return (
-              <path
-                key={`${edge.fromNode}.${edge.fromPort}-${edge.toNode}.${edge.toPort}`}
-                d={edgePath(from, to)}
-                className={`wf-edge${muted ? " is-muted" : ""}${touches ? " is-focus" : ""}`}
-                markerEnd="url(#wf-arrow)"
-              >
-                <title>{edge.dataLabel || `${edge.fromPort} → ${edge.toPort}`}</title>
-              </path>
+              <g key={`${edge.fromNode}.${edge.fromPort}-${edge.toNode}.${edge.toPort}`}>
+                <path d={d} className={`wf-edge${muted ? " is-muted" : ""}${touches ? " is-focus" : ""}`} markerEnd="url(#wf-arrow)">
+                  <title>{edge.dataLabel || `${edge.fromPort} → ${edge.toPort}`}</title>
+                </path>
+                {/* WF-167: data flowing from start to end; off for skipped edges and reduced motion. */}
+                {!muted && <path d={d} className="wf-edge-flow" aria-hidden="true" />}
+              </g>
             );
           })}
         </g>

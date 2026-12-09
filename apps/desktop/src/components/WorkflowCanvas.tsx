@@ -283,6 +283,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
                 className={`wf-edge${selected ? " is-focus" : ""}${problemEdges.has(index) ? " is-problem" : ""}`}
                 markerEnd="url(#wf-edit-arrow)"
               />
+              <path d={d} className="wf-edge-flow" aria-hidden="true" />
               <path
                 d={d}
                 className="wf-edge-hit"

@@ -3064,3 +3064,30 @@ tr.is-clickable:focus-visible {
 .wf-run-filter {
   margin-bottom: 12px;
 }
+
+/* WF-167 (owner 09/12/2026): a colored dash runs along each edge from its start to its end. */
+.wf-edge-flow {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 6 18;
+  opacity: 0.7;
+  pointer-events: none;
+  animation: wf-edge-flow 1.2s linear infinite;
+}
+
+@keyframes wf-edge-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wf-edge-flow {
+    display: none;
+  }
+}
