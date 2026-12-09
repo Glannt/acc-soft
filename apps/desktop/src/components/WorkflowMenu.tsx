@@ -4,7 +4,7 @@ import { Button } from "./ui/button";
 import { Tooltip } from "./ui/tooltip";
 
 const item =
-  "flex cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-[13px] text-ink outline-none data-[highlighted]:bg-accent-wash data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40";
+  "flex cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-[13px] text-navy outline-none data-[highlighted]:bg-blue-wash data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40";
 
 /**
  * The "…" menu of the workflow on screen (WF-086, WF-FR-015; WF-161): rename,
@@ -45,7 +45,7 @@ export function WorkflowMenu({
         <DropdownMenu.Content
           sideOffset={4}
           align="end"
-          className="z-50 min-w-48 rounded-md border border-rule bg-paper-raised p-1 shadow-lg"
+          className="z-50 min-w-48 rounded-md border border-line bg-surface p-1 shadow-lg"
         >
           <DropdownMenu.Item className={item} onSelect={onRename}>
             <Pencil size={14} aria-hidden /> Đổi tên…

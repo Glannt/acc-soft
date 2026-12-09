@@ -9,8 +9,7 @@
 @import "tailwindcss/preflight.css" layer(base);
 @import "./styles.css" layer(legacy);
 @import "tailwindcss/utilities.css" layer(utilities);
-
-/* CR-015 palette, the old names (aliases until WF-137), plus the shadcn/ui names. */
+/* CR-015 palette by role, plus the shadcn/ui names. */
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -37,36 +36,18 @@
   --color-warn-wash: var(--warn-wash);
   --color-warn-line: var(--warn-line);
 
-  --color-paper: var(--paper);
-  --color-paper-raised: var(--paper-raised);
-  --color-paper-deep: var(--paper-deep);
-  --color-ink: var(--ink);
-  --color-ink-soft: var(--ink-soft);
-  --color-ink-faint: var(--ink-faint);
-  --color-rule: var(--rule);
-  --color-rule-strong: var(--rule-strong);
-  --color-accent: var(--accent);
-  --color-accent-deep: var(--accent-deep);
-  --color-accent-wash: var(--accent-wash);
-  --color-teal: var(--teal);
-  --color-teal-wash: var(--teal-wash);
-  --color-amber: var(--amber);
-  --color-amber-wash: var(--amber-wash);
-  --color-danger: var(--danger);
-  --color-danger-wash: var(--danger-wash);
-
   /* shadcn/ui names; its "accent" (hover wash) is not mapped: here accent is the action blue. */
-  --color-background: var(--paper);
-  --color-foreground: var(--ink);
-  --color-card: var(--paper-raised);
-  --color-muted: var(--paper-deep);
-  --color-muted-foreground: var(--ink-soft);
-  --color-border: var(--rule);
-  --color-input: var(--rule-strong);
-  --color-ring: var(--accent);
-  --color-primary: var(--accent);
-  --color-primary-foreground: var(--paper-raised);
-  --color-destructive: var(--danger);
+  --color-background: var(--bg);
+  --color-foreground: var(--navy);
+  --color-card: var(--surface);
+  --color-muted: var(--surface-sunken);
+  --color-muted-foreground: var(--navy-soft);
+  --color-border: var(--line);
+  --color-input: var(--line-strong);
+  --color-ring: var(--blue);
+  --color-primary: var(--blue);
+  --color-primary-foreground: var(--surface);
+  --color-destructive: var(--out-text);
 
   --font-ui: var(--font-ui);
   --font-display: var(--font-display);

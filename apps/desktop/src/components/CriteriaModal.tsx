@@ -408,7 +408,7 @@ export function CriteriaModal({
           </p>
           <div className='schema-grid'>
             <label className='audit-field'>
-              <span className='aside-label text-sm text-ink'>Bộ tiêu chí</span>
+              <span className='aside-label text-sm text-navy'>Bộ tiêu chí</span>
               <Select value={existingKey ?? ''} onChange={(event) => pick(event.target.value)}>
                 <option value=''>Tạo bộ tiêu chí mới</option>
                 {sets.map((s) => (
@@ -419,7 +419,7 @@ export function CriteriaModal({
               </Select>
             </label>
             <label className='audit-field'>
-              <span className='aside-label text-sm text-ink'>Tên bộ tiêu chí</span>
+              <span className='aside-label text-sm text-navy'>Tên bộ tiêu chí</span>
               <input
                 type='text'
                 value={draft.name}
@@ -460,7 +460,7 @@ export function CriteriaModal({
             <>
               {!onReconcile && orderColumns && (
                 <fieldset className='schema-modes reconcile-aggregation'>
-                  <legend className='aside-label text-sm text-ink'>Bảng của tệp</legend>
+                  <legend className='aside-label text-sm text-navy'>Bảng của tệp</legend>
                   {(
                     [
                       ['LINE', 'Bảng theo dòng hàng', 'Mỗi dòng của tệp một dòng.'],

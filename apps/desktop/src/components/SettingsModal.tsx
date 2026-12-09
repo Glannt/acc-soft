@@ -94,14 +94,14 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
         </DialogHeader>
 
         <div className="grid min-h-0 flex-1 grid-cols-[220px_minmax(0,1fr)]">
-          <nav className="grid content-start gap-0.5 border-r border-rule px-2 py-2.5" aria-label="Mục cài đặt">
+          <nav className="grid content-start gap-0.5 border-r border-line px-2 py-2.5" aria-label="Mục cài đặt">
             {SECTIONS.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 className={cn(
-                  "grid cursor-pointer gap-0.5 rounded-[3px] border-0 border-l-3 border-transparent bg-transparent px-2.5 py-2 text-left text-ink hover:bg-accent-wash focus-visible:bg-accent-wash",
-                  section === item.id && "border-l-accent bg-accent-wash",
+                  "grid cursor-pointer gap-0.5 rounded-[3px] border-0 border-l-3 border-transparent bg-transparent px-2.5 py-2 text-left text-navy hover:bg-blue-wash focus-visible:bg-blue-wash",
+                  section === item.id && "border-l-blue bg-blue-wash",
                 )}
                 aria-current={section === item.id ? "page" : undefined}
                 onClick={() => {

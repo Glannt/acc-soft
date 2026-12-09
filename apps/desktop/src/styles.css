@@ -33,25 +33,6 @@
   --warn-wash: #fffbeb;
   --warn-line: #fde68a;
 
-  /* shortcut: old names kept as aliases so the legacy CSS restyles at once; removed in WF-137. */
-  --paper: var(--bg);
-  --paper-raised: var(--surface);
-  --paper-deep: var(--surface-sunken);
-  --ink: var(--navy);
-  --ink-soft: var(--navy-soft);
-  --ink-faint: var(--neutral);
-  --rule: var(--line);
-  --rule-strong: var(--line-strong);
-  --accent: var(--blue);
-  --accent-deep: var(--blue-deep);
-  --accent-wash: var(--blue-wash);
-  --teal: var(--in-text);
-  --teal-wash: var(--in-wash);
-  --amber: var(--warn-text);
-  --amber-wash: var(--warn-wash);
-  --danger: var(--out-text);
-  --danger-wash: var(--out-wash);
-
   /* Only dialogs and floating menus cast a shadow (CR-015 §2.3). */
   --shadow: 0 8px 24px -8px rgb(23 43 77 / 0.18);
 
@@ -70,14 +51,14 @@
 }
 
 html {
-  background: var(--paper);
+  background: var(--bg);
 }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  color: var(--ink);
+  color: var(--navy);
   background-color: var(--bg);
   font-family: var(--font-ui);
   font-size: 14px;
@@ -87,8 +68,8 @@ body {
 }
 
 ::selection {
-  color: var(--paper-raised);
-  background: var(--accent);
+  color: var(--surface);
+  background: var(--blue);
 }
 
 button,
@@ -106,9 +87,9 @@ button {
 input:where(:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden'])),
 textarea {
   padding: 4px 8px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background-color: var(--paper-raised);
+  background-color: var(--surface);
 }
 
 input:disabled,
@@ -492,11 +473,6 @@ main.is-full > .wf-panel {
   border-bottom: 1px solid var(--line);
 }
 
-.wf-detail .wf-caption {
-  margin: 0;
-  padding: 6px 12px;
-}
-
 .wf-detail .wf-view-stage {
   flex: 1;
   height: auto;
@@ -714,7 +690,7 @@ main.is-full > .wf-panel {
   font-weight: 650;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .brand-name {
@@ -730,7 +706,7 @@ main.is-full > .wf-panel {
   gap: 9px;
   min-width: 0;
   font-size: 11.5px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
 }
 
 .runtime-dot {
@@ -738,13 +714,13 @@ main.is-full > .wf-panel {
   height: 7px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: var(--amber);
-  box-shadow: 0 0 0 3px var(--amber-wash);
+  background: var(--warn-text);
+  box-shadow: 0 0 0 3px var(--warn-wash);
 }
 
 .runtime-dot.is-local {
-  background: var(--teal);
-  box-shadow: 0 0 0 3px var(--teal-wash);
+  background: var(--in-text);
+  box-shadow: 0 0 0 3px var(--in-wash);
 }
 
 .runtime-label {
@@ -758,10 +734,10 @@ main.is-full > .wf-panel {
   text-overflow: ellipsis;
   white-space: nowrap;
   padding-left: 9px;
-  border-left: 1px solid var(--rule);
+  border-left: 1px solid var(--line);
   font-family: var(--font-mono);
   font-size: 10.5px;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .eyebrow {
@@ -769,17 +745,17 @@ main.is-full > .wf-panel {
   font-weight: 700;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--blue);
 }
 
 .preview-note {
   display: inline-block;
   margin-top: 14px;
   padding: 6px 10px;
-  border: 1px solid var(--amber);
+  border: 1px solid var(--warn-text);
   border-radius: 2px;
-  background: var(--amber-wash);
-  color: var(--amber);
+  background: var(--warn-wash);
+  color: var(--warn-text);
   font-size: 11.5px;
   font-weight: 600;
 }
@@ -791,7 +767,7 @@ main.is-full > .wf-panel {
 .tabs {
   display: flex;
   gap: 2px;
-  border-bottom: 1px solid var(--rule-strong);
+  border-bottom: 1px solid var(--line-strong);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -808,7 +784,7 @@ main.is-full > .wf-panel {
   padding: 13px 18px 15px;
   border: 0;
   background: transparent;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -823,7 +799,7 @@ main.is-full > .wf-panel {
   position: absolute;
   inset: auto 12px -1px;
   height: 2px;
-  background: var(--accent);
+  background: var(--blue);
   transform: scaleX(0);
   transform-origin: left;
   transition: transform 200ms ease;
@@ -831,11 +807,11 @@ main.is-full > .wf-panel {
 
 .tab:hover {
   background: var(--surface-sunken);
-  color: var(--ink);
+  color: var(--navy);
 }
 
 .tab.is-active {
-  color: var(--ink);
+  color: var(--navy);
 }
 
 .tab.is-active::after {
@@ -858,9 +834,9 @@ main.is-full > .wf-panel {
    -------------------------------------------------------------------------- */
 
 .panel {
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--paper-raised);
+  background: var(--surface);
   box-shadow: var(--shadow);
 }
 
@@ -876,7 +852,7 @@ main.is-full > .wf-panel {
 .panel-lede {
   max-width: 62ch;
   margin-top: 10px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 13.5px;
   line-height: 1.6;
 }
@@ -886,7 +862,7 @@ main.is-full > .wf-panel {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--blue);
   font-size: 12.5px;
   font-weight: 650;
   text-decoration: underline;
@@ -896,23 +872,7 @@ main.is-full > .wf-panel {
 }
 
 .link-button:hover {
-  color: var(--accent-deep);
-}
-
-.spinner {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 720ms linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+  color: var(--blue-deep);
 }
 
 .aside-label {
@@ -922,7 +882,7 @@ main.is-full > .wf-panel {
   font-weight: 750;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--ink);
+  color: var(--navy);
 }
 
 /* --------------------------------------------------------------------------
@@ -933,10 +893,10 @@ main.is-full > .wf-panel {
 
 .validation {
   margin-top: 16px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-left-width: 3px;
   border-radius: 3px;
-  background: var(--paper-raised);
+  background: var(--surface);
 }
 
 .notice {
@@ -953,8 +913,8 @@ main.is-full > .wf-panel {
 
 .notice-error {
   border-color: var(--out-line);
-  border-left-color: var(--danger);
-  background: var(--danger-wash);
+  border-left-color: var(--out-text);
+  background: var(--out-wash);
 }
 
 .notice-success {
@@ -963,8 +923,8 @@ main.is-full > .wf-panel {
   justify-content: space-between;
   gap: 18px;
   border-color: var(--in-line);
-  border-left-color: var(--teal);
-  background: var(--teal-wash);
+  border-left-color: var(--in-text);
+  background: var(--in-wash);
 }
 
 .notice-kicker {
@@ -976,17 +936,17 @@ main.is-full > .wf-panel {
 }
 
 .notice-error .notice-kicker {
-  color: var(--danger);
+  color: var(--out-text);
 }
 
 .notice-success .notice-kicker {
-  color: var(--teal);
+  color: var(--in-text);
 }
 
 .notice-body {
   display: block;
   margin-top: 4px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 12.5px;
   overflow-wrap: anywhere;
 }
@@ -996,9 +956,9 @@ main.is-full > .wf-panel {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
   margin-top: 22px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 5px;
-  background: var(--rule);
+  background: var(--line);
   overflow: hidden;
   box-shadow: var(--shadow);
 }
@@ -1008,7 +968,7 @@ main.is-full > .wf-panel {
   flex-direction: column;
   gap: 3px;
   padding: 18px 20px 17px;
-  background: var(--paper-raised);
+  background: var(--surface);
 }
 
 .stat-label {
@@ -1016,7 +976,7 @@ main.is-full > .wf-panel {
   font-weight: 750;
   letter-spacing: 0.15em;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .stat-value {
@@ -1028,7 +988,7 @@ main.is-full > .wf-panel {
 }
 
 .stat-caption {
-  color: var(--ink-faint);
+  color: var(--neutral);
   font-size: 11.5px;
 }
 
@@ -1045,9 +1005,9 @@ main.is-full > .wf-panel {
   display: inline-flex;
   gap: 2px;
   padding: 3px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: var(--paper-raised);
+  background: var(--surface);
 }
 
 .segmented button {
@@ -1055,7 +1015,7 @@ main.is-full > .wf-panel {
   border: 0;
   border-radius: 2px;
   background: transparent;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 12.5px;
   font-weight: 620;
   cursor: pointer;
@@ -1065,19 +1025,19 @@ main.is-full > .wf-panel {
 }
 
 .segmented button:hover:not(.is-active) {
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--bg);
+  color: var(--navy);
 }
 
 .segmented button.is-active {
-  background: var(--ink);
-  color: var(--paper-raised);
+  background: var(--navy);
+  color: var(--surface);
 }
 
 .table-frame {
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 5px;
-  background: var(--paper-raised);
+  background: var(--surface);
   box-shadow: var(--shadow);
   overflow: auto;
   max-height: 520px;
@@ -1095,9 +1055,9 @@ main.is-full > .wf-panel {
   top: 0;
   z-index: 1;
   padding: 11px 14px;
-  border-bottom: 1px solid var(--rule-strong);
-  background: var(--paper-raised);
-  color: var(--ink-faint);
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--neutral);
   font-size: 9.5px;
   font-weight: 750;
   letter-spacing: 0.13em;
@@ -1108,7 +1068,7 @@ main.is-full > .wf-panel {
 
 .table-frame td {
   padding: 11px 14px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
 
@@ -1144,7 +1104,7 @@ th.numeric {
 }
 
 .muted {
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .empty-state {
@@ -1153,11 +1113,11 @@ th.numeric {
 }
 
 .empty-state-ok {
-  background: var(--teal-wash);
+  background: var(--in-wash);
 }
 
 .empty-state-ok .empty-title {
-  color: var(--teal);
+  color: var(--in-text);
 }
 
 .empty-title {
@@ -1169,7 +1129,7 @@ th.numeric {
 .empty-body {
   max-width: 44ch;
   margin: 6px auto 0;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 12.5px;
   line-height: 1.55;
 }
@@ -1186,8 +1146,8 @@ th.numeric {
   gap: 8px 20px;
   margin-top: 32px;
   padding: 14px var(--gutter) 18px;
-  border-top: 1px solid var(--rule);
-  color: var(--ink-faint);
+  border-top: 1px solid var(--line);
+  color: var(--neutral);
   font-size: 10.5px;
   letter-spacing: 0.02em;
 }
@@ -1258,11 +1218,11 @@ th.numeric {
 .audit-field > input[type='text'],
 .audit-field > input[type='number'] {
   padding: 8px 10px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: var(--paper-raised);
+  background: var(--surface);
   font: inherit;
-  color: var(--ink);
+  color: var(--navy);
 }
 
 .audit-message {
@@ -1272,7 +1232,7 @@ th.numeric {
 }
 
 .stat-value.is-danger {
-  color: var(--danger);
+  color: var(--out-text);
 }
 
 .audit-status-filter .select-trigger,
@@ -1281,11 +1241,11 @@ th.numeric {
 .review-form input {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: var(--paper-raised);
+  background: var(--surface);
   font: inherit;
-  color: var(--ink);
+  color: var(--navy);
 }
 
 .audit-status-filter {
@@ -1299,7 +1259,7 @@ tr.is-clickable {
 
 tr.is-clickable:hover,
 tr.is-clickable:focus-visible {
-  background: var(--paper-deep);
+  background: var(--surface-sunken);
   outline: none;
 }
 
@@ -1327,7 +1287,7 @@ tr.is-clickable:focus-visible {
 .finding-sub {
   margin: 6px 0 10px;
   font-size: 12.5px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
 }
 
 .finding-facts {
@@ -1342,7 +1302,7 @@ tr.is-clickable:focus-visible {
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .finding-facts dd {
@@ -1375,19 +1335,19 @@ tr.is-clickable:focus-visible {
   flex-wrap: wrap;
   gap: 4px 12px;
   padding: 8px 12px;
-  border-left: 2px solid var(--rule-strong);
+  border-left: 2px solid var(--line-strong);
   font-size: 12.5px;
 }
 
 .review-when {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .review-note {
   flex-basis: 100%;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
 }
 
 /* --------------------------------------------------------------------------
@@ -1403,16 +1363,16 @@ tr.is-clickable:focus-visible {
 .mapping .select-trigger {
   min-width: 0;
   padding: 6px 9px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: var(--paper-raised);
+  background: var(--surface);
   font: inherit;
-  color: var(--ink);
+  color: var(--navy);
 }
 
 .mapping input.is-invalid {
-  border-color: var(--danger);
-  background: var(--danger-wash);
+  border-color: var(--out-text);
+  background: var(--out-wash);
 }
 
 .column-input {
@@ -1442,7 +1402,7 @@ tr.is-clickable:focus-visible {
 .table-notes {
   margin: 4px 0 0;
   padding-left: 18px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 0.9em;
 }
 
@@ -1478,7 +1438,7 @@ tr.is-clickable:focus-visible {
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .wf-main {
@@ -1488,19 +1448,18 @@ tr.is-clickable:focus-visible {
   min-width: 0;
 }
 
-.wf-caption,
 .wf-description {
   margin: 0;
   font-size: 12.5px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
 }
 
 .wf-canvas {
   overflow: auto;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background-color: var(--paper);
-  background-image: radial-gradient(var(--rule) 1px, transparent 1px);
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
   background-size: 18px 18px;
 }
 
@@ -1514,7 +1473,7 @@ tr.is-clickable:focus-visible {
 
 .wf-edge {
   fill: none;
-  stroke: var(--rule-strong);
+  stroke: var(--line-strong);
   stroke-width: 1.6;
 }
 
@@ -1524,13 +1483,13 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-edge.is-focus {
-  stroke: var(--accent);
+  stroke: var(--blue);
   stroke-width: 2.2;
   opacity: 1;
 }
 
 .wf-arrow {
-  fill: var(--rule-strong);
+  fill: var(--line-strong);
 }
 
 .wf-node {
@@ -1567,42 +1526,42 @@ tr.is-clickable:focus-visible {
 
 /* The saved definition a step uses (column declaration, reconcile config, criteria set), by name. */
 .wf-step-badge rect {
-  fill: var(--teal-wash);
-  stroke: color-mix(in srgb, var(--teal) 35%, transparent);
+  fill: var(--in-wash);
+  stroke: color-mix(in srgb, var(--in-text) 35%, transparent);
 }
 
 .wf-step-badge text {
-  fill: var(--teal);
+  fill: var(--in-text);
   font-size: 11px;
   font-weight: 650;
 }
 
 .wf-step-badge.is-source rect {
-  fill: var(--paper-deep);
-  stroke: var(--rule-strong);
+  fill: var(--surface-sunken);
+  stroke: var(--line-strong);
 }
 
 .wf-step-badge.is-source text {
-  fill: var(--ink-soft);
+  fill: var(--navy-soft);
 }
 
 .wf-step-badge.is-reconcile rect {
-  fill: var(--accent-wash);
-  stroke: color-mix(in srgb, var(--accent) 30%, transparent);
+  fill: var(--blue-wash);
+  stroke: color-mix(in srgb, var(--blue) 30%, transparent);
 }
 
 .wf-step-badge.is-reconcile text {
-  fill: var(--accent-deep);
+  fill: var(--blue-deep);
 }
 
 .wf-step-badge.is-empty rect {
-  fill: var(--amber-wash);
-  stroke: color-mix(in srgb, var(--amber) 35%, transparent);
+  fill: var(--warn-wash);
+  stroke: color-mix(in srgb, var(--warn-text) 35%, transparent);
   stroke-dasharray: 3 3;
 }
 
 .wf-step-badge.is-empty text {
-  fill: var(--amber);
+  fill: var(--warn-text);
   font-weight: 500;
   font-style: italic;
 }
@@ -1613,43 +1572,43 @@ tr.is-clickable:focus-visible {
 
 .wf-node:focus-visible .wf-node-box,
 .wf-node.is-selected .wf-node-box {
-  stroke: var(--accent);
+  stroke: var(--blue);
   stroke-width: 2;
 }
 
 .wf-node.is-succeeded .wf-node-box {
-  fill: var(--teal-wash);
+  fill: var(--in-wash);
 }
 
 .wf-node.is-succeeded .wf-node-band {
-  fill: var(--teal);
+  fill: var(--in-text);
 }
 
 .wf-node.is-failed .wf-node-box {
-  fill: var(--danger-wash);
+  fill: var(--out-wash);
 }
 
 .wf-node.is-failed .wf-node-band {
-  fill: var(--danger);
+  fill: var(--out-text);
 }
 
 .wf-node.is-insufficient-data .wf-node-box {
-  fill: var(--amber-wash);
+  fill: var(--warn-wash);
 }
 
 .wf-node.is-insufficient-data .wf-node-band {
-  fill: var(--amber);
+  fill: var(--warn-text);
 }
 
 .wf-node.is-skipped .wf-node-box,
 .wf-node.is-absent .wf-node-box {
-  fill: var(--paper-deep);
+  fill: var(--surface-sunken);
   stroke-dasharray: 4 3;
 }
 
 .wf-node.is-skipped .wf-node-band,
 .wf-node.is-absent .wf-node-band {
-  fill: var(--rule-strong);
+  fill: var(--line-strong);
 }
 
 .wf-node-kicker {
@@ -1657,29 +1616,20 @@ tr.is-clickable:focus-visible {
   font-size: 9.5px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  fill: var(--ink-faint);
+  fill: var(--neutral);
 }
 
 .wf-node-title {
   font-family: var(--font-ui);
   font-size: 12.5px;
   font-weight: 600;
-  fill: var(--ink);
+  fill: var(--navy);
 }
 
 .wf-node-detail {
   font-family: var(--font-mono);
   font-size: 10px;
-  fill: var(--ink-soft);
-}
-
-.wf-steps-frame {
-  margin: 0;
-  max-height: none;
-}
-
-.wf-steps tr.is-selected td {
-  background: var(--accent-wash);
+  fill: var(--navy-soft);
 }
 
 .wf-node-id {
@@ -1687,14 +1637,14 @@ tr.is-clickable:focus-visible {
   margin-top: 2px;
   font-family: var(--font-mono);
   font-size: 10.5px;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .wf-card {
   padding: 14px 16px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--paper);
+  background: var(--bg);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -1742,12 +1692,12 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-run:hover {
-  background: var(--paper-raised);
+  background: var(--surface);
 }
 
 .wf-run.is-active {
-  border-color: var(--accent);
-  background: var(--paper-raised);
+  border-color: var(--blue);
+  background: var(--surface);
 }
 
 .wf-run-date {
@@ -1761,7 +1711,7 @@ tr.is-clickable:focus-visible {
 .wf-run-meta {
   font-family: var(--font-mono);
   font-size: 10.5px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
 }
 
 .wf-facts {
@@ -1782,7 +1732,7 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-node-kind {
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .wf-actions {
@@ -1830,18 +1780,6 @@ tr.is-clickable:focus-visible {
   margin-bottom: 10px;
 }
 
-/* CR-007: Lưu / Hủy and the note stay in view while editing. */
-.wf-save-sticky {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  padding: 12px 14px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 10px;
-  background: var(--paper-raised);
-  box-shadow: 0 6px 16px -12px rgba(0, 0, 0, 0.35);
-}
-
 .wf-save-hint {
   flex-basis: 100%;
   margin: 0;
@@ -1857,8 +1795,8 @@ tr.is-clickable:focus-visible {
   flex-direction: column;
   gap: 10px;
   margin-bottom: 16px;
-  border-color: var(--amber);
-  background: var(--amber-wash);
+  border-color: var(--warn-text);
+  background: var(--warn-wash);
 }
 
 .wf-diff {
@@ -1875,12 +1813,12 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-node.is-added .wf-node-box {
-  stroke: var(--teal);
+  stroke: var(--in-text);
   stroke-width: 2.5;
 }
 
 .wf-node.is-changed .wf-node-box {
-  stroke: var(--amber);
+  stroke: var(--warn-text);
   stroke-width: 2.5;
   stroke-dasharray: 6 3;
 }
@@ -1892,7 +1830,6 @@ tr.is-clickable:focus-visible {
   margin-top: 16px;
 }
 
-.wf-editor-bar,
 .wf-save {
   display: flex;
   flex-wrap: wrap;
@@ -1909,11 +1846,11 @@ tr.is-clickable:focus-visible {
 .wf-editor .select-trigger,
 .wf-confirm input {
   padding: 8px 10px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: var(--paper-raised);
+  background: var(--surface);
   font: inherit;
-  color: var(--ink);
+  color: var(--navy);
 }
 
 .wf-palette {
@@ -1928,7 +1865,7 @@ tr.is-clickable:focus-visible {
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .wf-palette ul {
@@ -1946,9 +1883,9 @@ tr.is-clickable:focus-visible {
   justify-content: space-between;
   gap: 6px;
   padding: 7px 9px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: var(--paper-raised);
+  background: var(--surface);
   cursor: grab;
 }
 
@@ -1966,12 +1903,12 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-node.is-problem .wf-node-box {
-  stroke: var(--danger);
+  stroke: var(--out-text);
   stroke-width: 2;
 }
 
 .wf-edge.is-problem {
-  stroke: var(--danger);
+  stroke: var(--out-text);
 }
 
 .wf-edge-hit {
@@ -1982,14 +1919,14 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-edge-draft {
-  stroke: var(--accent);
+  stroke: var(--blue);
   stroke-dasharray: 5 4;
   pointer-events: none;
 }
 
 .wf-port-dot {
-  fill: var(--paper-raised);
-  stroke: var(--ink-soft);
+  fill: var(--surface);
+  stroke: var(--navy-soft);
   stroke-width: 1.5;
   pointer-events: none;
 }
@@ -2004,14 +1941,14 @@ tr.is-clickable:focus-visible {
 
 .wf-port-out:hover .wf-port-dot,
 .wf-port-in:hover .wf-port-dot {
-  fill: var(--accent);
-  stroke: var(--accent);
+  fill: var(--blue);
+  stroke: var(--blue);
 }
 
 .wf-port-label {
   font-family: var(--font-mono);
   font-size: 9.5px;
-  fill: var(--ink-faint);
+  fill: var(--neutral);
   pointer-events: none;
 }
 
@@ -2033,7 +1970,7 @@ tr.is-clickable:focus-visible {
   flex-direction: column;
   gap: 4px;
   padding: 6px 0;
-  border-top: 1px dashed var(--rule);
+  border-top: 1px dashed var(--line);
 }
 
 .wf-link {
@@ -2049,16 +1986,6 @@ tr.is-clickable:focus-visible {
 .wf-connect .select-trigger {
   flex: 1;
   min-width: 0;
-}
-
-/* WF-042: full-width canvas, step list and properties as drawers over it,
-   "Giải thích" popover that does not dim the canvas. */
-
-.wf-editor-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
 }
 
 .wf-tools-gap {
@@ -2077,17 +2004,12 @@ tr.is-clickable:focus-visible {
   z-index: 10;
   overflow-y: auto;
   padding: 14px 16px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
-  background: var(--paper-raised);
+  background: var(--surface);
   box-shadow: var(--shadow);
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-
-.wf-drawer-left {
-  left: 8px;
-  width: 240px;
 }
 
 .wf-drawer-right {
@@ -2106,7 +2028,7 @@ tr.is-clickable:focus-visible {
 .wf-palette-kind {
   display: block;
   font-size: 10px;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .wf-close {
@@ -2121,7 +2043,7 @@ tr.is-clickable:focus-visible {
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 20px;
   line-height: 1;
   cursor: pointer;
@@ -2129,8 +2051,8 @@ tr.is-clickable:focus-visible {
 
 .wf-close:hover,
 .wf-close:focus-visible {
-  border-color: var(--rule-strong);
-  color: var(--ink);
+  border-color: var(--line-strong);
+  color: var(--navy);
 }
 
 .wf-popover h3 {
@@ -2152,7 +2074,7 @@ tr.is-clickable:focus-visible {
 
 .wf-diff-code {
   font-size: 11px;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 @media (max-width: 720px) {
@@ -2160,7 +2082,6 @@ tr.is-clickable:focus-visible {
     height: 520px;
   }
 
-  .wf-drawer-left,
   .wf-drawer-right {
     left: 8px;
     right: 8px;
@@ -2198,11 +2119,11 @@ tr.is-clickable:focus-visible {
   align-items: center;
   gap: 8px;
   padding: 6px 12px 6px 8px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 999px;
-  background: var(--paper-raised);
+  background: var(--surface);
   box-shadow: var(--shadow);
-  color: var(--ink);
+  color: var(--navy);
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;
@@ -2212,22 +2133,21 @@ tr.is-clickable:focus-visible {
 
 .wf-runs-badge:hover,
 .wf-runs-badge.is-open {
-  border-color: var(--accent);
+  border-color: var(--blue);
 }
 
 .wf-runs-count {
   min-width: 22px;
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--accent);
-  color: var(--paper-raised);
+  background: var(--blue);
+  color: var(--surface);
   font-size: 11.5px;
   text-align: center;
 }
 
-.wf-runs-sep,
 .wf-runs-caret {
-  color: var(--ink-faint);
+  color: var(--neutral);
   font-weight: 400;
 }
 
@@ -2238,7 +2158,7 @@ tr.is-clickable:focus-visible {
 .wf-pop-section + .wf-pop-section {
   margin-top: 14px;
   padding-top: 14px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
 }
 
 @media (max-width: 720px) {
@@ -2284,14 +2204,14 @@ tr.is-clickable:focus-visible {
   align-items: flex-start;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
   cursor: pointer;
 }
 
 .schema-mode:has(input:checked) {
-  border-color: var(--rule-strong);
-  background: var(--paper);
+  border-color: var(--line-strong);
+  background: var(--bg);
 }
 
 .schema-mode > span {
@@ -2305,7 +2225,7 @@ tr.is-clickable:focus-visible {
 }
 
 .mapping-table tr.is-muted td {
-  color: var(--ink-soft, inherit);
+  color: var(--navy-soft, inherit);
   opacity: 0.6;
 }
 
@@ -2326,7 +2246,7 @@ tr.is-clickable:focus-visible {
 .reconcile-comparison {
   align-items: flex-end;
   padding: 8px 10px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
 }
 
@@ -2373,21 +2293,9 @@ tr.is-clickable:focus-visible {
   overflow: auto;
 }
 
-/* WF-075: criteria modal */
-.criteria-row .criteria-id {
-  max-width: 80px;
-}
-
 .criteria-row .criteria-operand {
   min-width: 220px;
   max-width: none;
-}
-
-.criteria-severity {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px 12px;
-  margin: 6px 0 12px;
 }
 
 /* Sources of a user-made check (WF-078): one file per line. */
@@ -2436,8 +2344,8 @@ tr.is-clickable:focus-visible {
 }
 
 .mapping-table .select-trigger.is-invalid {
-  border-color: var(--danger);
-  background: var(--danger-wash);
+  border-color: var(--out-text);
+  background: var(--out-wash);
 }
 
 .schema-select-all {
@@ -2463,9 +2371,9 @@ tr.is-clickable:focus-visible {
   display: grid;
   min-width: 290px;
   padding: 4px 0;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: var(--paper-raised);
+  background: var(--surface);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
 }
 
@@ -2476,18 +2384,18 @@ tr.is-clickable:focus-visible {
   border: 0;
   background: none;
   font: inherit;
-  color: var(--ink);
+  color: var(--navy);
   text-align: left;
   cursor: pointer;
 }
 
 .wf-new-menu-list button:hover:not(:disabled),
 .wf-new-menu-list button:focus-visible {
-  background: var(--accent-wash);
+  background: var(--blue-wash);
 }
 
 .wf-new-menu-list button:disabled {
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   cursor: default;
 }
 
@@ -2509,18 +2417,18 @@ tr.is-clickable:focus-visible {
   align-items: center;
   gap: 8px;
   padding: 4px 10px 4px 4px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--paper-raised);
+  background: var(--surface);
   font: inherit;
   font-size: 13px;
-  color: var(--ink);
+  color: var(--navy);
   cursor: pointer;
 }
 
 .account-button:hover,
 .account-button[aria-expanded='true'] {
-  border-color: var(--rule-strong);
+  border-color: var(--line-strong);
 }
 
 .account-avatar {
@@ -2529,7 +2437,7 @@ tr.is-clickable:focus-visible {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: var(--accent-wash);
+  background: var(--blue-wash);
   font-size: 11px;
   font-weight: 600;
 }
@@ -2708,7 +2616,7 @@ tr.is-clickable:focus-visible {
   align-items: start;
   gap: 12px;
   padding-top: 8px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
 }
 
 /* WF-093: result table — colour plus a symbol (✓ / ✗ / ?), never colour alone */
@@ -2717,18 +2625,18 @@ tr.is-clickable:focus-visible {
 }
 
 .result-cell.result-ok {
-  background: var(--teal-wash);
-  color: var(--teal);
+  background: var(--in-wash);
+  color: var(--in-text);
 }
 
 .result-cell.result-error {
-  background: var(--danger-wash);
-  color: var(--danger);
+  background: var(--out-wash);
+  color: var(--out-text);
 }
 
 .result-cell.result-muted {
-  background: var(--paper-deep);
-  color: var(--ink-soft);
+  background: var(--surface-sunken);
+  color: var(--navy-soft);
 }
 
 .result-mark {
@@ -2736,7 +2644,7 @@ tr.is-clickable:focus-visible {
 }
 
 .result-sources td {
-  background: var(--paper-deep);
+  background: var(--surface-sunken);
 }
 
 .result-sources ul,
@@ -2767,18 +2675,8 @@ tr.is-clickable:focus-visible {
 
 .wf-run-head-meta {
   margin-top: 4px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 13px;
-}
-
-/* WF-111: one cell of a decision-table row (its column, then the test). */
-.table-cell-group {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 6px 8px;
-  padding-left: 8px;
-  border-left: 2px solid var(--rule);
 }
 
 /* WF-136 (CR-015 §3.2): a signed amount's colour; the sign carries the meaning too. */

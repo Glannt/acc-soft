@@ -776,7 +776,7 @@ export function WorkflowEditor({
                   </div>
                 )}
 
-                <Button variant="secondary" className="mt-3.5 text-danger" onClick={deleteSelection}>
+                <Button variant="secondary" className="mt-3.5 text-out-text" onClick={deleteSelection}>
                   Xóa bước này
                 </Button>
               </>
@@ -795,7 +795,7 @@ export function WorkflowEditor({
                     </code>
                   </p>
                 )}
-                <Button variant="secondary" className="mt-3.5 text-danger" onClick={deleteSelection}>
+                <Button variant="secondary" className="mt-3.5 text-out-text" onClick={deleteSelection}>
                   Gỡ đường nối
                 </Button>
               </>
