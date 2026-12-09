@@ -43,6 +43,7 @@ import type {
   WorkbookColumns,
 } from "../types";
 import { Select } from "./Select";
+import { CheckState } from "./CheckState";
 import { TableIssues } from "./TableIssues";
 import { Badge } from "./Badge";
 import { Button } from "./ui/button";
@@ -182,9 +183,12 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
         <DialogHeader>
           <div>
             <p className="eyebrow">Khai báo cột</p>
-            <DialogTitle asChild>
-              <h3 className="mt-0.5 mb-0">{stepTitle}</h3>
-            </DialogTitle>
+            <div className="dialog-title-line">
+              <DialogTitle asChild>
+                <h3 className="mt-0.5 mb-0">{stepTitle}</h3>
+              </DialogTitle>
+              {schemas && <CheckState problems={problems.length} />}
+            </div>
           </div>
           <DialogCloseButton label="Đóng khai báo cột" />
         </DialogHeader>
@@ -490,12 +494,12 @@ export function SourceSchemaModal({ stepTitle, schemaKey, onSaved, onClose }: So
           )}
         </DialogBody>
         <DialogFooter>
-          <span className="finding-sub">
+          <Button variant="secondary" onClick={onClose}>
+            Hủy
+          </Button>
+          <span className="finding-sub dialog-foot-note">
             {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới."}
           </span>
-          <Button variant="secondary" onClick={onClose}>
-            Đóng
-          </Button>
           <Button
             variant="primary"
             disabled={problems.length > 0 || busy !== null || schemas === null || !draft.key.trim()}

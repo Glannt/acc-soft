@@ -229,3 +229,20 @@ test("edges carry a flowing dash, and none when the system asks for less motion"
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(flow.first()).toBeHidden();
 });
+
+test("a step dialog: check state by the title, form left, preview right, Hủy left of Lưu", async ({ page }) => {
+  await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
+  await page.getByRole("button", { name: "Sửa" }).click();
+  await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /Đối soát/ }).first().focus();
+  await page.getByRole("button", { name: "Cấu hình đối soát…" }).click();
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("status").filter({ hasText: /Hợp lệ|lỗi/ })).toBeVisible();
+  const preview = dialog.getByRole("region", { name: "Xem trước trên tệp thật" });
+  await expect(preview.getByRole("button", { name: "Xem bảng đối soát" })).toBeVisible();
+  const key = (await dialog.getByRole("heading", { name: "Cột khóa để ghép" }).boundingBox())!;
+  expect((await preview.boundingBox())!.x).toBeGreaterThan(key.x + key.width);
+  const cancel = (await dialog.getByRole("button", { name: "Hủy" }).boundingBox())!;
+  const save = (await dialog.getByRole("button", { name: "Lưu phiên bản mới" }).boundingBox())!;
+  expect(cancel.x).toBeLessThan(save.x);
+});

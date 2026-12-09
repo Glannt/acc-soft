@@ -65,6 +65,7 @@ import { DialogFrame } from './ui/dialog';
 import { Select } from './Select';
 import { CellEditor } from './CellEditor';
 import { CheckResultTable } from './ResultTable';
+import { CheckState } from './CheckState';
 import { TableIssues } from './TableIssues';
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
@@ -323,16 +324,16 @@ export function CriteriaModal({
 
   const footer = (
     <>
-      <span className='finding-sub'>
+      <Button variant='secondary' onClick={onClose}>
+        Hủy
+      </Button>
+      <span className='finding-sub dialog-foot-note'>
         {legacy
           ? 'Bộ dạng cũ chỉ xem; tạo bản mới theo cách mới để sửa.'
           : problems.length > 0
             ? problems.join(' ')
             : 'Mỗi lần lưu là một phiên bản mới.'}
       </span>
-      <Button variant='secondary' onClick={onClose}>
-        Đóng
-      </Button>
       <Button
         variant='primary'
         disabled={
@@ -350,6 +351,32 @@ export function CriteriaModal({
     </>
   );
 
+  // WF-135: the preview column of the dialog.
+  const previewPart = sets && ready ? (
+    <>
+          <h4 className='reconcile-heading text-xl'>{legacy ? 'Xem trước' : '3. Xem trước'} trên tệp mẫu</h4>
+          <div className='mapping-file-bar'>
+            {fileLabels.map((label, index) => (
+              <Button key={index} variant='secondary' onClick={() => choose(index)}>
+                {paths[index] ? fileName(paths[index] ?? '') : label}
+              </Button>
+            ))}
+            <Button
+              variant='secondary'
+              disabled={
+                paths.slice(0, neededFiles).some((p) => !p) || problems.length > 0 || busy !== null
+              }
+              onClick={runPreview}
+            >
+              {busy === 'preview' ? 'Đang kiểm tra…' : 'Xem kết quả'}
+            </Button>
+            <span className='finding-sub'>Chỉ để xem, không lưu kết quả.</span>
+          </div>
+
+          {preview && <CheckPreviewTable preview={preview} nameOf={nameOf} />}
+    </>
+  ) : null;
+
   return (
     <DialogFrame
       embedded={embedded}
@@ -360,6 +387,8 @@ export function CriteriaModal({
       onClose={onClose}
       className='max-w-[1180px]'
       footer={footer}
+      status={!legacy && ready && <CheckState problems={problems.length} />}
+      preview={previewPart}
     >
       {!columns && !errors && <p className='muted'>Đang tải…</p>}
 
@@ -546,26 +575,6 @@ export function CriteriaModal({
             </>
           )}
 
-          <h4 className='reconcile-heading text-xl'>{legacy ? 'Xem trước' : '3. Xem trước'} trên tệp mẫu</h4>
-          <div className='mapping-file-bar'>
-            {fileLabels.map((label, index) => (
-              <Button key={index} variant='secondary' onClick={() => choose(index)}>
-                {paths[index] ? fileName(paths[index] ?? '') : label}
-              </Button>
-            ))}
-            <Button
-              variant='secondary'
-              disabled={
-                paths.slice(0, neededFiles).some((p) => !p) || problems.length > 0 || busy !== null
-              }
-              onClick={runPreview}
-            >
-              {busy === 'preview' ? 'Đang kiểm tra…' : 'Xem kết quả'}
-            </Button>
-            <span className='finding-sub'>Chỉ để xem, không lưu kết quả.</span>
-          </div>
-
-          {preview && <CheckPreviewTable preview={preview} nameOf={nameOf} />}
         </>
       )}
 

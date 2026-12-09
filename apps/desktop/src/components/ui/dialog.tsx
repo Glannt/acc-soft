@@ -118,6 +118,8 @@ export function DialogFrame({
   onClose,
   className,
   footer,
+  status,
+  preview,
   children,
 }: {
   embedded?: boolean;
@@ -128,12 +130,19 @@ export function DialogFrame({
   onClose: () => void;
   className?: string;
   footer: ReactNode;
+  /** WF-135: the check state by the title ("Hợp lệ" / "n lỗi"). */
+  status?: ReactNode;
+  /** WF-135: the preview on real files, always in view on the right. */
+  preview?: ReactNode;
   children: ReactNode;
 }) {
   if (embedded) {
     return (
       <div className="flex min-h-0 flex-1 flex-col border-t border-line">
-        <DialogBody className="px-0">{children}</DialogBody>
+        <DialogBody className="px-0">
+          {children}
+          {preview}
+        </DialogBody>
         <DialogFooter className="px-0">{footer}</DialogFooter>
       </div>
     );
@@ -144,13 +153,25 @@ export function DialogFrame({
         <DialogHeader>
           <div>
             <p className={cn("eyebrow", eyebrowClassName)}>{eyebrow}</p>
-            <DialogTitle asChild>
-              <h3 className="mt-0.5 mb-0">{title}</h3>
-            </DialogTitle>
+            <div className="dialog-title-line">
+              <DialogTitle asChild>
+                <h3 className="mt-0.5 mb-0">{title}</h3>
+              </DialogTitle>
+              {status}
+            </div>
           </div>
           <DialogCloseButton label={closeLabel} />
         </DialogHeader>
-        <DialogBody>{children}</DialogBody>
+        {preview ? (
+          <div className="dialog-split">
+            <DialogBody className="dialog-form">{children}</DialogBody>
+            <section className="dialog-preview" aria-label="Xem trước trên tệp thật">
+              {preview}
+            </section>
+          </div>
+        ) : (
+          <DialogBody>{children}</DialogBody>
+        )}
         <DialogFooter>{footer}</DialogFooter>
       </DialogContent>
     </Dialog>

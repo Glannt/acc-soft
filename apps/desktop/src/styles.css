@@ -3091,3 +3091,91 @@ tr.is-clickable:focus-visible {
     display: none;
   }
 }
+
+/* WF-135 (CR-015 §3.3): dialogs. The check state by the title; Hủy left, the note, Lưu right. */
+.dialog-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.check-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.check-state.is-ok {
+  background: var(--in-wash);
+  color: var(--in-text);
+}
+
+.check-state.is-bad {
+  background: var(--out-wash);
+  color: var(--out-text);
+}
+
+.dialog-foot-note {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Form on the left, the preview on real files always in view on the right. */
+.dialog-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.dialog-split > .dialog-form {
+  border-right: 1px solid var(--line);
+}
+
+.dialog-preview {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 12px 18px;
+  background: var(--surface-sunken);
+}
+
+.dialog-preview > .reconcile-heading:first-child {
+  margin-top: 0;
+}
+
+@media (max-width: 900px) {
+  .dialog-split {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+
+  .dialog-split > .dialog-form {
+    border-right: 0;
+    overflow: visible;
+  }
+}
+
+/* WF-135: blocking issues red with an icon; notes in the warning color. */
+.issue-line {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.issue-icon {
+  flex: none;
+  margin-top: 3px;
+}
+
+.mapping-errors .issue-icon {
+  color: var(--out-text);
+}
+
+.table-notes .issue-icon {
+  color: var(--warn-text);
+}

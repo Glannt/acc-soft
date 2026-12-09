@@ -39,6 +39,7 @@ import { OUTCOME } from "../lib/resultTable";
 import { Badge } from "./Badge";
 import { ReconcileResultTable } from "./ResultTable";
 import { Select } from "./Select";
+import { CheckState } from "./CheckState";
 import { TableIssues } from "./TableIssues";
 import { Button } from "./ui/button";
 import { DialogFrame } from "./ui/dialog";
@@ -303,12 +304,12 @@ export function TableReconcileModal({
 
   const footer = (
     <>
-      <span className="finding-sub">
+      <Button variant="secondary" onClick={onClose}>
+        Hủy
+      </Button>
+      <span className="finding-sub dialog-foot-note">
         {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới."}
       </span>
-      <Button variant="secondary" onClick={onClose}>
-        Đóng
-      </Button>
       <Button
         variant="primary"
         disabled={!ready || problems.length > 0 || busy !== null || sets === null || !draft.key.trim()}
@@ -319,6 +320,37 @@ export function TableReconcileModal({
     </>
   );
 
+  // WF-135: the preview column of the dialog.
+  const previewPart = sets && left && right ? (
+    <>
+          <h4 className="reconcile-heading">Xem bảng đối soát trên tệp mẫu</h4>
+          <div className="mapping-file-bar">
+            <Button variant="secondary" onClick={() => choose("left")}>
+              {paths.left ? fileName(paths.left) : `Tệp mẫu ${leftCode}…`}
+            </Button>
+            <Button variant="secondary" onClick={() => choose("right")}>
+              {paths.right ? fileName(paths.right) : `Tệp mẫu ${rightCode}…`}
+            </Button>
+            <Button
+              variant="secondary"
+              disabled={!paths.left || !paths.right || problems.length > 0 || busy !== null}
+              onClick={runPreview}
+            >
+              {busy === "preview" ? "Đang đối soát…" : "Xem bảng đối soát"}
+            </Button>
+            <span className="finding-sub">Chỉ để xem, không lưu kết quả.</span>
+          </div>
+
+          {preview && (
+            <PreviewTable
+              preview={preview}
+              leftCode={leftCode}
+              rightCode={rightCode}
+            />
+          )}
+    </>
+  ) : null;
+
   return (
     <DialogFrame
       embedded={embedded}
@@ -328,6 +360,8 @@ export function TableReconcileModal({
       onClose={onClose}
       className="max-w-[1180px]"
       footer={footer}
+      status={ready && <CheckState problems={problems.length} />}
+      preview={previewPart}
     >
       {!schemas && !errors && <p className="muted">Đang tải…</p>}
 
@@ -600,31 +634,6 @@ export function TableReconcileModal({
             );
           })}
 
-          <h4 className="reconcile-heading">Xem bảng đối soát trên tệp mẫu</h4>
-          <div className="mapping-file-bar">
-            <Button variant="secondary" onClick={() => choose("left")}>
-              {paths.left ? fileName(paths.left) : `Tệp mẫu ${leftCode}…`}
-            </Button>
-            <Button variant="secondary" onClick={() => choose("right")}>
-              {paths.right ? fileName(paths.right) : `Tệp mẫu ${rightCode}…`}
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={!paths.left || !paths.right || problems.length > 0 || busy !== null}
-              onClick={runPreview}
-            >
-              {busy === "preview" ? "Đang đối soát…" : "Xem bảng đối soát"}
-            </Button>
-            <span className="finding-sub">Chỉ để xem, không lưu kết quả.</span>
-          </div>
-
-          {preview && (
-            <PreviewTable
-              preview={preview}
-              leftCode={leftCode}
-              rightCode={rightCode}
-            />
-          )}
         </>
       )}
 
