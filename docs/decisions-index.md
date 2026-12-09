@@ -32,7 +32,7 @@ App offline một người dùng. Người dùng tự dựng **quy trình** trê
 | CR-014 | Bộ tiêu chí "Nếu – thì" (W17) | Còn hiệu lực, đang làm | Thay giao diện CR-010 |
 | CR-015 | Hệ thiết kế Navy / Blue mọi màn hình (W18) | `APPROVED` 09/12/2026, WF-130 `IN_REVIEW` | Thay bảng màu giấy / đỏ rượu (CR-012 Q-4) |
 | CR-016 | Đối soát N tệp; Tệp Excel đọc nhiều tệp (W19) | `PROPOSED` 09/12/2026; tách theo CR-018: tệp nhiều ngày + hiệu năng trong MVP, N tệp **khác hướng đi** | Mở rộng CR-004 / CR-008 A; không theo dõi thư mục (CR-013 vẫn khác hướng) |
-| CR-018 | Chốt phạm vi MVP: một kỳ (tháng / năm) trong một tệp Excel mỗi nguồn | `PROPOSED` 09/12/2026 | Tách CR-016, chuyển CR-017 sang off-direction |
+| CR-018 | Chốt phạm vi MVP: dữ liệu một tháng / một năm trong một tệp Excel mỗi nguồn | `PROPOSED` 09/12/2026; chủ dự án trả lời Q-1…Q-8 trừ Q-4 | Tách CR-016, chuyển CR-017 sang off-direction |
 | CR-017 | Sao kê ngân hàng + mô hình gợi ý cách đọc (W20) | **Khác hướng đi** 09/12/2026 (CR-018), [off-direction](change-requests/off-direction/README.md) | Cần đổi phạm vi `spec.md` (Q-1), ADR-014 |
 
 ## 3. Việc còn mở trong hướng đi
@@ -42,7 +42,7 @@ App offline một người dùng. Người dùng tự dựng **quy trình** trê
 | CR-014 · WF-124…128 | Đã code, `IN_REVIEW` | Chủ dự án thử ([`manual-test-WF-125.md`](testing/manual-test-WF-125.md)); Q-1…Q-5 có đề xuất, Q-5 cần xác nhận |
 | CR-014 · WF-129 | Lịch sử chạy hiện các chỗ không xác định của bước dừng | Gộp vào WF-134 (CR-015) |
 | CR-015 · WF-160…166, 135, 137 | Cấu trúc trang Quy trình (§5): danh sách, chi tiết 4 tab (WF-130, 131, 132, 136 `IN_REVIEW`) | §5.5 Q-1, Q-2 đã chốt 09/12/2026; WF-160, WF-166, WF-161, WF-162, WF-163 (+ WF-133), WF-164, WF-165 (+ WF-134), WF-167, WF-135, WF-137 `IN_REVIEW`; CR-015 chờ thử tay |
-| CR-018 · WF-170…175, WF-146 | MVP: một kỳ (tháng / năm) trong một tệp mỗi nguồn | Chủ dự án / kế toán chốt CR-018 Q-1…Q-8 |
+| CR-018 · WF-170…175, WF-146, WF-052, WF-060/062 | MVP: một tháng / một năm trong một tệp mỗi nguồn | Q-4 (mã lặp giữa hai ngày); G-2; tệp mẫu trả hàng |
 | CR-012 · WF-117…122 | Đã code, `IN_REVIEW` | Chủ dự án thử trên app desktop; viết ADR-013 |
 | CR-003 · WF-086 | Quản lý quy trình | Đã code, `IN_REVIEW` |
 | CR-009 A · WF-106 | Nút Lưu không tạo phiên bản | Chủ dự án chọn A1 / A2 / A3 |
