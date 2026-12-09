@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 // shortcut: a two-entry map instead of class-variance-authority (CR-012 §3); add cva when a third axis appears.
 const variants = {
   primary:
-    "border-accent-deep bg-accent text-[#fff8ed] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_12px_22px_-18px_var(--accent-deep)] enabled:hover:bg-accent-deep",
+    "border-accent-deep bg-accent text-white enabled:hover:bg-accent-deep",
   secondary: "border-rule-strong bg-transparent text-ink enabled:hover:border-ink-faint enabled:hover:bg-paper",
 } as const;
 

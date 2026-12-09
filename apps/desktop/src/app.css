@@ -10,8 +10,33 @@
 @import "./styles.css" layer(legacy);
 @import "tailwindcss/utilities.css" layer(utilities);
 
-/* The existing palette (CR-012 Q-4), plus the shadcn/ui names mapped onto it. */
+/* CR-015 palette, the old names (aliases until WF-137), plus the shadcn/ui names. */
 @theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-navy: var(--navy);
+  --color-navy-soft: var(--navy-soft);
+  --color-blue: var(--blue);
+  --color-blue-deep: var(--blue-deep);
+  --color-blue-wash: var(--blue-wash);
+  --color-blue-line: var(--blue-line);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-neutral: var(--neutral);
+  --color-in: var(--in);
+  --color-in-text: var(--in-text);
+  --color-in-wash: var(--in-wash);
+  --color-in-line: var(--in-line);
+  --color-out: var(--out);
+  --color-out-text: var(--out-text);
+  --color-out-wash: var(--out-wash);
+  --color-out-line: var(--out-line);
+  --color-warn: var(--warn);
+  --color-warn-text: var(--warn-text);
+  --color-warn-wash: var(--warn-wash);
+  --color-warn-line: var(--warn-line);
+
   --color-paper: var(--paper);
   --color-paper-raised: var(--paper-raised);
   --color-paper-deep: var(--paper-deep);
@@ -30,7 +55,7 @@
   --color-danger: var(--danger);
   --color-danger-wash: var(--danger-wash);
 
-  /* shadcn/ui names; its "accent" (hover wash) is not mapped: here accent is the oxblood seal. */
+  /* shadcn/ui names; its "accent" (hover wash) is not mapped: here accent is the action blue. */
   --color-background: var(--paper);
   --color-foreground: var(--ink);
   --color-card: var(--paper-raised);

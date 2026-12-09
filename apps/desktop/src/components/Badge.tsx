@@ -4,11 +4,11 @@ import type { Tone } from "../lib/format";
 import { cn } from "@/lib/utils";
 
 const tones: Record<Tone, string> = {
-  neutral: "border-rule bg-[#ece7db] text-ink-soft",
-  accent: "border-[#dfc3ba] bg-accent-wash text-accent-deep",
-  teal: "border-[#c3d8d2] bg-teal-wash text-teal",
-  amber: "border-[#e5d2a8] bg-amber-wash text-amber",
-  danger: "border-[#e4c4be] bg-danger-wash text-danger",
+  neutral: "border-rule bg-paper-deep text-ink-soft",
+  accent: "border-blue-line bg-accent-wash text-accent-deep",
+  teal: "border-in-line bg-teal-wash text-teal",
+  amber: "border-warn-line bg-amber-wash text-amber",
+  danger: "border-out-line bg-danger-wash text-danger",
   muted: "border-rule bg-transparent text-ink-faint",
 };
 

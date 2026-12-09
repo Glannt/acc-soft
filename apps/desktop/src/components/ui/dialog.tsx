@@ -84,7 +84,7 @@ export function DialogFooter({ className, ...props }: ComponentProps<"footer">) 
 export function SheetContent({ className, children, onKeyDown, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgba(28,27,24,0.32)]" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgb(23_43_77/0.32)]" />
       <DialogPrimitive.Content
         aria-describedby={undefined}
         onKeyDown={(event) => {
@@ -92,7 +92,7 @@ export function SheetContent({ className, children, onKeyDown, ...props }: Compo
           onKeyDown?.(event);
         }}
         className={cn(
-          "fixed inset-y-0 right-0 z-50 h-full w-[min(860px,100%)] overflow-y-auto bg-paper px-[26px] pt-[22px] pb-10 shadow-[-20px_0_40px_-30px_rgba(28,27,24,0.6)]",
+          "fixed inset-y-0 right-0 z-50 h-full w-[min(860px,100%)] overflow-y-auto bg-paper px-[26px] pt-[22px] pb-10 shadow-[-20px_0_40px_-30px_rgb(23_43_77/0.45)]",
           className,
         )}
         {...props}

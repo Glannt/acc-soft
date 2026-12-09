@@ -1,36 +1,66 @@
 /* ==========================================================================
-   Rà soát hóa đơn KiotViet — ledger-inspired desktop shell
-   Paper, ink, oxblood seal, tabular numerals. No external fonts or assets.
+   Rà soát hóa đơn KiotViet — desktop shell (CR-015: Navy / Blue)
+   System fonts, tabular numerals. No external fonts or assets.
    ========================================================================== */
 
 :root {
   color-scheme: light;
 
-  --paper: #f4f0e6;
-  --paper-raised: #fbf8f1;
-  --paper-deep: #eee8da;
-  --ink: #1c1b18;
-  --ink-soft: #5f5a50;
-  --ink-faint: #8a8377;
-  --rule: #d9d1c1;
-  --rule-strong: #b9ad98;
+  /* CR-015 §2.1: Navy / Blue palette. */
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --surface-sunken: #f1f5f9;
+  --navy: #172b4d;
+  --navy-soft: #334766;
+  --blue: #2563eb;
+  --blue-deep: #1d4ed8;
+  --blue-wash: #eff4ff;
+  --blue-line: #bfdbfe;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --neutral: #64748b;
+  /* Meaning colours: base for icons / dots / borders, -text for text (4.5:1 on its wash). */
+  --in: #16a34a;
+  --in-text: #15803d;
+  --in-wash: #ecfdf3;
+  --in-line: #bbf7d0;
+  --out: #dc2626;
+  --out-text: #b91c1c;
+  --out-wash: #fef2f2;
+  --out-line: #fecaca;
+  --warn: #d97706;
+  --warn-text: #b45309;
+  --warn-wash: #fffbeb;
+  --warn-line: #fde68a;
 
-  --accent: #7a2e2e;
-  --accent-deep: #5c1e1e;
-  --accent-wash: #f0dfd9;
+  /* shortcut: old names kept as aliases so the legacy CSS restyles at once; removed in WF-137. */
+  --paper: var(--bg);
+  --paper-raised: var(--surface);
+  --paper-deep: var(--surface-sunken);
+  --ink: var(--navy);
+  --ink-soft: var(--navy-soft);
+  --ink-faint: var(--neutral);
+  --rule: var(--line);
+  --rule-strong: var(--line-strong);
+  --accent: var(--blue);
+  --accent-deep: var(--blue-deep);
+  --accent-wash: var(--blue-wash);
+  --teal: var(--in-text);
+  --teal-wash: var(--in-wash);
+  --amber: var(--warn-text);
+  --amber-wash: var(--warn-wash);
+  --danger: var(--out-text);
+  --danger-wash: var(--out-wash);
 
-  --teal: #1f5c55;
-  --teal-wash: #dce9e4;
-  --amber: #8a5a12;
-  --amber-wash: #f2e4c7;
-  --danger: #9b2c2c;
-  --danger-wash: #f3dcd8;
+  /* Only dialogs and floating menus cast a shadow (CR-015 §2.3). */
+  --shadow: 0 8px 24px -8px rgb(23 43 77 / 0.18);
 
-  --shadow:
-    0 1px 0 rgba(28, 27, 24, 0.04), 0 22px 44px -34px rgba(28, 27, 24, 0.45);
-
-  --font-ui: 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif;
-  --font-display: 'Cambria', 'Noto Serif', Georgia, 'Times New Roman', serif;
+  --font-ui:
+    'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-display:
+    'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Helvetica Neue', Arial,
+    sans-serif;
   --font-mono:
     'Cascadia Mono', 'Consolas', 'SFMono-Regular', 'Liberation Mono', monospace;
 }
@@ -48,19 +78,7 @@ body {
   min-width: 320px;
   min-height: 100vh;
   color: var(--ink);
-  background-color: var(--paper);
-  background-image:
-    radial-gradient(
-      circle at 12% 4%,
-      rgba(122, 46, 46, 0.055),
-      transparent 30%
-    ),
-    radial-gradient(circle at 92% 0%, rgba(31, 92, 85, 0.05), transparent 26%),
-    repeating-linear-gradient(
-      0deg,
-      rgba(28, 27, 24, 0.016) 0 1px,
-      transparent 1px 4px
-    );
+  background-color: var(--bg);
   font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.5;
@@ -218,19 +236,14 @@ main {
 .brand-mark {
   width: 46px;
   height: 46px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--paper);
+  border-radius: 8px;
+  background: var(--navy);
+  color: var(--surface);
   display: inline-flex;
   flex-direction: column;
   justify-content: center;
   gap: 4px;
   padding: 0 11px;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 248, 237, 0.55),
-    inset 0 0 0 5px var(--accent),
-    inset 0 0 0 6px rgba(255, 248, 237, 0.42),
-    0 10px 18px -14px var(--accent-deep);
 }
 
 .brand-mark span {
@@ -375,7 +388,7 @@ main {
 }
 
 .tab:hover {
-  background: rgba(255, 255, 255, 0.35);
+  background: var(--surface-sunken);
   color: var(--ink);
 }
 
@@ -497,7 +510,7 @@ main {
 }
 
 .notice-error {
-  border-color: #e4c4be;
+  border-color: var(--out-line);
   border-left-color: var(--danger);
   background: var(--danger-wash);
 }
@@ -507,7 +520,7 @@ main {
   align-items: flex-end;
   justify-content: space-between;
   gap: 18px;
-  border-color: #c3d8d2;
+  border-color: var(--in-line);
   border-left-color: var(--teal);
   background: var(--teal-wash);
 }
@@ -662,7 +675,7 @@ main {
 }
 
 .table-frame tbody tr:hover {
-  background: #f6f1e6;
+  background: var(--blue-wash);
 }
 
 .numeric {
@@ -1172,7 +1185,7 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-node:hover .wf-node-box {
-  fill: #fffdf8;
+  fill: var(--surface);
 }
 
 .wf-node:focus-visible .wf-node-box,
