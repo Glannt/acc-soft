@@ -1,6 +1,6 @@
 # Việc khác hướng đi hiện tại — để riêng
 
-Cập nhật: 08/12/2026. Các mục dưới đây **không** nằm trong hướng đi hiện tại (xem [`decisions-index.md`](../../decisions-index.md) §1). Không làm, không xóa; chỉ mở lại khi chủ dự án quyết định, bằng CR mới hoặc chốt câu hỏi của CR tương ứng.
+Cập nhật: 09/12/2026 (CR-018). Các mục dưới đây **không** nằm trong hướng đi hiện tại (xem [`decisions-index.md`](../../decisions-index.md) §1). Không làm, không xóa; chỉ mở lại khi chủ dự án quyết định, bằng CR mới hoặc chốt câu hỏi của CR tương ứng.
 
 | Mục | Nội dung | Vì sao khác hướng đi | Mở lại khi |
 | --- | --- | --- | --- |
@@ -8,6 +8,8 @@ Cập nhật: 08/12/2026. Các mục dưới đây **không** nằm trong hướ
 | WF-061 (RT01) | Báo cáo tự ghép đơn trả ↔ đơn bán | Bước `rule.return_pairing` đã gỡ theo CR-005 Q-1; code lõi còn (`return_pairing_test.rs`), không có bước nào dùng | Có tệp trả hàng (G-1) và chủ dự án muốn đưa thành bước dynamic |
 | CR-001 (bộ luật cũ) | Luật đối soát cố định theo chỉ thị 04/12 | Bước `rule.bc_reconcile` đã gỡ theo CR-005 Q-1; thay bằng đối soát người dùng khai báo (CR-002, CR-004) | Kế toán xác nhận (G-2) và muốn có luật mẫu dựng sẵn |
 | WF-081 · "Chạy thử quy trình" | Chạy thử không lưu kết quả | Ngược CR-005 Q-2 ("bấm Chạy là lưu"). Xem trước bộ tiêu chí trên tệp mẫu đã có trong hộp Cài đặt | Chủ dự án muốn chạy thử cả quy trình; phác thảo bên dưới |
+| [CR-017](CR-017-bank-statements-and-tinyml.md) · WF-150…157 | Sao kê ngân hàng, mô hình nhỏ gợi ý cách đọc tệp, PDF / OCR | Ngoài phạm vi MVP "một kỳ (tháng / năm) trong một tệp Excel" (CR-018); ngân hàng là OOS-02, OCR là OOS-06 trong `spec.md` | Sau khi MVP phát hành, chủ dự án mở phạm vi mới |
+| [CR-016](../CR-016-multi-file-reconcile.md) phần N tệp · WF-141…145 | Đối soát N tệp, cổng `sources` 2…8, Tệp Excel đọc nhiều tệp / thư mục | Ngoài phạm vi MVP (CR-018); phần tệp nhiều ngày + hiệu năng của CR-016 vẫn trong MVP | Sau khi MVP phát hành |
 | ADR-006…010, WF-044, Phase 6 (EXT-*) | Gói cấu hình, sandbox extension, đồng bộ, nhiều tài khoản / vai trò, nền tảng mở rộng | Ngoài phạm vi app offline một người dùng hiện nay | Có yêu cầu nhiều người dùng (G-3) hoặc bản preview mở rộng |
 
 ## Phác thảo "chạy thử quy trình" (chuyển từ `decisions-index.md` cũ §5)

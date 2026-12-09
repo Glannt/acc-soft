@@ -4,6 +4,7 @@
 | -------------- | ------- |
 | Ngày           | 09/12/2026 |
 | Người yêu cầu  | Chủ dự án |
+| Hiện trạng     | Tách 09/12/2026 (CR-018): tệp nhiều ngày (khóa Ngày + Mã, §1, §2.1) và hiệu năng (§2.3, WF-146) thuộc MVP; N tệp / thư mục / 2…8 cổng (WF-141…145) **khác hướng đi**, xem [off-direction](off-direction/README.md) |
 | Trạng thái     | `PROPOSED` 09/12/2026 → W19 (WF-140…146) |
 | Thay thế       | Giới hạn "đúng hai cổng `left` / `right`" của `reconcile.tables` (CR-002, CR-004) |
 | Không thay đổi | Cấu hình đối soát hai tệp đã lưu (đọc và băm như cũ); bộ tiêu chí (CR-014); lần chạy đã lưu; CR-013 (theo dõi thư mục) vẫn khác hướng đi |

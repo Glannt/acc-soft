@@ -4,6 +4,7 @@
 | -------------- | ------- |
 | Ngày           | 09/12/2026 |
 | Người yêu cầu  | Chủ dự án |
+| Hiện trạng     | **Khác hướng đi** 09/12/2026 (CR-018): ngoài phạm vi MVP "một kỳ trong một tệp"; mở lại sau phát hành |
 | Trạng thái     | `PROPOSED` 09/12/2026 — **lập plan trước**, chưa code. Cần ADR-014 (ML) trước pha M2 |
 | Thay thế       | `spec.md` §phạm vi: "Sao kê ngân hàng … không phải nguồn đối soát MVP" (dòng 107–110) — phần này cần chủ dự án duyệt đổi phạm vi |
 | Không thay đổi | AGENTS.md §3.1: app **không** xác nhận tiền đã thực vào tài khoản ngoài những gì sao kê ghi; kết quả vẫn là cảnh báo cho người xem. Quy tắc đối soát / tiêu chí vẫn xác định (không ML) |
