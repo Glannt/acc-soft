@@ -55,6 +55,8 @@ import { WorkflowMenu } from "./WorkflowMenu";
 import { TechnicalToggle, useTechnicalView } from "./TechnicalToggle";
 import { WorkflowDiagram } from "./WorkflowDiagram";
 import { WorkflowEditor } from "./WorkflowEditor";
+import { ZoomControls } from "./ZoomControls";
+import type { Zoom } from "../lib/zoom";
 import { Select } from "./Select";
 import { Button } from "./ui/button";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -137,6 +139,8 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
   const [compareGraph, setCompareGraph] = useState<WorkflowGraph | null>(null);
   // WF-161: the canvas first; kept while a run is open, so "Quay lại" returns to the same tab.
   const [tab, setTab] = useState<DetailTab>("diagram");
+  // WF-163: kept across versions and runs of this workflow.
+  const [zoom, setZoom] = useState<Zoom>(1);
   // WF-086: a new workflow, empty or cloned from the version on screen.
   const [naming, setNaming] = useState<"new" | "clone" | "rename" | null>(startCreating ? "new" : null);
   const [newName, setNewName] = useState("");
@@ -563,22 +567,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
 
   if (editing && catalog) {
     return (
-      <section className="panel wf-panel" aria-labelledby="wf-edit-title">
-        <div className="panel-heading">
-          <h2 id="wf-edit-title">
-            {editing.isNew
-              ? `Quy trình mới · ${editing.definition.name}`
-              : editing.newVersion
-                ? `Phiên bản mới · sao chép từ v${editing.version}`
-                : `Sửa quy trình · v${editing.version}`}
-          </h2>
-          <p className="panel-lede">
-            Chỉ đặt được các bước có trong danh mục; mọi thay đổi được lõi kiểm tra ngay.{" "}
-            {editing.isNew
-              ? "Quy trình chỉ được tạo khi bấm Lưu; bấm Hủy thì không còn gì."
-              : "Lưu nháp giữ bản đang sửa; Lưu thành phiên bản tạo phiên bản mới, các phiên bản cũ giữ nguyên."}
-          </p>
-        </div>
+      <section className="panel wf-panel wf-detail" aria-labelledby="wf-edit-title">
         <WorkflowEditor
           workflowKey={editing.isNew ? null : key}
           catalog={catalog}
@@ -588,6 +577,13 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
           draftSavedAt={editing.draftSavedAt}
           allowUnchanged={editing.newVersion && editing.version !== versions[0]?.version}
           technical={technical}
+          title={
+            editing.isNew
+              ? `Quy trình mới · ${editing.definition.name}`
+              : editing.newVersion
+                ? `Phiên bản mới · sao chép từ v${editing.version}`
+                : `Sửa quy trình · v${editing.version}`
+          }
           onCancel={() => {
             // A new workflow left before its first save has nothing to show: back to the list.
             if (editing.isNew && onBack) {
@@ -698,10 +694,12 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                 onSelect={setNodeId}
                 marks={detail ? null : marks}
                 technical={technical.on}
+                zoom={zoom}
               />
             ) : (
               <p className="muted">{loading ? "Đang mở sơ đồ…" : "Chưa có sơ đồ."}</p>
             )}
+            {shown && <ZoomControls zoom={zoom} onChange={setZoom} />}
             <div className="wf-runs-anchor">
               <Popover open={runsOpen} onOpenChange={setRunsOpen}>
                 <PopoverTrigger className={`wf-runs-badge${runsOpen ? " is-open" : ""}`}>

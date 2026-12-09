@@ -62,7 +62,6 @@ test("builds SALE R1–R2 as “Nếu – thì” rules, checks the scenario tab
   await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill("SALE");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
-  await page.getByRole("button", { name: "Danh mục bước" }).click();
   await page.getByRole("button", { name: "Thêm bước Tệp Excel" }).click();
   await excel(page).getByLabel("Tên tệp").fill("Hóa đơn SALE");
   await excel(page).getByLabel("Mã ngắn").fill("HDS");

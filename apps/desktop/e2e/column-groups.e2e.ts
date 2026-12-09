@@ -28,7 +28,6 @@ async function declareFile(page: Page) {
   await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill("Nhóm cột");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
-  await page.getByRole("button", { name: "Danh mục bước" }).click();
   await page.getByRole("button", { name: "Thêm bước Tệp Excel" }).click();
   await expect(excel(page)).toBeVisible();
   await excel(page).getByLabel("Tên tệp").fill("Hóa đơn nhóm cột");

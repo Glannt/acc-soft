@@ -195,14 +195,15 @@ Trang chi tiết: Quy trình / Tên quy trình            [Chạy vN] [⋯]
 
 ### 5.6. Task
 
-| ID     | Việc                                                                                                                              | Nghiệm thu                                    |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
-| WF-160 | Lõi: lệnh thống kê một quy trình (số lần chạy theo trạng thái, thời gian trung bình) và lần chạy gần nhất cho danh sách           | Test Rust trên lần chạy mẫu                   |
-| WF-161 | Trang chi tiết: đầu trang + 4 tab; giữ đường dẫn quy trình / phiên bản / tab khi quay lại                                         | e2e điều hướng; e2e hiện có viết lại theo tab |
-| WF-162 | Tab Tổng quan                                                                                                                     | e2e số liệu khớp dữ liệu mẫu                  |
-| WF-163 | Tab Sơ đồ: bố cục 3 vùng, thanh phóng to / hoàn tác / Lưu                                                                         | e2e trình sửa xanh                            |
-| WF-164 | Tab Phiên bản + Khôi phục                                                                                                         | e2e: khôi phục v1 tạo v(n+1) giống v1         |
-| WF-165 | Tab Lịch sử, giữ popover lần chạy trên sơ đồ nhưng không để ở giữa mà ở top right corner trong canvas có margin top và right 1rem | e2e mở lần chạy cũ                            |
-| WF-166 | Thanh bên + trang danh sách (tìm, lọc, thẻ, Chạy / Mở); thay Masthead                                                             | e2e tạo / mở / chạy từ thẻ                    |
+| ID     | Việc | Nghiệm thu |
+| ------ | ---- | ---------- |
+| WF-160 | Lõi: lệnh thống kê một quy trình (số lần chạy theo trạng thái, thời gian trung bình) và lần chạy gần nhất cho danh sách | Test Rust trên lần chạy mẫu |
+| WF-161 | Trang chi tiết: đầu trang + 4 tab; giữ đường dẫn quy trình / phiên bản / tab khi quay lại | e2e điều hướng; e2e hiện có viết lại theo tab |
+| WF-162 | Tab Tổng quan | e2e số liệu khớp dữ liệu mẫu |
+| WF-163 | Tab Sơ đồ: bố cục 3 vùng, thanh phóng to / hoàn tác / Lưu | e2e trình sửa xanh |
+| WF-164 | Tab Phiên bản + Khôi phục | e2e: khôi phục v1 tạo v(n+1) giống v1 |
+| WF-165 | Tab Lịch sử; giữ nút "Lần chạy" trên sơ đồ nhưng đặt ở góc trên phải trong khung sơ đồ, cách trên và phải 1rem (chủ dự án 09/12/2026) | e2e mở lần chạy cũ |
+| WF-166 | Thanh bên + trang danh sách (tìm, lọc, thẻ, Chạy / Mở); thay Masthead | e2e tạo / mở / chạy từ thẻ |
+| WF-167 | Đường nối có hiệu ứng dòng chảy màu chạy từ điểm đầu tới điểm cuối (chủ dự án 09/12/2026) | Tắt khi hệ thống bật giảm chuyển động; e2e sơ đồ xanh |
 
-Thứ tự: 160 → 166 → 161 → (162, 163, 164, 165). WF-133 (thẻ bước) và WF-134 (màn lần chạy) làm trong 163 / 165 cho khỏi sửa hai lần.
+Thứ tự: 160 → 166 → 161 → (162, 163, 164, 165), 167. WF-133 (thẻ bước) và WF-134 (màn lần chạy) làm trong 163 / 165 cho khỏi sửa hai lần.

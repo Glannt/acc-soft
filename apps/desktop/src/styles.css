@@ -1521,13 +1521,30 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-node-box {
-  fill: var(--paper-raised);
-  stroke: var(--rule-strong);
+  fill: var(--surface);
+  stroke: var(--line-strong);
   stroke-width: 1;
 }
 
+/* WF-133 (CR-015 §3.4): the band says what a step does. Run states below win. */
 .wf-node-band {
-  fill: var(--ink-faint);
+  fill: var(--line-strong);
+}
+
+.wf-node[data-family="file"] .wf-node-band {
+  fill: var(--navy);
+}
+
+.wf-node[data-family="reconcile"] .wf-node-band {
+  fill: var(--blue);
+}
+
+.wf-node[data-family="check"] .wf-node-band {
+  fill: var(--warn);
+}
+
+.wf-node[data-family="output"] .wf-node-band {
+  fill: var(--neutral);
 }
 
 /* The saved definition a step uses (column declaration, reconcile config, criteria set), by name. */
@@ -1570,10 +1587,6 @@ tr.is-clickable:focus-visible {
   fill: var(--amber);
   font-weight: 500;
   font-style: italic;
-}
-
-.wf-node.is-rule .wf-node-band {
-  fill: var(--accent);
 }
 
 .wf-node:hover .wf-node-box {
@@ -2761,4 +2774,177 @@ tr.is-clickable:focus-visible {
 
 .amount-zero {
   color: var(--neutral);
+}
+
+/* --------------------------------------------------------------------------
+   WF-163 (CR-015 §5.4): the editor fills the page — one bar, then the step
+   list, the canvas and the inspector side by side.
+   -------------------------------------------------------------------------- */
+
+.wf-detail > .wf-editor {
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+  margin: 0;
+}
+
+.wf-editor > .notice {
+  margin: 8px 12px 0;
+}
+
+.wf-detail-bar.wf-save {
+  align-items: center;
+  gap: 8px;
+}
+
+.wf-editor-title {
+  overflow: hidden;
+  max-width: 280px;
+  margin: 0 8px 0 0;
+  font-size: 16px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The note takes what the buttons leave, so the bar stays on one line. */
+.wf-detail-bar .wf-note {
+  flex: 1 1 140px;
+  min-width: 120px;
+  max-width: 360px;
+}
+
+.wf-detail-bar .wf-note input {
+  padding: 6px 10px;
+}
+
+.wf-editor-stage {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 240px minmax(0, 1fr) 320px;
+  height: auto;
+  min-height: 420px;
+}
+
+.wf-editor-stage > .wf-palette {
+  overflow-y: auto;
+  padding: 12px 14px;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.wf-editor-canvas {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.wf-editor-canvas .wf-canvas {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.wf-inspector {
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.wf-inspector-part {
+  position: relative;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wf-inspector-part h3 {
+  margin: 0 28px 10px 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.wf-inspector .audit-field {
+  margin-bottom: 10px;
+}
+
+.wf-inspector .wf-problems {
+  margin: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.wf-inspector .wf-save-hint {
+  padding: 12px 16px;
+}
+
+/* Thu phóng: over the bottom-left corner of a canvas. */
+.wf-zoom {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px -4px rgba(23, 43, 77, 0.3);
+}
+
+.wf-zoom button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--navy-soft);
+  cursor: pointer;
+}
+
+.wf-zoom button:hover:not(:disabled) {
+  background: var(--surface-sunken);
+  color: var(--navy);
+}
+
+.wf-zoom button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.wf-zoom button[aria-pressed="true"] {
+  background: var(--blue-wash);
+  color: var(--blue);
+}
+
+.wf-zoom-level {
+  min-width: 64px;
+  color: var(--navy-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* WF-133: a step with a problem: red dot and a word. */
+.wf-node-alert circle {
+  fill: var(--out);
+}
+
+.wf-node-alert text {
+  fill: var(--out-text);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+@media (max-width: 1100px) {
+  .wf-editor-stage {
+    grid-template-columns: 200px minmax(0, 1fr) 280px;
+  }
 }

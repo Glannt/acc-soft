@@ -24,7 +24,6 @@ async function openExcelStep(page: Page) {
   await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill("Cột tính");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
-  await page.getByRole("button", { name: "Danh mục bước" }).click();
   await page.getByRole("button", { name: "Thêm bước Tệp Excel" }).click();
   await expect(modal(page)).toBeVisible();
 }

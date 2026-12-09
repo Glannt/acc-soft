@@ -141,3 +141,49 @@ test("So sánh với shows only in the technical view", async ({ page }) => {
   await page.getByRole("button", { name: /Kỹ thuật/ }).click();
   await expect(page.getByLabel("So sánh với")).toBeVisible();
 });
+
+test("Sửa: step list, canvas and inspector side by side under one bar", async ({ page }) => {
+  await createWorkflow(page, "Ba vùng");
+  await page.getByRole("button", { name: "Sửa" }).click();
+  const at = async (name: string) => (await page.getByRole("complementary", { name }).boundingBox())!;
+  const palette = await at("Danh mục bước");
+  const inspector = await at("Thuộc tính");
+  // The frame, not the drawing: the drawing may be wider and scroll inside it.
+  const canvas = (await page.locator(".wf-editor-canvas").boundingBox())!;
+  const bar = (await page.getByRole("group", { name: "Lưu sơ đồ" }).boundingBox())!;
+  // WF-163: left, middle, right; all start under the bar and reach the bottom of the window.
+  expect(palette.x + palette.width).toBeLessThanOrEqual(canvas.x + 1);
+  expect(canvas.x + canvas.width).toBeLessThanOrEqual(inspector.x + 1);
+  for (const part of [palette, inspector]) {
+    expect(part.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+    expect(part.y + part.height).toBeGreaterThan(page.viewportSize()!.height - 4);
+  }
+  // Nothing selected: the inspector holds the workflow's own fields and the check.
+  await expect(page.getByLabel("Tên quy trình")).toHaveValue("Ba vùng");
+  await expect(page.getByRole("heading", { level: 3, name: /^Kiểm tra/ })).toBeVisible();
+  // A step selected: its properties instead; closing them brings the workflow back.
+  await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: "Bấm chạy", exact: true }).focus();
+  await expect(page.getByLabel("Tên quy trình")).toHaveCount(0);
+  await page.getByRole("button", { name: "Đóng thuộc tính" }).click();
+  await expect(page.getByLabel("Tên quy trình")).toBeVisible();
+});
+
+test("the canvas zooms in steps and fits its frame, viewing and editing", async ({ page }) => {
+  await createWorkflow(page, "Thu phóng");
+  const zoom = page.getByRole("group", { name: "Thu phóng sơ đồ" });
+  const svg = page.getByRole("group", { name: /^Sơ đồ Thu phóng/ });
+  const width = async () => (await svg.boundingBox())!.width;
+  const at100 = await width();
+  await zoom.getByRole("button", { name: "Phóng to" }).click();
+  await expect(zoom).toContainText("125 %");
+  expect(await width()).toBeCloseTo(at100 * 1.25, 0);
+  await zoom.getByRole("button", { name: "Vừa khung" }).click();
+  await expect(zoom).toContainText("Vừa khung");
+  await expect(zoom.getByRole("button", { name: "Vừa khung" })).toHaveAttribute("aria-pressed", "true");
+
+  await page.getByRole("button", { name: "Sửa" }).click();
+  await expect(page.getByRole("group", { name: "Lưu sơ đồ" })).toBeVisible();
+  const editZoom = page.getByRole("group", { name: "Thu phóng sơ đồ" });
+  await editZoom.getByRole("button", { name: "Thu nhỏ" }).click();
+  await expect(editZoom).toContainText("75 %");
+});

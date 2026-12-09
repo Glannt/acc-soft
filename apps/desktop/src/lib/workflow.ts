@@ -188,3 +188,20 @@ export function findingsOfStep(findings: Finding[], step: WorkflowNodeRun): Find
 export function shortHash(sha256: string): string {
   return sha256.slice(0, 12);
 }
+
+/** WF-133 (CR-015 §3.4): the colour band of a step, by what it does. */
+export type StepFamily = "file" | "reconcile" | "check" | "output" | "flow";
+
+export function stepFamily(kind: string): StepFamily {
+  const head = kind.split(".")[0];
+  if (head === "source" || head === "import") {
+    return "file";
+  }
+  if (head === "reconcile") {
+    return "reconcile";
+  }
+  if (head === "check" || head === "rule") {
+    return "check";
+  }
+  return head === "output" ? "output" : "flow";
+}
