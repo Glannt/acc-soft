@@ -539,7 +539,34 @@ pub fn run_workflow_from_editor(
     let mut database = lock_database(&state)?;
     let run = workflow_store::run_from_editor(&mut database.conn, &key, version, &date, &files)
         .map_err(|error| crate::commands::audit_error(&error))?;
-    Ok(EditorRunView {
+    Ok(editor_run_view(run))
+}
+
+/// CR-019: "Chạy thử" in the editor runs its unsaved definition once and
+/// stores nothing, not even the run log.
+#[tauri::command]
+pub fn run_workflow_draft(
+    definition: serde_json::Value,
+    date: String,
+    files: std::collections::BTreeMap<String, String>,
+    state: State<'_, AppState>,
+) -> Result<EditorRunView, CommandError> {
+    let date = date.trim().to_string();
+    if !crate::commands::is_iso_date(&date) {
+        return Err(crate::commands::invalid_date(&date));
+    }
+    let files = files
+        .into_iter()
+        .map(|(node, path)| (node, std::path::PathBuf::from(path)))
+        .collect();
+    let mut database = lock_database(&state)?;
+    let run = workflow_store::run_draft(&mut database.conn, &definition.to_string(), &date, &files)
+        .map_err(|error| crate::commands::audit_error(&error))?;
+    Ok(editor_run_view(run))
+}
+
+fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
+    EditorRunView {
         trial: run.mode == audit_core::definition_store::RunMode::Trial,
         trial_reasons: run.trial_reasons,
         status: run.status.as_str(),
@@ -558,7 +585,7 @@ pub fn run_workflow_from_editor(
         workflow_run_id: run.workflow_run_id,
         audit_run_id: run.audit_run_id,
         findings: run.findings.into_iter().map(editor_finding).collect(),
-    })
+    }
 }
 
 /// One side of a stored reconciliation table: no cell values.

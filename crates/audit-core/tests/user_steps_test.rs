@@ -339,3 +339,45 @@ fn a_reconcile_on_the_order_table_points_at_every_line_of_the_code() {
         ])
     );
 }
+
+// CR-019: the editor's unsaved definition runs as a trial; nothing is stored.
+#[test]
+fn a_draft_runs_as_a_trial_and_stores_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (left, right) = user_workbooks(dir.path());
+    let mut conn = database();
+    common::save_user_definitions(&mut conn);
+    let definition = common::user_workflow_definition().to_string();
+    let files = common::user_files(&left, &right);
+
+    let run = audit_core::workflow_store::run_draft(&mut conn, &definition, DAY, &files).unwrap();
+    assert_eq!(run.mode, RunMode::Trial);
+    assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);
+    assert_eq!(run.findings.len(), 3);
+    assert_eq!(run.workflow_run_id, None);
+    assert_eq!(run.audit_run_id, None);
+    for table in [
+        "workflow_run",
+        "audit_run",
+        "audit_finding",
+        "record_outcome",
+    ] {
+        assert_eq!(
+            count(&conn, &format!("SELECT COUNT(*) FROM {table}")),
+            0,
+            "{table}"
+        );
+    }
+
+    // A missing file is a failed step, not an error.
+    let one: BTreeMap<String, PathBuf> = [("lines".to_string(), left)].into();
+    let partial = audit_core::workflow_store::run_draft(&mut conn, &definition, DAY, &one).unwrap();
+    assert_ne!(partial.status, RunStatus::Completed);
+
+    let error = audit_core::workflow_store::run_draft(&mut conn, r#"{"nodes":[]}"#, DAY, &files)
+        .unwrap_err();
+    assert!(
+        matches!(&error, audit_core::repository::AuditError::Workflow { code } if code == "WORKFLOW_INVALID"),
+        "{error:?}"
+    );
+}

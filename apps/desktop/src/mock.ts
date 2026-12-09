@@ -194,6 +194,7 @@ export {
   previewSourceTable,
   readSourceRows,
   runWorkflowFromEditor,
+  runWorkflowDraft,
   saveReconcileSet,
   saveSourceSchema,
   saveWorkflowDraft,

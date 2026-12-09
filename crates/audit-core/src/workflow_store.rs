@@ -1164,6 +1164,53 @@ pub fn run_from_editor(
         audit_run_id: run.audit_run_id,
     })
 }
+
+/// CR-019: runs the editor's unsaved definition once to show what it finds.
+/// A trial: nothing is stored, not even the run log (`output.store_run`
+/// keeps its findings in memory in trial mode, ADR-012 §5).
+///
+/// # Errors
+///
+/// `WORKFLOW_INVALID` while the checker still reports a problem: such a
+/// graph cannot be executed. A step that fails is not an error: it is in `nodes`.
+pub fn run_draft(
+    conn: &mut Connection,
+    definition: &str,
+    date: &str,
+    files: &BTreeMap<String, PathBuf>,
+) -> Result<EditorRun, AuditError> {
+    let validated = validate_json(definition).map_err(|_| AuditError::Workflow {
+        code: "WORKFLOW_INVALID".to_string(),
+    })?;
+    let mut request = DayRequest {
+        date: date.to_string(),
+        mode: RunMode::Trial,
+        ..DayRequest::default()
+    };
+    for node in &validated.workflow.nodes {
+        if let (Some(path), "source.excel") = (files.get(&node.id), node.kind.as_str()) {
+            request.excel.insert(
+                node.id.clone(),
+                ExcelInput {
+                    path: path.clone(),
+                    sha256: None,
+                },
+            );
+        }
+    }
+    let run = run_workflow(conn, &validated, &request);
+    Ok(EditorRun {
+        mode: RunMode::Trial,
+        trial_reasons: vec![
+            "Chạy thử bản đang sửa: không lưu kết quả, không ghi lần chạy.".to_string(),
+        ],
+        status: run.report.status,
+        findings: findings_of(&run),
+        nodes: run.report.nodes,
+        workflow_run_id: None,
+        audit_run_id: None,
+    })
+}
 // ---------------------------------------------------------------------------
 // Viewing: the diagram (WF-030) and the run inspector (WF-031). Read only.
 // ---------------------------------------------------------------------------

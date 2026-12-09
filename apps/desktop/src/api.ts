@@ -375,6 +375,17 @@ export function previewCriteria(input: CheckInput, definition: CriteriaSetDefini
  * stored run only when the version and every user definition are active;
  * otherwise a trial run that stores nothing.
  */
+/** CR-019: "Chạy thử" runs the editor's unsaved definition; nothing is stored. */
+export function runWorkflowDraft(
+  definition: WorkflowDefinition,
+  date: string,
+  files: Record<string, string>,
+): Promise<EditorRun> {
+  return isDesktop
+    ? invoke<EditorRun>("run_workflow_draft", { definition, date, files })
+    : mock.runWorkflowDraft(definition, date, files);
+}
+
 export function runWorkflowFromEditor(
   key: string,
   version: number,
