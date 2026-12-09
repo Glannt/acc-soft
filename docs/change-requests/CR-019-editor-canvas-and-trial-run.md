@@ -1,0 +1,56 @@
+# CR-019 — Trình sửa sơ đồ: kéo canvas, thanh trên cùng, chạy thử bản nháp, khung bước dễ hiểu
+
+| Thuộc tính     | Giá trị |
+| -------------- | ------- |
+| Ngày           | 09/12/2026 |
+| Người yêu cầu  | Chủ dự án |
+| Trạng thái     | `PROPOSED` 09/12/2026: yêu cầu của chủ dự án; đã code (`IN_REVIEW`), chờ thử tay |
+| Thay đổi       | CR-005 "mọi lần chạy đều lưu, không có chạy thử": thêm **Chạy thử bản đang sửa**, không lưu gì (§3.7) |
+| Không thay đổi | Lần chạy của phiên bản đã lưu vẫn luôn lưu (CR-005); bộ tiêu chí, cấu hình đối soát, khai báo cột; dữ liệu đã lưu |
+
+## 1. Yêu cầu
+
+Chủ dự án (09/12/2026), tóm tắt:
+
+1. Canvas kéo bằng chuột trực tiếp, không chỉ cuộn bằng bàn di hai ngón.
+2. Thêm một bước thì mở ngay hộp cấu hình của nó.
+3. Bước mới đứng giữa phần canvas đang nhìn thấy, không lệch sang một bên.
+4. Canvas rộng theo màn hình người dùng, có sẵn một khoảng quanh các bước để kéo không bị giật; không cố định kích thước.
+5. Vì sao "Lưu thành phiên bản" không bấm được.
+6. Hai cột bên được thu gọn / mở; tên quy trình lên thanh trên cùng (bỏ chữ "Sửa quy trình"), có nút bút mở hộp tên + mô tả; "Kiểm tra · hợp lệ" thành nhãn trên thanh, xanh là hợp lệ, đỏ là còn lỗi, bấm vào xem lỗi.
+7. Nút chạy thử bản nháp: chạy tùy ý, không lưu, sai hay lỗi cũng được để người dùng biết mà sửa.
+8. Nút "Lần chạy" luôn ở góc trên phải của canvas, không lọt vào khung bên nào.
+9. Mọi khung bên phải (xem và sửa) đều có nút đóng.
+10. Khung bước ở màn xem sơ đồ hiện đủ thông tin, đọc vào hiểu bước làm gì; cho mọi loại bước.
+
+## 2. Trả lời câu 5
+
+Nút "Lưu thành phiên bản" chỉ bấm được khi sơ đồ hợp lệ **và khác** phiên bản gốc. Sửa cột, cấu hình đối soát hay bộ tiêu chí trong hộp thoại của bước lưu thành **phiên bản riêng của cấu hình đó** và lần chạy sau dùng ngay (bước không ghim phiên bản thì dùng bản mới nhất, CR-005); sơ đồ không đổi nên trình sửa báo "Chưa có thay đổi nào" và khóa nút. Đây là hành vi đúng nhưng không nói ra. Sửa: lý do khóa nút hiện ngay trong khung Thuộc tính và trên nút; thông báo sau khi lưu cấu hình bước ghi "dùng ngay cho lần chạy sau".
+
+## 3. Đã làm (09/12/2026)
+
+| # | Thay đổi | Chỗ |
+| --- | --- | --- |
+| 3.1 | Kéo chỗ trống trên canvas để di chuyển (con trỏ bàn tay); bấm chỗ trống mà không kéo thì bỏ chọn | `WorkflowCanvas.tsx` |
+| 3.2 | Vùng vẽ ở mức thu phóng cố định rộng hơn các bước đúng một khung nhìn mỗi phía, lớn dần khi bước ra mép; lớn về trái / lên trên thì cuộn bù để màn không nhảy; mở ra và đổi thu phóng thì các bước nằm giữa | `WorkflowCanvas.tsx` |
+| 3.3 | "Thêm" đặt bước vào giữa phần đang nhìn, lệch chéo 40 px nếu chỗ đó đã có bước | `WorkflowEditor.tsx` |
+| 3.4 | Thêm Tệp Excel / Đối soát / Kiểm tra mở ngay hộp cấu hình của bước | `WorkflowEditor.tsx` |
+| 3.5 | Thanh trên cùng: nút thu gọn danh mục, tên quy trình, nút bút (hộp Tên và mô tả), "Sửa từ vN", nhãn kiểm tra (Hợp lệ / n lỗi, bấm xem danh sách lỗi), …, nút thu gọn khung thuộc tính. Chọn một bước thì khung thuộc tính tự mở | `WorkflowEditor.tsx`, `styles.css` |
+| 3.6 | Lý do "Lưu thành phiên bản" bị khóa, bằng lời (§2) | `WorkflowEditor.tsx` |
+| 3.7 | "Chạy thử": chạy bản đang sửa trên tệp thật, chế độ thử, **không lưu kết quả, không ghi lần chạy**. Sơ đồ còn lỗi kiểm tra thì không chạy được (máy không chạy được đồ thị sai) và báo `WORKFLOW_INVALID`; bước lỗi hay thiếu tệp vẫn chạy và hiện từng bước | `workflow_store::run_draft`, lệnh `run_workflow_draft`, `RunWorkflowModal` |
+| 3.8 | Nút "Lần chạy" dời sang trái khung bước khi khung mở; màn hẹp thì ẩn tới khi đóng khung | `WorkflowTab.tsx`, `styles.css` |
+| 3.9 | Khung thuộc tính của trình sửa luôn có nút đóng (thu gọn); khung bước ở màn xem đã có nút đóng, trước bị nút "Lần chạy" che | `WorkflowEditor.tsx` |
+| 3.10 | Khung bước ở màn xem: tóm tắt bằng lời theo loại bước. Tệp Excel: khai báo, trang tính, dòng tiêu đề, gom theo, các cột và kiểu. Đối soát: cấu hình, cột ghép, các phép so sánh, báo khi chỉ có một bên. Kiểm tra: bộ tiêu chí, từng quy tắc với mức. Bấm chạy, Gộp kết quả, Lưu lần đối soát: một câu. Mọi bước: nhận từ / gửi tới, kèm tên cấu hình. Tham số thô chỉ còn ở chế độ Kỹ thuật | `StepSummary.tsx` |
+
+Chỉ hiển thị: không tính lại số tiền nào ở giao diện.
+
+## 4. Kiểm chứng
+
+- `cargo test --workspace`: thêm `a_draft_runs_as_a_trial_and_stores_nothing` (không có dòng nào trong `workflow_run`, `audit_run`, `audit_finding`, `record_outcome`; thiếu tệp là bước lỗi; sơ đồ sai trả `WORKFLOW_INVALID`), lệnh mới bị từ chối từ nguồn ngoài.
+- e2e: kéo nền, vùng vẽ rộng hơn khung, bước mới ở giữa + mở hộp, gấp hai cột, nhãn kiểm tra, chạy thử, lý do khóa nút, khung bước + nút Lần chạy, nút đóng khung thuộc tính.
+
+## 5. Còn lại
+
+- Thử tay trên app desktop với tệp thật (`docs/testing/manual-test-WF-130.md` thêm mục CR-019).
+- Thanh trên cùng xuống hai dòng khi cửa sổ hẹp hơn khoảng 1 500 px; chưa gom nút vào menu.
+- Thu phóng bằng Ctrl + lăn chuột chưa có (không thuộc yêu cầu).

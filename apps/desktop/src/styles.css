@@ -1896,6 +1896,12 @@ tr.is-clickable:focus-visible {
 
 .wf-canvas-edit {
   height: 100%;
+  /* CR-019: empty space drags the view. */
+  cursor: grab;
+}
+
+.wf-canvas-edit.is-panning {
+  cursor: grabbing;
 }
 
 .wf-node.is-editable {
@@ -3076,4 +3082,80 @@ tr.is-clickable:focus-visible {
 
 .table-notes .issue-icon {
   color: var(--warn-text);
+}
+
+/* CR-019: side panels fold away; the canvas takes their room. */
+.wf-editor-stage.no-palette {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.wf-editor-stage.no-inspector {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+
+.wf-editor-stage.no-palette.no-inspector {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.wf-editor-context {
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* The check state on the bar opens the list of problems. */
+.wf-check-trigger {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.wf-check-trigger:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.wf-popover.wf-problems {
+  max-width: 420px;
+}
+
+.wf-editor-stage > [hidden] {
+  display: none;
+}
+
+
+.wf-summary h4 {
+  margin: 12px 0 4px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--navy-soft);
+}
+
+.wf-summary-list {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* CR-019: a wider step drawer for the step summary; the runs badge stays on the canvas, left of it. */
+.wf-drawer-right {
+  width: 360px;
+}
+
+.wf-view-stage.has-drawer .wf-runs-anchor {
+  right: calc(360px + 8px + 1rem);
+}
+
+@media (max-width: 720px) {
+  .wf-drawer-right {
+    width: auto;
+  }
+
+  /* The drawer covers the canvas: the badge comes back when it closes. */
+  .wf-view-stage.has-drawer .wf-runs-anchor {
+    display: none;
+  }
 }

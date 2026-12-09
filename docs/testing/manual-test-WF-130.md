@@ -54,6 +54,18 @@ Test tự động tương ứng: `apps/desktop/e2e/workflow-list.e2e.ts`, `workf
 
 **Mong đợi:** cấu hình bên trái, xem trước bên phải luôn hiện khi cuộn phần cấu hình. Đầu hộp "Hợp lệ" (xanh, có biểu tượng) đổi thành "n lỗi" (đỏ). Chân hộp: Hủy bên trái, nút Lưu Blue bên phải. Lỗi chặn có biểu tượng đỏ; ghi chú không chặn có biểu tượng cam.
 
+## M7 — Trình sửa sơ đồ (CR-019)
+
+1. Bấm **Sửa**. Kéo chỗ trống trên sơ đồ bằng chuột, rồi bằng bàn di hai ngón.
+2. Bấm **Thêm** cạnh Kiểm tra, Đối soát, Tệp Excel; cuộn sơ đồ sang chỗ khác rồi bấm Thêm lần nữa.
+3. Bấm hai nút thu gọn ở hai đầu thanh; chọn một bước.
+4. Bấm nút bút cạnh tên quy trình, đổi tên; bấm nhãn **Hợp lệ** / **n lỗi**.
+5. Không đổi gì, rê chuột lên **Lưu thành phiên bản**; đổi một cấu hình bước trong hộp thoại rồi xem lại.
+6. Bấm **Chạy thử**, chọn tệp thật, chạy; mở tab Lịch sử.
+7. Ở màn xem sơ đồ, bấm từng loại bước.
+
+**Mong đợi:** (1) sơ đồ đi theo chuột, có chỗ trống quanh các bước để kéo, không giật. (2) bước mới hiện giữa phần đang nhìn, hộp cấu hình mở ngay. (3) canvas rộng ra; chọn bước thì khung thuộc tính mở lại. (4) tên đổi trên thanh; danh sách lỗi bấm được tới bước. (5) lý do khóa nút hiện bằng lời; sau khi lưu cấu hình bước, thông báo "dùng ngay cho lần chạy sau". (6) kết quả hiện trong hộp, ghi "Chạy thử — không lưu kết quả"; Lịch sử không có lần chạy mới. (7) khung bước nói rõ bước làm gì, nhận từ / gửi tới; nút **Lần chạy** nằm bên trái khung, nút đóng của khung bấm được.
+
 ## Ghi kết quả
 
 | Mục | Đạt / Không đạt | Ghi chú | Người thử | Ngày |
@@ -64,3 +76,4 @@ Test tự động tương ứng: `apps/desktop/e2e/workflow-list.e2e.ts`, `workf
 | M4 | | | | |
 | M5 | | | | |
 | M6 | | | | |
+| M7 | | | | |

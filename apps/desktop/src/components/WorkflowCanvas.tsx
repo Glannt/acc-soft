@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import type { DragEvent, KeyboardEvent, PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { DragEvent, KeyboardEvent, MutableRefObject, PointerEvent } from "react";
 
 import { NODE_WIDTH, stepFamily } from "../lib/workflow";
 import { svgSize } from "../lib/zoom";
@@ -18,8 +18,6 @@ export const PALETTE_MIME = "application/x-acc-workflow-node";
 const HEADER = 46;
 const PORT_GAP = 20;
 const MARGIN = 40;
-/** Room to drop new steps beyond the current ones. */
-const ROOM = 260;
 
 interface WorkflowCanvasProps {
   definition: Definition;
@@ -39,10 +37,13 @@ interface WorkflowCanvasProps {
   onDelete: () => void;
   /** WF-163: scale of the drawing; pointer positions follow it (getScreenCTM). */
   zoom?: Zoom;
+  /** CR-019: filled with a function giving the middle of the visible area, in diagram units. */
+  centerRef?: MutableRefObject<(() => { x: number; y: number }) | null>;
 }
 
 type Drag =
   | { kind: "move"; id: string; dx: number; dy: number; moved: boolean }
+  | { kind: "pan"; x: number; y: number; left: number; top: number; moved: boolean }
   | { kind: "connect"; from: PortRef; x1: number; y1: number; x: number; y: number };
 
 const height = (inputs: number, outputs: number, head: number) =>
@@ -87,7 +88,21 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
   };
   const stepNames = useStepNames(stepRefsKey(definition.nodes.map((node) => ({ kind: node.type, params: node.params }))));
   const svgRef = useRef<SVGSVGElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
+  // CR-019: the visible frame, so the drawing always reaches past it.
+  const [frame, setFrame] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const element = frameRef.current;
+    if (!element) {
+      return;
+    }
+    const measure = () => setFrame({ w: element.clientWidth, h: element.clientHeight });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   const geometry = new Map(
     definition.nodes.map((node, index) => {
@@ -109,10 +124,41 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     }),
   );
   const boxes = [...geometry.values()];
-  const width = Math.max(900, ...boxes.map((b) => b.x + NODE_WIDTH)) + ROOM;
-  const tall = Math.max(560, ...boxes.map((b) => b.y + b.h)) + ROOM / 2;
-  const minX = Math.min(0, ...boxes.map((b) => b.x)) - MARGIN;
-  const minY = Math.min(0, ...boxes.map((b) => b.y)) - MARGIN;
+  const left = Math.min(0, ...boxes.map((b) => b.x));
+  const top = Math.min(0, ...boxes.map((b) => b.y));
+  const right = Math.max(left + NODE_WIDTH, ...boxes.map((b) => b.x + NODE_WIDTH));
+  const bottom = Math.max(top + 120, ...boxes.map((b) => b.y + b.h));
+  // CR-019: at a fixed zoom the drawing reaches one visible frame past the
+  // steps on every side, so it can be dragged and dropped on in any direction
+  // and grows as steps move outward; "fit" shows just the steps.
+  const scale = zoom === "fit" ? 1 : zoom;
+  const padX = zoom === "fit" ? MARGIN : Math.max(MARGIN, frame.w / scale);
+  const padY = zoom === "fit" ? MARGIN : Math.max(MARGIN, frame.h / scale);
+  const minX = left - padX;
+  const minY = top - padY;
+  const width = right + padX;
+  const tall = bottom + padY;
+
+  // Growing to the left or up shifts the drawing; scroll by as much so the view stays put.
+  const origin = useRef<{ x: number; y: number; scale: number } | null>(null);
+  useLayoutEffect(() => {
+    const element = frameRef.current;
+    const previous = origin.current;
+    if (!element || zoom === "fit" || frame.w === 0) {
+      origin.current = null;
+      return;
+    }
+    origin.current = { x: minX, y: minY, scale };
+    if (!previous || previous.scale !== scale) {
+      // First view and each zoom change: the steps in the middle.
+      element.scrollLeft = ((left + right) / 2 - minX) * scale - element.clientWidth / 2;
+      element.scrollTop = ((top + bottom) / 2 - minY) * scale - element.clientHeight / 2;
+      return;
+    }
+    element.scrollLeft += (previous.x - minX) * scale;
+    element.scrollTop += (previous.y - minY) * scale;
+    // Only the drawing's origin and scale move the view; the rest is read inside.
+  }, [minX, minY, scale, frame.w > 0]);
 
   // Keeps the drag when the pointer leaves the step; not every pointer can be captured.
   const capture = (pointerId: number) => {
@@ -132,6 +178,13 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     const point = new DOMPoint(clientX, clientY).matrixTransform(matrix.inverse());
     return { x: point.x, y: point.y };
   };
+
+  if (props.centerRef) {
+    props.centerRef.current = () => {
+      const rect = frameRef.current?.getBoundingClientRect();
+      return rect ? toSvg(rect.left + rect.width / 2, rect.top + rect.height / 2) : { x: 0, y: 0 };
+    };
+  }
 
   const startMove = (event: PointerEvent<SVGGElement>, id: string) => {
     if (event.button !== 0) {
@@ -169,6 +222,19 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     if (!drag) {
       return;
     }
+    if (drag.kind === "pan") {
+      const element = frameRef.current;
+      const dx = event.clientX - drag.x;
+      const dy = event.clientY - drag.y;
+      if (element) {
+        element.scrollLeft = drag.left - dx;
+        element.scrollTop = drag.top - dy;
+      }
+      if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 3) {
+        setDrag({ ...drag, moved: true });
+      }
+      return;
+    }
     const point = toSvg(event.clientX, event.clientY);
     if (drag.kind === "move") {
       if (!drag.moved) {
@@ -192,6 +258,10 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       if (node && port && node !== drag.from.node) {
         props.onConnect(drag.from, { node, port });
       }
+    }
+    if (drag?.kind === "pan" && !drag.moved) {
+      // A click on empty space clears the selection.
+      props.onSelect(null);
     }
     setDrag(null);
   };
@@ -235,7 +305,8 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
 
   return (
     <div
-      className={`wf-canvas wf-canvas-edit${technical ? "" : " is-plain"}`}
+      ref={frameRef}
+      className={`wf-canvas wf-canvas-edit${technical ? "" : " is-plain"}${drag?.kind === "pan" ? " is-panning" : ""}`}
       onDragOver={(event) => {
         if (event.dataTransfer.types.includes(PALETTE_MIME)) {
           event.preventDefault();
@@ -255,8 +326,18 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
         onPointerUp={handleUp}
         onPointerCancel={() => setDrag(null)}
         onPointerDown={(event) => {
-          if (event.target === svgRef.current) {
-            props.onSelect(null);
+          // CR-019: dragging empty space moves the view.
+          const element = frameRef.current;
+          if (event.target === svgRef.current && event.button === 0 && element) {
+            capture(event.pointerId);
+            setDrag({
+              kind: "pan",
+              x: event.clientX,
+              y: event.clientY,
+              left: element.scrollLeft,
+              top: element.scrollTop,
+              moved: false,
+            });
           }
         }}
       >

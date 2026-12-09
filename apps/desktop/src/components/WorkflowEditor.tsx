@@ -1,5 +1,5 @@
-import { CircleHelp, Redo2, Undo2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { CircleHelp, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Pencil, Play, Redo2, Undo2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 
 import {
@@ -40,6 +40,10 @@ import { Select } from "./Select";
 import { Button } from "./ui/button";
 import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { DialogFrame } from "./ui/dialog";
+import { CheckState } from "./CheckState";
+import { RunWorkflowModal } from "./RunWorkflowModal";
+import { NODE_WIDTH } from "../lib/workflow";
 
 /** The step whose columns the user declares in a modal (WF-073). */
 const EXCEL_KIND = "source.excel";
@@ -104,8 +108,8 @@ interface WorkflowEditorProps {
   /** The saved version and the workflow's key (new for a first save). */
   onSaved: (version: number, key: string) => void;
   onCancel: () => void;
-  /** WF-163: what is being edited, shown first on the bar. */
-  title: string;
+  /** CR-019: what is being edited, beside the workflow's name ("Sửa từ v5"). */
+  context: string;
 }
 
 const HISTORY_LIMIT = 100;
@@ -139,7 +143,7 @@ export function WorkflowEditor({
   technical,
   onSaved,
   onCancel,
-  title,
+  context,
 }: WorkflowEditorProps) {
   const [definition, setDefinition] = useState<Definition>(initial);
   const [past, setPast] = useState<Definition[]>([]);
@@ -160,6 +164,13 @@ export function WorkflowEditor({
   const [schemaFor, setSchemaFor] = useState<string | null>(null);
   const [reconcileFor, setReconcileFor] = useState<string | null>(null);
   const [criteriaFor, setCriteriaFor] = useState<string | null>(null);
+  // CR-019: side panels fold away; name and description in a dialog; check state on the bar.
+  const [paletteOpen, setPaletteOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [naming, setNaming] = useState(false);
+  const [problemsOpen, setProblemsOpen] = useState(false);
+  const [trialOpen, setTrialOpen] = useState(false);
+  const centerRef = useRef<(() => { x: number; y: number }) | null>(null);
   // Names, not keys, of the saved definitions the steps use.
   const stepNames = useStepNames(stepRefsKey(definition.nodes.map((node) => ({ kind: node.type, params: node.params }))));
   const usedName = (node: Definition["nodes"][number]) => {
@@ -255,20 +266,52 @@ export function WorkflowEditor({
     setIdDraft(selectedNode?.id ?? "");
   }, [selectedNode?.id]);
 
+  // A step or connection picked on the canvas shows its properties.
+  useEffect(() => {
+    if (selection) {
+      setInspectorOpen(true);
+    }
+  }, [selection]);
+
   // A new workflow (WF-096) can be saved as it is: nothing is stored yet.
   const unchanged = workflowKey !== null && !allowUnchanged && sameDefinition(definition, saved);
   const canSave = !unchanged && problems !== null && problems.length === 0 && !checking && !saving;
   // A draft may still have problems: it is work in progress (CR-007).
   const draftDirty = !sameDefinition(definition, draftStored);
+  // CR-019: why "Lưu thành phiên bản" is off, in words.
+  const saveBlocked = saving
+    ? null
+    : checking || problems === null
+      ? "Đang kiểm tra sơ đồ…"
+      : problems.length > 0
+        ? `Còn ${problems.length} lỗi; xem ở nút trạng thái. Lưu nháp để làm tiếp sau.`
+        : unchanged
+          ? `Sơ đồ chưa khác v${baseVersion}. Cột, cấu hình đối soát và bộ tiêu chí lưu trong hộp thoại của bước đã dùng ngay cho lần chạy sau, không cần lưu phiên bản.`
+          : null;
   const canSaveDraft = workflowKey !== null && !saving && (draftDirty || (draftAt === null && !sameDefinition(definition, saved)));
 
   const place = (spec: CatalogNode, x?: number, y?: number) => {
-    const right = Math.max(0, ...definition.nodes.map((n) => (n.position?.x ?? 0) + 240));
-    const result = addNode(definition, spec, { x: x ?? right, y: y ?? 40 });
+    let at = { x: x ?? 0, y: y ?? 0 };
+    if (x === undefined || y === undefined) {
+      // CR-019: "Thêm" puts the step in the middle of what is on screen, clear of steps already there.
+      const center = centerRef.current?.() ?? { x: 0, y: 0 };
+      at = { x: center.x - NODE_WIDTH / 2, y: center.y - 40 };
+      const taken = (p: { x: number; y: number }) =>
+        definition.nodes.some((n) => Math.abs((n.position?.x ?? 0) - p.x) < 40 && Math.abs((n.position?.y ?? 0) - p.y) < 40);
+      for (let tries = 0; tries < 20 && taken(at); tries += 1) {
+        at = { x: at.x + 40, y: at.y + 40 };
+      }
+    }
+    const result = addNode(definition, spec, at);
     apply(result.definition);
     setSelection({ kind: "node", id: result.id });
+    // CR-019: a step with a configuration dialog opens it right away.
     if (spec.kind === EXCEL_KIND) {
       setSchemaFor(result.id);
+    } else if (spec.kind === TABLE_RECONCILE_KIND) {
+      setReconcileFor(result.id);
+    } else if (spec.kind === CHECK_KIND) {
+      setCriteriaFor(result.id);
     }
   };
 
@@ -445,9 +488,76 @@ export function WorkflowEditor({
       )}
       {/* WF-163 (CR-015 §5.4): one bar on top; palette, canvas, inspector below. */}
       <div className="wf-detail-bar wf-save" role="group" aria-label="Lưu sơ đồ">
-        <h2 id="wf-edit-title" className="wf-editor-title" title={title}>
-          {title}
+        <Button
+          variant="secondary"
+          onClick={() => setPaletteOpen((open) => !open)}
+          aria-expanded={paletteOpen}
+          aria-controls="wf-palette"
+          aria-label={paletteOpen ? "Thu gọn danh mục bước" : "Mở danh mục bước"}
+          title={paletteOpen ? "Thu gọn danh mục bước" : "Mở danh mục bước"}
+        >
+          {paletteOpen ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
+        </Button>
+        {/* CR-019: the workflow's name on the bar; name and description in a dialog. */}
+        <h2 id="wf-edit-title" className="wf-editor-title" title={definition.name}>
+          {definition.name || "Chưa đặt tên"}
         </h2>
+        <Button variant="secondary" onClick={() => setNaming(true)} aria-label="Sửa tên và mô tả" title="Sửa tên và mô tả">
+          <Pencil size={16} aria-hidden />
+        </Button>
+        <span className="muted wf-editor-context">{context}</span>
+        <Popover open={problemsOpen} onOpenChange={setProblemsOpen}>
+          <PopoverTrigger asChild>
+            <button type="button" className="wf-check-trigger" aria-label="Kiểm tra sơ đồ" title="Xem kết quả kiểm tra sơ đồ">
+              {checking || problems === null ? (
+                <span className="check-state" role="status">
+                  Đang kiểm tra…
+                </span>
+              ) : (
+                <CheckState problems={problems.length} />
+              )}
+            </button>
+          </PopoverTrigger>
+          <PopoverContent className="wf-popover wf-problems" align="start" aria-labelledby="wf-problems-title">
+            <h3 id="wf-problems-title">Kiểm tra sơ đồ</h3>
+            {problems && problems.length > 0 ? (
+              <ul>
+                {problems.map((problem, index) => {
+                  const text = technical.on ? problem.message : problemText(problem, definition.nodes, catalog);
+                  return (
+                    <li key={`${problem.code}-${index}`}>
+                      {technical.on && (
+                        <>
+                          <code>{problem.code}</code>{" "}
+                        </>
+                      )}
+                      {problem.node || problem.edge !== null ? (
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() => {
+                            setProblemsOpen(false);
+                            setSelection(
+                              problem.node
+                                ? { kind: "node", id: problem.node }
+                                : { kind: "edge", index: problem.edge ?? 0 },
+                            );
+                          }}
+                        >
+                          {text}
+                        </button>
+                      ) : (
+                        text
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="muted">Không có lỗi.{unchanged ? " Chưa có thay đổi nào." : ""}</p>
+            )}
+          </PopoverContent>
+        </Popover>
         <Button variant="secondary" onClick={undo} disabled={past.length === 0} aria-label="Hoàn tác" title="Hoàn tác (Ctrl+Z)">
           <Undo2 size={16} aria-hidden />
         </Button>
@@ -467,7 +577,11 @@ export function WorkflowEditor({
             <h3 id="wf-help-title">Cách sửa sơ đồ</h3>
             <ul>
               <li>
-                <strong>Thêm bước:</strong> kéo một bước từ “Danh mục bước” bên trái vào sơ đồ, hoặc bấm “Thêm”.
+                <strong>Thêm bước:</strong> kéo một bước từ “Danh mục bước” bên trái vào sơ đồ, hoặc bấm “Thêm” để đặt
+                bước vào giữa màn hình.
+              </li>
+              <li>
+                <strong>Di chuyển sơ đồ:</strong> kéo chỗ trống trên sơ đồ, hoặc cuộn bằng bàn di chuột.
               </li>
               <li>
                 <strong>Nối hai bước:</strong> kéo từ chấm bên phải của một bước tới chấm bên trái của bước
@@ -485,8 +599,11 @@ export function WorkflowEditor({
                 sách “Nối tới…” rồi bấm “Nối”.
               </li>
               <li>
-                <strong>Lưu:</strong> “Lưu nháp” giữ bản đang sửa (còn vấn đề vẫn lưu được), không tạo phiên bản.
-                “Lưu thành phiên bản” chỉ được khi phần “Kiểm tra” không còn vấn đề; bấm Chạy… để chạy phiên bản đã lưu.
+                <strong>Chạy thử:</strong> chạy bản đang sửa trên tệp thật để xem kết quả; không lưu gì.
+              </li>
+              <li>
+                <strong>Lưu:</strong> “Lưu nháp” giữ bản đang sửa (còn lỗi vẫn lưu được), không tạo phiên bản.
+                “Lưu thành phiên bản” chỉ được khi sơ đồ hợp lệ và khác phiên bản gốc.
               </li>
             </ul>
           </PopoverContent>
@@ -499,21 +616,25 @@ export function WorkflowEditor({
             type="text"
             value={note}
             maxLength={300}
-            placeholder="Ví dụ: đổi cách đối soát theo quy định mới"
+            placeholder="Ghi chú cho phiên bản"
             onChange={(event) => setNote(event.target.value)}
           />
         </label>
+        <Button
+          variant="secondary"
+          disabled={checking || problems === null}
+          title="Chạy bản đang sửa trên tệp thật; không lưu kết quả"
+          onClick={() => setTrialOpen(true)}
+        >
+          <Play size={16} aria-hidden />
+          Chạy thử
+        </Button>
         {workflowKey !== null && (
           <Button variant="secondary" disabled={!canSaveDraft} onClick={() => void saveDraft()}>
             Lưu nháp
           </Button>
         )}
-        <Button
-          variant="primary"
-          disabled={!canSave}
-          title={problems && problems.length > 0 ? "Còn vấn đề ở phần Kiểm tra; Lưu nháp để làm tiếp sau." : undefined}
-          onClick={() => void save()}
-        >
+        <Button variant="primary" disabled={!canSave} title={saveBlocked ?? undefined} onClick={() => void save()}>
           {saving ? "Đang lưu…" : workflowKey === null ? "Lưu" : "Lưu thành phiên bản"}
         </Button>
         {draftAt !== null && (
@@ -524,6 +645,16 @@ export function WorkflowEditor({
         <Button variant="secondary" onClick={onCancel}>
           Hủy
         </Button>
+        <Button
+          variant="secondary"
+          onClick={() => setInspectorOpen((open) => !open)}
+          aria-expanded={inspectorOpen}
+          aria-controls="wf-inspector"
+          aria-label={inspectorOpen ? "Thu gọn khung thuộc tính" : "Mở khung thuộc tính"}
+          title={inspectorOpen ? "Thu gọn khung thuộc tính" : "Mở khung thuộc tính"}
+        >
+          {inspectorOpen ? <PanelRightClose size={16} aria-hidden /> : <PanelRightOpen size={16} aria-hidden />}
+        </Button>
       </div>
       {error && (
         <div className="notice notice-error" role="alert">
@@ -532,8 +663,10 @@ export function WorkflowEditor({
         </div>
       )}
 
-      <div className="wf-stage wf-editor-stage">
-          <aside id="wf-palette" className="wf-palette" aria-label="Danh mục bước">
+      <div
+        className={`wf-stage wf-editor-stage${paletteOpen ? "" : " no-palette"}${inspectorOpen ? "" : " no-inspector"}`}
+      >
+          <aside id="wf-palette" className="wf-palette" aria-label="Danh mục bước" hidden={!paletteOpen}>
             <p className="wf-hint muted">Kéo một bước vào sơ đồ, hoặc bấm “Thêm”.</p>
             {families.map(([family, specs]) => (
               <section key={family}>
@@ -598,11 +731,12 @@ export function WorkflowEditor({
           }}
           onDelete={deleteSelection}
           zoom={zoom}
+          centerRef={centerRef}
         />
           <ZoomControls zoom={zoom} onChange={setZoom} />
         </div>
 
-        <aside className="wf-inspector" aria-label="Thuộc tính">
+        <aside id="wf-inspector" className="wf-inspector" aria-label="Thuộc tính" hidden={!inspectorOpen}>
             {selectedNode || selectedEdge ? (
           <div className="wf-inspector-part">
             <button
@@ -803,81 +937,24 @@ export function WorkflowEditor({
           </div>
             ) : (
               <section className="wf-inspector-part" aria-labelledby="wf-workflow-props">
-                <h3 id="wf-workflow-props">Quy trình</h3>
-        <label className="audit-field">
-          <span className="aside-label">Tên quy trình</span>
-          <input
-            type="text"
-            value={definition.name}
-            maxLength={120}
-            onChange={(event) => apply({ ...definition, name: event.target.value })}
-          />
-        </label>
-        <label className="audit-field">
-          <span className="aside-label">Mô tả</span>
-          <input
-            type="text"
-            value={definition.description ?? ""}
-            maxLength={500}
-            onChange={(event) => {
-              const { description: _old, ...rest } = definition;
-              apply(event.target.value ? { ...rest, description: event.target.value } : rest);
-            }}
-          />
-        </label>
+                <button
+                  type="button"
+                  className="wf-close"
+                  aria-label="Đóng khung thuộc tính"
+                  onClick={() => setInspectorOpen(false)}
+                >
+                  <X size={16} aria-hidden />
+                </button>
+                <h3 id="wf-workflow-props">Thuộc tính</h3>
+                <p className="muted">Bấm một bước hoặc một đường nối để xem và sửa.</p>
+                {saveBlocked && !checking && problems !== null && (
+                  <p className="finding-sub">
+                    <strong>Chưa lưu thành phiên bản được:</strong> {saveBlocked}
+                  </p>
+                )}
               </section>
             )}
 
-          <section className="wf-inspector-part wf-problems" aria-live="polite" aria-labelledby="wf-problems-title">
-            <h3 id="wf-problems-title">
-              Kiểm tra{" "}
-              {checking || problems === null
-                ? "…"
-                : problems.length === 0
-                  ? "· hợp lệ"
-                  : `· ${problems.length} vấn đề`}
-            </h3>
-            {problems && problems.length > 0 ? (
-              <ul>
-                {problems.map((problem, index) => {
-                  const text = technical.on ? problem.message : problemText(problem, definition.nodes, catalog);
-                  return (
-                    <li key={`${problem.code}-${index}`}>
-                      {technical.on && (
-                        <>
-                          <code>{problem.code}</code>{" "}
-                        </>
-                      )}
-                      {problem.node || problem.edge !== null ? (
-                        <button
-                          type="button"
-                          className="link-button"
-                          onClick={() =>
-                            setSelection(
-                              problem.node
-                                ? { kind: "node", id: problem.node }
-                                : { kind: "edge", index: problem.edge ?? 0 },
-                            )
-                          }
-                        >
-                          {text}
-                        </button>
-                      ) : (
-                        text
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              problems && (
-                <p className="muted">
-                  Không có vấn đề. {unchanged ? "Chưa có thay đổi nào." : "Có thể lưu."}
-                </p>
-              )
-            )}
-          </section>
-    
           <p className="muted wf-hint wf-save-hint">
             {workflowKey === null
               ? "Quy trình mới: bấm Lưu để tạo v1; bấm Hủy thì không lưu gì."
@@ -885,6 +962,39 @@ export function WorkflowEditor({
             {draftAt !== null && ` Bản nháp lưu lúc ${new Date(draftAt).toLocaleString("vi-VN")}${draftDirty ? " · có thay đổi chưa lưu" : ""}.`}
           </p>
           </aside>
+
+        {naming && (
+          <NameDialog
+            name={definition.name}
+            description={definition.description ?? ""}
+            onClose={() => setNaming(false)}
+            onSave={(name, description) => {
+              const { description: _old, ...rest } = definition;
+              apply(description ? { ...rest, name, description } : { ...rest, name });
+              setNaming(false);
+            }}
+          />
+        )}
+
+        {trialOpen && (
+          <RunWorkflowModal
+            workflowKey={workflowKey ?? ""}
+            version={baseVersion}
+            draft={definition}
+            nodes={definition.nodes.map((node) => ({
+              id: node.id,
+              kind: node.type,
+              label: stepName(node, catalog),
+              description: "",
+              isRule: false,
+              params: node.params,
+              x: node.position?.x ?? null,
+              y: node.position?.y ?? null,
+            }))}
+            onClose={() => setTrialOpen(false)}
+            onOpenRun={() => undefined}
+          />
+        )}
 
         {schemaFor && definition.nodes.some((node) => node.id === schemaFor) && (
           <SourceSchemaModal
@@ -896,7 +1006,7 @@ export function WorkflowEditor({
             onSaved={(saved) => {
               apply(setParam(definition, schemaFor, "schema", saved.key));
               setSchemaFor(null);
-              setSavedNotice(`Đã lưu khai báo cột “${saved.definition.name}” v${saved.version}.`);
+              setSavedNotice(`Đã lưu khai báo cột “${saved.definition.name}” v${saved.version}; dùng ngay cho lần chạy sau.`);
             }}
             onClose={() => setSchemaFor(null)}
           />
@@ -911,7 +1021,7 @@ export function WorkflowEditor({
             onSaved={(saved) => {
               apply(setParam(definition, reconcileFor, "set", saved.key));
               setReconcileFor(null);
-              setSavedNotice(`Đã lưu cấu hình đối soát v${saved.version}.`);
+              setSavedNotice(`Đã lưu cấu hình đối soát v${saved.version}; dùng ngay cho lần chạy sau.`);
             }}
             onOpenSchema={(schemaKey) => {
               const source = definition.nodes.find(
@@ -934,7 +1044,7 @@ export function WorkflowEditor({
             onSaved={(saved) => {
               apply(setParam(definition, criteriaFor, "criteria", saved.key));
               setCriteriaFor(null);
-              setSavedNotice(`Đã lưu bộ tiêu chí v${saved.version}.`);
+              setSavedNotice(`Đã lưu bộ tiêu chí v${saved.version}; dùng ngay cho lần chạy sau.`);
             }}
             onClose={() => setCriteriaFor(null)}
           />
@@ -1047,5 +1157,51 @@ function OutputRow({
         </button>
       </span>
     </div>
+  );
+}
+
+/** CR-019: the workflow's name and description, from the pencil on the bar. */
+function NameDialog({
+  name,
+  description,
+  onSave,
+  onClose,
+}: {
+  name: string;
+  description: string;
+  onSave: (name: string, description: string) => void;
+  onClose: () => void;
+}) {
+  const [nameDraft, setNameDraft] = useState(name);
+  const [descriptionDraft, setDescriptionDraft] = useState(description);
+  const ready = nameDraft.trim() !== "";
+  return (
+    <DialogFrame
+      eyebrow="Quy trình"
+      title="Tên và mô tả"
+      closeLabel="Đóng"
+      onClose={onClose}
+      className="max-w-[560px]"
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Hủy
+          </Button>
+          <span className="finding-sub dialog-foot-note">Lưu cùng sơ đồ khi bấm Lưu nháp hoặc Lưu thành phiên bản.</span>
+          <Button variant="primary" disabled={!ready} onClick={() => onSave(nameDraft.trim(), descriptionDraft.trim())}>
+            Xong
+          </Button>
+        </>
+      }
+    >
+      <label className="audit-field">
+        <span className="aside-label">Tên quy trình</span>
+        <input type="text" value={nameDraft} maxLength={120} autoFocus onChange={(event) => setNameDraft(event.target.value)} />
+      </label>
+      <label className="audit-field">
+        <span className="aside-label">Mô tả</span>
+        <textarea rows={3} value={descriptionDraft} maxLength={500} onChange={(event) => setDescriptionDraft(event.target.value)} />
+      </label>
+    </DialogFrame>
   );
 }
