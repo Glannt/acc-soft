@@ -176,7 +176,8 @@ pub(crate) fn store(
     let created_at = now_vietnam_iso();
     for finding in &run.findings {
         let currency = |amount: Option<i64>| amount.map(|_| "VND");
-        tx.execute(
+        // WF-146: prepared once per transaction; parsing per row was most of a large run.
+        tx.prepare_cached(
             "INSERT INTO audit_finding (
                  id, audit_run_id, rule_code, severity, status, title, message,
                  expected_amount, expected_amount_currency,
@@ -184,24 +185,24 @@ pub(crate) fn store(
                  difference, difference_currency,
                  evidence_json, created_at
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
-            params![
-                finding.id,
-                run.id,
-                finding.rule_code,
-                finding.severity.as_str(),
-                finding.status.as_str(),
-                finding.title,
-                finding.message,
-                finding.expected,
-                currency(finding.expected),
-                finding.actual,
-                currency(finding.actual),
-                finding.difference,
-                currency(finding.difference),
-                evidence(finding).to_string(),
-                created_at,
-            ],
-        )?;
+        )?
+        .execute(params![
+            finding.id,
+            run.id,
+            finding.rule_code,
+            finding.severity.as_str(),
+            finding.status.as_str(),
+            finding.title,
+            finding.message,
+            finding.expected,
+            currency(finding.expected),
+            finding.actual,
+            currency(finding.actual),
+            finding.difference,
+            currency(finding.difference),
+            evidence(finding).to_string(),
+            created_at,
+        ])?;
     }
     store_outcomes(&tx, run, outcomes)?;
     for table in tables {
@@ -310,37 +311,37 @@ fn store_outcomes(
             .ok()
             .and_then(|value| value.as_str().map(str::to_string))
             .unwrap_or_default();
-        tx.execute(
+        tx.prepare_cached(
             "INSERT INTO record_outcome (audit_run_id, node_id, def_kind, def_key, def_version,
                                          record_ref, outcome, severity, finding_id)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
-                run.id,
-                outcome.node,
-                outcome.kind.as_str(),
-                outcome.definition.key,
-                outcome.definition.version,
-                record,
-                outcome_text,
-                outcome.severity.map(Severity::as_str),
-                finding_id,
-            ],
-        )?;
+        )?
+        .execute(params![
+            run.id,
+            outcome.node,
+            outcome.kind.as_str(),
+            outcome.definition.key,
+            outcome.definition.version,
+            record,
+            outcome_text,
+            outcome.severity.map(Severity::as_str),
+            finding_id,
+        ])?;
         for (criterion, truth) in &outcome.criteria {
-            tx.execute(
+            tx.prepare_cached(
                 "INSERT INTO criterion_result (audit_run_id, node_id, def_key, def_version,
                                                record_ref, criterion_id, outcome)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![
-                    run.id,
-                    outcome.node,
-                    outcome.definition.key,
-                    outcome.definition.version,
-                    record,
-                    criterion,
-                    json!(truth).as_str(),
-                ],
-            )?;
+            )?
+            .execute(params![
+                run.id,
+                outcome.node,
+                outcome.definition.key,
+                outcome.definition.version,
+                record,
+                criterion,
+                json!(truth).as_str(),
+            ])?;
         }
     }
     Ok(())

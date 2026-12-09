@@ -62,13 +62,14 @@ Theo trả lời ở §4: **không chọn kỳ**. Tệp chứa bao nhiêu ngày 
 
 ## 6. Số đo hiệu năng (WF-146, 09/12/2026)
 
-`crates/audit-core/tests/perf_test.rs`, bản release, máy phát triển. Quy trình mẫu: hai tệp Excel → Đối soát theo Mã → hai bước Kiểm tra → lưu lần chạy vào tệp SQLite.
+`crates/audit-core/tests/perf_test.rs`, bản release, máy phát triển, cơ sở dữ liệu tệp với đúng pragma của ứng dụng. Quy trình mẫu: hai tệp Excel → Đối soát theo Mã → hai bước Kiểm tra → lưu lần chạy. Máy dao động giữa các lần đo nên ghi khoảng.
 
-| Dòng tệp chi tiết + dòng báo cáo | Dung lượng 2 tệp | Kết quả | Thời gian |
-| --- | --- | --- | --- |
-| 10 000 + 5 000 | 0,2 MB | 250 | 0,9 s |
-| 50 000 + 25 000 | 1,0 MB | 1 250 | 5,6 s |
-| 100 000 + 50 000 | 1,9 MB | 2 500 | 15,4 s |
-| 200 000 + 100 000 | 3,8 MB | 5 000 | 60,3 s |
+| Dòng tệp chi tiết + dòng báo cáo | Dung lượng 2 tệp | Kết quả | Trước sửa | Sau sửa |
+| --- | --- | --- | --- | --- |
+| 50 000 + 25 000 | 1,0 MB | 1 250 | 5,6 s | 3,7–4,6 s |
+| 100 000 + 50 000 | 1,9 MB | 2 500 | 15,4 s | 8,6–10,3 s |
+| 200 000 + 100 000 | 3,8 MB | 5 000 | 60,3 s | 16–24 s |
 
-Gấp đôi số dòng thì thời gian gần gấp bốn: có chỗ xử lý tăng theo bình phương, cần tìm và sửa trong WF-146 trước khi hứa con số cho một năm.
+Nguyên nhân: bước lưu lần chạy ghi mỗi dòng một kết quả (`record_outcome`, `criterion_result`); mỗi lệnh INSERT dịch lại câu SQL, và SQLite ghi nhật ký tạm ra đĩa. Sửa: câu lệnh chuẩn bị một lần mỗi giao dịch (`prepare_cached`), `PRAGMA temp_store = MEMORY` khi mở cơ sở dữ liệu. Thời gian giờ tăng tuyến tính.
+
+Bước lưu vẫn chiếm khoảng một nửa thời gian. Muốn nhanh hơn nữa phải đổi cách lưu kết quả từng dòng (ví dụ chỉ lưu dòng có kết quả cần xem, hoặc lưu gộp như `reconcile_result`): đổi dữ liệu truy vết của ADR-012 §5, cần CR riêng.

@@ -67,8 +67,8 @@ fn run_time_by_row_count() {
         let (left, right) = workbooks(dir.path(), rows);
         let size =
             std::fs::metadata(&left).unwrap().len() + std::fs::metadata(&right).unwrap().len();
-        // A database file, as in the app.
-        let mut conn = rusqlite::Connection::open(dir.path().join("perf.db")).unwrap();
+        // The app's database file and pragmas.
+        let mut conn = audit_infrastructure::open_at(&dir.path().join("perf.db")).unwrap();
         apply_migrations(&mut conn).unwrap();
         let key = user_workflow(&mut conn);
 
@@ -84,5 +84,11 @@ fn run_time_by_row_count() {
             run.findings.len(),
             elapsed.as_secs_f64()
         );
+        let steps: Vec<String> = run
+            .nodes
+            .iter()
+            .map(|n| format!("{} {} ms", n.node_id, n.duration_ms))
+            .collect();
+        println!("    {}", steps.join(", "));
     }
 }

@@ -131,6 +131,11 @@ fn opens_a_file_database_with_safety_pragmas_and_keeps_migrations() {
         .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
         .expect("read foreign_keys pragma");
     assert_eq!(foreign_keys, 1);
+    // WF-146: 2 = MEMORY.
+    let temp_store: i64 = conn
+        .query_row("PRAGMA temp_store", [], |row| row.get(0))
+        .expect("read temp_store pragma");
+    assert_eq!(temp_store, 2);
 
     drop(conn);
 

@@ -298,7 +298,7 @@ Chủ dự án chọn (06/12/2026): Q-1 gỡ 2 quy trình mẫu cố định và
 | WF-143 | Hộp Chạy: chọn nhiều tệp / thư mục | WF-142 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
 | WF-144 | Hộp Đối soát N tệp | WF-141 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
 | WF-145 | Bảng kết quả N tệp; tiêu chí đọc cột mới | WF-144 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
-| WF-146 | Đo hiệu năng, thử tay | WF-145 | `TODO` → 09/12/2026 (CR-018): trong MVP, đo trên một năm trong một tệp (Q-6) |
+| WF-146 | Đo hiệu năng, thử tay | WF-145 | `IN_REVIEW` 09/12/2026 (CR-018): đo + sửa bước lưu, 200 000 dòng 60 s → 16–24 s (CR-018 §6); còn thử tay trên tệp thật |
 
 ### W20 — Sao kê ngân hàng + mô hình gợi ý cách đọc (CR-017, **khác hướng đi** 09/12/2026, CR-018)
 

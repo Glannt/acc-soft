@@ -144,7 +144,9 @@ pub fn open_in_memory() -> rusqlite::Result<Connection> {
 
 /// Opens the application's on-disk database with the same safety pragmas used
 /// by the in-memory connection, plus write-ahead logging for a single desktop
-/// process and a bounded busy timeout.
+/// process and a bounded busy timeout. Temporary data (statement journals of
+/// a large run's inserts) stays in memory: on disk it doubled the time to
+/// store a run of 100 000 rows (WF-146).
 ///
 /// # Errors
 ///
@@ -154,7 +156,8 @@ pub fn open_at(path: &Path) -> rusqlite::Result<Connection> {
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
          PRAGMA journal_mode = WAL;
-         PRAGMA busy_timeout = 5000;",
+         PRAGMA busy_timeout = 5000;
+         PRAGMA temp_store = MEMORY;",
     )?;
     Ok(conn)
 }
