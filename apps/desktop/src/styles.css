@@ -491,6 +491,9 @@ main.is-full > .wf-panel {
 .sidebar {
   position: sticky;
   top: 0;
+  /* Above the page (canvas, drawers, up to 30) so the account menu, wider
+     than the folded rail, is not covered; under dialogs (50+). */
+  z-index: 40;
   display: flex;
   height: 100vh;
   flex-direction: column;
@@ -3188,4 +3191,59 @@ tr.is-clickable:focus-visible {
 .wf-palette-tab:focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 1px;
+}
+
+/* Page numbers under a table, at its bottom right. */
+.pagination {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.pagination-step,
+.pagination-page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--navy);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pagination-step:hover:not(:disabled),
+.pagination-page:hover:not(:disabled) {
+  background: var(--blue-wash);
+}
+
+.pagination-page[aria-current="page"] {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+  cursor: default;
+}
+
+.pagination-step:disabled,
+.pagination-page:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pagination-step:focus-visible,
+.pagination-page:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+
+.pagination-gap {
+  min-width: 20px;
+  color: var(--neutral, #64748b);
+  text-align: center;
 }

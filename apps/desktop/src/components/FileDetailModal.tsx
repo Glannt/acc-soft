@@ -5,7 +5,7 @@ import { formatNumber } from "../lib/format";
 import { PAGE_SIZE, pageLabel, sourceCellText } from "../lib/sourceRows";
 import type { SourceRows } from "../types";
 import { TableIssues } from "./TableIssues";
-import { Button } from "./ui/button";
+import { Pagination } from "./ui/pagination";
 import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 
 interface FileDetailModalProps {
@@ -115,20 +115,14 @@ export function FileDetailModal({ path, schema, schemaVersion, stepLabel, onClos
           <span className="muted">
             {page ? pageLabel(page.offset, page.rows.length, page.total) : loading ? "Đang đọc tệp…" : ""}
           </span>
-          <Button
-            variant="secondary"
-            disabled={loading || offset === 0}
-            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-          >
-            Trang trước
-          </Button>
-          <Button
-            variant="secondary"
-            disabled={loading || !page || offset + PAGE_SIZE >= page.total}
-            onClick={() => setOffset(offset + PAGE_SIZE)}
-          >
-            Trang sau
-          </Button>
+          {/* Page numbers at the bottom right. */}
+          <Pagination
+            page={Math.floor(offset / PAGE_SIZE)}
+            pageCount={page ? Math.ceil(page.total / PAGE_SIZE) : 0}
+            disabled={loading}
+            onChange={(next) => setOffset(next * PAGE_SIZE)}
+            label="Phân trang dòng của tệp"
+          />
         </DialogFooter>
       </DialogContent>
     </Dialog>
