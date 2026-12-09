@@ -229,9 +229,9 @@ project/
 |---|---|---|---|---|
 | DATA-001 | P1 | Định nghĩa source profile contract | DISC-003, DISC-004 | IN_REVIEW |
 | DATA-002 | P1 | Benchmark/chọn Excel reader | DISC-001, DISC-002 | DONE |
-| DATA-003 | P1 | Implement workbook inspector | DATA-001, DATA-002 | TODO |
-| DATA-004 | P1 | Implement sheet/header selection | DATA-003 | TODO |
-| DATA-005 | P1 | Implement raw row preview | DATA-003 | TODO |
+| DATA-003 | P1 | Implement workbook inspector | DATA-001, DATA-002 | SUPERSEDED 09/12/2026 (CR-018: đọc tiêu đề + khai báo cột (WF-046, WF-072, WF-073)) |
+| DATA-004 | P1 | Implement sheet/header selection | DATA-003 | SUPERSEDED 09/12/2026 (CR-018: đọc tiêu đề + khai báo cột (WF-046, WF-072, WF-073)) |
+| DATA-005 | P1 | Implement raw row preview | DATA-003 | SUPERSEDED 09/12/2026 (CR-018: xem trước trong hộp Tệp Excel) |
 | DATA-006 | P1 | Implement field mapping model | DATA-001 | IN_REVIEW |
 | DATA-007 | P1 | Implement mapping UI | DATA-005, DATA-006 | IN_REVIEW |
 | DATA-008 | P1 | Implement type conversion | DATA-006 | DONE |
@@ -302,9 +302,9 @@ project/
 | AUDIT-003 | P1 | Xây rule registry và versioning | AUDIT-002 | TODO |
 | AUDIT-004 | P1 | Xây allowlisted expression evaluator | AUDIT-003 | TODO |
 | AUDIT-005 | P1 | Xây aggregation/grouping primitives | DATA-013, AUDIT-001 | TODO |
-| AUDIT-006 | P1 | Implement BC reconciliation engine | AUDIT-005, DISC-003..009 | TODO |
-| AUDIT-007 | P1 | Implement BC01–BC09 đã được duyệt | AUDIT-006, DISC-012 | IN_PROGRESS |
-| AUDIT-008 | P1 | Implement DG rule group | AUDIT-004, DISC-011, DISC-012 | IN_PROGRESS |
+| AUDIT-006 | P1 | Implement BC reconciliation engine | AUDIT-005, DISC-003..009 | SUPERSEDED 09/12/2026 (CR-018: đối soát người dùng khai báo (CR-002, CR-004)) |
+| AUDIT-007 | P1 | Implement BC01–BC09 đã được duyệt | AUDIT-006, DISC-012 | SUPERSEDED 09/12/2026 (CR-018: luật cố định CR-001 khác hướng đi) |
+| AUDIT-008 | P1 | Implement DG rule group | AUDIT-004, DISC-011, DISC-012 | SUPERSEDED 09/12/2026 (CR-018: luật cố định CR-001 khác hướng đi; bộ tiêu chí CR-014) |
 | AUDIT-009 | P1 | Implement TC rule group | AUDIT-004, DISC-009, DISC-012 | TODO |
 | AUDIT-010 | P1 | Implement TN/CH classification | AUDIT-004, DISC-010, DISC-012 | TODO |
 | AUDIT-011 | P1 | Implement evidence/source linking | DATA-014, AUDIT-002 | TODO |
@@ -377,20 +377,20 @@ project/
 
 | Task ID | Priority | Task | Dependency | Status |
 |---|---|---|---|---|
-| APP-001 | P1 | Implement workspace/session domain | FOUND-007 | TODO |
-| APP-002 | P1 | Implement create/list session UI | APP-001, FOUND-005 | TODO |
-| APP-003 | P1 | Implement file import wizard | DATA-003..010, APP-002 | IN_PROGRESS |
+| APP-001 | P1 | Implement workspace/session domain | FOUND-007 | SUPERSEDED 09/12/2026 (CR-018: phiên bản + lần chạy quy trình (CR-005)) |
+| APP-002 | P1 | Implement create/list session UI | APP-001, FOUND-005 | SUPERSEDED 09/12/2026 (CR-018: danh sách quy trình (WF-166)) |
+| APP-003 | P1 | Implement file import wizard | DATA-003..010, APP-002 | SUPERSEDED 09/12/2026 (CR-018: luồng nhập SQLite đã gỡ (CR-011, WF-115)) |
 | APP-004 | P1 | Implement source profile management UI | DATA-001, DATA-006 | IN_REVIEW |
-| APP-005 | P1 | Implement configuration draft/validate/activate | AUDIT-003, DATA-006 | TODO |
-| APP-006 | P1 | Bind session to immutable config version | APP-005 | TODO |
-| APP-007 | P1 | Implement run audit use case | AUDIT-012, APP-001 | IN_PROGRESS |
+| APP-005 | P1 | Implement configuration draft/validate/activate | AUDIT-003, DATA-006 | SUPERSEDED 09/12/2026 (CR-018: phiên bản quy trình, không kích hoạt (CR-005)) |
+| APP-006 | P1 | Bind session to immutable config version | APP-005 | SUPERSEDED 09/12/2026 (CR-018: lần chạy ghim phiên bản (WF-020)) |
+| APP-007 | P1 | Implement run audit use case | AUDIT-012, APP-001 | SUPERSEDED 09/12/2026 (CR-018: chạy quy trình (WF-011…014)) |
 | APP-008 | P1 | Implement session summary/dashboard | APP-007, AUDIT-013 | TODO |
 | APP-009 | P1 | Implement findings list/filter | AUDIT-013 | IN_REVIEW |
 | APP-010 | P1 | Implement finding detail/evidence view | AUDIT-011, APP-009 | IN_REVIEW |
 | APP-011 | P1 | Implement review state transitions | APP-010 | IN_REVIEW |
 | APP-012 | P1 | Implement review notes and history | APP-011 | IN_REVIEW |
 | APP-013 | P1 | Implement Excel result export | APP-008..012 | TODO |
-| APP-014 | P1 | Implement session history and rerun flow | APP-001, APP-007 | IN_PROGRESS |
+| APP-014 | P1 | Implement session history and rerun flow | APP-001, APP-007 | SUPERSEDED 09/12/2026 (CR-018: Lịch sử + Chạy lại (WF-021, WF-165)) |
 | APP-015 | P1 | Implement audit trail for critical actions | FOUND-008, APP-005, APP-011 | TODO |
 | APP-016 | P1 | End-to-end tests for complete review journey | APP-002..015 | TODO |
 | APP-017 | P1 | Cửa sổ desktop mở lần đầu vừa màn hình (độ phân giải + scale factor), giao diện gọn khi cửa sổ thấp/hẹp | FOUND-010 | IN_REVIEW |

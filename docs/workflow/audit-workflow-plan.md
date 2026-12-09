@@ -157,9 +157,9 @@ Chủ dự án duyệt CR-002 / ADR-012 ngày 05/12/2026. Đã trả lời (05/1
 | WF-076 | Bộ máy đối soát hai bảng: khóa ghép, cộng theo mã hay không (bắt buộc chọn), cặp cột ± nhiều cột, bảng đối soát (có ở hai bên / một bên, từng phép so, chênh lệch, dòng nguồn) | WF-072 | Khóa lặp khi không cộng → báo trùng, không gộp ngầm; tiền số nguyên; property test cộng theo nhóm — **IN_REVIEW** 05/12/2026: `audit_core::reconcile_tables`, chênh lệch = trái − phải, có ở một bên → không đủ dữ liệu; khi cộng theo mã, cột "giá trị của nhóm" lấy một lần (không cộng lặp); ô trống "chưa biết" trừ khi phép so chọn `ZERO`; 9 test (dựng lại bảng CR-002 §4.1, 200 bảng sinh ngẫu nhiên). Chủ dự án chấp nhận cách lấy "giá trị của nhóm" một lần ngày 05/12/2026 |
 | WF-077 | Thành phần **Đối soát** trên canvas: nối hai Tệp Excel → modal cấu hình → **xem bảng đối soát** | WF-076, WF-073 | Dựng lại được ví dụ hóa đơn ↔ báo cáo CR-002 §2.3 bằng cấu hình — **IN_REVIEW** 05/12/2026: bước `reconcile.tables` (hai cổng vào `SOURCE_TABLE` bên trái / bên phải, cổng ra `RECONCILE_TABLE`); nối tệp thứ hai thì mở modal cấu hình: cột khóa, gom dòng **bắt buộc chọn** cho từng bên, phép so ± nhiều cột, ô trống tính 0 chỉ khi chọn; lưu bản Nháp có phiên bản (`save_reconcile_set`); **xem bảng đối soát** trên hai tệp mẫu (`preview_reconcile`, không lưu, log chỉ ghi số dòng). Smoke test dựng lại bảng CR-002 §4.1 (HDCT cộng theo mã, "Tổng tiền hàng" là giá trị của nhóm ↔ BC đọc theo chữ cột, một hóa đơn ở hai phương thức thanh toán). Chạy bước này trong lần chạy và lưu kết quả để WF-078 |
 | WF-078 | Lưu kết quả theo tiêu chí / theo dòng; nối vào xác minh, xuất Excel, lần chạy | WF-075, WF-077 | Mỗi kết quả truy tới tệp/trang/dòng và phiên bản định nghĩa; chạy lại cho cùng kết quả — **IN_REVIEW** 05/12/2026. Chủ dự án chọn (05/12/2026): nút **Chạy…** cạnh phiên bản trong tab Quy trình (chọn ngày + một tệp cho mỗi bước Tệp Excel); xác minh trong tab Đối soát; bản chưa Đang dùng → **chạy thử, không lưu**. Ba bước `source.excel`, `reconcile.tables`, `check.criteria` chạy thật; lần chạy thật chỉ khi phiên bản quy trình và mọi định nghĩa đều Đang dùng. Migration 0010: `audit_run.import_batch_id` không còn bắt buộc (dựng lại bảng, giữ nguyên lần chạy cũ), bảng `record_outcome` + `criterion_result` (ADR-012 §5, chỉ thêm). Mỗi kết quả ghi tệp (SHA-256), trang, dòng của cả hai bên khi đọc bảng đối soát, phiên bản + SHA-256 của bộ tiêu chí / cấu hình đối soát / khai báo cột; nhật ký lần chạy ghi mọi định nghĩa đã dùng (xong phần còn lại của WF-071). Chạy lại đọc lại đúng tệp, từ chối nếu SHA-256 đổi (`SOURCE_FILE_CHANGED`). Kết quả ghi "Quy tắc do bạn tạo". **Chưa làm:** xuất Excel (chưa có trong app, chờ WF-052) |
-| WF-079 | Giao diện duyệt: Nháp → Đã kiểm tra → Đã duyệt → Đang dùng; người dùng tự duyệt (Q-1), lý do không bắt buộc; quay về bản đã duyệt trước; kết quả ghi "Quy tắc do bạn tạo" (Q-4) | WF-071, WF-070 | Bản chưa duyệt không chạy thật; lịch sử trạng thái đầy đủ — **IN_REVIEW** 06/12/2026: nút **Duyệt định nghĩa…** cạnh phiên bản trong tab Quy trình mở hộp duyệt cho mọi tệp Excel, đối chiếu và bộ tiêu chí; nút chỉ hiện bước Rust cho phép (`definition_lifecycle`, `set_definition_status`), bỏ bước bị từ chối với `DEFINITION_TRANSITION_INVALID`; lý do không bắt buộc; "Dùng lại bản này" đưa bản Ngừng dùng trở lại Đang dùng; lịch sử trạng thái ghi người, lúc, lý do. Lần chạy thật dùng bản **Đang dùng** của từng định nghĩa (không theo bản ghim trong bước), nên duyệt hoặc quay về có hiệu lực ngay, không cần sửa quy trình; chạy thử dùng bản ghim hoặc bản mới nhất; chạy lại dùng đúng các phiên bản đã ghi trong lần chạy cũ dù trạng thái nay đã đổi. Test: Rust (chạy thật theo bản Đang dùng, chạy lại theo bản cũ, quay về) và smoke test IPC (duyệt từng bước, bỏ bước bị từ chối, quay về, lịch sử). **Bị thay bởi WF-085** (CR-003, 06/12/2026): chủ dự án bỏ duyệt định nghĩa; giao diện duyệt sẽ được gỡ, không nghiệm thu |
+| WF-079 | Giao diện duyệt: Nháp → Đã kiểm tra → Đã duyệt → Đang dùng; người dùng tự duyệt (Q-1), lý do không bắt buộc; quay về bản đã duyệt trước; kết quả ghi "Quy tắc do bạn tạo" (Q-4) | WF-071, WF-070 | Bản chưa duyệt không chạy thật; lịch sử trạng thái đầy đủ — **IN_REVIEW** 06/12/2026: nút **Duyệt định nghĩa…** cạnh phiên bản trong tab Quy trình mở hộp duyệt cho mọi tệp Excel, đối chiếu và bộ tiêu chí; nút chỉ hiện bước Rust cho phép (`definition_lifecycle`, `set_definition_status`), bỏ bước bị từ chối với `DEFINITION_TRANSITION_INVALID`; lý do không bắt buộc; "Dùng lại bản này" đưa bản Ngừng dùng trở lại Đang dùng; lịch sử trạng thái ghi người, lúc, lý do. Lần chạy thật dùng bản **Đang dùng** của từng định nghĩa (không theo bản ghim trong bước), nên duyệt hoặc quay về có hiệu lực ngay, không cần sửa quy trình; chạy thử dùng bản ghim hoặc bản mới nhất; chạy lại dùng đúng các phiên bản đã ghi trong lần chạy cũ dù trạng thái nay đã đổi. Test: Rust (chạy thật theo bản Đang dùng, chạy lại theo bản cũ, quay về) và smoke test IPC (duyệt từng bước, bỏ bước bị từ chối, quay về, lịch sử). **Bị thay bởi WF-085** (CR-003, 06/12/2026): chủ dự án bỏ duyệt định nghĩa; giao diện duyệt sẽ được gỡ, không nghiệm thu → **SUPERSEDED** (thay bởi WF-085, rồi CR-005 bỏ duyệt) |
 | WF-080 | Song song cũ / mới: ghi rõ kết quả do quy tắc cũ (CR-001, RT01) hay quy tắc người dùng tạo; quyết định bỏ phần cũ và ba tab (WF-049) | WF-078 | **BLOCKED — hoãn** (chủ dự án 06/12/2026: "bỏ qua trước", chờ giao diện workflow ổn sau W8) → **SUPERSEDED** 08/12/2026: CR-005 Q-1 đã gỡ bước của quy tắc cũ (CR-001, RT01), không còn chạy song song. |
-| WF-081 | Xem trước kết quả của một quy tắc trên tệp mẫu (ghi lại từ Q-4) | WF-085 | **TODO — hoãn** (chủ dự án 06/12/2026: "bỏ qua trước"); không còn bước duyệt nên nếu làm thì xem trước trước khi "Dùng bản này" |
+| WF-081 | Xem trước kết quả của một quy tắc trên tệp mẫu (ghi lại từ Q-4) | WF-085 | **TODO — hoãn** (chủ dự án 06/12/2026: "bỏ qua trước"); không còn bước duyệt nên nếu làm thì xem trước trước khi "Dùng bản này" → **KHÁC HƯỚNG ĐI** (off-direction) |
 
 ### W8 — Sửa giao diện sau dùng thử W7 (CR-003, đã duyệt 06/12/2026)
 
@@ -292,25 +292,25 @@ Chủ dự án chọn (06/12/2026): Q-1 gỡ 2 quy trình mẫu cố định và
 
 | Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
 |---|---|---|---|
-| WF-140 | Lõi `ReconcileSet` N tệp, ô trống khi thiếu, cấu hình cũ không đổi | CR-016 | `TODO` |
-| WF-141 | Cổng `sources` nhiều cạnh, validator 2…8, đọc sơ đồ cũ | WF-140 | `TODO` |
-| WF-142 | `source.excel` nhận nhiều tệp khi chạy | CR-016 | `TODO` |
-| WF-143 | Hộp Chạy: chọn nhiều tệp / thư mục | WF-142 | `TODO` |
-| WF-144 | Hộp Đối soát N tệp | WF-141 | `TODO` |
-| WF-145 | Bảng kết quả N tệp; tiêu chí đọc cột mới | WF-144 | `TODO` |
-| WF-146 | Đo hiệu năng, thử tay | WF-145 | `TODO` |
+| WF-140 | Lõi `ReconcileSet` N tệp, ô trống khi thiếu, cấu hình cũ không đổi | CR-016 | `TODO` → 09/12/2026 (CR-018): chỉ phần tệp nhiều ngày (khóa Ngày + Mã) còn trong MVP, làm ở WF-172; phần N tệp khác hướng đi |
+| WF-141 | Cổng `sources` nhiều cạnh, validator 2…8, đọc sơ đồ cũ | WF-140 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
+| WF-142 | `source.excel` nhận nhiều tệp khi chạy | CR-016 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
+| WF-143 | Hộp Chạy: chọn nhiều tệp / thư mục | WF-142 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
+| WF-144 | Hộp Đối soát N tệp | WF-141 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
+| WF-145 | Bảng kết quả N tệp; tiêu chí đọc cột mới | WF-144 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
+| WF-146 | Đo hiệu năng, thử tay | WF-145 | `IN_REVIEW` 09/12/2026 (CR-018): đo + sửa bước lưu, 200 000 dòng 60 s → 16–24 s (CR-018 §6); còn thử tay trên tệp thật |
 
-### W20 — Sao kê ngân hàng + mô hình gợi ý cách đọc (CR-017, `PROPOSED` 09/12/2026)
+### W20 — Sao kê ngân hàng + mô hình gợi ý cách đọc (CR-017, **khác hướng đi** 09/12/2026, CR-018)
 
 | Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
 |---|---|---|---|
-| WF-150 | M0: từ điển mẫu sao kê + fixture đã che | CR-017 Q-1, tệp mẫu | `BLOCKED`: chờ duyệt phạm vi + tệp mẫu |
-| WF-151 | M1: `header_row`, `section_rows` tổng quát; BC KiotViet chuyển sang | CR-017 | `TODO` (không cần tệp ngân hàng) |
-| WF-152 | M1: `debit_credit`, cách đọc sẵn từng ngân hàng | WF-150, WF-151 | `TODO` |
-| WF-153 | M1: giao diện | WF-152 | `TODO` |
-| WF-154 | M2: ADR-014 | WF-150 | `TODO` |
-| WF-155 | M2: đặc trưng + suy luận + script huấn luyện | WF-154 | `TODO` |
-| WF-156 | M2: nút "Gợi ý cách đọc" | WF-155 | `TODO` |
+| WF-150 | M0: từ điển mẫu sao kê + fixture đã che | CR-017 Q-1, tệp mẫu | `BLOCKED`: chờ duyệt phạm vi + tệp mẫu → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
+| WF-151 | M1: `header_row`, `section_rows` tổng quát; BC KiotViet chuyển sang | CR-017 | `TODO` (không cần tệp ngân hàng) → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
+| WF-152 | M1: `debit_credit`, cách đọc sẵn từng ngân hàng | WF-150, WF-151 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
+| WF-153 | M1: giao diện | WF-152 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
+| WF-154 | M2: ADR-014 | WF-150 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
+| WF-155 | M2: đặc trưng + suy luận + script huấn luyện | WF-154 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
+| WF-156 | M2: nút "Gợi ý cách đọc" | WF-155 | `TODO` → **KHÁC HƯỚNG ĐI** 09/12/2026 (CR-018): chuyển sang off-direction |
 | WF-157 | M3: PDF / OCR Windows | duyệt riêng | ngoài phạm vi MVP |
 
 ## 4. Thứ tự đề xuất
