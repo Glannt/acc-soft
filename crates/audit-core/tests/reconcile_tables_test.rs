@@ -64,7 +64,11 @@ fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
         .iter()
         .map(|(key, value)| ((*key).to_string(), cell(value)))
         .collect();
-    TableRecord { row, cells }
+    TableRecord {
+        row,
+        cells,
+        group_rows: Vec::new(),
+    }
 }
 
 fn code(text: &str) -> CellValue {
@@ -99,6 +103,7 @@ fn comparison(id: &str, left: Vec<Term>, right: Vec<Term>) -> Comparison {
         left,
         right,
         blank_as: BlankAs::Unknown,
+        text: None,
     }
 }
 
@@ -114,6 +119,9 @@ fn set(left: Aggregation, right: Aggregation, comparisons: Vec<Comparison>) -> R
         left_aggregation: left,
         right_aggregation: right,
         comparisons,
+        left_table: None,
+        right_table: None,
+        missing: audit_core::reconcile_tables::MissingReport::default(),
     }
 }
 
@@ -524,8 +532,8 @@ fn definitions_are_checked_against_both_tables() {
     let codes: Vec<&str> = errors.iter().map(|e| e.code).collect();
     assert_eq!(
         codes,
+        // WF-092: a money key column is accepted (no RECONCILE_KEY_TYPE_INVALID).
         vec![
-            "RECONCILE_KEY_TYPE_INVALID",
             "COMPARISON_TYPES_MIXED",
             "COMPARISON_TYPE_INVALID",
             "RECONCILE_COLUMN_UNKNOWN",
@@ -619,6 +627,7 @@ fn a_check_reads_the_reconciliation_table_columns() {
     let criterion = |id: &str, column: &str, test: Test| Criterion {
         id: id.into(),
         column: column.into(),
+        group: None,
         test,
         quantifier: None,
         on_missing: OnMissing::Unknown,
@@ -630,10 +639,11 @@ fn a_check_reads_the_reconciliation_table_columns() {
         combination: Combination::Expression { expr },
         severity: BTreeMap::from([(Outcome::FullMatch, Severity::Error)]),
         message: "Chênh lệch cần kiểm tra".into(),
+        table: None,
     };
     let id = |id: &str| Expr::Criterion { id: id.into() };
     let outcomes = |set: &CriteriaSet| -> Vec<(String, Outcome)> {
-        evaluate(set, &columns, &records)
+        evaluate(set, &columns, &[], &records)
             .unwrap()
             .into_iter()
             .map(|r| (table.rows[r.rows[0] as usize - 1].key[0].clone(), r.outcome))

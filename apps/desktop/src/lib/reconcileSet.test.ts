@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_MISSING_SEVERITY,
   amountColumns,
   missingColumnsHint,
   cellText,
@@ -8,7 +9,10 @@ import {
   fromSetDefinition,
   keyColumns,
   newComparison,
+  newTextComparison,
+  oneSidedCounts,
   setProblems,
+  textColumns,
   toSetDefinition,
 } from "./reconcileSet";
 import type { SchemaColumn } from "../types";
@@ -21,13 +25,22 @@ const col = (key: string, type: SchemaColumn["type"], label?: string): SchemaCol
   group_value: false,
 });
 
-const left = [col("invoice", "CODE", "Mã hóa đơn"), col("total", "MONEY", "Tổng tiền hàng"), col("qty", "QUANTITY")];
-const right = [col("code", "CODE"), col("amount", "MONEY")];
+const left = [
+  col("invoice", "CODE", "Mã hóa đơn"),
+  col("total", "MONEY", "Tổng tiền hàng"),
+  col("qty", "QUANTITY"),
+  col("tien_mat", "MONEY", "Tiền mặt"),
+  col("label", "TEXT", "Nhãn phương thức"),
+];
+const right = [col("code", "CODE"), col("amount", "MONEY"), col("payment_group", "TEXT", "Nhóm thanh toán")];
 
 describe("reconcile set drafts", () => {
-  it("offers only text/code columns as keys and money/quantity columns to compare", () => {
-    expect(keyColumns(left).map((c) => c.key)).toEqual(["invoice"]);
-    expect(amountColumns(left).map((c) => c.key)).toEqual(["total", "qty"]);
+  it("offers every column as a key (Tiền mặt included) and money/quantity columns to compare", () => {
+    // WF-092 (CR-004 D-1): the key list is no longer filtered to Chữ / Mã.
+    expect(keyColumns(left).map((c) => c.key)).toEqual(["invoice", "total", "qty", "tien_mat", "label"]);
+    expect(keyColumns(left).map((c) => c.label)).toContain("Tiền mặt");
+    expect(amountColumns(left).map((c) => c.key)).toEqual(["total", "qty", "tien_mat"]);
+    expect(textColumns(left).map((c) => c.key)).toEqual(["invoice", "label"]);
   });
 
   it("requires a choice of summing on both sides and keys on both sides", () => {
@@ -77,14 +90,89 @@ describe("reconcile set drafts", () => {
       leftAggregation: "NONE" as const,
       rightAggregation: "NONE" as const,
       comparisons: [
-        { id: "a", left: [{ column: "qty", negate: false }], right: [{ column: "amount", negate: false }], blankAsZero: false },
-        { id: "a", left: [], right: [{ column: "amount", negate: false }], blankAsZero: false },
+        { id: "a", left: [{ column: "qty", negate: false }], right: [{ column: "amount", negate: false }], blankAsZero: false, text: null },
+        { id: "a", left: [], right: [{ column: "amount", negate: false }], blankAsZero: false, text: null },
       ],
     };
     expect(setProblems(draft, left, right)).toEqual([
       "Có hai phép so trùng mã.",
       "Phép so “a”: không trộn cột tiền với cột số lượng.",
       "Phép so “a”: chọn cột ở cả hai bên.",
+    ]);
+  });
+
+  it("builds a text comparison (WF-092) that only writes `text` when it is one", () => {
+    const base = {
+      ...emptySetDraft(),
+      name: "HDCT ↔ BC",
+      keys: [{ left: "invoice", right: "code", trim: true, ignoreCase: false }],
+      leftAggregation: "NONE" as const,
+      rightAggregation: "SUM_BY_KEY" as const,
+    };
+    const text = newTextComparison(base, left, right);
+    expect(text).toEqual({
+      id: "invoice",
+      left: [{ column: "invoice", negate: false }],
+      right: [{ column: "code", negate: false }],
+      blankAsZero: false,
+      text: { trim: true, ignoreCase: false },
+    });
+    const draft = {
+      ...base,
+      comparisons: [
+        newComparison(base, left, right),
+        {
+          ...text,
+          id: "pttt",
+          left: [{ column: "label", negate: false }],
+          right: [{ column: "payment_group", negate: false }],
+          text: { trim: true, ignoreCase: true },
+        },
+      ],
+    };
+    expect(setProblems(draft, left, right)).toEqual([]);
+    const stored = toSetDefinition(draft);
+    expect(stored.comparisons[0]).not.toHaveProperty("text");
+    expect(stored.comparisons[1]).toEqual({
+      id: "pttt",
+      left: [{ column: "label", negate: false }],
+      right: [{ column: "payment_group", negate: false }],
+      blank_as: "UNKNOWN",
+      text: { trim: true, ignore_case: true },
+    });
+    expect(toSetDefinition(fromSetDefinition("x", stored))).toEqual(stored);
+  });
+
+  it("refuses a text comparison on money or with several columns", () => {
+    const draft = {
+      ...emptySetDraft(),
+      name: "X",
+      keys: [{ left: "tien_mat", right: "amount", trim: true, ignoreCase: false }],
+      leftAggregation: "NONE" as const,
+      rightAggregation: "NONE" as const,
+      comparisons: [
+        {
+          id: "m",
+          left: [{ column: "tien_mat", negate: false }],
+          right: [{ column: "payment_group", negate: false }],
+          blankAsZero: false,
+          text: { trim: true, ignoreCase: false },
+        },
+        {
+          id: "two",
+          left: [
+            { column: "label", negate: false },
+            { column: "invoice", negate: false },
+          ],
+          right: [{ column: "payment_group", negate: false }],
+          blankAsZero: false,
+          text: { trim: true, ignoreCase: false },
+        },
+      ],
+    };
+    expect(setProblems(draft, left, right)).toEqual([
+      "Phép so chữ “m”: chỉ so cột Chữ hoặc Mã.",
+      "Phép so chữ “two”: mỗi bên đúng một cột.",
     ]);
   });
 
@@ -104,10 +192,53 @@ describe("missingColumnsHint (WF-084)", () => {
     expect(missingColumnsHint("HDCT", [col("ma", "TEXT"), col("tien", "TEXT")])).toBe(
       "Tệp HDCT chưa có cột Tiền hoặc Số lượng để so. Mở khai báo cột của tệp để chọn đúng kiểu.",
     );
-    expect(missingColumnsHint("BC", [col("tien", "MONEY")])).toBe(
-      "Tệp BC chưa có cột Chữ hoặc Mã để ghép. Mở khai báo cột của tệp để chọn đúng kiểu.",
-    );
-    expect(missingColumnsHint("BC", [])).toContain("cột Chữ hoặc Mã để ghép và cột Tiền hoặc Số lượng để so");
+    // WF-092: a money column can be the key, so it is enough to ghép.
+    expect(missingColumnsHint("BC", [col("tien", "MONEY")])).toBeNull();
+    expect(missingColumnsHint("BC", [])).toContain("cột để ghép và cột Tiền hoặc Số lượng để so");
     expect(missingColumnsHint("HDCT", [col("ma", "CODE"), col("sl", "QUANTITY")])).toBeNull();
+  });
+});
+
+describe("WF-104: báo đơn chỉ có ở một tệp", () => {
+  const base = {
+    ...emptySetDraft(),
+    key: "s",
+    name: "HDCT ↔ BC",
+    keys: [{ left: "invoice", right: "code", trim: true, ignoreCase: false }],
+    leftAggregation: "NONE" as const,
+    rightAggregation: "SUM_BY_KEY" as const,
+  };
+
+  it("writes nothing while both sides are off, so older sets keep their content", () => {
+    expect(toSetDefinition(base)).not.toHaveProperty("missing");
+    expect(fromSetDefinition("s", toSetDefinition(base))).toMatchObject({ missingLeft: null, missingRight: null });
+  });
+
+  it("starts a ticked side at Cảnh báo and keeps the severity chosen", () => {
+    expect(DEFAULT_MISSING_SEVERITY).toBe("WARNING");
+    const stored = toSetDefinition({ ...base, missingLeft: "ERROR", missingRight: null });
+    expect(stored.missing).toEqual({ left_only: "ERROR" });
+    expect(toSetDefinition(fromSetDefinition("s", stored))).toEqual(stored);
+    const both = toSetDefinition({ ...base, missingLeft: "INFO", missingRight: "WARNING" });
+    expect(both.missing).toEqual({ left_only: "INFO", right_only: "WARNING" });
+  });
+
+  it("counts keys found on one side only, never keyless rows", () => {
+    const row = (key: string, presence: "BOTH" | "LEFT_ONLY" | "RIGHT_ONLY") => ({
+      key: [key],
+      presence,
+      left_rows: [],
+      right_rows: [],
+      left_duplicate: false,
+      right_duplicate: false,
+      comparisons: [],
+      outcome: "INSUFFICIENT_DATA" as const,
+    });
+    const table = {
+      rows: [row("HD1", "BOTH"), row("HD3", "LEFT_ONLY"), row("CHHD9", "RIGHT_ONLY"), row("CHHD8", "RIGHT_ONLY")],
+      keyless_left: [7, 8],
+      keyless_right: [9],
+    };
+    expect(oneSidedCounts(table)).toEqual({ leftOnly: 1, rightOnly: 2 });
   });
 });

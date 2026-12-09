@@ -9,7 +9,7 @@
 //! [`USER_DEFINED`], not accountant-approved rules.
 
 use import_engine::profile::ProfileError;
-use import_engine::source_schema::ColumnSpec;
+use import_engine::source_schema::{ColumnSpec, SourceSchema, TableGrain};
 use import_engine::source_table::SourceTable;
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::criteria::{self, CriteriaSet, Outcome, RecordResult, Truth};
 use crate::definition_store::DefinitionKind;
 use crate::finding::{Finding, Severity};
-use crate::reconcile_tables::{ReconcileSet, ReconcileTable};
+use crate::reconcile_tables::{Presence, ReconcileSet, ReconcileTable};
 
 /// `evidence.origin` of a finding made by a user-defined check.
 pub const USER_DEFINED: &str = "USER_DEFINED";
@@ -43,8 +43,26 @@ pub struct FileRef {
 #[derive(Debug, Clone)]
 pub struct UserTable {
     pub file: FileRef,
+    /// The schema the file was read with (WF-089: builds the order table).
+    pub schema: SourceSchema,
+    /// The line table's columns.
     pub columns: Vec<ColumnSpec>,
+    /// The line table.
     pub table: SourceTable,
+}
+
+impl UserTable {
+    /// The columns and records of the table a step reads (WF-089).
+    ///
+    /// # Errors
+    ///
+    /// `TABLE_ORDER_UNAVAILABLE`: the order table of a file without a group column.
+    pub fn pick(
+        &self,
+        grain: Option<TableGrain>,
+    ) -> Result<(Vec<ColumnSpec>, SourceTable), ProfileError> {
+        crate::order_table::select(&self.schema, &self.table, grain)
+    }
 }
 
 /// What a "Đối soát" step gives: the table and how it was built.
@@ -58,6 +76,9 @@ pub struct UserReconciled {
     pub table: ReconcileTable,
     pub left: FileRef,
     pub right: FileRef,
+    /// Schema names of the two files, as messages name them (WF-104).
+    pub left_name: String,
+    pub right_name: String,
 }
 
 /// One record's outcome in a check or reconcile step (`record_outcome`), with
@@ -107,6 +128,74 @@ pub fn reconcile_outcomes(input: &UserReconciled) -> Vec<RecordOutcome> {
         .collect()
 }
 
+/// WF-104 (CR-008 §3): one finding per key found on one side only, for each
+/// side the set reports, with the outcomes of every row (those reported carry
+/// the severity and their finding). Keyless rows are not keys and are never
+/// reported; a duplicate key on both sides is `BOTH`, not reported here.
+/// Neutral wording (AGENTS.md §7–8): a missing row is not proof of a missing
+/// document.
+#[must_use]
+pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutcome>) {
+    let report = &input.definition.missing;
+    let mut findings = Vec::new();
+    let mut outcomes = reconcile_outcomes(input);
+    for (row, outcome) in input.table.rows.iter().zip(&mut outcomes) {
+        let (severity, reason, found, absent, file, rows) = match row.presence {
+            Presence::LeftOnly => (
+                report.left_only,
+                "LEFT_ONLY",
+                &input.left_name,
+                &input.right_name,
+                &input.left,
+                &row.left_rows,
+            ),
+            Presence::RightOnly => (
+                report.right_only,
+                "RIGHT_ONLY",
+                &input.right_name,
+                &input.left_name,
+                &input.right,
+                &row.right_rows,
+            ),
+            Presence::Both => continue,
+        };
+        let Some(severity) = severity else { continue };
+        let label = row.key.join(" · ");
+        findings.push(Finding {
+            rule_code: input.set.key.clone(),
+            severity,
+            title: format!("{} · Chỉ có ở {found}", input.definition.name),
+            message: format!(
+                "Đơn {label} có ở {found} nhưng không thấy ở {absent} — cần xác minh với chứng từ nguồn"
+            ),
+            invoice_code: None,
+            daily_rows: Vec::new(),
+            detail_rows: Vec::new(),
+            product_name: None,
+            expected: None,
+            actual: None,
+            difference: None,
+            evidence: json!({
+                "origin": USER_DEFINED,
+                "node": input.node,
+                "reconcile_set": input.set,
+                "reason_code": reason,
+                "presence": reason,
+                "found_in": found,
+                "missing_in": absent,
+                "key": row.key,
+                "outcome": row.outcome,
+                "record": label,
+                "record_ref": outcome.record_ref,
+                "sources": [source(file, rows)],
+            }),
+        });
+        outcome.severity = Some(severity);
+        outcome.has_finding = true;
+    }
+    (findings, outcomes)
+}
+
 fn source(file: &FileRef, rows: &[u32]) -> Value {
     json!({
         "file_name": file.file_name,
@@ -142,11 +231,60 @@ fn finish(
             .map(|(id, truth)| (id.clone(), json!(truth)))
             .collect();
         if let Some(severity) = item.result.severity {
+            // WF-091: one finding per record; it lists each failing rule with
+            // its own message and severity (record severity = the most severe).
+            let failed: Vec<&criteria::Rule> = set
+                .rules()
+                .iter()
+                .zip(&item.result.rules)
+                .filter(|(_, (_, truth))| *truth == Truth::True)
+                .map(|(rule, _)| rule)
+                .collect();
+            let mut evidence = json!({
+                "origin": USER_DEFINED,
+                "node": node,
+                "criteria_set": criteria,
+                "reconcile_set": reconcile,
+                "outcome": item.result.outcome,
+                "record": item.label,
+                "record_ref": item.record_ref,
+                "criteria": truths,
+                "sources": item.sources,
+            });
+            if !item.result.rules.is_empty() {
+                let rules: serde_json::Map<String, Value> = item
+                    .result
+                    .rules
+                    .iter()
+                    .map(|(id, truth)| (id.clone(), json!(truth)))
+                    .collect();
+                evidence["rules"] = Value::Object(rules);
+                evidence["failed_rules"] = json!(
+                    failed
+                        .iter()
+                        .map(|r| json!({
+                            "id": r.id,
+                            "name": r.name,
+                            "message": r.message,
+                            "severity": r.severity,
+                        }))
+                        .collect::<Vec<_>>()
+                );
+            }
+            let message = if failed.is_empty() {
+                set.message.clone()
+            } else {
+                failed
+                    .iter()
+                    .map(|r| r.message.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            };
             findings.push(Finding {
                 rule_code: criteria.key.clone(),
                 severity,
                 title: set.name.clone(),
-                message: set.message.clone(),
+                message,
                 invoice_code: None,
                 daily_rows: Vec::new(),
                 detail_rows: Vec::new(),
@@ -154,17 +292,7 @@ fn finish(
                 expected: None,
                 actual: None,
                 difference: None,
-                evidence: json!({
-                    "origin": USER_DEFINED,
-                    "node": node,
-                    "criteria_set": criteria,
-                    "reconcile_set": reconcile,
-                    "outcome": item.result.outcome,
-                    "record": item.label,
-                    "record_ref": item.record_ref,
-                    "criteria": truths,
-                    "sources": item.sources,
-                }),
+                evidence,
             });
         }
         outcomes.push(RecordOutcome {
@@ -192,7 +320,8 @@ pub fn check_file(
     set: &CriteriaSet,
     input: &UserTable,
 ) -> Result<(Vec<Finding>, Vec<RecordOutcome>), Vec<ProfileError>> {
-    let results = criteria::evaluate(set, &input.columns, &input.table.records)?;
+    let (columns, table) = input.pick(set.table).map_err(|e| vec![e])?;
+    let results = criteria::evaluate(set, &columns, &input.schema.column_groups, &table.records)?;
     let checked = results
         .into_iter()
         .map(|result| Checked {
@@ -207,7 +336,14 @@ pub fn check_file(
             result,
         })
         .collect();
-    Ok(finish(node, criteria, set, None, checked))
+    // WF-105: a prefix table reports its compiled rules.
+    Ok(finish(
+        node,
+        criteria,
+        &set.compiled(&columns),
+        None,
+        checked,
+    ))
 }
 
 /// Runs a criteria set on a reconciliation table (read-only, Q-3). Each
@@ -223,7 +359,7 @@ pub fn check_reconciled(
     input: &UserReconciled,
 ) -> Result<(Vec<Finding>, Vec<RecordOutcome>), Vec<ProfileError>> {
     let records = input.table.as_records(&input.definition);
-    let results = criteria::evaluate(set, &input.columns, &records)?;
+    let results = criteria::evaluate(set, &input.columns, &[], &records)?;
     let checked = results
         .into_iter()
         .map(|result| {
@@ -247,5 +383,6 @@ pub fn check_reconciled(
             }
         })
         .collect();
-    Ok(finish(node, criteria, set, Some(&input.set), checked))
+    let set = set.compiled(&input.columns);
+    Ok(finish(node, criteria, &set, Some(&input.set), checked))
 }

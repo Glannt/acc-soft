@@ -557,6 +557,29 @@ export interface SchemaColumn {
   group_value: boolean;
 }
 
+/** Which table of a file with a group column a step reads (WF-089); absent = LINE. */
+export type TableGrain = "LINE" | "ORDER";
+
+/** A column computed once per group (WF-089, CR-004 §4.3); allowlisted formulas only. */
+export interface ComputedColumnDefinition {
+  key: string;
+  name: string;
+  formula:
+    | { kind: "GROUP_SUM"; column: string; terms: ReconcileTerm[]; blank_as_zero: boolean }
+    | {
+        kind: "PAYMENT_LABEL";
+        columns: string[];
+        /** Output label per chosen column key (07/12/2026); absent = the column name. */
+        labels?: Record<string, string>;
+      };
+}
+
+/** A named set of a schema's columns (WF-090, CR-004 §4.5, D-5). */
+export interface ColumnGroupDefinition {
+  name: string;
+  columns: string[];
+}
+
 /** A source schema as stored in the definition store. */
 export interface SourceSchemaDefinition {
   name: string;
@@ -569,6 +592,10 @@ export interface SourceSchemaDefinition {
   row_filter?: { kind: "PREFIX_IN"; column: string; prefixes: string[] } | { kind: "HAS_VALUE"; column: string };
   columns: SchemaColumn[];
   group_key: string[];
+  /** WF-089: absent in schemas saved before it. */
+  computed_columns?: ComputedColumnDefinition[];
+  /** WF-090: absent in schemas saved before it. */
+  column_groups?: ColumnGroupDefinition[];
 }
 
 export type DefinitionStatus =
@@ -591,6 +618,8 @@ export interface DefinitionVersion<T> {
   createdAt: string;
   /** Excel file schemas only: every column the file gives (preset columns included). */
   columns?: SchemaColumn[];
+  /** Excel file schemas with a group column: the order table's columns (WF-089). */
+  orderColumns?: SchemaColumn[];
 }
 
 // --- Reconcile sets (WF-077), stored snake_case format ----------------------
@@ -616,6 +645,8 @@ export interface ReconcileComparison {
   right: ReconcileTerm[];
   /** What a blank counts as; default unknown. */
   blank_as: "UNKNOWN" | "ZERO";
+  /** WF-092: present = text comparison, one text / code column per side; absent = sum comparison. */
+  text?: { trim: boolean; ignore_case: boolean };
 }
 
 export interface ReconcileSetDefinition {
@@ -624,6 +655,11 @@ export interface ReconcileSetDefinition {
   left_aggregation: Aggregation;
   right_aggregation: Aggregation;
   comparisons: ReconcileComparison[];
+  /** WF-089: absent = the line table. */
+  left_table?: TableGrain;
+  right_table?: TableGrain;
+  /** WF-104: report keys found on one side only, with the severity chosen; absent = off. */
+  missing?: { left_only?: FindingSeverity; right_only?: FindingSeverity };
 }
 
 /** A typed cell as the Rust engine reports it; money is whole VND. */
@@ -705,7 +741,10 @@ export type Severity = "ERROR" | "WARNING" | "INFO";
 
 export interface CriterionDefinition {
   id: string;
+  /** Empty when `group` is set. */
   column: string;
+  /** WF-090: a column group of the file schema; only HAS_VALUE / IS_EMPTY. */
+  group?: string;
   test: CriteriaTest;
   quantifier?: Quantifier;
   on_missing: OnMissing;
@@ -717,14 +756,39 @@ export type CriteriaExpr =
   | { op: "OR"; items: CriteriaExpr[] }
   | { op: "NOT"; item: CriteriaExpr };
 
+/** WF-091: one rule of a multi-rule set; the record fails it when `expr` is true. */
+export interface CriteriaRule {
+  id: string;
+  name: string;
+  expr: CriteriaExpr;
+  message: string;
+  severity: Severity;
+}
+
+/** WF-105: a record whose staff value starts with `prefix` needs `non_zero` ≠ 0 and `zero` = 0. */
+export interface PrefixRow {
+  prefix: string;
+  non_zero: string;
+  zero: string;
+  severity: Severity;
+}
+
 export interface CriteriaSetDefinition {
   name: string;
   grain: { kind: "ROW" } | { kind: "GROUP"; key: string[] };
   criteria: CriterionDefinition[];
-  combination: { kind: "EXPRESSION"; expr: CriteriaExpr } | { kind: "CLASSIFY" };
+  combination:
+    | { kind: "EXPRESSION"; expr: CriteriaExpr }
+    | { kind: "CLASSIFY" }
+    /** WF-091: fails when at least one rule is true; `severity` then has no FULL_MATCH. */
+    | { kind: "RULES"; rules: CriteriaRule[] }
+    /** WF-105: staff-code prefixes; `criteria` is empty, `severity` has INSUFFICIENT_DATA only. */
+    | { kind: "PREFIX_TABLE"; staff_column: string; rows: PrefixRow[]; unmatched: { report: boolean; severity: Severity } };
   /** An outcome left out makes no finding; there is no default. */
   severity: Partial<Record<MatchOutcome, Severity>>;
   message: string;
+  /** WF-089: on a file, absent = the line table. */
+  table?: TableGrain;
 }
 
 /** What a check reads in a preview. */
@@ -743,8 +807,12 @@ export interface CheckRow {
   group: string[] | null;
   /** `[criterion id, truth]` in definition order. */
   criteria: [string, Truth][];
+  /** WF-091: `[rule id, truth]` of a multi-rule set; absent otherwise. */
+  rules?: [string, Truth][];
   outcome: MatchOutcome;
   severity: Severity | null;
+  /** WF-093: file, sheet and source rows of the record on each file read. */
+  sources?: { fileName: string; sheet: string; rows: number[] }[];
 }
 
 /** A check run on sample files, not stored. */
@@ -752,6 +820,8 @@ export interface CheckPreview {
   sides: ReconcilePreviewSide[];
   /** `null` when a file has a blocking issue. */
   results: CheckRow[] | null;
+  /** WF-105: the rules a prefix table compiles into (names and messages of the `results` rule ids). */
+  rules?: CriteriaRule[];
 }
 
 /** One step of a run started from the editor (WF-078): codes and counts only. */
@@ -823,4 +893,35 @@ export interface VersionDraft {
   baseVersion: number;
   definition: WorkflowDefinition;
   updatedAt: string;
+}
+
+// --- Result tables of a stored run (WF-093) --------------------------------
+
+/** A "Đối soát" step's table as stored with its run. */
+export interface RunReconcile {
+  nodeId: string;
+  setKey: string;
+  setVersion: number;
+  left: { fileName: string; sheet: string; name: string };
+  right: { fileName: string; sheet: string; name: string };
+  table: ReconcileTableData;
+}
+
+/** A user check's finding on one record, with its failing rules. */
+export interface RunCheck {
+  findingId: string;
+  ruleCode: string;
+  title: string;
+  message: string;
+  severity: Severity;
+  outcome: MatchOutcome | null;
+  record: string | null;
+  failedRules: { id: string; name: string; message: string; severity: string }[];
+  sources: { fileName: string; sheet: string; rows: number[] }[];
+}
+
+/** What a stored run shows in its result tables; empty lists for an older run. */
+export interface RunResults {
+  reconciles: RunReconcile[];
+  checks: RunCheck[];
 }

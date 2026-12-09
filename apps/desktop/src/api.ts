@@ -20,6 +20,7 @@ import type {
   Finding,
   FindingDetail,
   ReviewStatus,
+  RunResults,
   WorkbookColumns,
   WorkflowCatalog,
   WorkflowDefinition,
@@ -94,6 +95,11 @@ export async function chooseWorkbook(kind: WorkbookKind): Promise<string | null>
 /** Re-opens a stored run without running the rules again. */
 export function loadAuditRun(runId: string): Promise<AuditRun> {
   return isDesktop ? invoke<AuditRun>("load_audit_run", { runId }) : mock.loadAuditRun(runId);
+}
+
+/** WF-093: a stored run's reconciliation tables and its checks by record. */
+export function loadRunResults(runId: string): Promise<RunResults> {
+  return isDesktop ? invoke<RunResults>("load_run_results", { runId }) : mock.loadRunResults(runId);
 }
 
 /** One finding with its bill, report rows and review history (APP-010). */

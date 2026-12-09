@@ -3,7 +3,8 @@
 
 use calamine::{Data, Range};
 use import_engine::source_schema::{
-    ColumnSpec, ColumnType, Layout, RowFilter, SheetSelector, SourceSchema, column_index,
+    ColumnGroup, ColumnSpec, ColumnType, Layout, MAX_COLUMN_GROUPS, MAX_GROUP_COLUMNS, RowFilter,
+    SheetSelector, SourceSchema, column_index,
 };
 use import_engine::source_table::{CellValue, read_table};
 use import_engine::workbook::read_sheet;
@@ -40,6 +41,8 @@ fn schema(layout: Layout, columns: Vec<ColumnSpec>) -> SourceSchema {
         row_filter: None,
         columns,
         group_key: Vec::new(),
+        computed_columns: Vec::new(),
+        column_groups: Vec::new(),
     }
 }
 
@@ -101,6 +104,99 @@ fn a_schema_is_stored_as_plain_json() {
     assert_eq!(value["row_filter"]["kind"], "PREFIX_IN");
     let back: SourceSchema = serde_json::from_value(value).unwrap();
     assert_eq!(back, header);
+}
+
+fn column_group(name: &str, columns: &[&str]) -> ColumnGroup {
+    ColumnGroup {
+        name: name.into(),
+        columns: columns.iter().map(|c| (*c).to_string()).collect(),
+    }
+}
+
+/// WF-090 (CR-004 §4.5, D-5): named column groups.
+#[test]
+fn column_groups_are_checked_with_stable_codes() {
+    let with = |groups: Vec<ColumnGroup>| {
+        let mut s = schema(
+            Layout::Header { header_row: None },
+            vec![
+                by_label("discount", "Giảm giá", ColumnType::Money, false),
+                by_label("discount_pct", "Giảm giá %", ColumnType::Percent, false),
+            ],
+        );
+        s.column_groups = groups;
+        codes(&s)
+    };
+    assert_eq!(
+        with(vec![column_group(
+            "Giảm giá sản phẩm",
+            &["discount", "discount_pct"]
+        )]),
+        Vec::<&str>::new()
+    );
+    let cases: [(Vec<ColumnGroup>, &[&str]); 7] = [
+        (
+            vec![column_group("Nhóm", &["discount", "nope"])],
+            &["SCHEMA_COLUMN_GROUP_COLUMN_UNKNOWN"],
+        ),
+        (
+            vec![
+                column_group("Giảm giá", &["discount"]),
+                column_group(" giảm  GIÁ ", &["discount_pct"]),
+            ],
+            &["SCHEMA_COLUMN_GROUP_NAME_DUPLICATE"],
+        ),
+        (
+            vec![column_group("  ", &["discount"])],
+            &["SCHEMA_COLUMN_GROUP_NAME_INVALID"],
+        ),
+        (
+            vec![column_group("Discount", &["discount_pct"])],
+            &["SCHEMA_COLUMN_GROUP_NAME_CLASHES_KEY"],
+        ),
+        (
+            vec![column_group("Nhóm", &[])],
+            &["SCHEMA_COLUMN_GROUP_EMPTY"],
+        ),
+        (
+            vec![column_group("Nhóm", &["discount", "discount"])],
+            &["SCHEMA_COLUMN_GROUP_COLUMN_DUPLICATE"],
+        ),
+        (
+            (0..=MAX_COLUMN_GROUPS)
+                .map(|n| column_group(&format!("Nhóm {n}"), &["discount"]))
+                .collect(),
+            &["SCHEMA_COLUMN_GROUPS_TOO_MANY"],
+        ),
+    ];
+    for (groups, expected) in cases {
+        assert_eq!(with(groups), expected);
+    }
+    let big: Vec<String> = (0..=MAX_GROUP_COLUMNS).map(|n| format!("c{n}")).collect();
+    let big: Vec<&str> = big.iter().map(String::as_str).collect();
+    assert!(with(vec![column_group("Nhóm", &big)]).contains(&"SCHEMA_COLUMN_GROUP_TOO_LARGE"));
+    // A group over the preset's fixed columns.
+    let mut preset = schema(Layout::KiotvietDailyReport, vec![]);
+    preset.column_groups = vec![column_group("Thu", &["paid_amount", "debt_amount"])];
+    assert!(preset.validate().is_ok());
+}
+
+#[test]
+fn a_schema_saved_before_wf090_reads_and_saves_as_before() {
+    let old = json!({
+        "name": "Hóa đơn chi tiết",
+        "code": "HDCT",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [
+            { "key": "discount", "label": "Giảm giá", "type": "MONEY", "required": false, "group_value": false }
+        ],
+        "group_key": []
+    });
+    let parsed: SourceSchema = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(parsed.column_groups, []);
+    // Re-serialised without the new field: the stored SHA-256 does not change.
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), old);
 }
 
 #[test]
@@ -316,6 +412,79 @@ fn position_columns_with_a_row_filter_count_what_they_leave_out() {
     );
     assert_eq!(table.filtered_rows, 2);
     assert_eq!(table.header_row, None);
+    // WF-088: the positions of the rows left out, as many as the count, no values.
+    let filtered = table
+        .issues
+        .iter()
+        .find(|i| i.code == "ROW_FILTERED")
+        .expect("reported");
+    assert_eq!(filtered.rows, vec![3, 5]);
+    assert_eq!(filtered.rows.len(), table.filtered_rows);
+    assert!(!filtered.blocking);
+    assert_eq!(filtered.column.as_deref(), Some("code"));
+    assert!(!filtered.message.contains("Tổng") && !filtered.message.contains("TH3"));
+    assert!(table.is_usable());
+}
+
+#[test]
+fn has_value_filter_lists_the_header_rows_it_leaves_out() {
+    let range = sheet(&[
+        &[s("Mã"), s("Tiền")],
+        &[s("HD1"), Data::Int(100)],
+        &[Data::Empty, Data::Int(300)],
+        &[s("HD2"), Data::Int(50)],
+        &[Data::Empty, Data::Int(7)],
+    ]);
+    let mut header = schema(
+        Layout::Header { header_row: None },
+        vec![
+            by_label("code", "Mã", ColumnType::Code, false),
+            by_label("amount", "Tiền", ColumnType::Money, false),
+        ],
+    );
+    header.row_filter = Some(RowFilter::HasValue {
+        column: "code".into(),
+    });
+    let table = read_table(&range, "S", &header);
+    assert_eq!(
+        table.records.iter().map(|r| r.row).collect::<Vec<_>>(),
+        [2, 4]
+    );
+    let filtered = table
+        .issues
+        .iter()
+        .find(|i| i.code == "ROW_FILTERED")
+        .expect("reported");
+    assert_eq!(filtered.rows, vec![3, 5]);
+    assert_eq!(table.filtered_rows, filtered.rows.len());
+}
+
+#[test]
+fn a_schema_without_a_filter_is_unchanged() {
+    use sha2::{Digest, Sha256};
+    let range = sheet(&[
+        &[s("Mã"), s("Tiền")],
+        &[s("HD1"), Data::Int(100)],
+        &[Data::Empty, Data::Int(300)],
+    ]);
+    let plain = schema(
+        Layout::Header { header_row: None },
+        vec![
+            by_label("code", "Mã", ColumnType::Code, false),
+            by_label("amount", "Tiền", ColumnType::Money, false),
+        ],
+    );
+    // The stored text (and so its SHA-256) has no filter key, as before WF-088.
+    let text = serde_json::to_value(&plain).unwrap().to_string();
+    assert!(!text.contains("row_filter"));
+    let back: SourceSchema = serde_json::from_str(&text).unwrap();
+    let again = serde_json::to_value(&back).unwrap().to_string();
+    assert_eq!(Sha256::digest(&text), Sha256::digest(&again));
+    let table = read_table(&range, "S", &plain);
+    assert_eq!(table.records.len(), 2);
+    assert_eq!(table.filtered_rows, 0);
+    assert!(table.issues.iter().all(|i| i.code != "ROW_FILTERED"));
+    assert_eq!(table, read_table(&range, "S", &back));
 }
 
 #[test]

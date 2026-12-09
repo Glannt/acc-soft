@@ -12,15 +12,23 @@
 //! - A blank is unknown unless the comparison says `ZERO`; an invalid cell is
 //!   always unknown. A key on one side only is `INSUFFICIENT_DATA`.
 //! - `difference = left − right`.
+//! - WF-092 (CR-004 §4.4): a key column may have any type. Text / code keys
+//!   compare their raw text (trim / case as chosen); money, quantity and
+//!   percent keys compare the normalized number (`125000` = `125000.0`);
+//!   date-time keys the normalized timestamp. A blank or invalid key cell
+//!   leaves the row keyless, listed, never matched.
+//! - A text comparison (`text`) asks Left = Right on one text / code column
+//!   per side; a blank or invalid cell is unknown, never coerced.
 
 use std::collections::{BTreeMap, HashSet};
 
 use import_engine::profile::ProfileError;
-use import_engine::source_schema::{ColumnSpec, ColumnType};
+use import_engine::source_schema::{ColumnSpec, ColumnType, TableGrain};
 use import_engine::source_table::{CellValue, TableCell, TableRecord};
 use serde::{Deserialize, Serialize};
 
 use crate::criteria::{Outcome, Truth};
+use crate::finding::Severity;
 
 pub const MAX_KEYS: usize = 5;
 pub const MAX_COMPARISONS: usize = 20;
@@ -64,6 +72,14 @@ pub enum BlankAs {
     Zero,
 }
 
+/// Options of a text comparison (WF-092).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextMatch {
+    /// Ignore spaces around the value.
+    pub trim: bool,
+    pub ignore_case: bool,
+}
+
 /// Left terms vs right terms.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Comparison {
@@ -72,6 +88,10 @@ pub struct Comparison {
     pub right: Vec<Term>,
     #[serde(default)]
     pub blank_as: BlankAs,
+    /// WF-092: present = a text comparison of one column per side; absent =
+    /// the sum comparison, as before (old sets read and hash unchanged).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<TextMatch>,
 }
 
 /// A user-defined reconcile set.
@@ -83,6 +103,36 @@ pub struct ReconcileSet {
     pub right_aggregation: Aggregation,
     #[serde(default)]
     pub comparisons: Vec<Comparison>,
+    /// WF-089: which table of each file is read; absent = the line table,
+    /// as before. The editor proposes `ORDER` for a file with a group column.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_table: Option<TableGrain>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right_table: Option<TableGrain>,
+    /// WF-104 (CR-008 §3): report keys found on one side only. Absent = off,
+    /// as before (old sets read and hash unchanged).
+    #[serde(default, skip_serializing_if = "MissingReport::is_off")]
+    pub missing: MissingReport,
+}
+
+/// WF-104: which one-sided keys a reconcile step reports, each side with the
+/// severity the user chose; `None` = that side is not reported.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingReport {
+    /// Keys on the left only (`LEFT_ONLY`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub left_only: Option<Severity>,
+    /// Keys on the right only (`RIGHT_ONLY`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub right_only: Option<Severity>,
+}
+
+impl MissingReport {
+    /// Nothing is reported.
+    #[must_use]
+    pub const fn is_off(&self) -> bool {
+        self.left_only.is_none() && self.right_only.is_none()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -93,8 +143,9 @@ pub enum Presence {
     RightOnly,
 }
 
-/// One comparison on one key. `left` / `right` are `Money`, `Decimal`,
-/// `Missing` (no record on that side, or a blank) or `Invalid`.
+/// One comparison on one key. `left` / `right` are `Money`, `Decimal`
+/// (`Text` for a text comparison), `Missing` (no record on that side, or a
+/// blank) or `Invalid`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ComparisonResult {
     pub id: String,
@@ -209,6 +260,24 @@ impl ReconcileSet {
                     || terms.len() > MAX_TERMS
                     || terms.iter().any(|t| t.column.trim().is_empty())
             };
+            let bad_text = comparison.text.is_some()
+                && (comparison.left.len() != 1
+                    || comparison.right.len() != 1
+                    || comparison
+                        .left
+                        .iter()
+                        .chain(&comparison.right)
+                        .any(|t| t.negate)
+                    || comparison.blank_as != BlankAs::Unknown);
+            if bad_text {
+                errors.push(problem(
+                    "COMPARISON_TEXT_INVALID",
+                    format!(
+                        "Phép so chữ “{}”: mỗi bên đúng một cột, không đổi dấu, ô trống không tính là 0.",
+                        comparison.id
+                    ),
+                ));
+            }
             if bad_side(&comparison.left) || bad_side(&comparison.right) {
                 errors.push(problem(
                     "COMPARISON_TERMS_INVALID",
@@ -230,8 +299,9 @@ impl ReconcileSet {
     ///
     /// # Errors
     ///
-    /// Unknown columns, keys that are not text/code, comparisons mixing
-    /// money and quantity or using other types.
+    /// Unknown columns, sum comparisons mixing money and quantity or using
+    /// other types, text comparisons on columns that are not text / code.
+    /// A key column may have any type (WF-092).
     pub fn check_columns(
         &self,
         left: &[ColumnSpec],
@@ -250,13 +320,8 @@ impl ReconcileSet {
         for pair in &self.keys {
             for (side, columns, key) in [("trái", left, &pair.left), ("phải", right, &pair.right)]
             {
-                match find(columns, key) {
-                    None => unknown(side, key, &mut errors),
-                    Some(ColumnType::Text | ColumnType::Code) => {}
-                    Some(_) => errors.push(problem(
-                        "RECONCILE_KEY_TYPE_INVALID",
-                        format!("Cột khóa “{key}” cần kiểu chữ hoặc mã."),
-                    )),
+                if find(columns, key).is_none() {
+                    unknown(side, key, &mut errors);
                 }
             }
         }
@@ -269,6 +334,14 @@ impl ReconcileSet {
                 for term in terms {
                     match find(columns, &term.column) {
                         None => unknown(side, &term.column, &mut errors),
+                        Some(ColumnType::Text | ColumnType::Code) if comparison.text.is_some() => {}
+                        Some(_) if comparison.text.is_some() => errors.push(problem(
+                            "COMPARISON_TYPE_INVALID",
+                            format!(
+                                "Phép so chữ “{}”: cột “{}” cần kiểu chữ hoặc mã.",
+                                comparison.id, term.column
+                            ),
+                        )),
                         Some(t @ (ColumnType::Money | ColumnType::Quantity)) => {
                             if !types.contains(&t) {
                                 types.push(t);
@@ -374,8 +447,9 @@ impl Num {
     }
 }
 
-/// Sum of ±terms over the records of one key on one side.
-fn side_value(
+/// Sum of ±terms over the records of one key on one side (also the group
+/// sum of a computed column, WF-089).
+pub(crate) fn side_value(
     records: &[&TableRecord],
     terms: &[Term],
     columns: &[ColumnSpec],
@@ -467,12 +541,95 @@ fn is_zero(num: Num) -> bool {
     matches!(num, Num::Money(0) | Num::Dec(0, _))
 }
 
-fn key_of(record: &TableRecord, pairs: &[KeyPair], left: bool) -> Option<Vec<String>> {
+/// The one value of a text column over the records of one key: lines that
+/// disagree are invalid, a blank on any line is unknown.
+fn text_side_value(records: &[&TableRecord], column: &str, aggregation: Aggregation) -> CellValue {
+    if aggregation == Aggregation::None && records.len() > 1 {
+        return CellValue::Invalid("KEY_DUPLICATE");
+    }
+    let mut found: Option<&CellValue> = None;
+    for record in records {
+        let value = record
+            .cells
+            .get(column)
+            .map_or(&CellValue::Missing, |c| &c.value);
+        match value {
+            CellValue::Text(_) => {
+                if found.is_some_and(|f| f != value) {
+                    return CellValue::Invalid("TEXT_VALUES_DIFFER");
+                }
+                found = Some(value);
+            }
+            CellValue::Missing => return CellValue::Missing,
+            CellValue::Invalid(code) => return CellValue::Invalid(code),
+            _ => return CellValue::Invalid("NOT_TEXT"),
+        }
+    }
+    found.cloned().unwrap_or(CellValue::Missing)
+}
+
+fn normalized_text(text: &str, options: TextMatch) -> String {
+    let text = if options.trim { text.trim() } else { text };
+    if options.ignore_case {
+        text.to_uppercase()
+    } else {
+        text.to_string()
+    }
+}
+
+fn compare_text(
+    id: &str,
+    left: CellValue,
+    right: CellValue,
+    options: TextMatch,
+) -> ComparisonResult {
+    let truth = match (&left, &right) {
+        (CellValue::Text(l), CellValue::Text(r)) => {
+            Truth::from_bool(normalized_text(l, options) == normalized_text(r, options))
+        }
+        _ => Truth::Unknown,
+    };
+    ComparisonResult {
+        id: id.to_string(),
+        left,
+        right,
+        difference: None,
+        truth,
+    }
+}
+
+/// A numeric or date-time key cell as normalized text; `None` when blank
+/// or invalid.
+fn typed_key(value: &CellValue) -> Option<String> {
+    match value {
+        CellValue::DateTime(at) => Some(at.format("%Y-%m-%d %H:%M:%S").to_string()),
+        value => match Num::of(value)?.value() {
+            CellValue::Money(amount) => Some(amount.to_string()),
+            CellValue::Decimal(text) => Some(text),
+            _ => None,
+        },
+    }
+}
+
+fn key_of(
+    record: &TableRecord,
+    pairs: &[KeyPair],
+    left: bool,
+    columns: &[ColumnSpec],
+) -> Option<Vec<String>> {
     pairs
         .iter()
         .map(|pair| {
             let column = if left { &pair.left } else { &pair.right };
-            let raw = record.cells.get(column)?.raw.as_deref()?;
+            let cell = record.cells.get(column)?;
+            let text_key = columns
+                .iter()
+                .find(|c| &c.key == column)
+                .is_none_or(|c| matches!(c.data_type, ColumnType::Text | ColumnType::Code));
+            if !text_key {
+                return typed_key(&cell.value);
+            }
+            let raw = cell.raw.as_deref()?;
             let mut value = if pair.trim {
                 raw.trim().to_string()
             } else {
@@ -492,19 +649,19 @@ type Grouped<'a> = (
     Vec<u32>,
 );
 
-fn group<'a>(records: &'a [TableRecord], pairs: &[KeyPair], left: bool) -> Grouped<'a> {
+fn group<'a>(side: Side<'a>, pairs: &[KeyPair], left: bool) -> Grouped<'a> {
     let mut order = Vec::new();
     let mut members: BTreeMap<Vec<String>, Vec<&TableRecord>> = BTreeMap::new();
     let mut keyless = Vec::new();
-    for record in records {
-        match key_of(record, pairs, left) {
+    for record in side.records {
+        match key_of(record, pairs, left, side.columns) {
             Some(key) => {
                 if !members.contains_key(&key) {
                     order.push(key.clone());
                 }
                 members.entry(key).or_default().push(record);
             }
-            None => keyless.push(record.row),
+            None => keyless.extend(record.source_rows()),
         }
     }
     (order, members, keyless)
@@ -522,8 +679,8 @@ pub fn reconcile(
 ) -> Result<ReconcileTable, Vec<ProfileError>> {
     set.validate()?;
     set.check_columns(left.columns, right.columns)?;
-    let (left_order, left_groups, keyless_left) = group(left.records, &set.keys, true);
-    let (right_order, right_groups, keyless_right) = group(right.records, &set.keys, false);
+    let (left_order, left_groups, keyless_left) = group(left, &set.keys, true);
+    let (right_order, right_groups, keyless_right) = group(right, &set.keys, false);
     let keys = left_order.into_iter().chain(
         right_order
             .into_iter()
@@ -551,6 +708,21 @@ pub fn reconcile(
                 .comparisons
                 .iter()
                 .map(|c| {
+                    if let Some(options) = c.text {
+                        let text = |records: &[&TableRecord], terms: &[Term], agg| {
+                            if records.is_empty() {
+                                CellValue::Missing
+                            } else {
+                                text_side_value(records, &terms[0].column, agg)
+                            }
+                        };
+                        return compare_text(
+                            &c.id,
+                            text(lefts, &c.left, set.left_aggregation),
+                            text(rights, &c.right, set.right_aggregation),
+                            options,
+                        );
+                    }
                     compare(
                         &c.id,
                         value(lefts, &c.left, left, set.left_aggregation, c.blank_as),
@@ -570,8 +742,8 @@ pub fn reconcile(
             ReconcileRow {
                 key,
                 presence,
-                left_rows: lefts.iter().map(|r| r.row).collect(),
-                right_rows: rights.iter().map(|r| r.row).collect(),
+                left_rows: lefts.iter().flat_map(|r| r.source_rows()).collect(),
+                right_rows: rights.iter().flat_map(|r| r.source_rows()).collect(),
                 left_duplicate,
                 right_duplicate,
                 comparisons,
@@ -610,7 +782,8 @@ fn key_column(set: &ReconcileSet, index: usize) -> String {
 impl ReconcileSet {
     /// The columns a check reads on this set's reconciliation table: the key
     /// columns, `presence`, `outcome`, and per comparison `{id}_left`,
-    /// `{id}_right`, `{id}_diff` (money or quantity, as the left columns)
+    /// `{id}_right`, `{id}_diff` (money or quantity, as the left columns;
+    /// a text comparison has text sides and no `{id}_diff`)
     /// and `{id}_result` (`TRUE` / `FALSE` / `UNKNOWN`). Read-only (Q-3).
     #[must_use]
     pub fn table_columns(&self, left: &[ColumnSpec]) -> Vec<ColumnSpec> {
@@ -634,7 +807,9 @@ impl ReconcileSet {
                 left.iter()
                     .any(|c| c.key == term.column && c.data_type == ColumnType::Quantity)
             });
-            let amount = if quantity {
+            let amount = if comparison.text.is_some() {
+                ColumnType::Text
+            } else if quantity {
                 ColumnType::Quantity
             } else {
                 ColumnType::Money
@@ -642,11 +817,14 @@ impl ReconcileSet {
             let id = &comparison.id;
             columns.push(spec(format!("{id}_left"), format!("{id} · trái"), amount));
             columns.push(spec(format!("{id}_right"), format!("{id} · phải"), amount));
-            columns.push(spec(
-                format!("{id}_diff"),
-                format!("{id} · chênh lệch"),
-                amount,
-            ));
+            // A text comparison has no difference column.
+            if comparison.text.is_none() {
+                columns.push(spec(
+                    format!("{id}_diff"),
+                    format!("{id} · chênh lệch"),
+                    amount,
+                ));
+            }
             columns.push(spec(
                 format!("{id}_result"),
                 format!("{id} · kết quả"),
@@ -710,17 +888,20 @@ impl ReconcileTable {
                     Outcome::InsufficientData => "INSUFFICIENT_DATA",
                 };
                 cells.insert("outcome".into(), code_cell(outcome));
-                for c in &row.comparisons {
+                for (c, definition) in row.comparisons.iter().zip(&set.comparisons) {
                     let id = &c.id;
                     cells.insert(format!("{id}_left"), value_cell(c.left.clone()));
                     cells.insert(format!("{id}_right"), value_cell(c.right.clone()));
-                    let difference = c.difference.clone().unwrap_or(CellValue::Missing);
-                    cells.insert(format!("{id}_diff"), value_cell(difference));
+                    if definition.text.is_none() {
+                        let difference = c.difference.clone().unwrap_or(CellValue::Missing);
+                        cells.insert(format!("{id}_diff"), value_cell(difference));
+                    }
                     cells.insert(format!("{id}_result"), code_cell(truth_code(c.truth)));
                 }
                 TableRecord {
                     row: position,
                     cells,
+                    group_rows: Vec::new(),
                 }
             })
             .collect()

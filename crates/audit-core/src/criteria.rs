@@ -10,12 +10,39 @@
 //! author chose otherwise for that criterion (`on_missing`), except for the
 //! two tests that are about emptiness (`HAS_VALUE`, `IS_EMPTY`). A blank is
 //! never silently counted as "not satisfied" (ADR-012 §4).
+//!
+//! WF-090: a criterion may test a named column group of the file schema
+//! instead of one column, with `HAS_VALUE` / `IS_EMPTY` only. The group has a
+//! value when at least one of its columns has one (Kleene OR of each
+//! column's `HAS_VALUE`), so an invalid column with no other value makes it
+//! unknown. `IS_EMPTY` is its negation.
+//!
+//! WF-091 (CR-004 §4.5, D-6, P-4): a set may combine its criteria into
+//! several **rules** (`combination.kind = RULES`), each with its own
+//! expression, message and severity. A record fails when at least one rule
+//! is true (Kleene OR of the rules: unknown when none is true and one is
+//! unknown); its severity is the most severe of the failing rules. A set
+//! saved before (one expression + message + severity) is read and evaluated
+//! exactly as before: it is the one-rule case.
+//!
+//! WF-105 (CR-008 §4.4): a set may be a **prefix table**
+//! (`combination.kind = PREFIX_TABLE`): a staff column and rows of
+//! (prefix, column that must be ≠ 0, column that must be = 0, severity). It is
+//! stored as that table and compiled, when evaluated, into a `RULES` set of
+//! existing tests: per row, `PREFIX_IN` on the staff column (a blank staff
+//! cell is "no match"), `HAS_VALUE` on the ≠ 0 column (a blank is not ≠ 0)
+//! and `BETWEEN 0 0` on the = 0 column (a blank is unknown). Prefixes may not
+//! overlap, so at most one row matches a record. An optional rule reports a
+//! record whose staff value matches no prefix ("Chưa xác định loại").
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
 
 use import_engine::profile::ProfileError;
-use import_engine::source_schema::{ColumnSpec, ColumnType};
+use import_engine::source_schema::{
+    ColumnGroup, ColumnSpec, ColumnType, TableGrain, group_name_key,
+};
 use import_engine::source_table::{CellValue, TableRecord, group_of};
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +54,13 @@ pub const MAX_DEPTH: usize = 5;
 pub const MAX_KEYWORDS: usize = 100;
 pub const MAX_LIST_VALUES: usize = 100;
 pub const MAX_GROUP_KEYS: usize = 5;
+/// WF-091: rules in one set (AGENTS.md §5 limit).
+pub const MAX_RULES: usize = 20;
+/// WF-105: rows of a prefix table, and characters of one prefix.
+pub const MAX_PREFIX_ROWS: usize = 50;
+pub const MAX_PREFIX_CHARS: usize = 40;
+/// WF-105: id of the compiled rule for a record that matches no prefix.
+pub const UNMATCHED_RULE: &str = "chua_xac_dinh";
 const MAX_CHILDREN: usize = 50;
 const MAX_ID_CHARS: usize = 20;
 const MAX_NAME_CHARS: usize = 80;
@@ -217,8 +251,12 @@ impl Test {
 pub struct Criterion {
     /// `c1`, `sale_name`… (`a-z`, `0-9`, `_`).
     pub id: String,
-    /// Column key in the input table.
+    /// Column key in the input table; empty when `group` is set.
+    #[serde(default)]
     pub column: String,
+    /// WF-090: name of a column group of the file schema, instead of a column.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
     pub test: Test,
     /// Required in `GROUP` grain for a line column; absent otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -272,6 +310,19 @@ impl Expr {
     }
 }
 
+/// WF-091: one rule of a multi-rule set. The record fails the rule when its
+/// expression is true.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rule {
+    /// `r1`, `sale_discount`… (`a-z`, `0-9`, `_`).
+    pub id: String,
+    pub name: String,
+    pub expr: Expr,
+    /// Finding text when the rule fails; neutral wording only.
+    pub message: String,
+    pub severity: Severity,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Combination {
@@ -279,6 +330,33 @@ pub enum Combination {
     Expression { expr: Expr },
     /// The record is classified by how many criteria hold.
     Classify,
+    /// WF-091: the record fails when at least one rule is true. The set's
+    /// `severity` covers the other outcomes only (`NO_MATCH`,
+    /// `INSUFFICIENT_DATA`); its `message` is their finding text.
+    Rules { rules: Vec<Rule> },
+    /// WF-105: a table of staff-code prefixes; see the module docs.
+    PrefixTable {
+        staff_column: String,
+        rows: Vec<PrefixRow>,
+        unmatched: Unmatched,
+    },
+}
+
+/// WF-105: one row of a prefix table. A record whose staff value starts with
+/// `prefix` (trimmed, ignoring case) passes when `non_zero` ≠ 0 and `zero` = 0.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PrefixRow {
+    pub prefix: String,
+    pub non_zero: String,
+    pub zero: String,
+    pub severity: Severity,
+}
+
+/// WF-105: whether a record matching no prefix gives a finding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unmatched {
+    pub report: bool,
+    pub severity: Severity,
 }
 
 /// A user-defined criteria set.
@@ -294,6 +372,10 @@ pub struct CriteriaSet {
     pub severity: BTreeMap<Outcome, Severity>,
     /// Finding text; neutral wording only.
     pub message: String,
+    /// WF-089: on a file, which of its tables is checked; absent = the line
+    /// table, as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub table: Option<TableGrain>,
 }
 
 /// One evaluated record (a row, or a group of rows).
@@ -305,6 +387,10 @@ pub struct RecordResult {
     pub group: Option<Vec<String>>,
     /// Result of each criterion, in definition order.
     pub criteria: Vec<(String, Truth)>,
+    /// WF-091: result of each rule, in definition order; empty for a set
+    /// without rules.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<(String, Truth)>,
     pub outcome: Outcome,
     pub severity: Option<Severity>,
 }
@@ -405,7 +491,15 @@ impl CriteriaSet {
                 format!("Tên bộ tiêu chí cần 1–{MAX_NAME_CHARS} ký tự."),
             ));
         }
-        if self.criteria.is_empty() || self.criteria.len() > MAX_CRITERIA {
+        if matches!(self.combination, Combination::PrefixTable { .. }) {
+            // The table compiles into its own criteria; none are declared.
+            if !self.criteria.is_empty() {
+                errors.push(problem(
+                    "PREFIX_TABLE_CRITERIA_UNEXPECTED",
+                    "Bảng mẫu mã không khai báo tiêu chí riêng.".to_string(),
+                ));
+            }
+        } else if self.criteria.is_empty() || self.criteria.len() > MAX_CRITERIA {
             errors.push(problem(
                 "CRITERIA_COUNT_INVALID",
                 format!("Cần 1–{MAX_CRITERIA} tiêu chí."),
@@ -423,36 +517,251 @@ impl CriteriaSet {
         for criterion in &self.criteria {
             self.validate_criterion(criterion, &mut ids, &mut errors);
         }
-        if let Combination::Expression { expr } = &self.combination {
-            if expr.depth() > MAX_DEPTH {
-                errors.push(problem(
-                    "EXPRESSION_TOO_DEEP",
-                    format!("Biểu thức lồng tối đa {MAX_DEPTH} tầng."),
-                ));
-            } else {
-                check_expr(expr, &ids, &mut errors);
-            }
+        match &self.combination {
+            Combination::Expression { expr } => check_bounded_expr(expr, &ids, &mut errors),
+            Combination::Rules { rules } => self.validate_rules(rules, &ids, &mut errors),
+            Combination::Classify => {}
+            Combination::PrefixTable {
+                staff_column, rows, ..
+            } => self.validate_prefix_table(staff_column, rows, &mut errors),
         }
-        let message = self.message.trim();
-        if message.is_empty() || message.chars().count() > MAX_MESSAGE_CHARS {
-            errors.push(problem(
-                "CRITERIA_MESSAGE_INVALID",
-                format!("Câu thông báo cần 1–{MAX_MESSAGE_CHARS} ký tự."),
-            ));
-        }
-        let lower = message.to_lowercase();
-        if let Some(word) = FORBIDDEN_WORDS.iter().find(|w| lower.contains(*w)) {
-            errors.push(problem(
-                "CRITERIA_MESSAGE_NOT_NEUTRAL",
-                format!(
-                    "Câu thông báo cần trung tính; không dùng “{word}”. Ví dụ: “Chênh lệch cần kiểm tra”."
-                ),
-            ));
-        }
+        check_message(
+            &self.message,
+            "Câu thông báo",
+            ["CRITERIA_MESSAGE_INVALID", "CRITERIA_MESSAGE_NOT_NEUTRAL"],
+            &mut errors,
+        );
         if errors.is_empty() {
             Ok(())
         } else {
             Err(errors)
+        }
+    }
+
+    fn validate_rules(&self, rules: &[Rule], ids: &HashSet<&str>, errors: &mut Vec<ProfileError>) {
+        if rules.is_empty() || rules.len() > MAX_RULES {
+            errors.push(problem(
+                "RULES_COUNT_INVALID",
+                format!("Cần 1–{MAX_RULES} luật."),
+            ));
+        }
+        if self.severity.contains_key(&Outcome::FullMatch) {
+            errors.push(problem(
+                "RULES_FULL_MATCH_SEVERITY_UNEXPECTED",
+                "Bộ nhiều luật: mức độ khi không đạt đặt ở từng luật.".to_string(),
+            ));
+        }
+        let mut rule_ids = HashSet::new();
+        for rule in rules {
+            if !valid_id(&rule.id) {
+                errors.push(problem(
+                    "RULE_ID_INVALID",
+                    format!(
+                        "Mã luật “{}” chỉ gồm a–z, 0–9 và _, bắt đầu bằng chữ, tối đa {MAX_ID_CHARS} ký tự.",
+                        rule.id
+                    ),
+                ));
+            } else if !rule_ids.insert(rule.id.as_str()) {
+                errors.push(problem(
+                    "RULE_ID_DUPLICATE",
+                    format!("Mã luật “{}” bị trùng.", rule.id),
+                ));
+            }
+            let name = rule.name.trim();
+            if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
+                errors.push(problem(
+                    "RULE_NAME_INVALID",
+                    format!("Luật “{}”: tên cần 1–{MAX_NAME_CHARS} ký tự.", rule.id),
+                ));
+            }
+            check_bounded_expr(&rule.expr, ids, errors);
+            check_message(
+                &rule.message,
+                &format!("Luật “{}”: câu thông báo", rule.id),
+                ["RULE_MESSAGE_INVALID", "RULE_MESSAGE_NOT_NEUTRAL"],
+                errors,
+            );
+        }
+    }
+
+    fn validate_prefix_table(
+        &self,
+        staff_column: &str,
+        rows: &[PrefixRow],
+        errors: &mut Vec<ProfileError>,
+    ) {
+        if !matches!(self.grain, Grain::Row) {
+            errors.push(problem(
+                "PREFIX_TABLE_GRAIN_INVALID",
+                "Bảng mẫu mã xét từng dòng.".to_string(),
+            ));
+        }
+        if self.severity.contains_key(&Outcome::FullMatch)
+            || self.severity.contains_key(&Outcome::NoMatch)
+        {
+            errors.push(problem(
+                "PREFIX_TABLE_SEVERITY_UNEXPECTED",
+                "Bảng mẫu mã: mức độ khi không đạt đặt ở từng dòng; chỉ chọn thêm mức độ khi không đủ dữ liệu.".to_string(),
+            ));
+        }
+        if rows.is_empty() || rows.len() > MAX_PREFIX_ROWS {
+            errors.push(problem(
+                "PREFIX_TABLE_ROWS_INVALID",
+                format!("Cần 1–{MAX_PREFIX_ROWS} dòng mẫu."),
+            ));
+        }
+        if staff_column.trim().is_empty()
+            || rows
+                .iter()
+                .any(|r| r.non_zero.trim().is_empty() || r.zero.trim().is_empty())
+        {
+            errors.push(problem(
+                "PREFIX_TABLE_COLUMN_MISSING",
+                "Bảng mẫu mã: chọn cột nhân viên và hai cột của mỗi dòng.".to_string(),
+            ));
+        }
+        let mut seen: Vec<String> = Vec::new();
+        for row in rows {
+            let prefix = row.prefix.trim();
+            if prefix.is_empty() || prefix.chars().count() > MAX_PREFIX_CHARS {
+                errors.push(problem(
+                    "PREFIX_TABLE_PREFIX_INVALID",
+                    format!("Mẫu mã cần 1–{MAX_PREFIX_CHARS} ký tự."),
+                ));
+                continue;
+            }
+            // Same comparison as PREFIX_IN: trimmed, upper case.
+            let upper = prefix.to_uppercase();
+            if seen.contains(&upper) {
+                errors.push(problem(
+                    "PREFIX_TABLE_PREFIX_DUPLICATE",
+                    format!("Mẫu “{prefix}” bị trùng."),
+                ));
+            } else if let Some(other) = seen
+                .iter()
+                .find(|s| s.starts_with(&upper) || upper.starts_with(s.as_str()))
+            {
+                errors.push(problem(
+                    "PREFIX_TABLE_PREFIX_OVERLAP",
+                    format!("Mẫu “{prefix}” và “{other}” chồng nhau: một mã khớp cả hai."),
+                ));
+            }
+            seen.push(upper);
+            if !row.non_zero.trim().is_empty() && row.non_zero == row.zero {
+                errors.push(problem(
+                    "PREFIX_TABLE_SAME_COLUMN",
+                    format!(
+                        "Mẫu “{prefix}”: cột phải khác 0 và cột phải bằng 0 cần là hai cột khác nhau."
+                    ),
+                ));
+            }
+        }
+    }
+
+    /// WF-105: a prefix table as the `RULES` set it evaluates as; any other
+    /// set as it is. `columns` name the columns in the finding text.
+    #[must_use]
+    pub fn compiled(&self, columns: &[ColumnSpec]) -> Cow<'_, Self> {
+        let Combination::PrefixTable {
+            staff_column,
+            rows,
+            unmatched,
+        } = &self.combination
+        else {
+            return Cow::Borrowed(self);
+        };
+        let label = |key: &str| {
+            columns
+                .iter()
+                .find(|c| c.key == key)
+                .and_then(|c| c.label.clone().or_else(|| c.letter.clone()))
+                .unwrap_or_else(|| key.to_string())
+        };
+        let criterion = |id: &str, column: &str, test: Test, on_missing: OnMissing| Criterion {
+            id: id.to_string(),
+            column: column.to_string(),
+            group: None,
+            test,
+            quantifier: None,
+            on_missing,
+        };
+        let leaf = |id: &str| Expr::Criterion { id: id.to_string() };
+        let staff = label(staff_column);
+        let mut criteria = Vec::new();
+        let mut rules = Vec::new();
+        let mut matched = Vec::new();
+        for (index, row) in rows.iter().enumerate() {
+            let id = format!("m{}", index + 1);
+            let prefix = row.prefix.trim();
+            let (non_zero, zero) = (format!("{id}_khac_0"), format!("{id}_bang_0"));
+            let prefixes = vec![prefix.to_string()];
+            // A blank staff cell matches no prefix.
+            criteria.push(criterion(
+                &id,
+                staff_column,
+                Test::PrefixIn { prefixes },
+                OnMissing::False,
+            ));
+            criteria.push(criterion(
+                &non_zero,
+                &row.non_zero,
+                Test::HasValue,
+                OnMissing::Unknown,
+            ));
+            let zero_test = Test::Between {
+                min: "0".into(),
+                max: "0".into(),
+            };
+            criteria.push(criterion(&zero, &row.zero, zero_test, OnMissing::Unknown));
+            let pass = Expr::And {
+                items: vec![leaf(&non_zero), leaf(&zero)],
+            };
+            rules.push(Rule {
+                id: id.clone(),
+                name: format!("Mẫu {prefix}"),
+                expr: Expr::And {
+                    items: vec![
+                        leaf(&id),
+                        Expr::Not {
+                            item: Box::new(pass),
+                        },
+                    ],
+                },
+                message: format!(
+                    "{staff} mã {prefix}: {} cần khác 0 và {} cần bằng 0 — cần kiểm tra",
+                    label(&row.non_zero),
+                    label(&row.zero)
+                ),
+                severity: row.severity,
+            });
+            matched.push(leaf(&id));
+        }
+        if unmatched.report {
+            rules.push(Rule {
+                id: UNMATCHED_RULE.to_string(),
+                name: "Chưa xác định loại".to_string(),
+                expr: Expr::Not {
+                    item: Box::new(Expr::Or { items: matched }),
+                },
+                message: format!(
+                    "Chưa xác định loại: {staff} không khớp mẫu mã nào — cần kiểm tra"
+                ),
+                severity: unmatched.severity,
+            });
+        }
+        Cow::Owned(Self {
+            criteria,
+            combination: Combination::Rules { rules },
+            ..self.clone()
+        })
+    }
+
+    /// WF-091: the rules of a multi-rule set; empty otherwise.
+    #[must_use]
+    pub fn rules(&self) -> &[Rule] {
+        match &self.combination {
+            Combination::Rules { rules } => rules,
+            _ => &[],
         }
     }
 
@@ -476,12 +785,7 @@ impl CriteriaSet {
                 format!("Mã tiêu chí “{}” bị trùng.", criterion.id),
             ));
         }
-        if criterion.column.trim().is_empty() {
-            errors.push(problem(
-                "CRITERION_COLUMN_MISSING",
-                format!("Tiêu chí “{}” chưa chọn cột.", criterion.id),
-            ));
-        }
+        check_target(criterion, errors);
         if matches!(self.grain, Grain::Row) && criterion.quantifier.is_some() {
             errors.push(problem(
                 "CRITERION_QUANTIFIER_UNEXPECTED",
@@ -551,13 +855,26 @@ impl CriteriaSet {
 
     /// Checks the set against the columns of its input table: every column
     /// exists, each test fits its column type, quantifiers match the grain.
+    /// `groups` are the file schema's column groups (none for a
+    /// reconciliation table): a group criterion needs its group there and
+    /// every column of the group in `columns`.
     ///
     /// # Errors
     ///
     /// Every problem found, each with a stable code.
-    pub fn check_columns(&self, columns: &[ColumnSpec]) -> Result<(), Vec<ProfileError>> {
+    pub fn check_columns(
+        &self,
+        columns: &[ColumnSpec],
+        groups: &[ColumnGroup],
+    ) -> Result<(), Vec<ProfileError>> {
         let mut errors = Vec::new();
         let find = |key: &str| columns.iter().find(|c| c.key == key);
+        if let Combination::PrefixTable {
+            staff_column, rows, ..
+        } = &self.combination
+        {
+            check_prefix_columns(staff_column, rows, columns, &mut errors);
+        }
         if let Grain::Group { key } = &self.grain {
             for column in key {
                 if find(column).is_none() {
@@ -569,6 +886,10 @@ impl CriteriaSet {
             }
         }
         for criterion in &self.criteria {
+            if let Some(name) = &criterion.group {
+                self.check_group(criterion, name, columns, groups, &mut errors);
+                continue;
+            }
             let Some(column) = find(&criterion.column) else {
                 errors.push(problem(
                     "CRITERION_COLUMN_UNKNOWN",
@@ -630,6 +951,203 @@ impl CriteriaSet {
         } else {
             Err(errors)
         }
+    }
+
+    fn check_group(
+        &self,
+        criterion: &Criterion,
+        name: &str,
+        columns: &[ColumnSpec],
+        groups: &[ColumnGroup],
+        errors: &mut Vec<ProfileError>,
+    ) {
+        let Some(group) = find_group(groups, name) else {
+            errors.push(problem(
+                "CRITERION_GROUP_UNKNOWN",
+                format!(
+                    "Tiêu chí “{}”: nhóm cột “{name}” không có trong lược đồ tệp.",
+                    criterion.id
+                ),
+            ));
+            return;
+        };
+        let members: Vec<&ColumnSpec> = group
+            .columns
+            .iter()
+            .filter_map(|key| columns.iter().find(|c| &c.key == key))
+            .collect();
+        if members.len() != group.columns.len() {
+            errors.push(problem(
+                "CRITERION_GROUP_NOT_IN_TABLE",
+                format!(
+                    "Tiêu chí “{}”: bảng đang đọc không có đủ các cột của nhóm “{name}” (bảng theo đơn chỉ có cột mã, cột giá trị của nhóm và cột tính).",
+                    criterion.id
+                ),
+            ));
+            return;
+        }
+        if !matches!(self.grain, Grain::Group { .. }) {
+            return;
+        }
+        let whole = members.iter().filter(|c| c.group_value).count();
+        if whole > 0 && whole < members.len() {
+            errors.push(problem(
+                "CRITERION_GROUP_MIXED_GRAIN",
+                format!(
+                    "Tiêu chí “{}”: nhóm “{name}” trộn cột theo dòng và cột giá trị của nhóm; khi xét theo nhóm, chọn nhóm chỉ gồm một loại.",
+                    criterion.id
+                ),
+            ));
+        } else if whole > 0 && criterion.quantifier.is_some() {
+            errors.push(problem(
+                "CRITERION_QUANTIFIER_UNEXPECTED",
+                format!(
+                    "Tiêu chí “{}”: nhóm “{name}” là giá trị của cả nhóm; không chọn “có dòng nào / mọi dòng”.",
+                    criterion.id
+                ),
+            ));
+        } else if whole == 0 && criterion.quantifier.is_none() {
+            errors.push(problem(
+                "CRITERION_QUANTIFIER_MISSING",
+                format!(
+                    "Tiêu chí “{}”: chọn “có dòng nào” hoặc “mọi dòng” cho nhóm cột theo dòng.",
+                    criterion.id
+                ),
+            ));
+        }
+    }
+}
+
+/// WF-105: the staff column is text / code, the others money / number.
+fn check_prefix_columns(
+    staff_column: &str,
+    rows: &[PrefixRow],
+    columns: &[ColumnSpec],
+    errors: &mut Vec<ProfileError>,
+) {
+    let find = |key: &str| columns.iter().find(|c| c.key == key);
+    let wanted = std::iter::once((staff_column, false)).chain(
+        rows.iter()
+            .flat_map(|r| [(r.non_zero.as_str(), true), (r.zero.as_str(), true)]),
+    );
+    for (key, numeric) in wanted {
+        let Some(column) = find(key) else {
+            errors.push(problem(
+                "PREFIX_TABLE_COLUMN_UNKNOWN",
+                format!("Bảng mẫu mã: cột “{key}” không có trong bảng."),
+            ));
+            continue;
+        };
+        let fits = if numeric {
+            column.data_type.is_numeric()
+        } else {
+            matches!(column.data_type, ColumnType::Text | ColumnType::Code)
+        };
+        if !fits {
+            errors.push(problem(
+                "PREFIX_TABLE_COLUMN_TYPE",
+                format!(
+                    "Bảng mẫu mã: cột “{key}” cần là {}.",
+                    if numeric {
+                        "cột tiền / số"
+                    } else {
+                        "cột chữ / mã"
+                    }
+                ),
+            ));
+        }
+    }
+}
+
+/// A criterion reads one column, or one group with "có giá trị" / "trống".
+fn check_target(criterion: &Criterion, errors: &mut Vec<ProfileError>) {
+    let Some(group) = &criterion.group else {
+        if criterion.column.trim().is_empty() {
+            errors.push(problem(
+                "CRITERION_COLUMN_MISSING",
+                format!("Tiêu chí “{}” chưa chọn cột.", criterion.id),
+            ));
+        }
+        return;
+    };
+    if group.trim().is_empty() || !criterion.column.is_empty() {
+        errors.push(problem(
+            "CRITERION_TARGET_INVALID",
+            format!(
+                "Tiêu chí “{}”: chọn một cột hoặc một nhóm cột.",
+                criterion.id
+            ),
+        ));
+    }
+    if !matches!(criterion.test, Test::HasValue | Test::IsEmpty) {
+        errors.push(problem(
+            "CRITERION_TEST_NOT_FOR_GROUP",
+            format!(
+                "Tiêu chí “{}”: nhóm cột chỉ dùng phép thử “có giá trị” hoặc “trống”, không dùng {}.",
+                criterion.id,
+                criterion.test.name()
+            ),
+        ));
+    }
+}
+
+fn find_group<'a>(groups: &'a [ColumnGroup], name: &str) -> Option<&'a ColumnGroup> {
+    let wanted = group_name_key(name);
+    groups.iter().find(|g| group_name_key(&g.name) == wanted)
+}
+
+/// Result of a criterion on the values of the columns it reads: one value
+/// for a column, one per column of the group for a group criterion.
+fn criterion_truth(criterion: &Criterion, values: &[&CellValue]) -> Truth {
+    if criterion.group.is_none() {
+        return values.first().map_or(Truth::Unknown, |value| {
+            test_value(&criterion.test, value, criterion.on_missing)
+        });
+    }
+    let has_value = values.iter().fold(Truth::False, |acc, value| {
+        acc.or(test_value(&Test::HasValue, value, OnMissing::Unknown))
+    });
+    if criterion.test == Test::IsEmpty {
+        !has_value
+    } else {
+        has_value
+    }
+}
+
+/// An expression within the depth limit whose criteria all exist.
+fn check_bounded_expr(expr: &Expr, ids: &HashSet<&str>, errors: &mut Vec<ProfileError>) {
+    if expr.depth() > MAX_DEPTH {
+        errors.push(problem(
+            "EXPRESSION_TOO_DEEP",
+            format!("Biểu thức lồng tối đa {MAX_DEPTH} tầng."),
+        ));
+    } else {
+        check_expr(expr, ids, errors);
+    }
+}
+
+/// A finding text: 1–300 characters, neutral wording (AGENTS.md §8).
+fn check_message(
+    text: &str,
+    label: &str,
+    [invalid, not_neutral]: [&'static str; 2],
+    errors: &mut Vec<ProfileError>,
+) {
+    let message = text.trim();
+    if message.is_empty() || message.chars().count() > MAX_MESSAGE_CHARS {
+        errors.push(problem(
+            invalid,
+            format!("{label} cần 1–{MAX_MESSAGE_CHARS} ký tự."),
+        ));
+    }
+    let lower = message.to_lowercase();
+    if let Some(word) = FORBIDDEN_WORDS.iter().find(|w| lower.contains(*w)) {
+        errors.push(problem(
+            not_neutral,
+            format!(
+                "{label} cần trung tính; không dùng “{word}”. Ví dụ: “Chênh lệch cần kiểm tra”."
+            ),
+        ));
     }
 }
 
@@ -771,18 +1289,35 @@ fn finish(
     group: Option<Vec<String>>,
     truths: Vec<Truth>,
 ) -> RecordResult {
+    let by_id = || -> BTreeMap<&str, Truth> {
+        set.criteria
+            .iter()
+            .map(|c| c.id.as_str())
+            .zip(truths.iter().copied())
+            .collect()
+    };
+    let mut rules = Vec::new();
+    let mut failing: Option<Severity> = None;
     let outcome = match &set.combination {
         Combination::Classify => Outcome::classify(&truths),
-        Combination::Expression { expr } => {
-            let by_id: BTreeMap<&str, Truth> = set
-                .criteria
-                .iter()
-                .map(|c| c.id.as_str())
-                .zip(truths.iter().copied())
-                .collect();
-            Outcome::of_expression(expr.eval(&by_id))
+        Combination::Expression { expr } => Outcome::of_expression(expr.eval(&by_id())),
+        Combination::Rules { rules: defined } => {
+            let by_id = by_id();
+            let mut any = Truth::False;
+            for rule in defined {
+                let truth = rule.expr.eval(&by_id);
+                any = any.or(truth);
+                if truth == Truth::True {
+                    // Error < Warning < Info: the most severe is the least.
+                    failing = Some(failing.map_or(rule.severity, |s| s.min(rule.severity)));
+                }
+                rules.push((rule.id.clone(), truth));
+            }
+            Outcome::of_expression(any)
         }
+        Combination::PrefixTable { .. } => unreachable!("evaluate compiles a prefix table first"),
     };
+    let severity = failing.or_else(|| set.severity.get(&outcome).copied());
     RecordResult {
         rows,
         group,
@@ -792,8 +1327,9 @@ fn finish(
             .map(|c| c.id.clone())
             .zip(truths)
             .collect(),
+        rules,
         outcome,
-        severity: set.severity.get(&outcome).copied(),
+        severity,
     }
 }
 
@@ -806,10 +1342,28 @@ fn finish(
 pub fn evaluate(
     set: &CriteriaSet,
     columns: &[ColumnSpec],
+    groups: &[ColumnGroup],
     records: &[TableRecord],
 ) -> Result<Vec<RecordResult>, Vec<ProfileError>> {
     set.validate()?;
-    set.check_columns(columns)?;
+    set.check_columns(columns, groups)?;
+    let compiled = set.compiled(columns);
+    let set = compiled.as_ref();
+    // The columns each criterion reads (checked above to exist).
+    let reads: Vec<Vec<&str>> = set
+        .criteria
+        .iter()
+        .map(|c| match &c.group {
+            Some(name) => find_group(groups, name)
+                .map(|g| g.columns.iter().map(String::as_str).collect())
+                .unwrap_or_default(),
+            None => vec![c.column.as_str()],
+        })
+        .collect();
+    let on_record = |c: &Criterion, keys: &[&str], record: &TableRecord| {
+        let values: Vec<&CellValue> = keys.iter().map(|k| cell_value(record, k)).collect();
+        criterion_truth(c, &values)
+    };
     let Grain::Group { key } = &set.grain else {
         return Ok(records
             .iter()
@@ -817,9 +1371,10 @@ pub fn evaluate(
                 let truths = set
                     .criteria
                     .iter()
-                    .map(|c| test_value(&c.test, cell_value(record, &c.column), c.on_missing))
+                    .zip(&reads)
+                    .map(|(c, keys)| on_record(c, keys, record))
                     .collect();
-                finish(set, vec![record.row], None, truths)
+                finish(set, record.source_rows(), None, truths)
             })
             .collect());
     };
@@ -849,20 +1404,22 @@ pub fn evaluate(
         match slot {
             Err(record) => {
                 let truths = vec![Truth::Unknown; set.criteria.len()];
-                results.push(finish(set, vec![record.row], None, truths));
+                results.push(finish(set, record.source_rows(), None, truths));
             }
             Ok(group) => {
                 let lines = &members[&group];
                 let truths = set
                     .criteria
                     .iter()
-                    .map(|c| {
-                        if group_values.contains(c.column.as_str()) {
-                            test_value(&c.test, &group_value(lines, &c.column), c.on_missing)
+                    .zip(&reads)
+                    .map(|(c, keys)| {
+                        // Whole-group columns are read once (a group is never mixed: checked).
+                        if keys.iter().all(|k| group_values.contains(k)) {
+                            let values: Vec<CellValue> =
+                                keys.iter().map(|k| group_value(lines, k)).collect();
+                            criterion_truth(c, &values.iter().collect::<Vec<_>>())
                         } else {
-                            let each = lines.iter().map(|r| {
-                                test_value(&c.test, cell_value(r, &c.column), c.on_missing)
-                            });
+                            let each = lines.iter().map(|r| on_record(c, keys, r));
                             match c.quantifier {
                                 Some(Quantifier::AllLines) => each.fold(Truth::True, Truth::and),
                                 _ => each.fold(Truth::False, Truth::or),
@@ -870,7 +1427,7 @@ pub fn evaluate(
                         }
                     })
                     .collect();
-                let rows = lines.iter().map(|r| r.row).collect();
+                let rows = lines.iter().flat_map(|r| r.source_rows()).collect();
                 results.push(finish(set, rows, Some(group), truths));
             }
         }

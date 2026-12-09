@@ -2,6 +2,7 @@
 //! workflows, a version drawn as a diagram, the run log and one run's steps.
 //! Running again is `commands::rerun_workflow_run`.
 
+use audit_core::repository;
 use audit_core::workflow_store::{
     self, GraphEdge, GraphNode, NodeLog, RunInputs, RunLog, VersionInfo, WorkflowGraph,
     WorkflowStoreError,
@@ -284,9 +285,17 @@ fn problems_view(problems: Vec<workflow_engine::WorkflowError>) -> Vec<WorkflowP
 }
 
 /// Checks a definition being edited without saving it. Empty = can be saved.
+/// WF-104: also reads the reconcile sets its steps use.
 #[tauri::command]
-pub fn check_workflow(definition: serde_json::Value) -> Vec<WorkflowProblemView> {
-    problems_view(workflow_store::check(&definition.to_string()))
+pub fn check_workflow(
+    definition: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<Vec<WorkflowProblemView>, CommandError> {
+    let database = lock_database(&state)?;
+    Ok(problems_view(workflow_store::check_with_definitions(
+        &database.conn,
+        &definition.to_string(),
+    )))
 }
 
 /// "Lưu thành phiên bản": saves a checked definition as a new version
@@ -424,10 +433,9 @@ pub struct EditorRunView {
     pub findings: Vec<EditorFindingView>,
 }
 
-fn editor_finding(finding: audit_core::Finding) -> EditorFindingView {
-    let evidence = &finding.evidence;
-    let text = |key: &str| evidence[key].as_str().map(str::to_string);
-    let sources = evidence["sources"]
+/// The file, sheet and rows a finding's evidence points at.
+fn evidence_sources(evidence: &serde_json::Value) -> Vec<EditorSourceView> {
+    evidence["sources"]
         .as_array()
         .map(|sources| {
             sources
@@ -439,7 +447,13 @@ fn editor_finding(finding: audit_core::Finding) -> EditorFindingView {
                 })
                 .collect()
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+fn editor_finding(finding: audit_core::Finding) -> EditorFindingView {
+    let evidence = &finding.evidence;
+    let text = |key: &str| evidence[key].as_str().map(str::to_string);
+    let sources = evidence_sources(evidence);
     EditorFindingView {
         origin: text("origin"),
         record: text("record"),
@@ -495,4 +509,121 @@ pub fn run_workflow_from_editor(
         audit_run_id: run.audit_run_id,
         findings: run.findings.into_iter().map(editor_finding).collect(),
     })
+}
+
+/// One side of a stored reconciliation table: no cell values.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunTableSideView {
+    pub file_name: String,
+    pub sheet: String,
+    /// The schema name the step read the file with.
+    pub name: String,
+}
+
+/// A "Đối soát" step's table as stored with its run (WF-093).
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunReconcileView {
+    pub node_id: String,
+    pub set_key: String,
+    pub set_version: i64,
+    pub left: RunTableSideView,
+    pub right: RunTableSideView,
+    /// The table as a preview returns it (`ReconcileTableData`).
+    pub table: serde_json::Value,
+}
+
+/// A failing rule of a multi-rule check (WF-091).
+#[derive(Debug, serde::Serialize)]
+pub struct FailedRuleView {
+    pub id: String,
+    pub name: String,
+    pub message: String,
+    pub severity: String,
+}
+
+/// A user check's finding on one record, with its failing rules and rows.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunCheckView {
+    pub finding_id: String,
+    pub rule_code: String,
+    pub title: String,
+    pub message: String,
+    pub severity: &'static str,
+    /// `INSUFFICIENT_DATA` when the record lacked data.
+    pub outcome: Option<String>,
+    pub record: Option<String>,
+    pub failed_rules: Vec<FailedRuleView>,
+    pub sources: Vec<EditorSourceView>,
+}
+
+/// What a stored run shows in its result table (WF-093).
+#[derive(Debug, serde::Serialize)]
+pub struct RunResultsView {
+    pub reconciles: Vec<RunReconcileView>,
+    pub checks: Vec<RunCheckView>,
+}
+
+/// The result tables of a stored run: its reconciliation tables (empty for a
+/// run stored before WF-093) and its user checks' findings by record. Read
+/// only; the files are not read again.
+#[tauri::command]
+pub fn load_run_results(
+    run_id: String,
+    state: State<'_, AppState>,
+) -> Result<RunResultsView, CommandError> {
+    let database = lock_database(&state)?;
+    let run = repository::load_run(&database.conn, &run_id)
+        .map_err(|error| crate::commands::review_error(&error))?;
+    let stored = repository::load_reconcile_results(&database.conn, &run_id)
+        .map_err(|error| CommandError::database("Không đọc được bảng đối soát", &error))?;
+    let side = |file: &serde_json::Value| RunTableSideView {
+        file_name: file["file_name"].as_str().unwrap_or_default().to_string(),
+        sheet: file["sheet"].as_str().unwrap_or_default().to_string(),
+        name: file["name"].as_str().unwrap_or_default().to_string(),
+    };
+    let reconciles = stored
+        .into_iter()
+        .map(|table| RunReconcileView {
+            left: side(&table.left),
+            right: side(&table.right),
+            node_id: table.node_id,
+            set_key: table.def_key,
+            set_version: table.def_version,
+            table: table.table,
+        })
+        .collect();
+    let checks = run
+        .findings
+        .iter()
+        .filter(|f| f.evidence["origin"] == audit_core::user_steps::USER_DEFINED)
+        .filter(|f| f.evidence["criteria_set"].is_object())
+        .map(|f| RunCheckView {
+            finding_id: f.id.clone(),
+            rule_code: f.rule_code.clone(),
+            title: f.title.clone(),
+            message: f.message.clone(),
+            severity: f.severity.as_str(),
+            outcome: f.evidence["outcome"].as_str().map(str::to_string),
+            record: f.evidence["record"].as_str().map(str::to_string),
+            failed_rules: f.evidence["failed_rules"]
+                .as_array()
+                .map(|rules| {
+                    rules
+                        .iter()
+                        .map(|r| FailedRuleView {
+                            id: r["id"].as_str().unwrap_or_default().to_string(),
+                            name: r["name"].as_str().unwrap_or_default().to_string(),
+                            message: r["message"].as_str().unwrap_or_default().to_string(),
+                            severity: r["severity"].as_str().unwrap_or_default().to_string(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            sources: evidence_sources(&f.evidence),
+        })
+        .collect();
+    Ok(RunResultsView { reconciles, checks })
 }

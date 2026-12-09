@@ -25,6 +25,7 @@ import type {
   VersionDraft,
 } from "./types";
 import orderSeedJson from "./seeds/hdct-bc-theo-don.json";
+import { findingsReachStore } from "./lib/workflowEditor";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -57,7 +58,7 @@ export const catalog: WorkflowCatalog = {
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
     ]),
-    spec("reconcile.tables", "Đối soát", "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false)], [
+    spec("reconcile.tables", "Đối soát", "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng. Cổng Kết quả (tùy chọn): các đơn chỉ có ở một tệp, khi cấu hình bật báo.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false), fixed("findings", "FINDINGS", false)], [
       { name: "set", label: "Cấu hình đối soát", kind: { kind: "text", max: 64 }, required: true },
       version("set_version", "Phiên bản cấu hình đối soát"),
     ]),
@@ -202,6 +203,20 @@ export async function checkWorkflow(definition: WorkflowDefinition): Promise<Wor
       problems.push({ code: "WORKFLOW_EDGE_UNKNOWN_NODE", message: "Đường nối tới bước không có.", node: null, edge: index });
     }
   });
+  // WF-104: like the Rust check, a set that reports one-sided keys needs its findings port stored.
+  for (const node of definition.nodes.filter((n) => n.type === "reconcile.tables")) {
+    const versions = reconcileSets.get(String(node.params.set ?? "")) ?? [];
+    const pinned = node.params.set_version;
+    const set = versions.find((v) => v.version === pinned) ?? versions[versions.length - 1];
+    if (set?.definition.missing && !findingsReachStore(definition, node.id)) {
+      problems.push({
+        code: "FINDINGS_NOT_STORED",
+        message: `Bước “${node.id}” đang bật báo đơn chỉ có ở một tệp, nhưng cổng “Kết quả” chưa nối tới “Lưu lần đối soát”, nên các kết quả này sẽ không xem lại được.`,
+        node: node.id,
+        edge: null,
+      });
+    }
+  }
   if (!definition.name.trim()) {
     problems.push({ code: "WORKFLOW_NAME_EMPTY", message: "Workflow cần có tên.", node: null, edge: null });
   }
@@ -295,6 +310,23 @@ export async function saveSourceSchema(
   if (definition.layout.kind !== "KIOTVIET_DAILY_REPORT" && definition.columns.length === 0) {
     problems.push("Chưa khai báo cột nào.");
   }
+  if ((definition.computed_columns?.length ?? 0) > 0 && definition.group_key.length === 0) {
+    problems.push("Cột tính theo đơn cần chọn cột nhóm (ví dụ mã hóa đơn).");
+  }
+  // shortcut: payment labels checked only for blank / over 40 characters; Rust checks the rest.
+  for (const c of definition.computed_columns ?? []) {
+    const labels = c.formula.kind === "PAYMENT_LABEL" ? Object.values(c.formula.labels ?? {}) : [];
+    if (labels.some((l) => !l.trim() || [...l.trim()].length > 40)) {
+      problems.push(`Cột tính “${c.name}”: nhãn cần 1–40 ký tự.`);
+    }
+  }
+  // shortcut: only the unknown-column check of WF-090 groups; Rust checks the rest.
+  const keys = new Set(definition.columns.map((c) => c.key));
+  for (const group of definition.column_groups ?? []) {
+    if (group.columns.length === 0 || group.columns.some((k) => !keys.has(k))) {
+      problems.push(`Nhóm cột “${group.name}”: chọn cột có trong danh sách cột.`);
+    }
+  }
   if (problems.length > 0) {
     throw { code: "DEFINITION_INVALID", message: problems.join("\n") };
   }
@@ -325,6 +357,7 @@ const PRESET_COLUMNS: SchemaColumn[] = [
   { key: "discount_amount", label: "Giảm giá", type: "MONEY", required: false, group_value: false },
   { key: "paid_amount", label: "Thực thu", type: "MONEY", required: false, group_value: false },
   { key: "debt_amount", label: "Ghi nợ", type: "MONEY", required: false, group_value: false },
+  { key: "staff_name", label: "Nhân viên", type: "TEXT", required: false, group_value: false },
   { key: "payment_group", label: "Nhóm thanh toán", type: "TEXT", required: false, group_value: false },
 ];
 
@@ -333,7 +366,33 @@ function withColumns(
 ): DefinitionVersion<SourceSchemaDefinition> {
   const columns =
     version.definition.layout.kind === "KIOTVIET_DAILY_REPORT" ? PRESET_COLUMNS : version.definition.columns;
-  return { ...version, columns };
+  const orderColumns = orderColumnsOf(version.definition, columns);
+  return { ...version, columns, ...(orderColumns.length > 0 ? { orderColumns } : {}) };
+}
+
+// shortcut: mirrors SourceSchema::order_columns for the preview only (WF-089);
+// the desktop app gets the list from Rust.
+function orderColumnsOf(definition: SourceSchemaDefinition, columns: SchemaColumn[]): SchemaColumn[] {
+  if (definition.group_key.length === 0) {
+    return [];
+  }
+  return [
+    ...columns
+      .filter((c) => c.group_value || definition.group_key.includes(c.key))
+      .map((c) => ({ ...c, group_value: false })),
+    ...(definition.computed_columns ?? []).map(
+      (c): SchemaColumn => ({
+        key: c.key,
+        label: c.name,
+        type:
+          c.formula.kind === "PAYMENT_LABEL"
+            ? "TEXT"
+            : (columns.find((x) => c.formula.kind === "GROUP_SUM" && x.key === c.formula.column)?.type ?? "MONEY"),
+        required: false,
+        group_value: false,
+      }),
+    ),
+  ];
 }
 
 // --- Reconcile sets (WF-077) ------------------------------------------------
@@ -396,8 +455,21 @@ export async function previewSourceTable(source: {
 }): Promise<ReconcilePreviewSide> {
   await wait(120);
   const fileName = source.path.split(/[\\/]/).pop() ?? source.path;
+  // WF-088: sample positions of rows the filter leaves out, listed like Rust does.
+  const filter = source.schema.row_filter;
+  const filtered = filter
+    ? [
+        {
+          code: "ROW_FILTERED",
+          blocking: false,
+          column: filter.column,
+          rows: [6, 9],
+          message: "2 dòng không thỏa điều kiện “Chỉ giữ dòng” nên không đưa vào đối soát.",
+        },
+      ]
+    : [];
   if (source.schema.layout.kind !== "KIOTVIET_DAILY_REPORT") {
-    return { fileName, sheet: "Sheet1", records: 4, issues: [] };
+    return { fileName, sheet: "Sheet1", records: 4, issues: filtered };
   }
   const note = (code: string, rows: number[], message: string) => ({ code, blocking: false, column: null, rows, message });
   return {
@@ -411,6 +483,7 @@ export async function previewSourceTable(source: {
         [14, 15, 90, 300],
         "4 dòng tổng / tiêu đề nhóm thanh toán không đưa vào đối soát; chứng từ bên dưới nhận cột “Nhóm thanh toán”.",
       ),
+      ...filtered,
     ],
   };
 }
@@ -429,6 +502,16 @@ export async function previewReconcile(
     ["HD2", "BOTH", 300_000, 280_000],
     ["HD3", "LEFT_ONLY", 150_000, null],
     ["CHHD9", "RIGHT_ONLY", null, 100_000],
+    // WF-093: on both files, blank on the right and repeated there; always "?" so the other counts stay.
+    ["HD4", "BOTH", 200_000, null],
+  ];
+  // WF-092: a text comparison's stand-in values, per sample row.
+  const labels: [string | null, string | null][] = [
+    ["TM", "tm "],
+    ["CK", "TM"],
+    ["TM", null],
+    [null, "Ví"],
+    ["TM", null],
   ];
   const side = (path: string) => ({
     fileName: path.split(/[\\/]/).pop() ?? path,
@@ -441,13 +524,34 @@ export async function previewReconcile(
     right: side(right.path),
     table: {
       rows: sample.map(([key, presence, l, r], index) => {
-        const comparisons = definition.comparisons.map((c) => ({
-          id: c.id,
-          left: l === null ? missing : money(l),
-          right: r === null ? missing : money(r),
-          difference: l !== null && r !== null ? money(l - r) : null,
-          truth: (l === null || r === null ? "UNKNOWN" : l === r ? "TRUE" : "FALSE") as "TRUE" | "FALSE" | "UNKNOWN",
-        }));
+        const comparisons = definition.comparisons.map((c) => {
+          if (c.text) {
+            const options = c.text;
+            const norm = (v: string) => {
+              const t = options.trim ? v.trim() : v;
+              return options.ignore_case ? t.toUpperCase() : t;
+            };
+            const [a, b] = labels[index];
+            const cell = (v: string | null) => (v === null ? missing : { kind: "TEXT" as const, value: v });
+            return {
+              id: c.id,
+              left: cell(a),
+              right: cell(b),
+              difference: null,
+              truth: (a === null || b === null ? "UNKNOWN" : norm(a) === norm(b) ? "TRUE" : "FALSE") as
+                | "TRUE"
+                | "FALSE"
+                | "UNKNOWN",
+            };
+          }
+          return {
+            id: c.id,
+            left: l === null ? missing : money(l),
+            right: r === null ? missing : money(r),
+            difference: l !== null && r !== null ? money(l - r) : null,
+            truth: (l === null || r === null ? "UNKNOWN" : l === r ? "TRUE" : "FALSE") as "TRUE" | "FALSE" | "UNKNOWN",
+          };
+        });
         const truths = comparisons.map((c) => c.truth);
         const outcome =
           truths.includes("UNKNOWN") || truths.length === 0
@@ -461,9 +565,10 @@ export async function previewReconcile(
           key: [key],
           presence,
           left_rows: l === null ? [] : [index + 2],
-          right_rows: r === null ? [] : [index + 3],
+          // HD4 repeats on the right: never collapsed into a match (as Rust).
+          right_rows: key === "HD4" ? [index + 3, index + 4] : r === null ? [] : [index + 3],
           left_duplicate: false,
-          right_duplicate: false,
+          right_duplicate: key === "HD4" && definition.right_aggregation === "NONE",
           comparisons,
           outcome,
         };
@@ -491,8 +596,22 @@ export async function saveCriteriaSet(
   reason: string | null,
 ): Promise<DefinitionVersion<CriteriaSetDefinition>> {
   await wait(120);
-  if (definition.criteria.length === 0) {
+  if (definition.combination.kind === "PREFIX_TABLE") {
+    if (definition.combination.rows.length === 0) {
+      throw { code: "DEFINITION_INVALID", message: "Cần 1–50 dòng mẫu." };
+    }
+  } else if (definition.criteria.length === 0) {
     throw { code: "DEFINITION_INVALID", message: "Cần 1–50 tiêu chí." };
+  }
+  const groupTest = definition.criteria.find((c) => c.group && c.test.op !== "HAS_VALUE" && c.test.op !== "IS_EMPTY");
+  if (groupTest) {
+    throw {
+      code: "DEFINITION_INVALID",
+      message: `Tiêu chí “${groupTest.id}”: nhóm cột chỉ dùng phép thử “có giá trị” hoặc “trống”.`,
+    };
+  }
+  if (definition.combination.kind === "RULES" && definition.combination.rules.length === 0) {
+    throw { code: "DEFINITION_INVALID", message: "Cần 1–20 luật." };
   }
   const versions = criteriaSets.get(key) ?? [];
   const newest = versions[versions.length - 1];
@@ -531,12 +650,20 @@ export async function reconcileTableColumns(
     ),
     col("presence", "Có ở", "CODE"),
     col("outcome", "Kết quả", "CODE"),
-    ...definition.comparisons.flatMap((c) => [
-      col(`${c.id}_left`, `${c.id} · trái`, "MONEY"),
-      col(`${c.id}_right`, `${c.id} · phải`, "MONEY"),
-      col(`${c.id}_diff`, `${c.id} · chênh lệch`, "MONEY"),
-      col(`${c.id}_result`, `${c.id} · kết quả`, "CODE"),
-    ]),
+    ...definition.comparisons.flatMap((c) =>
+      c.text
+        ? [
+            col(`${c.id}_left`, `${c.id} · trái`, "TEXT"),
+            col(`${c.id}_right`, `${c.id} · phải`, "TEXT"),
+            col(`${c.id}_result`, `${c.id} · kết quả`, "CODE"),
+          ]
+        : [
+            col(`${c.id}_left`, `${c.id} · trái`, "MONEY"),
+            col(`${c.id}_right`, `${c.id} · phải`, "MONEY"),
+            col(`${c.id}_diff`, `${c.id} · chênh lệch`, "MONEY"),
+            col(`${c.id}_result`, `${c.id} · kết quả`, "CODE"),
+          ],
+    ),
   ];
 }
 
@@ -544,21 +671,82 @@ export async function reconcileTableColumns(
 export async function previewCriteria(input: CheckInput, definition: CriteriaSetDefinition): Promise<CheckPreview> {
   await wait(150);
   const files = input.kind === "FILE" ? [input.source.path] : [input.left.path, input.right.path];
+  const fileOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
   const labels = input.kind === "FILE" ? ["Dòng 2", "Dòng 3", "Dòng 4", "Dòng 5"] : ["HD1", "HD2", "HD3", "CHHD9"];
   const patterns: ("TRUE" | "FALSE" | "UNKNOWN")[] = ["TRUE", "FALSE", "UNKNOWN", "FALSE"];
+  if (definition.combination.kind === "PREFIX_TABLE") {
+    return prefixPreview(files, labels, definition, definition.combination);
+  }
   return {
     sides: files.map((path) => ({ fileName: path.split(/[\\/]/).pop() ?? path, sheet: "Sheet1", records: 4, issues: [] })),
     results: labels.map((label, index) => {
       const truth = patterns[index];
       const outcome =
         truth === "UNKNOWN" ? "INSUFFICIENT_DATA" : truth === "TRUE" ? "FULL_MATCH" : "NO_MATCH";
+      // WF-091: every rule takes the pattern's truth; a failing record takes the most severe rule.
+      const rules = definition.combination.kind === "RULES" ? definition.combination.rules : [];
+      const ranked = (["ERROR", "WARNING", "INFO"] as const).find((s) => rules.some((r) => r.severity === s));
+      const severity = rules.length > 0 && outcome === "FULL_MATCH" ? (ranked ?? null) : (definition.severity[outcome] ?? null);
       return {
         label,
         rows: [index + 2],
         group: null,
         criteria: definition.criteria.map((c) => [c.id, truth] as [string, typeof truth]),
+        ...(rules.length > 0 ? { rules: rules.map((r) => [r.id, truth] as [string, typeof truth]) } : {}),
         outcome,
-        severity: definition.severity[outcome] ?? null,
+        severity,
+        // WF-093: the record's source rows on each file (stand-in numbers).
+        sources: files.map((path, side) => ({ fileName: fileOf(path), sheet: "Sheet1", rows: [index + 2 + side] })),
+      };
+    }),
+  };
+}
+
+// shortcut: mirrors CriteriaSet::compiled (rule ids, names, messages) for the browser preview only;
+// the desktop app gets them from Rust.
+function prefixPreview(
+  files: string[],
+  labels: string[],
+  definition: CriteriaSetDefinition,
+  table: Extract<CriteriaSetDefinition["combination"], { kind: "PREFIX_TABLE" }>,
+): CheckPreview {
+  const rules = [
+    ...table.rows.map((row, i) => ({
+      id: `m${i + 1}`,
+      name: `Mẫu ${row.prefix}`,
+      expr: { op: "CRITERION" as const, id: `m${i + 1}` },
+      message: `Nhân viên mã ${row.prefix}: ${row.non_zero} cần khác 0 và ${row.zero} cần bằng 0 — cần kiểm tra`,
+      severity: row.severity,
+    })),
+    ...(table.unmatched.report
+      ? [
+          {
+            id: "chua_xac_dinh",
+            name: "Chưa xác định loại",
+            expr: { op: "CRITERION" as const, id: "chua_xac_dinh" },
+            message: "Chưa xác định loại: Nhân viên không khớp mẫu mã nào — cần kiểm tra",
+            severity: table.unmatched.severity,
+          },
+        ]
+      : []),
+  ];
+  const fileOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
+  // Record n fails rule n (if any); the last record lacks data.
+  return {
+    sides: files.map((path) => ({ fileName: fileOf(path), sheet: "Sheet1", records: labels.length, issues: [] })),
+    rules,
+    results: labels.map((label, index) => {
+      const unknown = index === labels.length - 1;
+      const failing = unknown ? undefined : rules[index];
+      return {
+        label,
+        rows: [index + 2],
+        group: null,
+        criteria: [],
+        rules: rules.map((r) => [r.id, unknown ? "UNKNOWN" : r === failing ? "TRUE" : "FALSE"] as [string, "TRUE" | "FALSE" | "UNKNOWN"]),
+        outcome: unknown ? "INSUFFICIENT_DATA" : failing ? "FULL_MATCH" : "NO_MATCH",
+        severity: unknown ? (definition.severity.INSUFFICIENT_DATA ?? null) : (failing?.severity ?? null),
+        sources: files.map((path) => ({ fileName: fileOf(path), sheet: "Sheet1", rows: [index + 2] })),
       };
     }),
   };

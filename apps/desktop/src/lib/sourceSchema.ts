@@ -1,7 +1,16 @@
 // WF-073: editing a user-defined Excel file schema (CR-002, ADR-012 §1).
 // Pure helpers; the Rust validator is the authority when saving.
 
-import type { ColumnType, SourceSchemaDefinition, WorkbookColumns } from "../types";
+import type {
+  ColumnGroupDefinition,
+  ColumnType,
+  ComputedColumnDefinition,
+  DefinitionVersion,
+  SchemaColumn,
+  SourceSchemaDefinition,
+  TableGrain,
+  WorkbookColumns,
+} from "../types";
 
 /**
  * Column types in plain words. The app may suggest one (CR-003 Q-2); the user
@@ -35,6 +44,91 @@ export interface ColumnDraft {
   groupValue: boolean;
 }
 
+/**
+ * A computed column per group (WF-089, CR-004 §4.3): only the two allowlisted
+ * formulas, columns picked from lists. The Rust core computes the values.
+ */
+export type ComputedDraft = ComputedColumnDefinition;
+
+export const MAX_COMPUTED = 20;
+export const MAX_FORMULA_COLUMNS = 10;
+
+/** A named column group (WF-090, CR-004 §4.5): only tested with “có giá trị” / “trống”. */
+export type GroupDraft = ColumnGroupDefinition;
+
+export const MAX_COLUMN_GROUPS = 20;
+export const MAX_GROUP_COLUMNS = 20;
+
+/** How group names are compared, as in Rust: spaces collapsed, case ignored. */
+export const groupNameKey = (name: string) => name.trim().split(/\s+/).join(" ").toLowerCase();
+
+/**
+ * "Chỉ giữ dòng" (WF-088, CR-004 §4.2): the core `row_filter`, one of its two
+ * forms. Turned off, the fields stay so turning it on again restores them.
+ */
+export interface FilterDraft {
+  on: boolean;
+  kind: "PREFIX_IN" | "HAS_VALUE";
+  column: string;
+  /** `PREFIX_IN`: prefixes separated by commas, e.g. `HD, CHHD`. */
+  prefixes: string;
+}
+
+export const MAX_PREFIXES = 50;
+
+export const FILTER_KINDS: { kind: FilterDraft["kind"]; label: string }[] = [
+  { kind: "PREFIX_IN", label: "bắt đầu bằng" },
+  { kind: "HAS_VALUE", label: "có giá trị" },
+];
+
+export const offFilter = (): FilterDraft => ({ on: false, kind: "PREFIX_IN", column: "", prefixes: "" });
+
+/** The prefixes typed, trimmed, empty ones dropped. */
+export const prefixList = (text: string) =>
+  text
+    .split(",")
+    .map((p) => p.trim())
+    .filter((p) => p !== "");
+
+type RowFilter = NonNullable<SourceSchemaDefinition["row_filter"]>;
+
+/** The stored filter of a draft; `undefined` when it is off. */
+export function rowFilterOf(filter: FilterDraft): RowFilter | undefined {
+  if (!filter.on) {
+    return undefined;
+  }
+  return filter.kind === "HAS_VALUE"
+    ? { kind: "HAS_VALUE", column: filter.column }
+    : { kind: "PREFIX_IN", column: filter.column, prefixes: prefixList(filter.prefixes) };
+}
+
+/** The draft of a stored filter (off when there is none). */
+export const filterDraftOf = (filter: RowFilter | undefined): FilterDraft =>
+  filter
+    ? {
+        on: true,
+        kind: filter.kind,
+        column: filter.column,
+        prefixes: filter.kind === "PREFIX_IN" ? filter.prefixes.join(", ") : "",
+      }
+    : offFilter();
+
+/**
+ * Columns the filter can test: the used columns, or the preset columns of
+ * the end-of-day report (from a stored schema, Rust gives them).
+ */
+export function filterColumns(draft: SchemaDraft, presetColumns: SchemaColumn[]): { key: string; label: string }[] {
+  const options =
+    draft.mode === "KIOTVIET_DAILY_REPORT"
+      ? presetColumns.map((c) => ({ key: c.key, label: c.label ?? c.key }))
+      : draft.columns.filter((c) => c.include && c.key.trim()).map((c) => ({ key: c.key.trim(), label: columnName(c) }));
+  // A stored filter column the list does not know stays shown, so it is never dropped silently.
+  const current = draft.filter.column;
+  return current && !options.some((o) => o.key === current) ? [...options, { key: current, label: current }] : options;
+}
+
+const columnName = (c: ColumnDraft) => c.label.trim() || c.letter.trim() || c.key.trim();
+
 export interface SchemaDraft {
   /** Definition key (`a-z0-9_-`). */
   key: string;
@@ -46,6 +140,9 @@ export interface SchemaDraft {
   /** `POSITION`: first data row, 1-based. */
   firstDataRow: number;
   columns: ColumnDraft[];
+  computed: ComputedDraft[];
+  groups: GroupDraft[];
+  filter: FilterDraft;
 }
 
 export const emptyDraft = (): SchemaDraft => ({
@@ -56,6 +153,9 @@ export const emptyDraft = (): SchemaDraft => ({
   headerRow: null,
   firstDataRow: 2,
   columns: [],
+  computed: [],
+  groups: [],
+  filter: offFilter(),
 });
 
 export const blankColumn = (letter = ""): ColumnDraft => ({
@@ -122,11 +222,14 @@ export function toDefinition(draft: SchemaDraft): SourceSchemaDefinition {
         ? { kind: "POSITION", first_data_row: draft.firstDataRow }
         : { kind: "KIOTVIET_DAILY_REPORT" };
   const used = draft.mode === "KIOTVIET_DAILY_REPORT" ? [] : draft.columns.filter((c) => c.include);
+  const rowFilter = rowFilterOf(draft.filter);
   return {
     name: draft.name.trim(),
     code: draft.code.trim().toUpperCase(),
     sheet: { kind: "FIRST" },
     layout,
+    // Off: no key at all, so a schema without a filter keeps its stored text and SHA-256.
+    ...(rowFilter ? { row_filter: rowFilter } : {}),
     columns: used.map((c) => ({
       key: c.key.trim(),
       ...(draft.mode === "HEADER" || c.label.trim() ? { label: c.label.trim() } : {}),
@@ -137,6 +240,19 @@ export function toDefinition(draft: SchemaDraft): SourceSchemaDefinition {
       group_value: c.groupValue,
     })),
     group_key: used.filter((c) => c.groupKey).map((c) => c.key.trim()),
+    ...(draft.mode !== "KIOTVIET_DAILY_REPORT" && draft.computed.length > 0
+      ? {
+          computed_columns: draft.computed.map((c) => ({
+            ...c,
+            key: c.key.trim(),
+            name: c.name.trim(),
+            formula: c.formula.kind === "PAYMENT_LABEL" ? cleanLabels(c.formula) : c.formula,
+          })),
+        }
+      : {}),
+    ...(draft.mode !== "KIOTVIET_DAILY_REPORT" && draft.groups.length > 0
+      ? { column_groups: draft.groups.map((g) => ({ name: g.name.trim(), columns: g.columns })) }
+      : {}),
   };
 }
 
@@ -162,8 +278,96 @@ export function fromDefinition(key: string, definition: SourceSchemaDefinition):
       groupKey: group.has(c.key),
       groupValue: c.group_value,
     })),
+    computed: definition.computed_columns ?? [],
+    groups: definition.column_groups ?? [],
+    filter: filterDraftOf(definition.row_filter),
   };
 }
+
+/** Used line columns a group sum can add up: Tiền / Số lượng, not a group value. */
+export const sumColumns = (draft: SchemaDraft) =>
+  draft.columns.filter((c) => c.include && !c.groupValue && (c.type === "MONEY" || c.type === "QUANTITY"));
+
+/** Used group-value columns of `type` (terms of a sum, or payment columns when MONEY). */
+export const groupValueColumns = (draft: SchemaDraft, type: ColumnType | "") =>
+  draft.columns.filter((c) => c.include && c.groupValue && c.type === type);
+
+/** A new computed column with a key unused by any column. */
+export function newComputed(draft: SchemaDraft, kind: ComputedDraft["formula"]["kind"]): ComputedDraft {
+  const name = kind === "GROUP_SUM" ? "Tổng tiền đơn" : "Phương thức thanh toán";
+  const taken = new Set([...draft.columns.map((c) => c.key.trim()), ...draft.computed.map((c) => c.key)]);
+  const key = keyFromLabel(name, taken);
+  if (kind === "GROUP_SUM") {
+    return { key, name, formula: { kind, column: sumColumns(draft)[0]?.key ?? "", terms: [], blank_as_zero: false } };
+  }
+  return { key, name, formula: { kind, columns: groupValueColumns(draft, "MONEY").map((c) => c.key) } };
+}
+
+export const MAX_PAYMENT_LABEL_CHARS = 40;
+/** Fixed outputs of a payment label; a typed label may not take them. */
+export const PAYMENT_LABEL_FIXED = ["Nhiều phương thức", "Không có thanh toán"];
+type PaymentFormula = Extract<ComputedDraft["formula"], { kind: "PAYMENT_LABEL" }>;
+
+/** Sets the output label of payment column `key`; blank clears it (the column name is used). */
+export function withPaymentLabel(formula: PaymentFormula, key: string, label: string): PaymentFormula {
+  const { [key]: _, ...rest } = formula.labels ?? {};
+  const labels = label === "" ? rest : { ...rest, [key]: label };
+  const { labels: __, ...plain } = formula;
+  return Object.keys(labels).length > 0 ? { ...plain, labels } : plain;
+}
+
+/** Trimmed labels of the chosen columns only; no `labels` key when none, so an old definition saves as before. */
+function cleanLabels(formula: PaymentFormula): PaymentFormula {
+  const { labels: _, ...plain } = formula;
+  const labels = Object.fromEntries(
+    Object.entries(formula.labels ?? {})
+      .map(([key, label]) => [key, label.trim()] as const)
+      .filter(([key, label]) => label !== "" && formula.columns.includes(key)),
+  );
+  return Object.keys(labels).length > 0 ? { ...plain, labels } : plain;
+}
+
+/** Problems of the typed labels, as the core checks them (blank = the column name). */
+function paymentLabelProblems(draft: SchemaDraft, name: string, formula: PaymentFormula, problems: string[]) {
+  const labels = cleanLabels(formula).labels ?? {};
+  if (Object.keys(labels).length === 0) {
+    return;
+  }
+  const fixed = PAYMENT_LABEL_FIXED.map((x) => x.toLowerCase());
+  const seen = new Set<string>();
+  for (const key of formula.columns) {
+    const column = draft.columns.find((c) => c.key === key);
+    const output = labels[key] ?? (column?.label.trim() || key);
+    if (key in labels && [...output].length > MAX_PAYMENT_LABEL_CHARS) {
+      problems.push(`Cột tính “${name}”: nhãn “${output}” dài quá ${MAX_PAYMENT_LABEL_CHARS} ký tự.`);
+    } else if (key in labels && fixed.includes(output.toLowerCase())) {
+      problems.push(`Cột tính “${name}”: nhãn “${output}” trùng kết quả cố định.`);
+    } else if (seen.has(output.toLowerCase())) {
+      problems.push(`Cột tính “${name}”: hai cột cùng ra nhãn “${output}”.`);
+    }
+    seen.add(output.toLowerCase());
+  }
+}
+
+/** A new, empty column group with an unused name. */
+export function newGroup(draft: SchemaDraft): GroupDraft {
+  const taken = new Set(draft.groups.map((g) => groupNameKey(g.name)));
+  let n = draft.groups.length + 1;
+  while (taken.has(groupNameKey(`Nhóm cột ${n}`))) {
+    n += 1;
+  }
+  return { name: `Nhóm cột ${n}`, columns: [] };
+}
+
+/** The columns of the table a step reads: the line table, or the order table (WF-089). */
+export const tableColumns = (schema: DefinitionVersion<SourceSchemaDefinition>, grain: TableGrain): SchemaColumn[] =>
+  grain === "ORDER" && schema.orderColumns
+    ? schema.orderColumns
+    : (schema.columns ?? schema.definition.columns);
+
+/** The table a reconcile side reads when the set has not said: the order table if the file has one. */
+export const defaultGrain = (schema: DefinitionVersion<SourceSchemaDefinition> | null): TableGrain =>
+  schema?.orderColumns?.length ? "ORDER" : "LINE";
 
 /**
  * Applies the columns found in a chosen file (WF-083). A new draft takes the
@@ -240,6 +444,77 @@ export function draftProblems(draft: SchemaDraft): string[] {
     if (used.some((c) => c.groupValue) && !used.some((c) => c.groupKey)) {
       problems.push("Có cột “giá trị của nhóm” nhưng chưa chọn cột nhóm.");
     }
+    if (draft.computed.length > 0 && !used.some((c) => c.groupKey)) {
+      problems.push("Cột tính theo đơn cần chọn cột nhóm.");
+    }
+    const usedKeys = new Set(keys);
+    for (const c of draft.computed) {
+      const name = c.name.trim() || c.key;
+      if (!c.name.trim()) {
+        problems.push("Có cột tính chưa đặt tên.");
+      }
+      if (usedKeys.has(c.key)) {
+        problems.push(`Cột tính “${name}” trùng khóa với một cột.`);
+      }
+      usedKeys.add(c.key);
+      const f = c.formula;
+      if (f.kind === "GROUP_SUM" && (!f.column || f.terms.some((t) => !t.column))) {
+        problems.push(`Cột tính “${name}”: chọn đủ cột.`);
+      }
+      if (f.kind === "PAYMENT_LABEL" && f.columns.length === 0) {
+        problems.push(`Cột tính “${name}”: chọn ít nhất một cột tiền.`);
+      }
+      if (f.kind === "PAYMENT_LABEL") {
+        paymentLabelProblems(draft, name, f, problems);
+      }
+    }
+    groupProblems(draft, usedKeys, problems);
+    if (draft.filter.on && draft.filter.column && !new Set(keys).has(draft.filter.column)) {
+      problems.push(`Chỉ giữ dòng: cột “${draft.filter.column}” không còn được dùng.`);
+    }
   }
+  filterProblems(draft.filter, problems);
   return problems;
+}
+
+function filterProblems(filter: FilterDraft, problems: string[]) {
+  if (!filter.on) {
+    return;
+  }
+  if (!filter.column) {
+    problems.push("Chỉ giữ dòng: chọn cột.");
+  }
+  const count = prefixList(filter.prefixes).length;
+  if (filter.kind === "PREFIX_IN" && (count === 0 || count > MAX_PREFIXES)) {
+    problems.push(`Chỉ giữ dòng: nhập 1–${MAX_PREFIXES} tiền tố, cách nhau bởi dấu phẩy.`);
+  }
+}
+
+function groupProblems(draft: SchemaDraft, keys: Set<string>, problems: string[]) {
+  if (draft.groups.length > MAX_COLUMN_GROUPS) {
+    problems.push(`Tối đa ${MAX_COLUMN_GROUPS} nhóm cột.`);
+  }
+  const used = new Map(draft.columns.filter((c) => c.include).map((c) => [c.key.trim(), c]));
+  const names = new Set<string>();
+  for (const g of draft.groups) {
+    const name = g.name.trim();
+    const key = groupNameKey(name);
+    if (!name) {
+      problems.push("Có nhóm cột chưa đặt tên.");
+    } else if (names.has(key)) {
+      problems.push(`Tên nhóm cột “${name}” bị trùng.`);
+    } else if (keys.has(key)) {
+      problems.push(`Tên nhóm cột “${name}” trùng khóa của một cột.`);
+    }
+    names.add(key);
+    if (g.columns.length === 0) {
+      problems.push(`Nhóm cột “${name}” chưa có cột nào.`);
+    } else if (g.columns.length > MAX_GROUP_COLUMNS) {
+      problems.push(`Nhóm cột “${name}” có tối đa ${MAX_GROUP_COLUMNS} cột.`);
+    }
+    const missing = g.columns.filter((k) => !used.has(k));
+    if (missing.length > 0) {
+      problems.push(`Nhóm cột “${name}”: cột ${missing.join(", ")} không còn được dùng.`);
+    }
+  }
 }

@@ -888,3 +888,31 @@ fn migration_0010_keeps_old_runs_and_lets_a_run_have_no_invoice_batch() {
         );
     }
 }
+
+#[test]
+fn migration_0012_stores_reconcile_tables_append_only() {
+    let conn = migrated();
+    conn.execute(
+        "INSERT INTO audit_run (id, status, started_at, business_date) VALUES ('r1', 'COMPLETED', ?1, '2026-12-04')",
+        [TS],
+    )
+    .unwrap();
+    let insert = |table: &str| {
+        conn.execute(
+            "INSERT INTO reconcile_result VALUES ('r1', 'doi_soat', 'hdct_bc', 1, 'abc',
+                                                  '{\"file_name\":\"a.xlsx\"}', '{\"file_name\":\"b.xlsx\"}', ?1)",
+            [table],
+        )
+    };
+    assert!(insert("not json").is_err(), "table_json must be JSON");
+    insert("{\"rows\":[]}").unwrap();
+    assert!(
+        insert("{\"rows\":[]}").is_err(),
+        "one table per step per run"
+    );
+    assert!(conn.execute("DELETE FROM reconcile_result", []).is_err());
+    assert!(
+        conn.execute("UPDATE reconcile_result SET node_id = 'x'", [])
+            .is_err()
+    );
+}

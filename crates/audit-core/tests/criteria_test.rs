@@ -10,7 +10,7 @@ use audit_core::criteria::{
     evaluate, test_value,
 };
 use audit_core::finding::Severity;
-use import_engine::source_schema::{ColumnSpec, ColumnType};
+use import_engine::source_schema::{ColumnGroup, ColumnSpec, ColumnType, SourceSchema, TableGrain};
 use import_engine::source_table::{CellValue, TableCell, TableRecord};
 use serde_json::json;
 
@@ -69,13 +69,18 @@ fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
             )
         })
         .collect();
-    TableRecord { row, cells }
+    TableRecord {
+        row,
+        cells,
+        group_rows: Vec::new(),
+    }
 }
 
 fn criterion(id: &str, column: &str, test: Test) -> Criterion {
     Criterion {
         id: id.into(),
         column: column.into(),
+        group: None,
         test,
         quantifier: None,
         on_missing: OnMissing::Unknown,
@@ -175,7 +180,7 @@ fn sale_line_discount_example() {
             ],
         ),
     ];
-    let results = evaluate(&sale, &columns(), &records).unwrap();
+    let results = evaluate(&sale, &columns(), &[], &records).unwrap();
     let outcomes: Vec<Outcome> = results.iter().map(|r| r.outcome).collect();
     assert_eq!(
         outcomes,
@@ -228,7 +233,7 @@ fn discount_applied_twice_on_one_invoice_example() {
         line(7, "HD4", 5_000, None),     // no invoice discount at all
         record(8, &[("discount", money(1))]), // no invoice code
     ];
-    let results = evaluate(&twice, &columns(), &records).unwrap();
+    let results = evaluate(&twice, &columns(), &[], &records).unwrap();
     let summary: Vec<(Option<Vec<String>>, Vec<u32>, Outcome)> = results
         .iter()
         .map(|r| (r.group.clone(), r.rows.clone(), r.outcome))
@@ -446,7 +451,7 @@ fn group_quantifiers_combine_lines_with_kleene_logic() {
             .collect()
     };
     let truth = |q, values: &[CellValue]| {
-        evaluate(&base(q), &columns(), &lines(values)).unwrap()[0].criteria[0].1
+        evaluate(&base(q), &columns(), &[], &lines(values)).unwrap()[0].criteria[0].1
     };
     let invalid = CellValue::Invalid("X");
     assert_eq!(truth(Quantifier::AnyLine, &[money(0), money(5)]), T);
@@ -576,7 +581,7 @@ fn tests_must_fit_the_column_types_and_grain() {
         ],
         None,
     );
-    let found = codes(&row.check_columns(&columns()).unwrap_err());
+    let found = codes(&row.check_columns(&columns(), &[]).unwrap_err());
     assert_eq!(
         found,
         vec![
@@ -588,7 +593,7 @@ fn tests_must_fit_the_column_types_and_grain() {
         ]
     );
     assert!(
-        evaluate(&row, &columns(), &[]).is_err(),
+        evaluate(&row, &columns(), &[], &[]).is_err(),
         "evaluation refuses an unfit set"
     );
 
@@ -601,7 +606,7 @@ fn tests_must_fit_the_column_types_and_grain() {
         None,
     );
     assert_eq!(
-        codes(&group.check_columns(&columns()).unwrap_err()),
+        codes(&group.check_columns(&columns(), &[]).unwrap_err()),
         vec![
             "CRITERIA_GROUP_KEY_UNKNOWN",
             "CRITERION_QUANTIFIER_MISSING",
@@ -626,10 +631,354 @@ fn a_set_round_trips_as_plain_json_and_evaluation_is_deterministic() {
     let text = serde_json::to_string(&sale).unwrap();
     assert_eq!(serde_json::from_str::<CriteriaSet>(&text).unwrap(), sale);
     let records = vec![record(2, &[("product", text_cell())])];
-    let first = evaluate(&sale, &columns(), &records).unwrap();
-    assert_eq!(first, evaluate(&sale, &columns(), &records).unwrap());
+    let first = evaluate(&sale, &columns(), &[], &records).unwrap();
+    assert_eq!(first, evaluate(&sale, &columns(), &[], &records).unwrap());
 }
 
 fn text_cell() -> CellValue {
     text("Áo SALE")
+}
+
+// ---------------------------------------------------------------------------
+// WF-090 (CR-004 §4.5, D-5): column groups in a criterion
+// ---------------------------------------------------------------------------
+
+fn groups() -> Vec<ColumnGroup> {
+    vec![
+        ColumnGroup {
+            name: "Giảm giá sản phẩm".into(),
+            columns: vec!["discount".into(), "discount_pct".into()],
+        },
+        ColumnGroup {
+            name: "Giảm giá hóa đơn".into(),
+            columns: vec!["invoice_discount".into()],
+        },
+        ColumnGroup {
+            name: "Trộn".into(),
+            columns: vec!["discount".into(), "invoice_discount".into()],
+        },
+    ]
+}
+
+fn on_group(id: &str, group: &str, test: Test) -> Criterion {
+    Criterion {
+        group: Some(group.into()),
+        ..criterion(id, "", test)
+    }
+}
+
+fn invalid() -> CellValue {
+    CellValue::Invalid("MONEY_NOT_A_NUMBER")
+}
+
+#[test]
+fn a_group_has_a_value_when_one_of_its_columns_has_one() {
+    type Case<'a> = (&'a [(&'a str, CellValue)], Truth, Truth);
+    let check = set(
+        json!({ "kind": "ROW" }),
+        vec![
+            on_group("c1", "Giảm giá sản phẩm", Test::HasValue),
+            on_group("c2", "giảm  GIÁ sản phẩm", Test::IsEmpty),
+        ],
+        None,
+    );
+    // (discount, discount %) → (has value, blank).
+    let cases: [Case; 8] = [
+        (&[], F, T),
+        (&[("discount", money(5_000))], T, F),
+        (&[("discount_pct", pct("10"))], T, F),
+        (
+            &[("discount", money(5_000)), ("discount_pct", pct("10"))],
+            T,
+            F,
+        ),
+        // Zero is no value, as for one column.
+        (
+            &[("discount", money(0)), ("discount_pct", pct("0.0"))],
+            F,
+            T,
+        ),
+        // Invalid and nothing else: unknown, never "blank".
+        (&[("discount", invalid())], U, U),
+        (
+            &[("discount", invalid()), ("discount_pct", invalid())],
+            U,
+            U,
+        ),
+        // Mixed: one value is enough.
+        (
+            &[("discount", invalid()), ("discount_pct", pct("10"))],
+            T,
+            F,
+        ),
+    ];
+    for (cells, has, blank) in cases {
+        let result = &evaluate(&check, &columns(), &groups(), &[record(2, cells)]).unwrap()[0];
+        assert_eq!(
+            result.criteria,
+            [("c1".to_string(), has), ("c2".to_string(), blank)],
+            "{cells:?}"
+        );
+    }
+}
+
+#[test]
+fn a_group_criterion_combines_with_and_or_not() {
+    // R1 (CR-004 D-6): SALE product AND the product discount group has a value.
+    let r1 = set(
+        json!({ "kind": "ROW" }),
+        vec![
+            criterion(
+                "sale",
+                "product",
+                Test::ContainsKeyword {
+                    keywords: vec!["SALE".into()],
+                },
+            ),
+            on_group("disc", "Giảm giá sản phẩm", Test::HasValue),
+        ],
+        Some(Expr::And {
+            items: vec![id("sale"), id("disc")],
+        }),
+    );
+    let records = vec![
+        record(
+            2,
+            &[("product", text("Áo SALE")), ("discount_pct", pct("10"))],
+        ),
+        record(3, &[("product", text("Áo SALE"))]),
+        record(4, &[("product", text("Áo SALE")), ("discount", invalid())]),
+        record(5, &[("product", text("Áo")), ("discount", money(1_000))]),
+    ];
+    let outcomes = |set: &CriteriaSet| -> Vec<Outcome> {
+        evaluate(set, &columns(), &groups(), &records)
+            .unwrap()
+            .iter()
+            .map(|r| r.outcome)
+            .collect()
+    };
+    assert_eq!(
+        outcomes(&r1),
+        [
+            Outcome::FullMatch,
+            Outcome::NoMatch,
+            Outcome::InsufficientData,
+            Outcome::NoMatch
+        ]
+    );
+    let not = set(
+        json!({ "kind": "ROW" }),
+        vec![on_group("disc", "Giảm giá sản phẩm", Test::HasValue)],
+        Some(Expr::Not {
+            item: Box::new(id("disc")),
+        }),
+    );
+    assert_eq!(
+        outcomes(&not),
+        [
+            Outcome::NoMatch,
+            Outcome::FullMatch,
+            Outcome::InsufficientData,
+            Outcome::NoMatch
+        ]
+    );
+}
+
+#[test]
+fn a_group_in_group_grain_follows_its_columns() {
+    let lines = vec![
+        record(
+            2,
+            &[
+                ("invoice", text("HD1")),
+                ("invoice_discount", money(10_000)),
+            ],
+        ),
+        record(3, &[("invoice", text("HD1")), ("discount", money(2_000))]),
+        record(4, &[("invoice", text("HD2"))]),
+    ];
+    // Line columns: "có dòng nào"; whole-group columns: read once.
+    let check = set(
+        json!({ "kind": "GROUP", "key": ["invoice"] }),
+        vec![
+            any_line(on_group("c1", "Giảm giá sản phẩm", Test::HasValue)),
+            on_group("c2", "Giảm giá hóa đơn", Test::HasValue),
+        ],
+        None,
+    );
+    let truths: Vec<Vec<Truth>> = evaluate(&check, &columns(), &groups(), &lines)
+        .unwrap()
+        .iter()
+        .map(|r| r.criteria.iter().map(|(_, t)| *t).collect())
+        .collect();
+    assert_eq!(truths, [vec![T, T], vec![F, F]]);
+    let codes_of = |criteria: Vec<Criterion>| {
+        codes(
+            &set(
+                json!({ "kind": "GROUP", "key": ["invoice"] }),
+                criteria,
+                None,
+            )
+            .check_columns(&columns(), &groups())
+            .unwrap_err(),
+        )
+    };
+    assert_eq!(
+        codes_of(vec![on_group("c1", "Giảm giá sản phẩm", Test::HasValue)]),
+        ["CRITERION_QUANTIFIER_MISSING"]
+    );
+    assert_eq!(
+        codes_of(vec![any_line(on_group(
+            "c1",
+            "Giảm giá hóa đơn",
+            Test::HasValue
+        ))]),
+        ["CRITERION_QUANTIFIER_UNEXPECTED"]
+    );
+    assert_eq!(
+        codes_of(vec![any_line(on_group("c1", "Trộn", Test::HasValue))]),
+        ["CRITERION_GROUP_MIXED_GRAIN"]
+    );
+    // A mixed group is fine row by row.
+    let row = set(
+        json!({ "kind": "ROW" }),
+        vec![on_group("c1", "Trộn", Test::HasValue)],
+        None,
+    );
+    assert!(row.check_columns(&columns(), &groups()).is_ok());
+}
+
+#[test]
+fn group_criteria_are_refused_with_stable_codes() {
+    // Only "có giá trị" / "trống" on a group.
+    let gt = set(
+        json!({ "kind": "ROW" }),
+        vec![on_group(
+            "c1",
+            "Giảm giá sản phẩm",
+            Test::Gt { value: "0".into() },
+        )],
+        None,
+    );
+    assert_eq!(
+        codes(&gt.validate().unwrap_err()),
+        ["CRITERION_TEST_NOT_FOR_GROUP"]
+    );
+    // A column and a group at once, or a blank group name.
+    let mut both = on_group("c1", "Giảm giá sản phẩm", Test::HasValue);
+    both.column = "discount".into();
+    let blank = on_group("c2", " ", Test::HasValue);
+    assert_eq!(
+        codes(
+            &set(json!({ "kind": "ROW" }), vec![both, blank], None)
+                .validate()
+                .unwrap_err()
+        ),
+        ["CRITERION_TARGET_INVALID", "CRITERION_TARGET_INVALID"]
+    );
+    // A group the schema does not have; no groups at all (reconciliation table).
+    let unknown = set(
+        json!({ "kind": "ROW" }),
+        vec![on_group("c1", "Không có", Test::HasValue)],
+        None,
+    );
+    assert_eq!(
+        codes(&unknown.check_columns(&columns(), &groups()).unwrap_err()),
+        ["CRITERION_GROUP_UNKNOWN"]
+    );
+    let known = set(
+        json!({ "kind": "ROW" }),
+        vec![on_group("c1", "Giảm giá sản phẩm", Test::HasValue)],
+        None,
+    );
+    assert_eq!(
+        codes(&known.check_columns(&columns(), &[]).unwrap_err()),
+        ["CRITERION_GROUP_UNKNOWN"]
+    );
+    assert!(evaluate(&known, &columns(), &[], &[]).is_err());
+}
+
+#[test]
+fn on_the_order_table_only_groups_of_its_columns_are_usable() {
+    let schema: SourceSchema = serde_json::from_value(json!({
+        "name": "Hóa đơn chi tiết",
+        "code": "HDCT",
+        "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [
+            { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true, "group_value": false },
+            { "key": "discount", "label": "Giảm giá", "type": "MONEY", "required": false, "group_value": false },
+            { "key": "discount_pct", "label": "Giảm giá %", "type": "PERCENT", "required": false, "group_value": false },
+            { "key": "invoice_discount", "label": "Giảm giá hóa đơn", "type": "MONEY", "required": false, "group_value": true }
+        ],
+        "group_key": ["invoice"],
+        "column_groups": [
+            { "name": "Giảm giá sản phẩm", "columns": ["discount", "discount_pct"] },
+            { "name": "Giảm giá hóa đơn", "columns": ["invoice_discount"] }
+        ]
+    }))
+    .unwrap();
+    schema.validate().unwrap();
+    let order = schema.columns_for(TableGrain::Order);
+    let line_group = set(
+        json!({ "kind": "ROW" }),
+        vec![on_group("c1", "Giảm giá sản phẩm", Test::HasValue)],
+        None,
+    );
+    assert_eq!(
+        codes(
+            &line_group
+                .check_columns(&order, &schema.column_groups)
+                .unwrap_err()
+        ),
+        ["CRITERION_GROUP_NOT_IN_TABLE"]
+    );
+    assert!(
+        line_group
+            .check_columns(&schema.columns_for(TableGrain::Line), &schema.column_groups)
+            .is_ok()
+    );
+    let order_group = set(
+        json!({ "kind": "ROW" }),
+        vec![on_group("c1", "Giảm giá hóa đơn", Test::IsEmpty)],
+        None,
+    );
+    assert!(
+        order_group
+            .check_columns(&order, &schema.column_groups)
+            .is_ok()
+    );
+}
+
+#[test]
+fn a_set_saved_before_wf090_reads_saves_and_evaluates_as_before() {
+    let old = json!({
+        "name": "SALE có giảm giá",
+        "grain": { "kind": "ROW" },
+        "criteria": [
+            { "id": "c1", "column": "product", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["SALE"] }, "on_missing": "UNKNOWN" },
+            { "id": "c2", "column": "discount", "test": { "op": "HAS_VALUE" }, "on_missing": "UNKNOWN" }
+        ],
+        "combination": { "kind": "EXPRESSION", "expr": { "op": "AND", "items": [
+            { "op": "CRITERION", "id": "c1" }, { "op": "CRITERION", "id": "c2" }
+        ] } },
+        "severity": { "FULL_MATCH": "ERROR" },
+        "message": "Chênh lệch cần kiểm tra"
+    });
+    let parsed: CriteriaSet = serde_json::from_value(old.clone()).unwrap();
+    assert!(parsed.criteria.iter().all(|c| c.group.is_none()));
+    assert_eq!(serde_json::to_value(&parsed).unwrap(), old);
+    let records = vec![
+        record(
+            2,
+            &[("product", text("Áo SALE")), ("discount", money(5_000))],
+        ),
+        record(3, &[("product", text("Áo SALE")), ("discount", invalid())]),
+        record(4, &[("product", text("Áo"))]),
+    ];
+    // Groups in the schema change nothing for a set that does not use them.
+    assert_eq!(
+        evaluate(&parsed, &columns(), &groups(), &records).unwrap(),
+        evaluate(&parsed, &columns(), &[], &records).unwrap()
+    );
 }

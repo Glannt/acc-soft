@@ -7,6 +7,7 @@ import {
   connect,
   definitionFromGraph,
   diffDefinitions,
+  findingsReachStore,
   freeId,
   isEmptyDiff,
   moveNode,
@@ -155,3 +156,28 @@ describe("diffDefinitions", () => {
   });
 });
 
+
+describe("WF-104: cổng Kết quả của bước Đối soát", () => {
+  const node = (id: string, type: string) => ({ id, type, params: {} });
+  const edge = (from: string, fromPort: string, to: string, toPort: string) => ({
+    from: { node: from, port: fromPort },
+    to: { node: to, port: toPort },
+  });
+  const base: Definition = {
+    schema_version: 1,
+    name: "x",
+    nodes: [node("pair", "reconcile.tables"), node("merge", "flow.merge_findings"), node("save", "output.store_run"), node("dead", "flow.merge_findings")],
+    edges: [edge("merge", "findings", "save", "findings")],
+  };
+
+  it("is optional and reaches the store only through its findings port", () => {
+    expect(findingsReachStore(base, "pair")).toBe(false);
+    expect(findingsReachStore({ ...base, edges: [...base.edges, edge("pair", "table", "merge", "findings")] }, "pair")).toBe(false);
+    expect(findingsReachStore({ ...base, edges: [...base.edges, edge("pair", "findings", "merge", "findings")] }, "pair")).toBe(true);
+    expect(findingsReachStore({ ...base, edges: [...base.edges, edge("pair", "findings", "dead", "findings")] }, "pair")).toBe(false);
+  });
+
+  it("is offered by the preview catalog", () => {
+    expect(specOf(catalog, "reconcile.tables")?.outputs.map((p) => p.name)).toEqual(["table", "findings"]);
+  });
+});

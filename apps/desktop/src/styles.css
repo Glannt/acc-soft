@@ -3632,3 +3632,79 @@ tr.is-flagged {
 .run-findings {
   margin-top: 18px;
 }
+
+/* WF-089: "Cột tính theo đơn" in the Excel-file modal. */
+.schema-computed {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.schema-computed-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) 2fr auto;
+  align-items: start;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--rule);
+}
+
+/* WF-093: result table — colour plus a symbol (✓ / ✗ / ?), never colour alone */
+.result-table .data-toolbar {
+  margin: 6px 0;
+}
+
+.result-cell.result-teal {
+  background: var(--teal-wash);
+  color: var(--teal);
+}
+
+.result-cell.result-danger {
+  background: var(--danger-wash);
+  color: var(--danger);
+}
+
+.result-cell.result-muted {
+  background: var(--paper-deep);
+  color: var(--ink-soft);
+}
+
+.result-mark {
+  font-weight: 700;
+}
+
+.result-sources td {
+  background: var(--paper-deep);
+}
+
+.result-sources ul,
+.result-rules {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.run-results {
+  margin: 16px 0;
+}
+
+/* WF-107 (CR-009 §3): header of the run page. */
+.wf-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-bottom: 14px;
+}
+
+.wf-run-head-title h2 {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.wf-run-head-meta {
+  margin-top: 4px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}

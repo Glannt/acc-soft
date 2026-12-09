@@ -1,53 +1,49 @@
 import { useEffect, useRef, useState } from "react";
 
 import { chooseWorkbook, listReconcileSets, listSourceSchemas, previewReconcile, saveReconcileSet } from "../api";
+import { severityLabels } from "../lib/audit";
 import { fileName, formatNumber } from "../lib/format";
-import type { Tone } from "../lib/format";
 import { messageLines } from "../lib/mapping";
 import {
+  DEFAULT_MISSING_SEVERITY,
   MAX_COMPARISONS,
   MAX_KEYS,
   MAX_TERMS,
   amountColumns,
   missingColumnsHint,
-  cellText,
   columnName,
   emptySetDraft,
   fromSetDefinition,
   keyColumns,
   newComparison,
+  newTextComparison,
+  oneSidedCounts,
   setProblems,
+  textColumns,
   toSetDefinition,
 } from "../lib/reconcileSet";
 import type { ComparisonDraft, KeyDraft, SetDraft, TermDraft } from "../lib/reconcileSet";
-import { keyFromLabel } from "../lib/sourceSchema";
+import { defaultGrain, keyFromLabel, tableColumns } from "../lib/sourceSchema";
 import type {
   Aggregation,
   DefinitionVersion,
+  FindingSeverity,
   MatchOutcome,
   ReconcilePreview,
-  ReconcileRow,
   ReconcileSetDefinition,
   SchemaColumn,
   SourceSchemaDefinition,
+  TableGrain,
 } from "../types";
+import { OUTCOME } from "../lib/resultTable";
 import { Badge } from "./Badge";
+import { ReconcileResultTable } from "./ResultTable";
 import { Select } from "./Select";
 import { TableIssues } from "./TableIssues";
 
 type Saved = DefinitionVersion<ReconcileSetDefinition>;
 type Schema = DefinitionVersion<SourceSchemaDefinition>;
 
-const OUTCOME: Record<MatchOutcome, { label: string; tone: Tone }> = {
-  FULL_MATCH: { label: "Full Match", tone: "teal" },
-  PARTIAL_MATCH: { label: "Partial Match", tone: "amber" },
-  NO_MATCH: { label: "No Match", tone: "danger" },
-  INSUFFICIENT_DATA: { label: "Không đủ dữ liệu", tone: "muted" },
-};
-
-/** Rows drawn in the preview table. */
-// shortcut: the preview draws the first 500 keys only; add paging if real files need more on screen.
-const PREVIEW_ROWS = 500;
 
 interface TableReconcileModalProps {
   stepTitle: string;
@@ -108,9 +104,15 @@ export function TableReconcileModal({
 
   const left = schemas?.find((s) => s.key === leftSchemaKey) ?? null;
   const right = schemas?.find((s) => s.key === rightSchemaKey) ?? null;
-  const leftColumns: SchemaColumn[] = left?.columns ?? left?.definition.columns ?? [];
-  const rightColumns: SchemaColumn[] = right?.columns ?? right?.definition.columns ?? [];
+  // WF-089: a file with a group column is read as its order table unless the set says otherwise.
+  const leftGrain: TableGrain = draft.leftTable ?? defaultGrain(left);
+  const rightGrain: TableGrain = draft.rightTable ?? defaultGrain(right);
+  const leftColumns: SchemaColumn[] = left ? tableColumns(left, leftGrain) : [];
+  const rightColumns: SchemaColumn[] = right ? tableColumns(right, rightGrain) : [];
+  const definition = () => toSetDefinition({ ...draft, leftTable: leftGrain, rightTable: rightGrain });
   const leftCode = left?.definition.code ?? "trái";
+  const leftName = left?.definition.name ?? leftCode;
+  const rightName = right?.definition.name ?? "phải";
   const rightCode = right?.definition.code ?? "phải";
   const problems = left && right ? setProblems(draft, leftColumns, rightColumns) : [];
   const ready = Boolean(left && right);
@@ -157,7 +159,7 @@ export function TableReconcileModal({
         await previewReconcile(
           { path: paths.left, schema: left.definition },
           { path: paths.right, schema: right.definition },
-          toSetDefinition(draft),
+          definition(),
         ),
       );
       setErrors(null);
@@ -171,7 +173,7 @@ export function TableReconcileModal({
   const save = async () => {
     setBusy("saving");
     try {
-      const result = await saveReconcileSet(draft.key.trim(), toSetDefinition(draft), null);
+      const result = await saveReconcileSet(draft.key.trim(), definition(), null);
       setExistingKey(result.key);
       setErrors(null);
       setSets((all) => [...(all ?? []).filter((s) => s.key !== result.key), result]);
@@ -187,11 +189,33 @@ export function TableReconcileModal({
     const value = side === "left" ? draft.leftAggregation : draft.rightAggregation;
     const set = (next: Aggregation) =>
       update(side === "left" ? { leftAggregation: next } : { rightAggregation: next });
+    const grain = side === "left" ? leftGrain : rightGrain;
+    const setGrain = (next: TableGrain) => update(side === "left" ? { leftTable: next } : { rightTable: next });
     return (
       <fieldset className="schema-modes reconcile-aggregation">
         <legend className="aside-label">
           {schema.definition.name} ({schema.definition.code})
         </legend>
+        {schema.orderColumns && schema.orderColumns.length > 0 &&
+          (
+            [
+              ["ORDER", "Bảng theo đơn", "Mỗi mã một dòng, có các cột tính theo đơn."],
+              ["LINE", "Bảng theo dòng hàng", "Mỗi dòng của tệp một dòng."],
+            ] as const
+          ).map(([option, label, hint]) => (
+            <label key={option} className="schema-mode">
+              <input
+                type="radio"
+                name={`table-${side}`}
+                checked={grain === option}
+                onChange={() => setGrain(option)}
+              />
+              <span>
+                <strong>{label}</strong>
+                <span className="finding-sub">{hint}</span>
+              </span>
+            </label>
+          ))}
         {(
           [
             ["NONE", "So từng dòng", "Mỗi mã một dòng; mã lặp lại được báo, không gộp."],
@@ -221,14 +245,17 @@ export function TableReconcileModal({
     terms: TermDraft[],
     columns: SchemaColumn[],
     code: string,
+    text: boolean,
   ) => {
     const setTerms = (next: TermDraft[]) => setComparison(index, { [side]: next });
+    // A text comparison is one column per side, no sign (WF-092).
+    const options = text ? textColumns(columns) : amountColumns(columns);
     return (
       <div className="reconcile-terms">
         <span className="aside-label">{code}</span>
         {terms.map((term, t) => (
           <span key={t} className="reconcile-term">
-            <Select
+            {!text && <Select
               aria-label="Dấu"
               value={term.negate ? "-" : "+"}
               onChange={(event) =>
@@ -237,14 +264,14 @@ export function TableReconcileModal({
             >
               <option value="+">+</option>
               <option value="-">−</option>
-            </Select>
+            </Select>}
             <Select
               aria-label={`Cột ${code}`}
               value={term.column}
               onChange={(event) => setTerms(terms.map((x, i) => (i === t ? { ...x, column: event.target.value } : x)))}
             >
               <option value="">Chọn cột</option>
-              {amountColumns(columns).map((c) => (
+              {options.map((c) => (
                 <option key={c.key} value={c.key}>
                   {columnName(c)}
                 </option>
@@ -262,7 +289,7 @@ export function TableReconcileModal({
             )}
           </span>
         ))}
-        {terms.length < MAX_TERMS && (
+        {!text && terms.length < MAX_TERMS && (
           <button
             type="button"
             className="link-button"
@@ -274,9 +301,6 @@ export function TableReconcileModal({
       </div>
     );
   };
-
-  const presenceText = (row: ReconcileRow) =>
-    row.presence === "BOTH" ? "Cả hai" : row.presence === "LEFT_ONLY" ? `Chỉ ${leftCode}` : `Chỉ ${rightCode}`;
 
   return (
     <div className={embedded ? "settings-embed" : "wf-modal-layer"}>
@@ -459,10 +483,11 @@ export function TableReconcileModal({
               <h4 className="reconcile-heading">Phép so</h4>
               <p className="finding-sub">
                 Mỗi phép so: tổng các cột bên {leftCode} so với tổng các cột bên {rightCode}, phải bằng nhau đúng
-                từng đồng (chênh lệch cho phép: 0). Chênh lệch = {leftCode} − {rightCode}.
+                từng đồng (chênh lệch cho phép: 0). Chênh lệch = {leftCode} − {rightCode}. Phép so chữ: một cột Chữ / Mã
+                mỗi bên, Trái = Phải; ô trống hoặc không hợp lệ là chưa biết.
               </p>
               {draft.comparisons.map((c, index) => (
-                <div key={index} className="reconcile-comparison">
+                <div key={index} className="reconcile-comparison" data-testid="reconcile-comparison">
                   <label className="audit-field">
                     <span className="aside-label">Mã phép so</span>
                     <input
@@ -472,17 +497,41 @@ export function TableReconcileModal({
                       onChange={(event) => setComparison(index, { id: event.target.value.toLowerCase() })}
                     />
                   </label>
-                  {termsField(index, "left", c.left, leftColumns, leftCode)}
+                  {c.text && <span className="aside-label">Phép so chữ</span>}
+                  {termsField(index, "left", c.left, leftColumns, leftCode, c.text !== null)}
                   <span aria-hidden="true">=</span>
-                  {termsField(index, "right", c.right, rightColumns, rightCode)}
-                  <label className="reconcile-check">
-                    <input
-                      type="checkbox"
-                      checked={c.blankAsZero}
-                      onChange={(event) => setComparison(index, { blankAsZero: event.target.checked })}
-                    />
-                    Ô trống tính là 0
-                  </label>
+                  {termsField(index, "right", c.right, rightColumns, rightCode, c.text !== null)}
+                  {c.text ? (
+                    <>
+                      <label className="reconcile-check">
+                        <input
+                          type="checkbox"
+                          checked={c.text.trim}
+                          onChange={(event) => setComparison(index, { text: { ...c.text!, trim: event.target.checked } })}
+                        />
+                        Bỏ khoảng trắng hai đầu
+                      </label>
+                      <label className="reconcile-check">
+                        <input
+                          type="checkbox"
+                          checked={c.text.ignoreCase}
+                          onChange={(event) =>
+                            setComparison(index, { text: { ...c.text!, ignoreCase: event.target.checked } })
+                          }
+                        />
+                        Không phân biệt hoa thường
+                      </label>
+                    </>
+                  ) : (
+                    <label className="reconcile-check">
+                      <input
+                        type="checkbox"
+                        checked={c.blankAsZero}
+                        onChange={(event) => setComparison(index, { blankAsZero: event.target.checked })}
+                      />
+                      Ô trống tính là 0
+                    </label>
+                  )}
                   <button
                     type="button"
                     className="link-button"
@@ -493,16 +542,69 @@ export function TableReconcileModal({
                 </div>
               ))}
               {draft.comparisons.length < MAX_COMPARISONS && (
-                <button
-                  type="button"
-                  className="button button-secondary"
-                  onClick={() =>
-                    update({ comparisons: [...draft.comparisons, newComparison(draft, leftColumns, rightColumns)] })
-                  }
-                >
-                  Thêm phép so
-                </button>
+                <div className="mapping-file-bar">
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() =>
+                      update({ comparisons: [...draft.comparisons, newComparison(draft, leftColumns, rightColumns)] })
+                    }
+                  >
+                    Thêm phép so
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() =>
+                      update({
+                        comparisons: [...draft.comparisons, newTextComparison(draft, leftColumns, rightColumns)],
+                      })
+                    }
+                  >
+                    Thêm phép so chữ
+                  </button>
+                </div>
               )}
+
+              <h4 className="reconcile-heading">Đơn chỉ có ở một tệp</h4>
+              <p className="finding-sub">
+                Khi chạy, mỗi mã chỉ thấy ở một tệp thành một kết quả cần xác minh với chứng từ nguồn (dòng trống cột
+                khóa không tính). Nối cổng “Kết quả” của bước này tới “Lưu lần đối soát”.
+              </p>
+              {(
+                [
+                  ["left", leftName, rightName, draft.missingLeft],
+                  ["right", rightName, leftName, draft.missingRight],
+                ] as const
+              ).map(([side, found, absent, severity]) => {
+                const setSeverity = (next: FindingSeverity | null) =>
+                  update(side === "left" ? { missingLeft: next } : { missingRight: next });
+                return (
+                  <div key={side} className="reconcile-key-row" data-testid={`missing-${side}`}>
+                    <label className="reconcile-check">
+                      <input
+                        type="checkbox"
+                        checked={severity !== null}
+                        onChange={(event) => setSeverity(event.target.checked ? DEFAULT_MISSING_SEVERITY : null)}
+                      />
+                      Báo đơn có ở {found} nhưng không có ở {absent}
+                    </label>
+                    {severity && (
+                      <Select
+                        aria-label={`Mức độ khi đơn chỉ có ở ${found}`}
+                        value={severity}
+                        onChange={(event) => setSeverity(event.target.value as FindingSeverity)}
+                      >
+                        {(Object.keys(severityLabels) as FindingSeverity[]).map((level) => (
+                          <option key={level} value={level}>
+                            {severityLabels[level]}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                  </div>
+                );
+              })}
 
               <h4 className="reconcile-heading">Xem bảng đối soát trên tệp mẫu</h4>
               <div className="mapping-file-bar">
@@ -528,7 +630,6 @@ export function TableReconcileModal({
                   preview={preview}
                   leftCode={leftCode}
                   rightCode={rightCode}
-                  presenceText={presenceText}
                 />
               )}
             </>
@@ -570,20 +671,19 @@ interface PreviewTableProps {
   preview: ReconcilePreview;
   leftCode: string;
   rightCode: string;
-  presenceText: (row: ReconcileRow) => string;
 }
 
-function PreviewTable({ preview, leftCode, rightCode, presenceText }: PreviewTableProps) {
+function PreviewTable({ preview, leftCode, rightCode }: PreviewTableProps) {
   const issues = [
     ...preview.left.issues.map((issue) => ({ ...issue, file: leftCode })),
     ...preview.right.issues.map((issue) => ({ ...issue, file: rightCode })),
   ];
   const table = preview.table;
-  const ids = table?.rows[0]?.comparisons.map((c) => c.id) ?? [];
   const counts = new Map<MatchOutcome, number>();
   for (const row of table?.rows ?? []) {
     counts.set(row.outcome, (counts.get(row.outcome) ?? 0) + 1);
   }
+  const oneSided = table ? oneSidedCounts(table) : null;
   return (
     <div className="reconcile-preview">
       <p className="finding-sub">
@@ -602,83 +702,17 @@ function PreviewTable({ preview, leftCode, rightCode, presenceText }: PreviewTab
               </Badge>
             ))}
           </p>
-          {(table.keyless_left.length > 0 || table.keyless_right.length > 0) && (
-            <p className="finding-sub">
-              Dòng trống cột khóa, không ghép: {leftCode} {formatNumber(table.keyless_left.length)} · {rightCode}{" "}
-              {formatNumber(table.keyless_right.length)}.
+          {oneSided && (
+            <p className="finding-sub" data-testid="one-sided-counts">
+              Mã chỉ có ở {leftCode}: {formatNumber(oneSided.leftOnly)} · chỉ có ở {rightCode}:{" "}
+              {formatNumber(oneSided.rightOnly)}
             </p>
           )}
-          <div className="table-frame">
-            <table>
-              <thead>
-                <tr>
-                  <th>Mã</th>
-                  <th>Có ở</th>
-                  {ids.map((id) => (
-                    <th key={id} colSpan={3}>
-                      {id}
-                    </th>
-                  ))}
-                  <th>Kết quả</th>
-                </tr>
-                {ids.length > 0 && (
-                  <tr>
-                    <th />
-                    <th />
-                    {ids.map((id) => [
-                      <th key={`${id}-l`} className="numeric">
-                        {leftCode}
-                      </th>,
-                      <th key={`${id}-r`} className="numeric">
-                        {rightCode}
-                      </th>,
-                      <th key={`${id}-d`} className="numeric">
-                        Chênh lệch
-                      </th>,
-                    ])}
-                    <th />
-                  </tr>
-                )}
-              </thead>
-              <tbody>
-                {table.rows.slice(0, PREVIEW_ROWS).map((row) => (
-                  <tr key={row.key.join("\u0001")}>
-                    <td>
-                      {row.key.join(" · ")}
-                      {(row.left_duplicate || row.right_duplicate) && (
-                        <>
-                          {" "}
-                          <Badge tone="amber">mã lặp</Badge>
-                        </>
-                      )}
-                    </td>
-                    <td title={`Dòng ${leftCode}: ${row.left_rows.join(", ") || "—"} · dòng ${rightCode}: ${row.right_rows.join(", ") || "—"}`}>
-                      {presenceText(row)}
-                    </td>
-                    {row.comparisons.map((c) => [
-                      <td key={`${c.id}-l`} className="numeric">
-                        {cellText(c.left)}
-                      </td>,
-                      <td key={`${c.id}-r`} className="numeric">
-                        {cellText(c.right)}
-                      </td>,
-                      <td key={`${c.id}-d`} className="numeric">
-                        {cellText(c.difference)}
-                      </td>,
-                    ])}
-                    <td>
-                      <Badge tone={OUTCOME[row.outcome].tone}>{OUTCOME[row.outcome].label}</Badge>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {table.rows.length > PREVIEW_ROWS && (
-            <p className="finding-sub">
-              Đang hiện {formatNumber(PREVIEW_ROWS)} / {formatNumber(table.rows.length)} mã.
-            </p>
-          )}
+          <ReconcileResultTable
+            table={table}
+            left={{ code: leftCode, fileName: preview.left.fileName, sheet: preview.left.sheet }}
+            right={{ code: rightCode, fileName: preview.right.fileName, sheet: preview.right.sheet }}
+          />
         </>
       )}
     </div>

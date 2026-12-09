@@ -5,6 +5,7 @@ import type {
   FindingDetail,
   ReviewEvent,
   ReviewStatus,
+  RunResults,
   RunSummary,
   DailySummaryRow,
   ImportBatch,
@@ -17,6 +18,7 @@ import type {
   WorkflowCatalog,
 } from "./types";
 import { recordWorkflowRun } from "./mockWorkflow";
+import { SEEDED_RUN_ID, seededAuditRun, seededResults } from "./mockRunResults";
 import { getWorkflowCatalog as editCatalog } from "./mockWorkflowEdit";
 export { getWorkflowGraph, getWorkflowRun, listWorkflowRuns, listWorkflows } from "./mockWorkflow";
 import {
@@ -232,7 +234,8 @@ export async function getStatus(): Promise<AppStatus> {
 // browser preview. They are not computed from any workbook.
 // --- Review, history and keywords in the browser preview (in memory) ------
 
-let runs: AuditRun[] = [];
+// WF-093: one stored run of the order-grain workflow, to show its result table.
+let runs: AuditRun[] = [structuredClone(seededAuditRun)];
 const events = new Map<string, ReviewEvent[]>();
 
 const fail = (code: string, message: string) => {
@@ -268,6 +271,15 @@ export async function loadAuditRun(runId: string): Promise<AuditRun> {
   await wait(120);
   const run = runs.find((item) => item.id === runId);
   return run ? structuredClone(run) : fail("AUDIT_RUN_NOT_FOUND", "Không tìm thấy lần đối soát này.");
+}
+
+/** WF-093: the seeded run has result tables; other preview runs store none. */
+export async function loadRunResults(runId: string): Promise<RunResults> {
+  await wait(80);
+  if (!runs.some((run) => run.id === runId)) {
+    return fail("AUDIT_RUN_NOT_FOUND", "Không tìm thấy lần đối soát này.");
+  }
+  return runId === SEEDED_RUN_ID ? structuredClone(seededResults) : { reconciles: [], checks: [] };
 }
 
 export async function getFindingDetail(findingId: string): Promise<FindingDetail> {

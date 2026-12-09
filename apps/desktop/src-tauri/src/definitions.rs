@@ -6,8 +6,9 @@
 
 use std::path::PathBuf;
 
-use audit_core::criteria::{self, CriteriaSet, RecordResult};
+use audit_core::criteria::{self, Combination, CriteriaSet, RecordResult, Rule};
 use audit_core::definition_store::{self, DefinitionError, DefinitionKind, StoredDefinition};
+use audit_core::order_table;
 use audit_core::reconcile_tables::{self, ReconcileSet, ReconcileTable, Side};
 use import_engine::persist::file_name_of;
 use import_engine::source_schema::{ColumnSpec, SourceSchema};
@@ -18,6 +19,7 @@ use tauri::State;
 
 use crate::AppState;
 use crate::commands::{CommandError, lock_database};
+use crate::workflows::EditorSourceView;
 
 /// One stored version of a definition.
 #[derive(Debug, Serialize)]
@@ -35,6 +37,9 @@ pub struct DefinitionView {
     /// fixed columns of the end-of-day preset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub columns: Option<Vec<ColumnSpec>>,
+    /// Excel file schemas with a group column: the order table's columns (WF-089).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order_columns: Option<Vec<ColumnSpec>>,
 }
 
 fn view(stored: StoredDefinition) -> DefinitionView {
@@ -47,13 +52,15 @@ fn view(stored: StoredDefinition) -> DefinitionView {
         change_reason: stored.change_reason,
         created_at: stored.created_at,
         columns: None,
+        order_columns: None,
     }
 }
 
 fn with_columns(mut view: DefinitionView) -> DefinitionView {
-    view.columns = serde_json::from_value::<SourceSchema>(view.definition.clone())
-        .ok()
-        .map(|schema| schema.effective_columns());
+    if let Ok(schema) = serde_json::from_value::<SourceSchema>(view.definition.clone()) {
+        view.columns = Some(schema.effective_columns());
+        view.order_columns = Some(schema.order_columns()).filter(|c| !c.is_empty());
+    }
     view
 }
 
@@ -379,8 +386,12 @@ fn build_reconcile(
     set.validate().map_err(invalid)?;
     let (left_schema, left_side, left_table) = read_source(left)?;
     let (right_schema, right_side, right_table) = read_source(right)?;
-    let left_columns = left_schema.effective_columns();
-    let right_columns = right_schema.effective_columns();
+    // WF-089: the line or order table of each file, as the set says.
+    let (left_columns, left_table) = order_table::select(&left_schema, &left_table, set.left_table)
+        .map_err(|e| invalid(vec![e]))?;
+    let (right_columns, right_table) =
+        order_table::select(&right_schema, &right_table, set.right_table)
+            .map_err(|e| invalid(vec![e]))?;
     set.check_columns(&left_columns, &right_columns)
         .map_err(invalid)?;
     let table = if left_table.is_usable() && right_table.is_usable() {
@@ -453,7 +464,7 @@ pub fn reconcile_table_columns(
 ) -> Result<Vec<ColumnSpec>, CommandError> {
     let set: ReconcileSet = parse(definition, "Cấu hình đối soát")?;
     let schema: SourceSchema = parse(left_schema, "Khai báo cột")?;
-    Ok(set.table_columns(&schema.effective_columns()))
+    Ok(set.table_columns(&schema.columns_for(set.left_table.unwrap_or_default())))
 }
 
 /// What a check reads in a preview: a file, or the reconciliation table of
@@ -477,6 +488,17 @@ pub struct CheckRow {
     pub label: String,
     #[serde(flatten)]
     pub result: RecordResult,
+    /// WF-093: the file, sheet and source rows of the record on each file
+    /// read (on a reconciliation table: the key's rows on both sides).
+    pub sources: Vec<EditorSourceView>,
+}
+
+fn side_source(side: &PreviewSide, rows: Vec<u32>) -> EditorSourceView {
+    EditorSourceView {
+        file_name: side.file_name.clone(),
+        sheet: side.sheet.clone(),
+        rows,
+    }
 }
 
 /// A check run on sample files, not stored (WF-075). `results` is `None`
@@ -486,6 +508,18 @@ pub struct CheckRow {
 pub struct CheckPreview {
     pub sides: Vec<PreviewSide>,
     pub results: Option<Vec<CheckRow>>,
+    /// WF-105: the rules a prefix table compiles into (names and messages of
+    /// the rule ids in `results`); empty for any other set.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<Rule>,
+}
+
+fn prefix_rules(set: &CriteriaSet, columns: &[ColumnSpec]) -> Vec<Rule> {
+    if matches!(set.combination, Combination::PrefixTable { .. }) {
+        set.compiled(columns).rules().to_vec()
+    } else {
+        Vec::new()
+    }
 }
 
 fn file_label(result: &RecordResult) -> String {
@@ -504,25 +538,29 @@ pub fn preview_criteria(
 ) -> Result<CheckPreview, CommandError> {
     let set: CriteriaSet = parse(definition, "Bộ tiêu chí")?;
     set.validate().map_err(invalid)?;
-    let (sides, results) = match input {
+    let (sides, results, rules) = match input {
         CheckInput::File { source } => {
-            let (schema, side, table) = read_source(&source)?;
-            let columns = schema.effective_columns();
-            set.check_columns(&columns).map_err(invalid)?;
+            let (schema, side, lines) = read_source(&source)?;
+            let (columns, table) =
+                order_table::select(&schema, &lines, set.table).map_err(|e| invalid(vec![e]))?;
+            set.check_columns(&columns, &schema.column_groups)
+                .map_err(invalid)?;
             let results = if table.is_usable() {
-                let rows: Vec<CheckRow> = criteria::evaluate(&set, &columns, &table.records)
-                    .map_err(invalid)?
-                    .into_iter()
-                    .map(|result| CheckRow {
-                        label: file_label(&result),
-                        result,
-                    })
-                    .collect();
+                let rows: Vec<CheckRow> =
+                    criteria::evaluate(&set, &columns, &schema.column_groups, &table.records)
+                        .map_err(invalid)?
+                        .into_iter()
+                        .map(|result| CheckRow {
+                            label: file_label(&result),
+                            sources: vec![side_source(&side, result.rows.clone())],
+                            result,
+                        })
+                        .collect();
                 Some(rows)
             } else {
                 None
             };
-            (vec![side], results)
+            (vec![side], results, prefix_rules(&set, &columns))
         }
         CheckInput::Reconcile {
             left,
@@ -532,33 +570,55 @@ pub fn preview_criteria(
             let (reconcile_set, left_columns, preview) =
                 build_reconcile(&left, &right, reconcile_set)?;
             let columns = reconcile_set.table_columns(&left_columns);
-            set.check_columns(&columns).map_err(invalid)?;
+            set.check_columns(&columns, &[]).map_err(invalid)?;
             let results = match &preview.table {
                 Some(table) => {
                     let records = table.as_records(&reconcile_set);
-                    let rows: Vec<CheckRow> = criteria::evaluate(&set, &columns, &records)
+                    let rows: Vec<CheckRow> = criteria::evaluate(&set, &columns, &[], &records)
                         .map_err(invalid)?
                         .into_iter()
                         .map(|result| {
-                            // A record's row is its position in the reconciliation table.
-                            let label = result
+                            // A record's rows are positions in the reconciliation table.
+                            let keyed: Vec<_> = result
                                 .rows
+                                .iter()
+                                .filter_map(|row| table.rows.get((*row as usize).saturating_sub(1)))
+                                .collect();
+                            let label = keyed
                                 .first()
-                                .and_then(|row| table.rows.get((*row as usize).saturating_sub(1)))
                                 .map(|row| row.key.join(" · "))
                                 .unwrap_or_default();
-                            CheckRow { label, result }
+                            let sources = vec![
+                                side_source(
+                                    &preview.left,
+                                    keyed.iter().flat_map(|r| r.left_rows.clone()).collect(),
+                                ),
+                                side_source(
+                                    &preview.right,
+                                    keyed.iter().flat_map(|r| r.right_rows.clone()).collect(),
+                                ),
+                            ];
+                            CheckRow {
+                                label,
+                                result,
+                                sources,
+                            }
                         })
                         .collect();
                     Some(rows)
                 }
                 None => None,
             };
-            (vec![preview.left, preview.right], results)
+            let rules = prefix_rules(&set, &columns);
+            (vec![preview.left, preview.right], results, rules)
         }
     };
     if let Some(rows) = &results {
         log::info!("criteria preview: records={}", rows.len());
     }
-    Ok(CheckPreview { sides, results })
+    Ok(CheckPreview {
+        sides,
+        results,
+        rules,
+    })
 }

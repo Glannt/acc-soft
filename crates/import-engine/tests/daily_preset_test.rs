@@ -62,6 +62,8 @@ fn preset(row_filter: Option<RowFilter>, group_key: Vec<String>) -> SourceSchema
         row_filter,
         columns: Vec::new(),
         group_key,
+        computed_columns: Vec::new(),
+        column_groups: Vec::new(),
     }
 }
 
@@ -208,6 +210,18 @@ fn the_row_filter_applies_to_preset_records() {
     let table = read_table(&fixture(), "S", &preset(Some(filter), Vec::new()));
     assert_eq!(table.records.len(), 3);
     assert_eq!(table.filtered_rows, 1);
+    let filtered = table
+        .issues
+        .iter()
+        .find(|i| i.code == "ROW_FILTERED")
+        .expect("WF-088: positions reported");
+    assert_eq!(filtered.rows.len(), table.filtered_rows);
+    assert!(
+        table
+            .records
+            .iter()
+            .all(|r| !filtered.rows.contains(&r.row))
+    );
 }
 
 #[test]

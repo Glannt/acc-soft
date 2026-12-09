@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  MAX_RULES,
   criteriaProblems,
   emptyCriteriaDraft,
   expressionText,
   fromCriteriaDefinition,
   newCriterion,
+  newRule,
+  outcomesFor,
   parseExpression,
   suggestedSeverity,
   testsFor,
@@ -33,6 +36,7 @@ const lines = [
 const criterion = (id: string, column: string, patch: Partial<CriterionDraft> = {}): CriterionDraft => ({
   id,
   column,
+  group: "",
   op: "HAS_VALUE",
   text: "",
   min: "",
@@ -152,5 +156,119 @@ describe("criteria drafts", () => {
     const draft = { ...emptyCriteriaDraft(), criteria: [criterion("c2", "item")] };
     expect(newCriterion(draft).id).toBe("c3");
     expect(suggestedSeverity("CLASSIFY")).toEqual({ PARTIAL_MATCH: "WARNING", NO_MATCH: "ERROR", INSUFFICIENT_DATA: "INFO" });
+  });
+});
+
+// WF-091 (CR-004 §4.5, D-6): several rules, each with its own message and severity.
+describe("rules", () => {
+  const groups = [
+    { name: "Giảm giá sản phẩm", columns: ["discount", "discount_pct"] },
+    { name: "Giảm giá hóa đơn", columns: ["invoice_discount"] },
+  ];
+  /** R1 and R3 of D-6 per line, built like a user does in the modal. */
+  const r1r3 = (): CriteriaDraft => ({
+    ...emptyCriteriaDraft(),
+    name: "SALE và giảm giá theo dòng",
+    criteria: [
+      criterion("sale", "item", { op: "CONTAINS_KEYWORD", text: "SALE" }),
+      criterion("giam_sp", "", { group: "Giảm giá sản phẩm" }),
+      criterion("giam_hd", "", { group: "Giảm giá hóa đơn" }),
+    ],
+    expression: "sale VÀ giam_sp",
+    message: "Sản phẩm SALE có giảm giá trên sản phẩm",
+    severity: { FULL_MATCH: "WARNING", INSUFFICIENT_DATA: "INFO" },
+    rules: [
+      {
+        id: "r3",
+        name: "Giảm giá hai lần",
+        expression: "KHÔNG sale VÀ giam_sp VÀ giam_hd",
+        message: "Giảm giá hai lần (sản phẩm và hóa đơn)",
+        severity: "WARNING",
+      },
+    ],
+  });
+
+  it("saves one rule as a plain expression, as before WF-091", () => {
+    const draft = { ...r1r3(), rules: [] };
+    const stored = toCriteriaDefinition(draft, lines, groups);
+    expect(stored.combination.kind).toBe("EXPRESSION");
+    expect(stored.severity).toEqual({ FULL_MATCH: "WARNING", INSUFFICIENT_DATA: "INFO" });
+    expect(fromCriteriaDefinition("r1", stored).rules).toEqual([]);
+  });
+
+  it("saves several rules with the first one as the set's own expression, and reads them back", () => {
+    const draft = r1r3();
+    expect(criteriaProblems(draft, lines, groups)).toEqual([]);
+    const stored = toCriteriaDefinition(draft, lines, groups);
+    expect(stored.combination).toEqual({
+      kind: "RULES",
+      rules: [
+        {
+          id: "r1",
+          name: "SALE và giảm giá theo dòng",
+          expr: { op: "AND", items: [{ op: "CRITERION", id: "sale" }, { op: "CRITERION", id: "giam_sp" }] },
+          message: "Sản phẩm SALE có giảm giá trên sản phẩm",
+          severity: "WARNING",
+        },
+        {
+          id: "r3",
+          name: "Giảm giá hai lần",
+          expr: {
+            op: "AND",
+            items: [
+              { op: "NOT", item: { op: "CRITERION", id: "sale" } },
+              { op: "CRITERION", id: "giam_sp" },
+              { op: "CRITERION", id: "giam_hd" },
+            ],
+          },
+          message: "Giảm giá hai lần (sản phẩm và hóa đơn)",
+          severity: "WARNING",
+        },
+      ],
+    });
+    // The failing severity lives in each rule; FULL_MATCH is not kept at set level.
+    expect(stored.severity).toEqual({ INSUFFICIENT_DATA: "INFO" });
+    const reopened = fromCriteriaDefinition("sale_theo_dong", stored);
+    expect(reopened.combination).toBe("EXPRESSION");
+    expect(reopened.expression).toBe("sale VÀ giam_sp");
+    expect(reopened.severity.FULL_MATCH).toBe("WARNING");
+    expect(reopened.rules).toEqual(draft.rules);
+    expect(toCriteriaDefinition(reopened, lines, groups)).toEqual(stored);
+  });
+
+  it("numbers new rules after r1 without reuse", () => {
+    const draft = r1r3();
+    expect(newRule({ ...draft, rules: [] }).id).toBe("r2");
+    expect(newRule(draft)).toEqual({ id: "r4", name: "", expression: "", message: "", severity: "" });
+    expect(newRule({ ...draft, rules: [...draft.rules, { ...draft.rules[0], id: "r2" }] }).id).toBe("r4");
+    expect(newRule(draft, "INFO").severity).toBe("INFO");
+  });
+
+  it("explains what blocks saving a rule", () => {
+    const draft: CriteriaDraft = {
+      ...r1r3(),
+      severity: {},
+      rules: [
+        { id: "r2", name: " ", expression: "sale VÀ", message: "", severity: "" },
+        { id: "r2", name: "B", expression: "c9", message: "Có gian lận", severity: "INFO" },
+      ],
+    };
+    expect(criteriaProblems(draft, lines, groups)).toEqual([
+      "Có hai luật trùng mã.",
+      "Luật r1: chọn mức độ khi biểu thức đúng.",
+      "Luật r2: chưa đặt tên.",
+      "Luật r2: chọn mức độ.",
+      "Luật r2: Biểu thức chưa xong.",
+      "Luật r2: Chưa nhập câu thông báo.",
+      "Luật r2: Biểu thức dùng tiêu chí chưa có: c9.",
+      "Luật r2: Câu thông báo cần trung tính, ví dụ “Chênh lệch cần kiểm tra”.",
+    ]);
+    const many = { ...r1r3(), rules: Array.from({ length: MAX_RULES }, (_, i) => ({ ...r1r3().rules[0], id: `r${i + 2}` })) };
+    expect(criteriaProblems(many, lines, groups)).toEqual([`Tối đa ${MAX_RULES} luật.`]);
+  });
+
+  it("names the first rule's severity when there are several", () => {
+    expect(outcomesFor("EXPRESSION", true)[0].label).toBe("Luật r1 (biểu thức trên) đúng");
+    expect(outcomesFor("EXPRESSION")[0].label).toBe("Biểu thức đúng");
   });
 });

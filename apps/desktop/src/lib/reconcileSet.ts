@@ -6,8 +6,11 @@ import { keyFromLabel } from "./sourceSchema";
 import type {
   Aggregation,
   CellValue,
+  FindingSeverity,
   ReconcileSetDefinition,
+  ReconcileTableData,
   SchemaColumn,
+  TableGrain,
 } from "../types";
 
 export interface KeyDraft {
@@ -28,6 +31,8 @@ export interface ComparisonDraft {
   right: TermDraft[];
   /** A blank counts as 0 instead of "unknown". */
   blankAsZero: boolean;
+  /** WF-092: a text comparison (Trái = Phải, one column per side); `null` = sum comparison. */
+  text: { trim: boolean; ignoreCase: boolean } | null;
 }
 
 export interface SetDraft {
@@ -39,7 +44,16 @@ export interface SetDraft {
   leftAggregation: Aggregation | null;
   rightAggregation: Aggregation | null;
   comparisons: ComparisonDraft[];
+  /** WF-089: `null` = not chosen; the editor uses the order table when the file has one. */
+  leftTable: TableGrain | null;
+  rightTable: TableGrain | null;
+  /** WF-104: report keys only on the left / right file; `null` = not reported. */
+  missingLeft: FindingSeverity | null;
+  missingRight: FindingSeverity | null;
 }
+
+/** WF-104 (CR-008 §3): the severity a newly ticked side starts with; the user may change it. */
+export const DEFAULT_MISSING_SEVERITY: FindingSeverity = "WARNING";
 
 export const MAX_KEYS = 5;
 export const MAX_COMPARISONS = 20;
@@ -52,10 +66,17 @@ export const emptySetDraft = (): SetDraft => ({
   leftAggregation: null,
   rightAggregation: null,
   comparisons: [],
+  leftTable: null,
+  rightTable: null,
+  missingLeft: null,
+  missingRight: null,
 });
 
-/** Columns that can be a match key. */
-export const keyColumns = (columns: SchemaColumn[]) =>
+/** Columns that can be a match key: every column (WF-092); Tiền / Số lượng match by their number. */
+export const keyColumns = (columns: SchemaColumn[]) => columns;
+
+/** Columns a text comparison can use. */
+export const textColumns = (columns: SchemaColumn[]) =>
   columns.filter((c) => c.type === "TEXT" || c.type === "CODE");
 
 /** Columns that can be compared. */
@@ -64,7 +85,7 @@ export const amountColumns = (columns: SchemaColumn[]) =>
 
 /**
  * Why a file offers nothing to pick (WF-084, CR-003), or `null` when it has
- * both a key column (Chữ / Mã) and a comparable column (Tiền / Số lượng).
+ * both a key column (any type, WF-092) and a comparable column (Tiền / Số lượng).
  */
 export function missingColumnsHint(code: string, columns: SchemaColumn[]): string | null {
   const noKey = keyColumns(columns).length === 0;
@@ -72,7 +93,7 @@ export function missingColumnsHint(code: string, columns: SchemaColumn[]): strin
   if (!noKey && !noAmount) {
     return null;
   }
-  const missing = [noKey && "cột Chữ hoặc Mã để ghép", noAmount && "cột Tiền hoặc Số lượng để so"].filter(Boolean);
+  const missing = [noKey && "cột để ghép", noAmount && "cột Tiền hoặc Số lượng để so"].filter(Boolean);
   return `Tệp ${code} chưa có ${missing.join(" và ")}. Mở khai báo cột của tệp để chọn đúng kiểu.`;
 }
 
@@ -89,6 +110,21 @@ export function newComparison(draft: SetDraft, left: SchemaColumn[], right: Sche
     left: [{ column: first?.key ?? "", negate: false }],
     right: [{ column: second?.key ?? "", negate: false }],
     blankAsZero: false,
+    text: null,
+  };
+}
+
+/** A new text comparison (WF-092), its id taken from the first text column on the left. */
+export function newTextComparison(draft: SetDraft, left: SchemaColumn[], right: SchemaColumn[]): ComparisonDraft {
+  const first = textColumns(left)[0];
+  const second = textColumns(right)[0];
+  const id = keyFromLabel(first ? first.key : "so_chu", new Set(draft.comparisons.map((c) => c.id)), 20);
+  return {
+    id,
+    left: [{ column: first?.key ?? "", negate: false }],
+    right: [{ column: second?.key ?? "", negate: false }],
+    blankAsZero: false,
+    text: { trim: true, ignoreCase: false },
   };
 }
 
@@ -103,8 +139,22 @@ export function toSetDefinition(draft: SetDraft): ReconcileSetDefinition {
       id: c.id.trim(),
       left: c.left,
       right: c.right,
-      blank_as: c.blankAsZero ? "ZERO" : "UNKNOWN",
+      blank_as: c.blankAsZero && !c.text ? "ZERO" : "UNKNOWN",
+      // Only a text comparison writes `text`, so older sets keep their content.
+      ...(c.text ? { text: { trim: c.text.trim, ignore_case: c.text.ignoreCase } } : {}),
     })),
+    // The line table is the default: only ORDER is written, so older sets keep their content.
+    ...(draft.leftTable === "ORDER" ? { left_table: "ORDER" as const } : {}),
+    ...(draft.rightTable === "ORDER" ? { right_table: "ORDER" as const } : {}),
+    // WF-104: written only when a side is on, so older sets keep their content.
+    ...(draft.missingLeft || draft.missingRight
+      ? {
+          missing: {
+            ...(draft.missingLeft ? { left_only: draft.missingLeft } : {}),
+            ...(draft.missingRight ? { right_only: draft.missingRight } : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -121,7 +171,12 @@ export function fromSetDefinition(key: string, definition: ReconcileSetDefinitio
       left: c.left.map((t) => ({ column: t.column, negate: t.negate })),
       right: c.right.map((t) => ({ column: t.column, negate: t.negate })),
       blankAsZero: c.blank_as === "ZERO",
+      text: c.text ? { trim: c.text.trim, ignoreCase: c.text.ignore_case } : null,
     })),
+    leftTable: definition.left_table ?? "LINE",
+    rightTable: definition.right_table ?? "LINE",
+    missingLeft: definition.missing?.left_only ?? null,
+    missingRight: definition.missing?.right_only ?? null,
   };
 }
 
@@ -152,11 +207,27 @@ export function setProblems(draft: SetDraft, left: SchemaColumn[], right: Schema
       continue;
     }
     const used = new Set([...types(left, c.left), ...types(right, c.right)]);
+    if (c.text) {
+      if (c.left.length !== 1 || c.right.length !== 1) {
+        problems.push(`Phép so chữ “${c.id}”: mỗi bên đúng một cột.`);
+      } else if ([...used].some((type) => type !== "TEXT" && type !== "CODE")) {
+        problems.push(`Phép so chữ “${c.id}”: chỉ so cột Chữ hoặc Mã.`);
+      }
+      continue;
+    }
     if (used.has("MONEY") && used.has("QUANTITY")) {
       problems.push(`Phép so “${c.id}”: không trộn cột tiền với cột số lượng.`);
     }
   }
   return problems;
+}
+
+/** WF-104: keys found on one side only in a preview table (keyless rows are not keys). */
+export function oneSidedCounts(table: ReconcileTableData): { leftOnly: number; rightOnly: number } {
+  return {
+    leftOnly: table.rows.filter((row) => row.presence === "LEFT_ONLY").length,
+    rightOnly: table.rows.filter((row) => row.presence === "RIGHT_ONLY").length,
+  };
 }
 
 /** A cell of the reconciliation table in words; never a guessed value. */
