@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { openWorkflowScreen } from "./open";
+import { expect, test, type Page } from "@playwright/test";
+import { openWorkflowScreen, startNewWorkflow } from "./open";
 
 // WF-161 (CR-015 §5.4): a workflow page is a header and four tabs. Uses the
 // sample workflow with one stored run.
@@ -20,13 +20,38 @@ test("the header names the workflow, its code and state; Sơ đồ is open first
   await expect(page.locator(".wf-view-stage")).toBeVisible();
 });
 
-test("Tổng quan lists the code, newest version and runs", async ({ page }) => {
+/** The value next to a label in a Tổng quan list. */
+const fact = (page: Page, label: string) =>
+  page.getByRole("tabpanel").locator("dt", { hasText: new RegExp(`^${label}$`) }).locator("xpath=following-sibling::dd[1]");
+
+test("Tổng quan: what the workflow is, and its runs as the core counts them", async ({ page }) => {
   await page.getByRole("tab", { name: "Tổng quan" }).click();
-  const facts = page.getByRole("tabpanel");
-  await expect(facts.getByText("Phiên bản mới nhất")).toBeVisible();
-  await expect(facts.getByText(/^v1 · lưu lúc /)).toBeVisible();
-  await expect(facts.getByText("Số lần chạy")).toBeVisible();
   await expect(page.locator(".wf-view-stage")).toHaveCount(0);
+  // The sample: one version, so it was made when v1 was saved; one completed run that took no time.
+  const saved = (await fact(page, "Phiên bản mới nhất").textContent())!.replace(/^v1 · lưu lúc /, "");
+  await expect(fact(page, "Ngày tạo")).toHaveText(saved);
+  await expect(fact(page, "Người tạo")).toHaveText("Người dùng cục bộ");
+  await expect(fact(page, "Phiên bản mới nhất")).toHaveText(/^v1 · lưu lúc /);
+  await expect(fact(page, "Số phiên bản")).toHaveText("1");
+  await expect(fact(page, "Số lần chạy")).toHaveText("1");
+  await expect(fact(page, "Hoàn tất")).toHaveText("1 (100%)");
+  await expect(fact(page, "Một phần")).toHaveText("0 (0%)");
+  await expect(fact(page, "Không lưu được")).toHaveText("0 (0%)");
+  await expect(fact(page, "Thời gian chạy trung bình")).toHaveText("0 ms");
+  await expect(fact(page, "Lần chạy gần nhất")).toContainText("Hoàn tất");
+});
+
+test("Tổng quan of a workflow never run says so, with no made-up numbers", async ({ page }) => {
+  await startNewWorkflow(page);
+  await page.getByLabel("Tên quy trình mới").fill("Chưa chạy lần nào");
+  await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
+  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await page.getByRole("tab", { name: "Tổng quan" }).click();
+  await expect(fact(page, "Số lần chạy")).toHaveText("0");
+  await expect(fact(page, "Hoàn tất")).toHaveText("0");
+  await expect(fact(page, "Thời gian chạy trung bình")).toHaveText("Chưa có");
+  await expect(fact(page, "Lần chạy gần nhất")).toHaveText("Chưa chạy");
+  await expect(fact(page, "Mô tả")).toHaveText("Chưa có mô tả");
 });
 
 test("Phiên bản lists the versions; Xem opens one on Sơ đồ", async ({ page }) => {

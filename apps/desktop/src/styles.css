@@ -343,9 +343,29 @@ main.is-full > .wf-panel {
   padding: 20px 24px;
 }
 
+.wf-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+  max-width: 1100px;
+}
+
+.wf-overview-card {
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.wf-overview-card h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
 .wf-overview {
   display: grid;
-  grid-template-columns: max-content minmax(0, 60ch);
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 10px 32px;
   margin: 0;
 }

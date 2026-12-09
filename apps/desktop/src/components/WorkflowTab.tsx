@@ -9,6 +9,7 @@ import {
   getWorkflowCatalog,
   getWorkflowGraph,
   getWorkflowRun,
+  getWorkflowStats,
   listWorkflowRuns,
   listWorkflowVersions,
   listWorkflows,
@@ -44,6 +45,7 @@ import type {
   WorkflowGraph,
   WorkflowRun,
   WorkflowRunDetail,
+  WorkflowStats,
   WorkflowCatalog,
   WorkflowSummary,
   WorkflowVersion,
@@ -140,6 +142,8 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
   const [newName, setNewName] = useState("");
   const nameInput = useRef<HTMLInputElement>(null);
   const technical = useTechnicalView();
+  // WF-162: counts by status and the mean duration, from the core.
+  const [stats, setStats] = useState<WorkflowStats | null>(null);
   // Runs as a badge over the canvas (WF-045); its list opens as a popover.
   const [runsOpen, setRunsOpen] = useState(false);
 
@@ -194,6 +198,28 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
       cancelled = true;
     };
   }, [key, loadRuns, reloadToken]);
+
+  // Recounted whenever the run list changes (a run, a rerun).
+  useEffect(() => {
+    if (!key) {
+      return;
+    }
+    let cancelled = false;
+    getWorkflowStats(key)
+      .then((next) => {
+        if (!cancelled) {
+          setStats(next);
+        }
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setError(errorMessage(cause));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [key, runs]);
 
   // CR-005: no version in use; the newest version opens first.
   useEffect(() => {
@@ -1114,7 +1140,14 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
   }
 
   const latestVersion = versions[0] ?? null;
-  const lastRun = runs[0] ?? null;
+  // The first version saved is when the workflow was made (versions come newest first).
+  const firstVersion = versions[versions.length - 1] ?? null;
+  const lastRun = stats?.lastRun ?? null;
+  // Display only: a share of run counts, never money.
+  const share = (part: number) =>
+    stats && stats.total > 0
+      ? ` (${new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 }).format(part / stats.total)})`
+      : "";
 
   return (
     <section className="panel wf-panel wf-detail" aria-label={workflowName || "Quy trình"}>
@@ -1242,49 +1275,98 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
       )}
 
         <Tabs.Content value="overview" className="wf-tab-page">
-          <dl className="wf-overview">
-            <div>
-              <dt>Mã</dt>
-              <dd>{key}</dd>
-            </div>
-            <div>
-              <dt>Trạng thái</dt>
-              <dd>{current?.archived ? "Đã lưu trữ" : "Đang dùng"}</dd>
-            </div>
-            <div>
-              <dt>Phiên bản mới nhất</dt>
-              <dd>
-                {latestVersion ? `v${latestVersion.version} · lưu lúc ${formatDateTime(latestVersion.createdAt)}` : "Chưa lưu"}
-              </dd>
-            </div>
-            <div>
-              <dt>Số phiên bản</dt>
-              <dd>{formatNumber(versions.length)}</dd>
-            </div>
-            <div>
-              <dt>Số lần chạy</dt>
-              <dd>{formatNumber(runs.length)}</dd>
-            </div>
-            <div>
-              <dt>Lần chạy gần nhất</dt>
-              <dd>
-                {lastRun ? (
-                  <>
-                    {formatDateTime(lastRun.startedAt)}{" "}
-                    <Badge tone={runStatusTone[lastRun.status]}>{runStatusLabels[lastRun.status]}</Badge>
-                  </>
-                ) : (
-                  "Chưa chạy"
-                )}
-              </dd>
-            </div>
-            {graph?.description && (
-              <div>
-                <dt>Mô tả</dt>
-                <dd>{graph.description}</dd>
-              </div>
-            )}
-          </dl>
+          {/* WF-162 (CR-015 §5.4): what the workflow is on the left, how its runs went on the right. */}
+          <div className="wf-overview-grid">
+            <section className="wf-overview-card" aria-labelledby="wf-overview-info">
+              <h3 id="wf-overview-info">Thông tin chung</h3>
+              <dl className="wf-overview">
+                <div>
+                  <dt>Mã</dt>
+                  <dd>{key}</dd>
+                </div>
+                <div>
+                  <dt>Trạng thái</dt>
+                  <dd>
+                    <Badge tone={current?.archived ? "muted" : "ok"}>{current?.archived ? "Đã lưu trữ" : "Đang dùng"}</Badge>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Mô tả</dt>
+                  <dd>{graph?.description || "Chưa có mô tả"}</dd>
+                </div>
+                <div>
+                  <dt>Ngày tạo</dt>
+                  <dd>{firstVersion ? formatDateTime(firstVersion.createdAt) : "—"}</dd>
+                </div>
+                <div>
+                  {/* G-3: no user accounts yet; every change is the local user's. */}
+                  <dt>Người tạo</dt>
+                  <dd>Người dùng cục bộ</dd>
+                </div>
+                <div>
+                  <dt>Phiên bản mới nhất</dt>
+                  <dd>
+                    {latestVersion ? `v${latestVersion.version} · lưu lúc ${formatDateTime(latestVersion.createdAt)}` : "Chưa lưu"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Số phiên bản</dt>
+                  <dd>{formatNumber(versions.length)}</dd>
+                </div>
+              </dl>
+            </section>
+            <section className="wf-overview-card" aria-labelledby="wf-overview-runs">
+              <h3 id="wf-overview-runs">Lần chạy</h3>
+              {!stats ? (
+                <p className="muted">Đang đếm lần chạy…</p>
+              ) : (
+                <dl className="wf-overview">
+                  <div>
+                    <dt>Số lần chạy</dt>
+                    <dd>{formatNumber(stats.total)}</dd>
+                  </div>
+                  <div>
+                    <dt>{runStatusLabels.COMPLETED}</dt>
+                    <dd>
+                      {formatNumber(stats.completed)}
+                      {share(stats.completed)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{runStatusLabels.PARTIAL}</dt>
+                    <dd>
+                      {formatNumber(stats.partial)}
+                      {share(stats.partial)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{runStatusLabels.FAILED}</dt>
+                    <dd>
+                      {formatNumber(stats.failed)}
+                      {share(stats.failed)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Thời gian chạy trung bình</dt>
+                    <dd>{stats.averageDurationMs === null ? "Chưa có" : formatDuration(stats.averageDurationMs)}</dd>
+                  </div>
+                  <div>
+                    <dt>Lần chạy gần nhất</dt>
+                    <dd>
+                      {lastRun ? (
+                        <>
+                          {formatDateTime(lastRun.startedAt)}{" "}
+                          <Badge tone={runStatusTone[lastRun.status]}>{runStatusLabels[lastRun.status]}</Badge>
+                        </>
+                      ) : (
+                        "Chưa chạy"
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+            </section>
+          </div>
         </Tabs.Content>
 
         <Tabs.Content value="diagram" className="wf-tab-diagram">
