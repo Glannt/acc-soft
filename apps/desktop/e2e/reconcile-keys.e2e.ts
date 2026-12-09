@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openWorkflowScreen } from "./open";
 import { expectNoOption, expectOption } from "./select";
 
 // WF-092 (CR-004 §4.4, D-1): key columns of any type and the text comparison
@@ -25,10 +26,9 @@ async function sampleFile(page: Page, button: Locator, name: string) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
+  await openWorkflowScreen(page);
+  await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
   // The order-grain sample is loaded with the workflow list; wait for it before Cài đặt reads the schemas.
-  await expectOption(page, page.getByRole("combobox", { name: "Quy trình", exact: true }), "Đối soát theo đơn (HDCT ↔ BC)");
   await openSettings(page);
 });
 

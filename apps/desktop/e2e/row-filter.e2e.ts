@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openWorkflowScreen, startNewWorkflow } from "./open";
 
 // WF-088 (CR-004 §4.2, P-2): "Chỉ giữ dòng" in the Tệp Excel modal, on the
 // browser preview. Which rows are left out is the Rust core's; the preview
@@ -33,11 +34,9 @@ async function chooseFile(page: Page, button: string) {
 }
 
 async function newFileStep(page: Page, name: string, code: string) {
-  await page.getByRole("button", { name: "Quy trình mới ▾" }).click();
-  await page.getByRole("menuitem", { name: /Tạo quy trình mới/ }).click();
+  await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill("Chỉ giữ dòng");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
-  await page.getByRole("button", { name: "Danh mục bước" }).click();
   await page.getByRole("button", { name: "Thêm bước Tệp Excel" }).click();
   await expect(excel(page)).toBeVisible();
   await excel(page).getByLabel("Tên tệp").fill(name);
@@ -45,8 +44,8 @@ async function newFileStep(page: Page, name: string, code: string) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
+  await openWorkflowScreen(page);
+  await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
 });
 
 test("turns the filter on, sets a condition, saves it, then turns it off", async ({ page }) => {

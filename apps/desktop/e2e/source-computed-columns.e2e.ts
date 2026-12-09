@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openWorkflowScreen, startNewWorkflow } from "./open";
 
 // WF-089 (CR-004 §4.3): "Cột tính theo đơn" in the Tệp Excel modal, on the
 // browser preview. The preview lists sample columns for any chosen file and
@@ -20,11 +21,9 @@ async function pick(page: Page, select: Locator, option: string) {
 }
 
 async function openExcelStep(page: Page) {
-  await page.getByRole("button", { name: "Quy trình mới ▾" }).click();
-  await page.getByRole("menuitem", { name: /Tạo quy trình mới/ }).click();
+  await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill("Cột tính");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
-  await page.getByRole("button", { name: "Danh mục bước" }).click();
   await page.getByRole("button", { name: "Thêm bước Tệp Excel" }).click();
   await expect(modal(page)).toBeVisible();
 }
@@ -48,8 +47,8 @@ async function useColumn(page: Page, label: string, options: { group?: boolean; 
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
+  await openWorkflowScreen(page);
+  await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
   await openExcelStep(page);
   await modal(page).getByLabel("Tên tệp").fill("Hóa đơn chi tiết");
   await modal(page).getByLabel("Mã ngắn").fill("HDCT");

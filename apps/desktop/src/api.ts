@@ -27,6 +27,7 @@ import type {
   WorkflowGraph,
   WorkflowProblem,
   WorkflowRun,
+  WorkflowStats,
   WorkflowRunDetail,
   WorkflowSummary,
   WorkflowVersion,
@@ -154,6 +155,11 @@ export function listWorkflowRuns(key: string): Promise<WorkflowRun[]> {
   return isDesktop
     ? invoke<WorkflowRun[]>("list_workflow_runs", { key, limit: 50 })
     : mock.listWorkflowRuns(key);
+}
+
+/** Runs by status, average duration and latest run of a workflow (WF-160). */
+export function getWorkflowStats(key: string): Promise<WorkflowStats> {
+  return isDesktop ? invoke<WorkflowStats>("get_workflow_stats", { key }) : mock.getWorkflowStats(key);
 }
 
 /** One run with each step's status, counts and duration (WF-031). */

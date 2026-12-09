@@ -9,6 +9,7 @@ import type {
   WorkflowGraph,
   WorkflowNodeRun,
   WorkflowRun,
+  WorkflowStats,
   WorkflowRunDetail,
   WorkflowSummary,
   WorkflowVersion,
@@ -209,6 +210,7 @@ function seedOrderRun(): void {
   if (!order || !found || log.some((entry) => entry.run.auditRunId === SEEDED_RUN_ID)) {
     return;
   }
+  const graph = edit.graphOf(order.key, found);
   log = [
     ...log,
     {
@@ -226,8 +228,22 @@ function seedOrderRun(): void {
         rerunnable: false,
       },
       inputs: null,
-      nodes: [],
-      graph: edit.graphOf(order.key, found),
+      // Preview sample only: every step logged as done; counts are not made up, so 0.
+      nodes: graph.nodes.map((node, seq) => ({
+        seq,
+        nodeId: node.id,
+        nodeKind: node.kind,
+        status: "SUCCEEDED",
+        skipKind: null,
+        skipNode: null,
+        errorCode: null,
+        recordsIn: 0,
+        recordsOut: 0,
+        durationMs: 0,
+        missingInputs: [],
+        ruleCodes: [],
+      })),
+      graph,
     },
   ];
 }
@@ -254,6 +270,25 @@ export async function getWorkflowGraph(key: string, version: number | null): Pro
 export async function listWorkflowRuns(key: string): Promise<WorkflowRun[]> {
   await wait(60);
   return log.filter((entry) => entry.run.key === key).map((entry) => structuredClone(entry.run));
+}
+
+/** Preview stand-in for `get_workflow_stats`: same counts over the in-memory log. */
+export async function getWorkflowStats(key: string): Promise<WorkflowStats> {
+  await wait(40);
+  const runs = log.filter((entry) => entry.run.key === key).map((entry) => entry.run);
+  const count = (status: string) => runs.filter((run) => run.status === status).length;
+  const durations = runs
+    .map((run) => Date.parse(run.completedAt) - Date.parse(run.startedAt))
+    .filter((ms) => Number.isFinite(ms));
+  return {
+    total: runs.length,
+    completed: count("COMPLETED"),
+    partial: count("PARTIAL"),
+    failed: count("FAILED"),
+    averageDurationMs:
+      durations.length > 0 ? Math.round(durations.reduce((sum, ms) => sum + ms, 0) / durations.length) : null,
+    lastRun: runs[0] ? structuredClone(runs[0]) : null,
+  };
 }
 
 export async function getWorkflowRun(workflowRunId: string): Promise<WorkflowRunDetail> {

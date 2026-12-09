@@ -49,8 +49,8 @@ describe("audit labels", () => {
   });
 
   it("uses danger for errors and muted for information", () => {
-    expect(severityTone("ERROR")).toBe("danger");
-    expect(severityTone("WARNING")).toBe("amber");
+    expect(severityTone("ERROR")).toBe("error");
+    expect(severityTone("WARNING")).toBe("warn");
     expect(severityTone("INFO")).toBe("muted");
   });
 
@@ -89,8 +89,8 @@ describe("review status", () => {
   });
 
   it("colours open findings as attention and closed ones as calm", () => {
-    expect(reviewStatusTone("OPEN")).toBe("accent");
-    expect(reviewStatusTone("RESOLVED")).toBe("teal");
+    expect(reviewStatusTone("OPEN")).toBe("info");
+    expect(reviewStatusTone("RESOLVED")).toBe("ok");
     expect(reviewStatusTone("IGNORED")).toBe("muted");
   });
 });

@@ -85,7 +85,7 @@ export function Select({ value, onChange, children, disabled, className, ...rest
           <SelectPrimitive.Value />
         </span>
         <SelectPrimitive.Icon asChild>
-          <ChevronDown size={14} aria-hidden className="shrink-0 text-ink-faint" />
+          <ChevronDown size={14} aria-hidden className="shrink-0 text-neutral" />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>
@@ -93,7 +93,7 @@ export function Select({ value, onChange, children, disabled, className, ...rest
           position="popper"
           sideOffset={2}
           collisionPadding={8}
-          className="z-100 min-w-(--radix-select-trigger-width) overflow-hidden rounded-[3px] border border-rule-strong bg-paper-raised text-sm text-ink shadow-[0_6px_18px_rgba(0,0,0,0.14)]"
+          className="z-100 min-w-(--radix-select-trigger-width) overflow-hidden rounded-md border border-line bg-surface text-sm text-navy shadow-(--shadow)"
         >
           <SelectPrimitive.Viewport className="py-1" style={{ maxHeight: VISIBLE_OPTIONS * ROW_PX + LIST_PAD_PX }}>
             {options.map((option, index) => (
@@ -101,7 +101,7 @@ export function Select({ value, onChange, children, disabled, className, ...rest
                 key={`${option.value}-${index}`}
                 value={toItem(option.value)}
                 disabled={option.disabled}
-                className="relative flex h-8 cursor-default items-center gap-2 py-0 pr-3 pl-7 whitespace-nowrap outline-none select-none data-disabled:text-ink-faint data-highlighted:bg-accent-wash data-[state=checked]:font-semibold"
+                className="relative flex h-8 cursor-default items-center gap-2 py-0 pr-3 pl-7 whitespace-nowrap outline-none select-none data-disabled:text-neutral data-highlighted:bg-blue-wash data-[state=checked]:font-semibold"
               >
                 <SelectPrimitive.ItemIndicator className="absolute left-2 inline-flex">
                   <Check size={14} aria-hidden />

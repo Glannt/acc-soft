@@ -1,12 +1,18 @@
-import { Settings } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Settings, Workflow } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { isDesktop } from "../api";
 import type { AppStatus } from "../types";
 
-interface MastheadProps {
+interface SidebarProps {
   status: AppStatus | null;
+  /** The workflow list or a workflow is on screen. */
+  onWorkflows: boolean;
+  onOpenWorkflows: () => void;
   onOpenSettings: () => void;
+  /** Icons only, to give the page more room (chủ dự án 09/12/2026). */
+  collapsed: boolean;
+  onToggle: () => void;
 }
 
 function compressPath(path: string): string {
@@ -82,11 +88,25 @@ function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) {
   );
 }
 
-export function Masthead({ status, onOpenSettings }: MastheadProps) {
+/**
+ * WF-166 (CR-015 §5.4): the app's left bar, in place of the masthead: brand,
+ * where to go, and at the foot the data file and the account menu.
+ */
+export function Sidebar({ status, onWorkflows, onOpenWorkflows, onOpenSettings, collapsed, onToggle }: SidebarProps) {
   const path = status?.databasePath ?? "Đang mở sổ cục bộ…";
 
   return (
-    <header className="masthead">
+    <aside className={`sidebar${collapsed ? " is-collapsed" : ""}`}>
+      <button
+        type="button"
+        className="sidebar-toggle"
+        aria-label={collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
+        aria-expanded={!collapsed}
+        title={collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên"}
+        onClick={onToggle}
+      >
+        {collapsed ? <PanelLeftOpen size={18} aria-hidden /> : <PanelLeftClose size={18} aria-hidden />}
+      </button>
       <div className="brand">
         <span className="brand-mark" aria-hidden="true">
           <span />
@@ -99,7 +119,25 @@ export function Masthead({ status, onOpenSettings }: MastheadProps) {
         </span>
       </div>
 
-      <div className="masthead-end">
+      <nav className="sidebar-nav" aria-label="Điều hướng chính">
+        <button
+          type="button"
+          className="sidebar-link"
+          aria-current={onWorkflows ? "page" : undefined}
+          aria-label="Quy trình"
+          title={collapsed ? "Quy trình" : undefined}
+          onClick={onOpenWorkflows}
+        >
+          <Workflow size={17} aria-hidden />
+          <span className="sidebar-label">Quy trình</span>
+        </button>
+        <button type="button" className="sidebar-link" aria-label="Cài đặt" title={collapsed ? "Cài đặt" : undefined} onClick={onOpenSettings}>
+          <Settings size={17} aria-hidden />
+          <span className="sidebar-label">Cài đặt</span>
+        </button>
+      </nav>
+
+      <div className="sidebar-foot">
         <div className="runtime" title={path}>
           <span className={`runtime-dot ${isDesktop ? "is-local" : "is-preview"}`} aria-hidden="true" />
           <span className="runtime-label">{isDesktop ? "SQLite cục bộ" : "Bản xem trước"}</span>
@@ -107,6 +145,6 @@ export function Masthead({ status, onOpenSettings }: MastheadProps) {
         </div>
         <AccountMenu onOpenSettings={onOpenSettings} />
       </div>
-    </header>
+    </aside>
   );
 }

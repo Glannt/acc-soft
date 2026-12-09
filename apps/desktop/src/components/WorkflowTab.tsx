@@ -1,4 +1,5 @@
-import { X } from "lucide-react";
+import { ArrowLeft, Play, X } from "lucide-react";
+import { Tabs } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -8,11 +9,13 @@ import {
   getWorkflowCatalog,
   getWorkflowGraph,
   getWorkflowRun,
+  getWorkflowStats,
   listWorkflowRuns,
   listWorkflowVersions,
   listWorkflows,
   renameWorkflow,
   restoreWorkflow,
+  saveWorkflowDraft,
   loadAuditRun,
   rerunWorkflowRun,
   getVersionDraft,
@@ -43,6 +46,7 @@ import type {
   WorkflowGraph,
   WorkflowRun,
   WorkflowRunDetail,
+  WorkflowStats,
   WorkflowCatalog,
   WorkflowSummary,
   WorkflowVersion,
@@ -52,9 +56,14 @@ import { WorkflowMenu } from "./WorkflowMenu";
 import { TechnicalToggle, useTechnicalView } from "./TechnicalToggle";
 import { WorkflowDiagram } from "./WorkflowDiagram";
 import { WorkflowEditor } from "./WorkflowEditor";
+import { ZoomControls } from "./ZoomControls";
+import type { Zoom } from "../lib/zoom";
 import { Select } from "./Select";
 import { Button } from "./ui/button";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./ui/popover";
+
+/** WF-161 (CR-015 §5.4): the parts of a workflow page. */
+type DetailTab = "overview" | "diagram" | "versions" | "history";
 
 /** How long a success notice stays (owner, 05/12/2026). */
 const NOTICE_MS = 3000;
@@ -83,15 +92,26 @@ function sideOf(graph: WorkflowGraph): Side {
  * diagram, the run log, each step of one run, and running a past run again
  * with exactly what it used (WF-021). Nothing here edits a workflow.
  */
-export function WorkflowTab() {
+interface WorkflowTabProps {
+  /** Back to the workflow list (chủ dự án 09/12/2026). */
+  onBack?: () => void;
+  /** WF-166: the workflow opened from the list; empty = the first one listed. */
+  initialKey?: string;
+  /** WF-166: a run opened from the list's run dialog. */
+  initialRunId?: string | null;
+  /** WF-166: "Quy trình mới" on the list opens straight on the name field. */
+  startCreating?: boolean;
+}
+
+export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, startCreating = false }: WorkflowTabProps = {}) {
   const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
   // Empty until the list says which workflow opens first (WF-096: there may be none).
-  const [key, setKey] = useState("");
+  const [key, setKey] = useState(initialKey);
   const [versions, setVersions] = useState<WorkflowVersion[]>([]);
   const [version, setVersion] = useState<number | null>(null);
   const [graph, setGraph] = useState<WorkflowGraph | null>(null);
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
-  const [runId, setRunId] = useState<string | null>(null);
+  const [runId, setRunId] = useState<string | null>(initialRunId);
   const [detail, setDetail] = useState<WorkflowRunDetail | null>(null);
   const [auditRun, setAuditRun] = useState<AuditRun | null>(null);
   const [nodeId, setNodeId] = useState<string | null>(null);
@@ -118,17 +138,20 @@ export function WorkflowTab() {
   const [acting, setActing] = useState(false);
   const [compareWith, setCompareWith] = useState<number | null>(null);
   const [compareGraph, setCompareGraph] = useState<WorkflowGraph | null>(null);
+  // WF-161: the canvas first; kept while a run is open, so "Quay lại" returns to the same tab.
+  const [tab, setTab] = useState<DetailTab>("diagram");
+  // WF-163: kept across versions and runs of this workflow.
+  const [zoom, setZoom] = useState<Zoom>(1);
   // WF-086: a new workflow, empty or cloned from the version on screen.
-  const [newMenuOpen, setNewMenuOpen] = useState(false);
-  const [naming, setNaming] = useState<"new" | "clone" | "rename" | null>(null);
-  // WF-086: archived workflows are listed only on request.
-  const [showArchived, setShowArchived] = useState(false);
+  const [naming, setNaming] = useState<"new" | "clone" | "rename" | null>(startCreating ? "new" : null);
   const [newName, setNewName] = useState("");
-  const newMenu = useRef<HTMLDivElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   const technical = useTechnicalView();
+  // WF-162: counts by status and the mean duration, from the core.
+  const [stats, setStats] = useState<WorkflowStats | null>(null);
   // Runs as a badge over the canvas (WF-045); its list opens as a popover.
   const [runsOpen, setRunsOpen] = useState(false);
+  const [runFilter, setRunFilter] = useState<"all" | WorkflowRun["status"]>("all");
 
   // A success notice is a short confirmation: it closes by itself (WF-045).
   useEffect(() => {
@@ -181,6 +204,28 @@ export function WorkflowTab() {
       cancelled = true;
     };
   }, [key, loadRuns, reloadToken]);
+
+  // Recounted whenever the run list changes (a run, a rerun).
+  useEffect(() => {
+    if (!key) {
+      return;
+    }
+    let cancelled = false;
+    getWorkflowStats(key)
+      .then((next) => {
+        if (!cancelled) {
+          setStats(next);
+        }
+      })
+      .catch((cause) => {
+        if (!cancelled) {
+          setError(errorMessage(cause));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [key, runs]);
 
   // CR-005: no version in use; the newest version opens first.
   useEffect(() => {
@@ -286,11 +331,11 @@ export function WorkflowTab() {
   const runView = runId !== null;
   const current = workflows.find((item) => item.key === key) ?? null;
   const workflowName = current?.name ?? key;
-  // WF-086: archived ones only on request; the one on screen stays listed.
-  const listed = workflows.filter((item) => showArchived || !item.archived || item.key === key);
 
   const chooseRun = (id: string | null) => {
     setRunId(id);
+    setRunsOpen(false);
+    setNodeId(null);
     setNotice(null);
   };
 
@@ -355,18 +400,18 @@ export function WorkflowTab() {
   };
 
   // CR-007: Sửa opens the draft of the version when there is one.
-  const startEdit = async () => {
-    if (!viewed || acting) {
+  const startEdit = async (target: WorkflowGraph | null = viewed) => {
+    if (!target || acting) {
       return;
     }
-    const saved = definitionFromGraph(viewed, schemaVersion);
+    const saved = definitionFromGraph(target, schemaVersion);
     setActing(true);
     try {
-      const draft = await getVersionDraft(key, viewed.version.version);
+      const draft = await getVersionDraft(key, target.version.version);
       openEditor({
         definition: draft ? (draft.definition as Definition) : saved,
         saved,
-        version: viewed.version.version,
+        version: target.version.version,
         draftSavedAt: draft?.updatedAt ?? null,
       });
     } catch (cause) {
@@ -384,6 +429,67 @@ export function WorkflowTab() {
     const saved = definitionFromGraph(viewed, schemaVersion);
     // A copy of the newest version needs a change; an older one may become newest again as it is.
     openEditor({ definition: saved, saved, version: viewed.version.version, draftSavedAt: null, newVersion: true });
+  };
+
+  // WF-164: which versions have a draft, for the Phiên bản tab.
+  const [drafted, setDrafted] = useState<Set<number>>(new Set());
+  useEffect(() => {
+    if (!key || editing || versions.length === 0) {
+      return;
+    }
+    let cancelled = false;
+    Promise.all(versions.map((item) => getVersionDraft(key, item.version).then((draft) => (draft ? item.version : null))))
+      .then((found) => {
+        if (!cancelled) {
+          setDrafted(new Set(found.filter((item): item is number => item !== null)));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [key, versions, editing]);
+
+  // WF-164: "Khôi phục" asks first, then saves a copy of the old version as the newest.
+  const [restoring, setRestoring] = useState<number | null>(null);
+  const restoreVersion = async (from: number) => {
+    if (acting || !catalog) {
+      return;
+    }
+    setActing(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const old = await getWorkflowGraph(key, from);
+      if (old.nodes.some((node) => !catalog.nodes.some((spec) => spec.kind === node.kind))) {
+        setError(`v${from} có bước không còn trong danh mục nên không khôi phục được; vẫn xem được sơ đồ và lần chạy cũ.`);
+        return;
+      }
+      const made = await saveWorkflowDraft(key, definitionFromGraph(old, schemaVersion), `Khôi phục từ v${from}`, from);
+      setRestoring(null);
+      setVersions(await listWorkflowVersions(key));
+      setVersion(made);
+      setNotice({
+        title: "Đã khôi phục",
+        text: `Đã tạo v${made} giống hệt v${from}. Các phiên bản và lần chạy cũ giữ nguyên.`,
+      });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setActing(false);
+    }
+  };
+
+  /** "Sửa" on a row: the editor opens on that version (or its draft). */
+  const editVersion = async (target: number) => {
+    try {
+      const next = await getWorkflowGraph(key, target);
+      setVersion(target);
+      setTab("diagram");
+      await startEdit(next);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
   };
 
   // Whether the version on screen has a draft (CR-007).
@@ -405,19 +511,6 @@ export function WorkflowTab() {
     };
   }, [key, version, editing, reloadToken]);
 
-  useEffect(() => {
-    if (!newMenuOpen) {
-      return;
-    }
-    const outside = (event: MouseEvent) => {
-      if (!newMenu.current?.contains(event.target as Node)) {
-        setNewMenuOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", outside);
-    return () => document.removeEventListener("mousedown", outside);
-  }, [newMenuOpen]);
-
   // WF-107: Esc leaves the run view; an open run list, step drawer or dialog closes first.
   useEffect(() => {
     if (runId === null) {
@@ -428,9 +521,12 @@ export function WorkflowTab() {
         event.key !== "Escape" ||
         event.defaultPrevented ||
         runsOpen ||
-        nodeId !== null ||
         document.querySelector('[aria-modal="true"]')
       ) {
+        return;
+      }
+      if (nodeId !== null) {
+        setNodeId(null);
         return;
       }
       setRunId(null);
@@ -447,22 +543,10 @@ export function WorkflowTab() {
   }, [naming]);
 
   const startNaming = (mode: "new" | "clone" | "rename") => {
-    setNewMenuOpen(false);
     setNaming(mode);
     setNewName(mode === "clone" && viewed ? `${viewed.name} (bản sao)` : mode === "rename" ? workflowName : "");
     setError(null);
     setNotice(null);
-  };
-
-  /** Opens another workflow at its default version. */
-  const switchTo = (workflowKey: string) => {
-    // Versions of the old workflow must not pick the new one's version.
-    setLoading(true);
-    setGraph(null);
-    setKey(workflowKey);
-    setVersion(null);
-    chooseRun(null);
-    setNodeId(null);
   };
 
   const openWorkflow = (workflowKey: string, workflowVersion: number) => {
@@ -536,18 +620,10 @@ export function WorkflowTab() {
     setError(null);
     try {
       await (archive ? archiveWorkflow(key) : restoreWorkflow(key));
-      const next = await listWorkflows();
-      setWorkflows(next);
-      if (archive && !showArchived) {
-        switchTo(next.find((item) => !item.archived)?.key ?? "");
-        if (!next.some((item) => !item.archived)) {
-          setVersions([]);
-          setLoading(false);
-        }
-      }
+      setWorkflows(await listWorkflows());
       setNotice(
         archive
-          ? { title: "Đã lưu trữ", text: `“${workflowName}” đã ẩn khỏi danh sách. Lần chạy cũ vẫn mở được; bật “Hiện quy trình đã lưu trữ” để hiện lại.` }
+          ? { title: "Đã lưu trữ", text: `“${workflowName}” đã ẩn khỏi danh sách quy trình. Lần chạy cũ vẫn mở được; bật “Hiện quy trình đã lưu trữ” ở danh sách để thấy lại.` }
           : { title: "Đã hiện lại", text: `“${workflowName}” đã trở lại danh sách.` },
       );
     } catch (cause) {
@@ -559,22 +635,7 @@ export function WorkflowTab() {
 
   if (editing && catalog) {
     return (
-      <section className="panel wf-panel" aria-labelledby="wf-edit-title">
-        <div className="panel-heading">
-          <h2 id="wf-edit-title">
-            {editing.isNew
-              ? `Quy trình mới · ${editing.definition.name}`
-              : editing.newVersion
-                ? `Phiên bản mới · sao chép từ v${editing.version}`
-                : `Sửa quy trình · v${editing.version}`}
-          </h2>
-          <p className="panel-lede">
-            Chỉ đặt được các bước có trong danh mục; mọi thay đổi được lõi kiểm tra ngay.{" "}
-            {editing.isNew
-              ? "Quy trình chỉ được tạo khi bấm Lưu; bấm Hủy thì không còn gì."
-              : "Lưu nháp giữ bản đang sửa; Lưu thành phiên bản tạo phiên bản mới, các phiên bản cũ giữ nguyên."}
-          </p>
-        </div>
+      <section className="panel wf-panel wf-detail" aria-labelledby="wf-edit-title">
         <WorkflowEditor
           workflowKey={editing.isNew ? null : key}
           catalog={catalog}
@@ -584,7 +645,20 @@ export function WorkflowTab() {
           draftSavedAt={editing.draftSavedAt}
           allowUnchanged={editing.newVersion && editing.version !== versions[0]?.version}
           technical={technical}
-          onCancel={() => setEditing(null)}
+          title={
+            editing.isNew
+              ? `Quy trình mới · ${editing.definition.name}`
+              : editing.newVersion
+                ? `Phiên bản mới · sao chép từ v${editing.version}`
+                : `Sửa quy trình · v${editing.version}`
+          }
+          onCancel={() => {
+            // A new workflow left before its first save has nothing to show: back to the list.
+            if (editing.isNew && onBack) {
+              onBack();
+            }
+            setEditing(null);
+          }}
           onSaved={(saved, savedKey) => {
             const isNew = editing.isNew;
             setEditing(null);
@@ -604,272 +678,158 @@ export function WorkflowTab() {
     );
   }
 
-  return (
-    <section className="panel wf-panel" aria-labelledby="wf-title">
-      {runView ? (
-        <div className="wf-run-head">
-          <Button variant="secondary" onClick={() => chooseRun(null)}>
-            ← Quay lại sơ đồ
-          </Button>
-          <div className="wf-run-head-title">
-            <h2 id="wf-title">{workflowName}</h2>
-            <p className="wf-run-head-meta">
-              v{detail?.graph.version.version ?? selectedRun?.version ?? "…"}
-              {selectedRun && (
-                <>
-                  {" "}
-                  · Ngày bán {formatDate(selectedRun.businessDate)} · chạy lúc {formatDateTime(selectedRun.startedAt)}{" "}
-                  <Badge tone={runStatusTone[selectedRun.status]}>{runStatusLabels[selectedRun.status]}</Badge>
-                </>
-              )}
-            </p>
-          </div>
-          <span className="wf-tools-gap" />
-          <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
-        </div>
-      ) : (
-        <>
-          <div className="panel-heading">
-            <h2 id="wf-title">Quy trình</h2>
-            <p className="panel-lede">
-              Chọn quy trình và phiên bản để xem sơ đồ, chạy và xem lại các lần chạy. Bấm Sửa để thay đổi sơ
-              đồ; chạy lại không đổi lần cũ.
-            </p>
-          </div>
-
-          <div className="wf-toolbar">
-            <label className="audit-field">
-              <span className="aside-label">Quy trình</span>
-              <Select
-                value={key}
-                onChange={(event) => switchTo(event.target.value)}
-                disabled={loading}
-              >
-                {(listed.length > 0 ? listed : [{ key: "", name: loading ? "…" : "Chưa có quy trình", archived: false }]).map(
-                  (item) => (
-                    <option key={item.key} value={item.key}>
-                      {item.archived ? `${item.name} (đã lưu trữ)` : item.name}
-                    </option>
-                  ),
-                )}
-              </Select>
-            </label>
-            <WorkflowMenu
-              disabled={!current || loading || acting}
-              archived={current?.archived ?? false}
-              onRename={() => startNaming("rename")}
-              onArchive={() => void setArchived(true)}
-              onRestore={() => void setArchived(false)}
-            />
-            <label className="audit-field">
-              <span className="aside-label">Phiên bản sơ đồ</span>
-              <Select
-                value={version ?? ""}
-                onChange={(event) => {
-                  setVersion(event.target.value ? Number(event.target.value) : null);
-                  chooseRun(null);
-                }}
-                disabled={loading || versions.length === 0}
-              >
-                {versions.map((item) => (
-                  <option key={item.version} value={item.version}>
-                    v{item.version}
-                    {item.note ? ` · ${item.note}` : ""}
-                  </option>
+  // The selected step: shown in the canvas drawer, and on the run page (WF-134).
+  const nodeDetail = node && (
+    <>
+            <h3 id="wf-node-title">{node.label}</h3>
+            {technical.on && (
+              <p className="wf-node-kind">
+                <code>{node.kind}</code> · <code>{node.id}</code>
+              </p>
+            )}
+            {node.description && <p>{node.description}</p>}
+            {Object.keys(node.params).length > 0 && (
+              <dl className="wf-facts">
+                {Object.entries(node.params).map(([name, value]) => (
+                  <div key={name}>
+                    <dt>{technical.on ? name : (paramLabelOf(node.kind, name) ?? name)}</dt>
+                    <dd>
+                      {technical.on ? (
+                        <code>{typeof value === "string" ? value : JSON.stringify(value)}</code>
+                      ) : (
+                        paramValueText(name, value)
+                      )}
+                    </dd>
+                  </div>
                 ))}
-              </Select>
-            </label>
-            <Button
-              variant="primary"
-              onClick={() => void startEdit()}
-              disabled={!viewed || !catalog || removedStep || acting}
-            >
-              Sửa
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={startNewVersion}
-              disabled={!viewed || !catalog || removedStep}
-            >
-              Tạo phiên bản mới
-            </Button>
-            <div
-              ref={newMenu}
-              className="wf-new-menu"
-              onKeyDown={(event) => {
-                if (event.key === "Escape" && newMenuOpen) {
-                  event.preventDefault();
-                  setNewMenuOpen(false);
-                }
-              }}
-            >
-              <Button
-                variant="secondary"
-                aria-haspopup="menu"
-                aria-expanded={newMenuOpen}
-                onClick={() => setNewMenuOpen((open) => !open)}
-                disabled={loading || acting}
-              >
-                Quy trình mới ▾
-              </Button>
-              {newMenuOpen && (
-                <div className="wf-new-menu-list" role="menu">
-                  <button type="button" role="menuitem" onClick={() => startNaming("new")}>
-                    Tạo quy trình mới…
-                    <span className="finding-sub">Sơ đồ trống, chỉ có bước “Bấm chạy”.</span>
-                  </button>
-                  <button type="button" role="menuitem" disabled={!viewed} onClick={() => startNaming("clone")}>
-                    Nhân bản thành quy trình mới…
-                    <span className="finding-sub">
-                      {viewed ? `Sao chép v${viewed.version.version} của quy trình đang xem.` : "Mở một phiên bản trước."}
-                    </span>
-                  </button>
-                </div>
-              )}
-            </div>
-            {viewedDraft && !detail && <Badge tone="amber">Có bản nháp</Badge>}
-            {currentVersion && (
-              <dl className="wf-version">
+              </dl>
+            )}
+
+            {detail && !step && (
+              <p className="muted">Bước này không có trong nhật ký của lần chạy.</p>
+            )}
+            {step && (
+              <dl className="wf-facts">
                 <div>
-                  <dt>Đang xem</dt>
+                  <dt>Trạng thái</dt>
                   <dd>
-                    v{currentVersion.version}
+                    <Badge tone={nodeStatusTone[step.status]}>{nodeStatusLabels[step.status]}</Badge>
                   </dd>
                 </div>
-                {technical.on && (
+                {skipText(step, labelOf) && (
                   <div>
-                    <dt>Mã định nghĩa</dt>
+                    <dt>Vì sao</dt>
+                    <dd>{skipText(step, labelOf)}</dd>
+                  </div>
+                )}
+                {step.errorCode && (
+                  <div>
+                    <dt>{technical.on ? "Mã" : "Lý do"}</dt>
                     <dd>
-                      <code title={currentVersion.sha256}>{shortHash(currentVersion.sha256)}</code>
+                      {technical.on ? (
+                        <>
+                          <code>{step.errorCode}</code>
+                          {stepCodeText(step.errorCode) && ` · ${stepCodeText(step.errorCode)}`}
+                        </>
+                      ) : (
+                        (stepCodeText(step.errorCode) ?? "Bước gặp lỗi; bật “Kỹ thuật” để xem mã lỗi.")
+                      )}
                     </dd>
+                  </div>
+                )}
+                <div>
+                  <dt>Bản ghi</dt>
+                  <dd>
+                    vào {formatNumber(step.recordsIn)} · ra {formatNumber(step.recordsOut)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Thời gian</dt>
+                  <dd>{formatDuration(step.durationMs)}</dd>
+                </div>
+                {step.missingInputs.length > 0 && (
+                  <div>
+                    <dt>Không nhận được</dt>
+                    <dd>{step.missingInputs.map(labelOf).join(", ")}</dd>
                   </div>
                 )}
               </dl>
             )}
-            <span className="wf-tools-gap" />
-            {workflows.some((item) => item.archived) && (
-              <label className="flex items-center gap-1.5 self-end pb-2 text-[13px] text-ink-soft">
-                <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
-                Hiện quy trình đã lưu trữ
-              </label>
+
+            {step && step.ruleCodes.length > 0 && (
+              <div className="wf-findings">
+                <h4>
+                  Kết quả của bước{technical.on ? ` (${step.ruleCodes.join(", ")})` : ""}:{" "}
+                  {auditRun ? formatNumber(stepFindings.length) : "…"}
+                </h4>
+                {step.status !== "SUCCEEDED" ? (
+                  <p className="muted">Bước không chạy nên không có kết quả.</p>
+                ) : !detail?.run.auditRunId ? (
+                  <p className="muted">Lần chạy này không lưu được lần đối soát.</p>
+                ) : stepFindings.length === 0 && auditRun ? (
+                  <p className="muted">Không có chênh lệch cần kiểm tra ở bước này.</p>
+                ) : (
+                  <ul>
+                    {stepFindings.slice(0, 50).map((finding) => (
+                      <li key={finding.id}>
+                        <Badge tone={severityTone(finding.severity)}>
+                          {severityLabels[finding.severity]}
+                        </Badge>{" "}
+                        {technical.on && <code>{finding.ruleCode}</code>} {finding.invoiceCode ?? ""} ·{" "}
+                        {ruleLabel(finding.ruleCode, finding.title)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {stepFindings.length > 50 && (
+                  <p className="muted">
+                    Còn {formatNumber(stepFindings.length - 50)} kết quả; xem hết và xác minh ở bảng
+                    kết quả dưới sơ đồ.
+                  </p>
+                )}
+              </div>
             )}
-            <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
-          </div>
-        </>
-      )}
+    </>
+  );
 
-      {naming && !runView && (
-        <form
-          className="wf-confirm wf-new-name"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void create();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              setNaming(null);
-            }
-          }}
-        >
-          <label className="audit-field wf-grow">
-            <span className="aside-label">
-              {naming === "new"
-                ? "Tên quy trình mới"
-                : naming === "rename"
-                  ? "Tên mới của quy trình"
-                  : `Tên quy trình mới, sao chép từ v${viewed?.version.version ?? ""}`}
-            </span>
-            <input
-              ref={nameInput}
-              type="text"
-              value={newName}
-              maxLength={80}
-              placeholder="Ví dụ: Đối soát trả hàng"
-              onChange={(event) => setNewName(event.target.value)}
-            />
-          </label>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={!newName.trim() || acting || (naming === "rename" && newName.trim() === workflowName)}
-          >
-            {acting ? "Đang lưu…" : naming === "new" ? "Tạo và mở sơ đồ" : naming === "rename" ? "Đổi tên" : "Nhân bản"}
-          </Button>
-          <Button variant="secondary" onClick={() => setNaming(null)}>
-            Hủy
-          </Button>
-        </form>
-      )}
-
-      {viewed && runOpen && (
-        <RunWorkflowModal
-          workflowKey={key}
-          version={viewed.version.version}
-          nodes={viewed.nodes}
-          onClose={() => setRunOpen(false)}
-          onOpenRun={(id) => {
-            setRunOpen(false);
-            void loadRuns(key).then(() => chooseRun(id));
-          }}
-        />
-      )}
-
-      {diff && compareGraph && viewed && technical.on && !runView && (
-        <section className="wf-card wf-diff" aria-labelledby="wf-diff-title">
-          <h3 id="wf-diff-title">
-            Từ v{compareGraph.version.version} tới v{viewed.version.version}
-          </h3>
-          {isEmptyDiff(diff) ? (
-            <p className="muted">Hai phiên bản giống nhau.</p>
-          ) : (
-            <ul>
-              {diffLines(diff, sideOf(compareGraph), sideOf(viewed)).map((line) => (
-                <li key={line.key}>
-                  <Badge tone={line.tone}>{line.tag}</Badge> {line.text}
-                  {technical.on && line.code && (
-                    <>
-                      {" "}
-                      <code className="wf-diff-code">{line.code}</code>
-                    </>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      {error && (
-        <div className="notice notice-error" role="alert">
-          <span className="notice-kicker">Không đọc được quy trình</span>
-          <span className="notice-body">{error}</span>
-        </div>
-      )}
-      {notice && (
-        <div className="notice notice-success" role="status">
-          <span className="notice-kicker">{notice.title}</span>
-          <span className="notice-body">{notice.text}</span>
-        </div>
-      )}
-
+  // WF-165: the Sơ đồ tab's canvas.
+  const diagramView = (
       <div className="wf-view">
         <div className="wf-main">
-          {viewed && !runView && (
-            <div className="wf-stage-bar">
-              <Button
-                variant="primary"
-                onClick={() => setRunOpen(true)}
-                disabled={removedStep}
-              >
-                Chạy v{viewed.version.version}…
+          {!runView && (
+            <div className="wf-stage-bar" role="group" aria-label="Phiên bản và thao tác">
+              <label className="audit-field">
+                <span className="aside-label">Phiên bản sơ đồ</span>
+                <Select
+                  value={version ?? ""}
+                  onChange={(event) => {
+                    setVersion(event.target.value ? Number(event.target.value) : null);
+                    chooseRun(null);
+                  }}
+                  disabled={loading || versions.length === 0}
+                >
+                  {versions.map((item) => (
+                    <option key={item.version} value={item.version}>
+                      v{item.version}
+                      {item.note ? ` · ${item.note}` : ""}
+                    </option>
+                  ))}
+                </Select>
+              </label>
+              {currentVersion && technical.on && <code title={currentVersion.sha256}>{shortHash(currentVersion.sha256)}</code>}
+              {viewedDraft && <Badge tone="warn">Có bản nháp</Badge>}
+              <Button variant="secondary" onClick={() => void startEdit()} disabled={!viewed || !catalog || removedStep || acting}>
+                Sửa
+              </Button>
+              <Button variant="secondary" onClick={startNewVersion} disabled={!viewed || !catalog || removedStep}>
+                Tạo phiên bản mới
               </Button>
               {removedStep && (
                 <span className="finding-sub">
                   Phiên bản này có bước không còn trong danh mục: chỉ xem được sơ đồ và các lần chạy cũ.
                 </span>
               )}
-              {technical.on && (
+              {viewed && technical.on && (
                 <label className="audit-field wf-compare">
                   <span className="aside-label">So sánh với</span>
                   <Select
@@ -888,13 +848,6 @@ export function WorkflowTab() {
                 </label>
               )}
             </div>
-          )}
-          {detail && (
-            <p className="wf-caption">
-              Lần chạy ngày bán {formatDate(detail.run.businessDate)} lúc{" "}
-              {formatDateTime(detail.run.startedAt)} dùng sơ đồ v{detail.graph.version.version}
-              . Bấm một bước để xem chi tiết.
-            </p>
           )}
           <div
             className="wf-stage wf-view-stage"
@@ -916,22 +869,17 @@ export function WorkflowTab() {
                 onSelect={setNodeId}
                 marks={detail ? null : marks}
                 technical={technical.on}
+                zoom={zoom}
               />
             ) : (
               <p className="muted">{loading ? "Đang mở sơ đồ…" : "Chưa có sơ đồ."}</p>
             )}
+            {shown && <ZoomControls zoom={zoom} onChange={setZoom} />}
             <div className="wf-runs-anchor">
               <Popover open={runsOpen} onOpenChange={setRunsOpen}>
                 <PopoverTrigger className={`wf-runs-badge${runsOpen ? " is-open" : ""}`}>
                   {runs.length > 0 && <span className="wf-runs-count">{formatNumber(runs.length)}</span>}
                   {runs.length === 0 ? "Chưa có lần chạy" : "Lần chạy"}
-                  {selectedRun && (
-                    <>
-                      <span className="wf-runs-sep" aria-hidden="true">·</span>
-                      Đang xem ngày {formatDate(selectedRun.businessDate)}
-                      <Badge tone={runStatusTone[selectedRun.status]}>{runStatusLabels[selectedRun.status]}</Badge>
-                    </>
-                  )}
                   <span className="wf-runs-caret" aria-hidden="true">{runsOpen ? "▴" : "▾"}</span>
                 </PopoverTrigger>
                 <PopoverContent className="wf-popover w-[min(380px,calc(100vw-48px))]" aria-labelledby="wf-runs-title">
@@ -946,16 +894,6 @@ export function WorkflowTab() {
                       </p>
                     ) : (
                       <ul className="wf-runs">
-                        <li>
-                          <button
-                            type="button"
-                            className={`wf-run${runId === null ? " is-active" : ""}`}
-                            aria-pressed={runId === null}
-                            onClick={() => chooseRun(null)}
-                          >
-                            <span className="wf-run-date">Chỉ xem sơ đồ</span>
-                          </button>
-                        </li>
                         {runs.map((item) => (
                           <li key={item.id}>
                             <button
@@ -978,91 +916,6 @@ export function WorkflowTab() {
                     )}
                   </section>
 
-                  {selectedRun && (
-                    <section className="wf-pop-section" aria-labelledby="wf-run-title">
-                      <h3 id="wf-run-title">Lần chạy đang xem</h3>
-                      <dl className="wf-facts">
-                        <div>
-                          <dt>Kết quả</dt>
-                          <dd>
-                            <Badge tone={runStatusTone[selectedRun.status]}>
-                              {runStatusLabels[selectedRun.status]}
-                            </Badge>
-                          </dd>
-                        </div>
-                        <div>
-                          <dt>Kích hoạt</dt>
-                          <dd>
-                            {triggerLabel(selectedRun.trigger)}
-                            {selectedRun.rerunOf && (
-                              <>
-                                {" "}
-                                của{" "}
-                                <button
-                                  type="button"
-                                  className="link-button"
-                                  onClick={() => chooseRun(selectedRun.rerunOf)}
-                                >
-                                  {(() => {
-                                    const original = runs.find((item) => item.id === selectedRun.rerunOf);
-                                    return original ? formatDateTime(original.startedAt) : "lần gốc";
-                                  })()}
-                                </button>
-                              </>
-                            )}
-                          </dd>
-                        </div>
-                        {detail?.inputs && (
-                          <>
-                            <div>
-                              <dt>Đã ghim</dt>
-                              <dd>
-                                từ khóa SALE v{detail.inputs.keywordVersion ?? "—"} · cặp đối soát v
-                                {detail.inputs.reconcileProfileVersion ?? "—"}
-                              </dd>
-                            </div>
-                            {detail.inputs.sources.map((source) => (
-                              <div key={`${source.fileType}-${source.sha256}`}>
-                                <dt>{sourceLabels[source.fileType] ?? source.fileType}</dt>
-                                <dd>
-                                  {source.fileName}
-                                  <br />
-                                  {technical.on && <code title={source.sha256}>SHA-256 {shortHash(source.sha256)}</code>}
-                                  {source.profileVersion !== null && ` · cấu hình cột v${source.profileVersion}`}
-                                </dd>
-                              </div>
-                            ))}
-                          </>
-                        )}
-                      </dl>
-                      <div className="wf-actions">
-                        <Button
-                          variant="primary"
-                          onClick={() => void rerun()}
-                          disabled={!selectedRun.rerunnable || rerunning}
-                          title={
-                            selectedRun.rerunnable
-                              ? "Chạy lại với đúng những gì lần này đã dùng"
-                              : "Lần chạy này được ghi trước khi lưu đầu vào nên không chạy lại được"
-                          }
-                        >
-                          {rerunning ? (
-                            <>
-                              <span className="spinner" aria-hidden="true" />
-                              Đang chạy lại…
-                            </>
-                          ) : (
-                            "Chạy lại"
-                          )}
-                        </Button>
-                      </div>
-                      {!selectedRun.rerunnable && (
-                        <p className="muted wf-hint">
-                          Lần chạy này được ghi trước khi ứng dụng lưu đầu vào nên không chạy lại được.
-                        </p>
-                      )}
-                    </section>
-                  )}
                 </PopoverContent>
               </Popover>
             </div>
@@ -1072,183 +925,618 @@ export function WorkflowTab() {
                 <button type="button" className="wf-close" aria-label="Đóng chi tiết bước" onClick={() => setNodeId(null)}>
                   <X size={16} aria-hidden />
                 </button>
-                <h3 id="wf-node-title">{node.label}</h3>
-                {technical.on && (
-                  <p className="wf-node-kind">
-                    <code>{node.kind}</code> · <code>{node.id}</code>
-                  </p>
-                )}
-                {node.description && <p>{node.description}</p>}
-                {Object.keys(node.params).length > 0 && (
-                  <dl className="wf-facts">
-                    {Object.entries(node.params).map(([name, value]) => (
-                      <div key={name}>
-                        <dt>{technical.on ? name : (paramLabelOf(node.kind, name) ?? name)}</dt>
-                        <dd>
-                          {technical.on ? (
-                            <code>{typeof value === "string" ? value : JSON.stringify(value)}</code>
-                          ) : (
-                            paramValueText(name, value)
-                          )}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-
-                {detail && !step && (
-                  <p className="muted">Bước này không có trong nhật ký của lần chạy.</p>
-                )}
-                {step && (
-                  <dl className="wf-facts">
-                    <div>
-                      <dt>Trạng thái</dt>
-                      <dd>
-                        <Badge tone={nodeStatusTone[step.status]}>{nodeStatusLabels[step.status]}</Badge>
-                      </dd>
-                    </div>
-                    {skipText(step, labelOf) && (
-                      <div>
-                        <dt>Vì sao</dt>
-                        <dd>{skipText(step, labelOf)}</dd>
-                      </div>
-                    )}
-                    {step.errorCode && (
-                      <div>
-                        <dt>{technical.on ? "Mã" : "Lý do"}</dt>
-                        <dd>
-                          {technical.on ? (
-                            <>
-                              <code>{step.errorCode}</code>
-                              {stepCodeText(step.errorCode) && ` · ${stepCodeText(step.errorCode)}`}
-                            </>
-                          ) : (
-                            (stepCodeText(step.errorCode) ?? "Bước gặp lỗi; bật “Kỹ thuật” để xem mã lỗi.")
-                          )}
-                        </dd>
-                      </div>
-                    )}
-                    <div>
-                      <dt>Bản ghi</dt>
-                      <dd>
-                        vào {formatNumber(step.recordsIn)} · ra {formatNumber(step.recordsOut)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Thời gian</dt>
-                      <dd>{formatDuration(step.durationMs)}</dd>
-                    </div>
-                    {step.missingInputs.length > 0 && (
-                      <div>
-                        <dt>Không nhận được</dt>
-                        <dd>{step.missingInputs.map(labelOf).join(", ")}</dd>
-                      </div>
-                    )}
-                  </dl>
-                )}
-
-                {step && step.ruleCodes.length > 0 && (
-                  <div className="wf-findings">
-                    <h4>
-                      Kết quả của bước{technical.on ? ` (${step.ruleCodes.join(", ")})` : ""}:{" "}
-                      {auditRun ? formatNumber(stepFindings.length) : "…"}
-                    </h4>
-                    {step.status !== "SUCCEEDED" ? (
-                      <p className="muted">Bước không chạy nên không có kết quả.</p>
-                    ) : !detail?.run.auditRunId ? (
-                      <p className="muted">Lần chạy này không lưu được lần đối soát.</p>
-                    ) : stepFindings.length === 0 && auditRun ? (
-                      <p className="muted">Không có chênh lệch cần kiểm tra ở bước này.</p>
-                    ) : (
-                      <ul>
-                        {stepFindings.slice(0, 50).map((finding) => (
-                          <li key={finding.id}>
-                            <Badge tone={severityTone(finding.severity)}>
-                              {severityLabels[finding.severity]}
-                            </Badge>{" "}
-                            {technical.on && <code>{finding.ruleCode}</code>} {finding.invoiceCode ?? ""} ·{" "}
-                            {ruleLabel(finding.ruleCode, finding.title)}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {stepFindings.length > 50 && (
-                      <p className="muted">
-                        Còn {formatNumber(stepFindings.length - 50)} kết quả; xem hết và xác minh ở bảng
-                        kết quả dưới sơ đồ.
-                      </p>
-                    )}
-                  </div>
-                )}
+                {nodeDetail}
               </aside>
             )}
           </div>
           {shown?.description && <p className="wf-description">{shown.description}</p>}
 
-          {detail && (
-            <div className="table-frame wf-steps-frame">
-              <table className="wf-steps">
-                <caption className="sr-only">Các bước của lần chạy theo thứ tự chạy</caption>
+        </div>
+      </div>
+  );
+
+  // WF-166: "Quy trình mới" on the list asks only for the name; nothing else of a workflow yet.
+  if (naming === "new") {
+    return (
+      <section className="panel wf-panel" aria-labelledby="wf-title">
+        <div className="panel-heading">
+          <h2 id="wf-title">Quy trình mới</h2>
+          <p className="panel-lede">Đặt tên, rồi dựng sơ đồ. Quy trình chỉ được tạo khi bấm Lưu.</p>
+        </div>
+        {(
+          <form
+            className="wf-confirm wf-new-name"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void create();
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                onBack ? onBack() : setNaming(null);
+              }
+            }}
+          >
+            <label className="audit-field wf-grow">
+              <span className="aside-label">
+                Tên quy trình mới
+              </span>
+              <input
+                ref={nameInput}
+                type="text"
+                value={newName}
+                maxLength={80}
+                placeholder="Ví dụ: Đối soát trả hàng"
+                onChange={(event) => setNewName(event.target.value)}
+              />
+            </label>
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={!newName.trim() || acting}
+            >
+              {acting ? "Đang lưu…" : "Tạo và mở sơ đồ"}
+            </Button>
+            <Button variant="secondary" onClick={() => (onBack ? onBack() : setNaming(null))}>
+              Hủy
+            </Button>
+          </form>
+        )}
+
+        {error && (
+          <div className="notice notice-error" role="alert">
+            <span className="notice-kicker">Không đọc được quy trình</span>
+            <span className="notice-body">{error}</span>
+          </div>
+        )}
+        {notice && (
+          <div className="notice notice-success" role="status">
+            <span className="notice-kicker">{notice.title}</span>
+            <span className="notice-body">{notice.text}</span>
+          </div>
+        )}
+
+      </section>
+    );
+  }
+
+  if (runView) {
+    // WF-134 (CR-015 §3.2): the run's own page. Every number comes from the core's run log.
+    return (
+      <section className="panel wf-panel wf-detail wf-run-page" aria-label={workflowName || "Quy trình"}>
+        <div className="wf-run-head">
+          <Button variant="secondary" onClick={() => chooseRun(null)}>
+            ← Sơ đồ
+          </Button>
+          <div className="wf-run-head-title">
+            <h2 id="wf-title">
+              {workflowName}
+              {selectedRun && <span className="wf-run-head-when"> · lần chạy {formatDateTime(selectedRun.startedAt)}</span>}
+            </h2>
+            <p className="wf-run-head-meta">
+              v{detail?.graph.version.version ?? selectedRun?.version ?? "…"}
+              {selectedRun && (
+                <>
+                  {" "}
+                  · Ngày bán {formatDate(selectedRun.businessDate)} · {triggerLabel(selectedRun.trigger)}{" "}
+                  <Badge tone={runStatusTone[selectedRun.status]}>{runStatusLabels[selectedRun.status]}</Badge>
+                </>
+              )}
+              {detail?.inputs?.sources.map((source) => (
+                <span key={`${source.fileType}-${source.sha256}`} className="wf-run-head-file">
+                  {" "}
+                  · {sourceLabels[source.fileType] ?? source.fileType}: {source.fileName}
+                  {technical.on && <code title={source.sha256}> {shortHash(source.sha256)}</code>}
+                </span>
+              ))}
+            </p>
+          </div>
+          <span className="wf-tools-gap" />
+          <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
+          {selectedRun && (
+            <Button
+              variant="secondary"
+              onClick={() => void rerun()}
+              disabled={!selectedRun.rerunnable || rerunning}
+              title={
+                selectedRun.rerunnable
+                  ? "Chạy lại với đúng những gì lần này đã dùng"
+                  : "Lần chạy này được ghi trước khi lưu đầu vào nên không chạy lại được"
+              }
+            >
+              {rerunning ? "Đang chạy lại…" : "Chạy lại"}
+            </Button>
+          )}
+        </div>
+        {error && (
+          <div className="notice notice-error" role="alert">
+            <span className="notice-kicker">Không đọc được quy trình</span>
+            <span className="notice-body">{error}</span>
+          </div>
+        )}
+        {notice && (
+          <div className="notice notice-success" role="status">
+            <span className="notice-kicker">{notice.title}</span>
+            <span className="notice-body">{notice.text}</span>
+          </div>
+        )}
+
+        <div className="wf-run-body">
+          <nav className="wf-run-steps" aria-label="Các bước của lần chạy">
+            <h3>Các bước</h3>
+            {!detail ? (
+              <p className="muted">{loading ? "Đang mở lần chạy…" : "Không đọc được nhật ký lần chạy."}</p>
+            ) : detail.nodes.length === 0 ? (
+              <p className="muted">Lần chạy này không ghi nhật ký từng bước.</p>
+            ) : (
+              <ol>
+                {detail.nodes.map((item) => (
+                  <li key={item.seq}>
+                    <button
+                      type="button"
+                      className={`wf-run-step${item.nodeId === nodeId ? " is-selected" : ""}`}
+                      aria-pressed={item.nodeId === nodeId}
+                      onClick={() => setNodeId(item.nodeId === nodeId ? null : item.nodeId)}
+                    >
+                      <span className="wf-run-step-name">
+                        {labelOf(item.nodeId)}
+                        {technical.on && <code className="wf-node-id">{item.nodeId}</code>}
+                      </span>
+                      <Badge tone={nodeStatusTone[item.status]}>{nodeStatusLabels[item.status]}</Badge>
+                      <span className="wf-run-step-meta">
+                        vào {formatNumber(item.recordsIn)} · ra {formatNumber(item.recordsOut)} ·{" "}
+                        {formatDuration(item.durationMs)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </nav>
+
+          <div className="wf-run-main">
+            {node && (
+              <section className="wf-run-step-detail" aria-labelledby="wf-node-title">
+                <button type="button" className="wf-close" aria-label="Đóng chi tiết bước" onClick={() => setNodeId(null)}>
+                  <X size={16} aria-hidden />
+                </button>
+                {nodeDetail}
+              </section>
+            )}
+            {auditRun && <RunResultTables key={`results-${auditRun.id}`} runId={auditRun.id} />}
+            {auditRun && (
+              <RunFindings
+                key={auditRun.id}
+                run={auditRun}
+                onChanged={(updated) =>
+                  setAuditRun((current) =>
+                    current
+                      ? { ...current, findings: current.findings.map((f) => (f.id === updated.id ? updated : f)) }
+                      : current,
+                  )
+                }
+              />
+            )}
+            {detail && !detail.run.auditRunId && (
+              <p className="muted">Lần chạy này không lưu được lần đối soát nên không có bảng kết quả.</p>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  const latestVersion = versions[0] ?? null;
+  // The first version saved is when the workflow was made (versions come newest first).
+  const firstVersion = versions[versions.length - 1] ?? null;
+  const lastRun = stats?.lastRun ?? null;
+  // Display only: a share of run counts, never money.
+  const share = (part: number) =>
+    stats && stats.total > 0
+      ? ` (${new Intl.NumberFormat("vi-VN", { style: "percent", maximumFractionDigits: 1 }).format(part / stats.total)})`
+      : "";
+
+  return (
+    <section className="panel wf-panel wf-detail" aria-label={workflowName || "Quy trình"}>
+      <Tabs.Root value={tab} onValueChange={(value) => setTab(value as DetailTab)} className="wf-tabs-root">
+        {/* WF-161 (CR-015 §5.4): one header line; the canvas keeps the rest of the window. */}
+        <div className="wf-detail-bar" role="group" aria-label="Quản lý quy trình">
+          {onBack && (
+            <Button
+              variant="secondary"
+              className="wf-back"
+              onClick={onBack}
+              aria-label="Về danh sách quy trình"
+              title="Về danh sách quy trình"
+            >
+              <ArrowLeft size={16} aria-hidden />
+            </Button>
+          )}
+          <div className="wf-detail-title">
+            <h2 id="wf-title" title={workflowName}>
+              {workflowName || (loading ? "…" : "Chưa có quy trình")}
+            </h2>
+            {current && (
+              <span className="wf-detail-sub">
+                Mã {key}
+                <Badge tone={current.archived ? "muted" : "ok"}>{current.archived ? "Đã lưu trữ" : "Đang dùng"}</Badge>
+              </span>
+            )}
+          </div>
+          <Tabs.List className="wf-tabs" aria-label="Phần của quy trình">
+            <Tabs.Trigger value="overview">Tổng quan</Tabs.Trigger>
+            <Tabs.Trigger value="diagram">Sơ đồ</Tabs.Trigger>
+            <Tabs.Trigger value="versions">Phiên bản</Tabs.Trigger>
+            <Tabs.Trigger value="history">Lịch sử</Tabs.Trigger>
+          </Tabs.List>
+          <span className="wf-tools-gap" />
+          <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
+          {viewed && (
+            <Button variant="primary" onClick={() => setRunOpen(true)} disabled={removedStep}>
+              <Play size={15} aria-hidden />
+              Chạy v{viewed.version.version}…
+            </Button>
+          )}
+          <WorkflowMenu
+            disabled={!current || loading || acting}
+            archived={current?.archived ?? false}
+            canCopy={viewed !== null}
+            canVersion={viewed !== null && catalog !== null && !removedStep}
+            onRename={() => startNaming("rename")}
+            onClone={() => startNaming("clone")}
+            onNewVersion={() => {
+              setTab("diagram");
+              startNewVersion();
+            }}
+            onArchive={() => void setArchived(true)}
+            onRestore={() => void setArchived(false)}
+          />
+        </div>
+
+      {naming && (
+        <form
+          className="wf-confirm wf-new-name"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void create();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setNaming(null);
+            }
+          }}
+        >
+          <label className="audit-field wf-grow">
+            <span className="aside-label">
+              {naming === "rename"
+                ? "Tên mới của quy trình"
+                : `Tên quy trình mới, sao chép từ v${viewed?.version.version ?? ""}`}
+            </span>
+            <input
+              ref={nameInput}
+              type="text"
+              value={newName}
+              maxLength={80}
+              placeholder="Ví dụ: Đối soát trả hàng"
+              onChange={(event) => setNewName(event.target.value)}
+            />
+          </label>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!newName.trim() || acting || (naming === "rename" && newName.trim() === workflowName)}
+          >
+            {acting ? "Đang lưu…" : naming === "rename" ? "Đổi tên" : "Nhân bản"}
+          </Button>
+          <Button variant="secondary" onClick={() => setNaming(null)}>
+            Hủy
+          </Button>
+        </form>
+      )}
+
+      {viewed && runOpen && (
+        <RunWorkflowModal
+          workflowKey={key}
+          version={viewed.version.version}
+          nodes={viewed.nodes}
+          onClose={() => setRunOpen(false)}
+          onOpenRun={(id) => {
+            setRunOpen(false);
+            void loadRuns(key).then(() => chooseRun(id));
+          }}
+        />
+      )}
+
+      {error && (
+        <div className="notice notice-error" role="alert">
+          <span className="notice-kicker">Không đọc được quy trình</span>
+          <span className="notice-body">{error}</span>
+        </div>
+      )}
+      {notice && (
+        <div className="notice notice-success" role="status">
+          <span className="notice-kicker">{notice.title}</span>
+          <span className="notice-body">{notice.text}</span>
+        </div>
+      )}
+
+        <Tabs.Content value="overview" className="wf-tab-page">
+          {/* WF-162 (CR-015 §5.4): what the workflow is on the left, how its runs went on the right. */}
+          <div className="wf-overview-grid">
+            <section className="wf-overview-card" aria-labelledby="wf-overview-info">
+              <h3 id="wf-overview-info">Thông tin chung</h3>
+              <dl className="wf-overview">
+                <div>
+                  <dt>Mã</dt>
+                  <dd>{key}</dd>
+                </div>
+                <div>
+                  <dt>Trạng thái</dt>
+                  <dd>
+                    <Badge tone={current?.archived ? "muted" : "ok"}>{current?.archived ? "Đã lưu trữ" : "Đang dùng"}</Badge>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Mô tả</dt>
+                  <dd>{graph?.description || "Chưa có mô tả"}</dd>
+                </div>
+                <div>
+                  <dt>Ngày tạo</dt>
+                  <dd>{firstVersion ? formatDateTime(firstVersion.createdAt) : "—"}</dd>
+                </div>
+                <div>
+                  {/* G-3: no user accounts yet; every change is the local user's. */}
+                  <dt>Người tạo</dt>
+                  <dd>Người dùng cục bộ</dd>
+                </div>
+                <div>
+                  <dt>Phiên bản mới nhất</dt>
+                  <dd>
+                    {latestVersion ? `v${latestVersion.version} · lưu lúc ${formatDateTime(latestVersion.createdAt)}` : "Chưa lưu"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Số phiên bản</dt>
+                  <dd>{formatNumber(versions.length)}</dd>
+                </div>
+              </dl>
+            </section>
+            <section className="wf-overview-card" aria-labelledby="wf-overview-runs">
+              <h3 id="wf-overview-runs">Lần chạy</h3>
+              {!stats ? (
+                <p className="muted">Đang đếm lần chạy…</p>
+              ) : (
+                <dl className="wf-overview">
+                  <div>
+                    <dt>Số lần chạy</dt>
+                    <dd>{formatNumber(stats.total)}</dd>
+                  </div>
+                  <div>
+                    <dt>{runStatusLabels.COMPLETED}</dt>
+                    <dd>
+                      {formatNumber(stats.completed)}
+                      {share(stats.completed)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{runStatusLabels.PARTIAL}</dt>
+                    <dd>
+                      {formatNumber(stats.partial)}
+                      {share(stats.partial)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{runStatusLabels.FAILED}</dt>
+                    <dd>
+                      {formatNumber(stats.failed)}
+                      {share(stats.failed)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Thời gian chạy trung bình</dt>
+                    <dd>{stats.averageDurationMs === null ? "Chưa có" : formatDuration(stats.averageDurationMs)}</dd>
+                  </div>
+                  <div>
+                    <dt>Lần chạy gần nhất</dt>
+                    <dd>
+                      {lastRun ? (
+                        <>
+                          {formatDateTime(lastRun.startedAt)}{" "}
+                          <Badge tone={runStatusTone[lastRun.status]}>{runStatusLabels[lastRun.status]}</Badge>
+                        </>
+                      ) : (
+                        "Chưa chạy"
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+            </section>
+          </div>
+        </Tabs.Content>
+
+        <Tabs.Content value="diagram" className="wf-tab-diagram">
+        {diff && compareGraph && viewed && technical.on && (
+          <section className="wf-card wf-diff" aria-labelledby="wf-diff-title">
+            <h3 id="wf-diff-title">
+              Từ v{compareGraph.version.version} tới v{viewed.version.version}
+            </h3>
+            {isEmptyDiff(diff) ? (
+              <p className="muted">Hai phiên bản giống nhau.</p>
+            ) : (
+              <ul>
+                {diffLines(diff, sideOf(compareGraph), sideOf(viewed)).map((line) => (
+                  <li key={line.key}>
+                    <Badge tone={line.tone}>{line.tag}</Badge> {line.text}
+                    {technical.on && line.code && (
+                      <>
+                        {" "}
+                        <code className="wf-diff-code">{line.code}</code>
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+
+          {diagramView}
+        </Tabs.Content>
+
+        <Tabs.Content value="versions" className="wf-tab-page">
+          {/* WF-164 (CR-015 §5.4): versions are never changed or deleted; an old one comes back as a new copy. */}
+          {restoring !== null && (
+            <div className="wf-confirm" role="alertdialog" aria-labelledby="wf-restore-title">
+              <strong id="wf-restore-title">
+                Khôi phục v{restoring} thành v{(versions[0]?.version ?? 0) + 1}?
+              </strong>
+              <span>
+                Phiên bản mới chép y nguyên sơ đồ của v{restoring}. Không phiên bản nào bị ghi đè hay xóa; các lần chạy cũ
+                giữ nguyên.
+              </span>
+              <div className="wf-actions">
+                <Button variant="primary" disabled={acting} onClick={() => void restoreVersion(restoring)}>
+                  {acting ? "Đang khôi phục…" : `Khôi phục v${restoring}`}
+                </Button>
+                <Button variant="secondary" onClick={() => setRestoring(null)}>
+                  Hủy
+                </Button>
+              </div>
+            </div>
+          )}
+          <div className="table-frame">
+            <table className="wf-table">
+              <caption className="sr-only">Các phiên bản sơ đồ, mới nhất trước</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Phiên bản</th>
+                  <th scope="col">Trạng thái</th>
+                  <th scope="col">Ngày lưu</th>
+                  <th scope="col">Ghi chú</th>
+                  <th scope="col">
+                    <span className="sr-only">Thao tác</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {versions.map((item, index) => (
+                  <tr key={item.version} className={item.version === version ? "is-selected" : undefined}>
+                    <td>
+                      v{item.version}
+                      {item.version === version && <span className="sr-only"> (đang xem)</span>}
+                    </td>
+                    <td>
+                      <span className="wf-table-badges">
+                        {index === 0 ? <Badge tone="info">Mới nhất</Badge> : <Badge tone="neutral">Đã lưu</Badge>}
+                        {drafted.has(item.version) && <Badge tone="warn">Có bản nháp</Badge>}
+                      </span>
+                    </td>
+                    <td>{formatDateTime(item.createdAt)}</td>
+                    <td>{item.note ?? "—"}</td>
+                    <td className="wf-table-actions">
+                      <Button
+                        variant="secondary"
+                        aria-label={`Xem v${item.version}`}
+                        onClick={() => {
+                          setVersion(item.version);
+                          setTab("diagram");
+                        }}
+                      >
+                        Xem
+                      </Button>
+                      {index === 0 ? (
+                        <Button
+                          variant="secondary"
+                          aria-label={`Sửa v${item.version}`}
+                          disabled={!catalog || acting}
+                          onClick={() => void editVersion(item.version)}
+                        >
+                          Sửa
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          aria-label={`Khôi phục v${item.version}`}
+                          disabled={!catalog || acting}
+                          onClick={() => setRestoring(item.version)}
+                        >
+                          Khôi phục
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Tabs.Content>
+
+        <Tabs.Content value="history" className="wf-tab-page">
+          {runs.length === 0 ? (
+            <p className="wf-list-empty">Chưa có lần chạy nào. Bấm “Chạy” ở đầu trang, lần chạy sẽ hiện ở đây.</p>
+          ) : (
+            <>
+            <div className="segmented wf-run-filter" role="group" aria-label="Lọc theo kết quả">
+              {(["all", "COMPLETED", "PARTIAL", "FAILED"] as const).map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={runFilter === value ? "is-active" : undefined}
+                  aria-pressed={runFilter === value}
+                  onClick={() => setRunFilter(value)}
+                >
+                  {value === "all" ? "Tất cả" : runStatusLabels[value]} (
+                  {formatNumber(value === "all" ? runs.length : runs.filter((item) => item.status === value).length)})
+                </button>
+              ))}
+            </div>
+            <div className="table-frame">
+              <table className="wf-table">
+                <caption className="sr-only">Các lần chạy của mọi phiên bản, mới nhất trước</caption>
                 <thead>
                   <tr>
-                    <th scope="col">#</th>
-                    <th scope="col">Bước</th>
-                    <th scope="col">Trạng thái</th>
-                    <th scope="col" className="numeric">
-                      Vào
-                    </th>
-                    <th scope="col" className="numeric">
-                      Ra
-                    </th>
-                    <th scope="col" className="numeric">
-                      Thời gian
+                    <th scope="col">Ngày bán</th>
+                    <th scope="col">Chạy lúc</th>
+                    <th scope="col">Phiên bản</th>
+                    <th scope="col">Kích hoạt</th>
+                    <th scope="col">Kết quả</th>
+                    <th scope="col">
+                      <span className="sr-only">Thao tác</span>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {detail.nodes.map((item) => (
-                    <tr key={item.seq} className={item.nodeId === nodeId ? "is-selected" : undefined}>
-                      <td className="numeric">{item.seq + 1}</td>
+                  {runs
+                    .filter((item) => runFilter === "all" || item.status === runFilter)
+                    .map((item) => (
+                    <tr key={item.id}>
+                      <td>{formatDate(item.businessDate)}</td>
+                      <td>{formatDateTime(item.startedAt)}</td>
+                      <td>v{item.version}</td>
+                      <td>{triggerLabel(item.trigger)}</td>
                       <td>
-                        <button
-                          type="button"
-                          className="link-button"
-                          onClick={() => setNodeId(item.nodeId)}
-                          aria-pressed={item.nodeId === nodeId}
+                        <Badge tone={runStatusTone[item.status]}>{runStatusLabels[item.status]}</Badge>
+                      </td>
+                      <td className="wf-table-actions">
+                        <Button
+                          variant="secondary"
+                          aria-label={`Mở lần chạy ${formatDateTime(item.startedAt)}`}
+                          onClick={() => chooseRun(item.id)}
                         >
-                          {labelOf(item.nodeId)}
-                        </button>
-                        {technical.on && <code className="wf-node-id">{item.nodeId}</code>}
+                          Mở
+                        </Button>
                       </td>
-                      <td>
-                        <Badge tone={nodeStatusTone[item.status]}>{nodeStatusLabels[item.status]}</Badge>
-                      </td>
-                      <td className="numeric">{formatNumber(item.recordsIn)}</td>
-                      <td className="numeric">{formatNumber(item.recordsOut)}</td>
-                      <td className="numeric">{formatDuration(item.durationMs)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
+            </>
           )}
-
-          {auditRun && <RunResultTables key={`results-${auditRun.id}`} runId={auditRun.id} />}
-          {auditRun && (
-            <RunFindings
-              key={auditRun.id}
-              run={auditRun}
-              onChanged={(updated) =>
-                setAuditRun((current) =>
-                  current
-                    ? { ...current, findings: current.findings.map((f) => (f.id === updated.id ? updated : f)) }
-                    : current,
-                )
-              }
-            />
-          )}
-        </div>
-      </div>
+        </Tabs.Content>
+      </Tabs.Root>
     </section>
   );
 }

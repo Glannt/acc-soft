@@ -11,7 +11,7 @@ import {
   USER_DEFINED,
   USER_RULE_LABEL,
 } from "../lib/audit";
-import { formatDate, formatDateTime, formatMoney, formatNumber } from "../lib/format";
+import { formatDate, formatDateTime, formatNumber, formatSignedMoney } from "../lib/format";
 import type { AuditRun, Finding, ReviewStatus } from "../types";
 import { Badge } from "./Badge";
 import { FindingPanel } from "./FindingPanel";
@@ -175,7 +175,7 @@ export function RunFindings({ run, onChanged }: RunFindingsProps) {
                   </td>
                   <td className="nowrap">{finding.record ?? findingLocation(finding)}</td>
                   <td className="audit-message">{finding.message}</td>
-                  <td className="numeric">{finding.difference === null ? "—" : formatMoney(finding.difference)}</td>
+                  <td className={`numeric amount-${formatSignedMoney(finding.difference).direction}`}>{formatSignedMoney(finding.difference).text}</td>
                 </tr>
               ))}
             </tbody>

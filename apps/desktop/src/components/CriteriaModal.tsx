@@ -65,6 +65,7 @@ import { DialogFrame } from './ui/dialog';
 import { Select } from './Select';
 import { CellEditor } from './CellEditor';
 import { CheckResultTable } from './ResultTable';
+import { CheckState } from './CheckState';
 import { TableIssues } from './TableIssues';
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
@@ -80,9 +81,9 @@ export type CheckSource =
     };
 
 const SEVERITY: { value: Severity; label: string; tone: Tone }[] = [
-  { value: 'ERROR', label: 'Lỗi', tone: 'danger' },
-  { value: 'WARNING', label: 'Cảnh báo', tone: 'amber' },
-  { value: 'INFO', label: 'Thông tin', tone: 'accent' },
+  { value: 'ERROR', label: 'Lỗi', tone: 'error' },
+  { value: 'WARNING', label: 'Cảnh báo', tone: 'warn' },
+  { value: 'INFO', label: 'Thông tin', tone: 'info' },
 ];
 
 const QUANTIFIERS: { value: Quantifier; label: string }[] = [
@@ -92,8 +93,8 @@ const QUANTIFIERS: { value: Quantifier; label: string }[] = [
 
 const RESULT_WORDS: Record<ScenarioResult, { label: string; tone: Tone }> = {
   PASS: { label: 'Đạt', tone: 'muted' },
-  FAIL: { label: 'Không đạt', tone: 'danger' },
-  INSUFFICIENT_DATA: { label: 'Dừng, báo chỗ lỗi', tone: 'amber' },
+  FAIL: { label: 'Không đạt', tone: 'error' },
+  INSUFFICIENT_DATA: { label: 'Dừng, báo chỗ lỗi', tone: 'warn' },
 };
 
 /** CR-014 Q-1: what an older kind is called when it opens read-only. */
@@ -323,16 +324,16 @@ export function CriteriaModal({
 
   const footer = (
     <>
-      <span className='finding-sub'>
+      <Button variant='secondary' onClick={onClose}>
+        Hủy
+      </Button>
+      <span className='finding-sub dialog-foot-note'>
         {legacy
           ? 'Bộ dạng cũ chỉ xem; tạo bản mới theo cách mới để sửa.'
           : problems.length > 0
             ? problems.join(' ')
             : 'Mỗi lần lưu là một phiên bản mới.'}
       </span>
-      <Button variant='secondary' onClick={onClose}>
-        Đóng
-      </Button>
       <Button
         variant='primary'
         disabled={
@@ -350,6 +351,32 @@ export function CriteriaModal({
     </>
   );
 
+  // WF-135: the preview column of the dialog.
+  const previewPart = sets && ready ? (
+    <>
+          <h4 className='reconcile-heading text-xl'>{legacy ? 'Xem trước' : '3. Xem trước'} trên tệp mẫu</h4>
+          <div className='mapping-file-bar'>
+            {fileLabels.map((label, index) => (
+              <Button key={index} variant='secondary' onClick={() => choose(index)}>
+                {paths[index] ? fileName(paths[index] ?? '') : label}
+              </Button>
+            ))}
+            <Button
+              variant='secondary'
+              disabled={
+                paths.slice(0, neededFiles).some((p) => !p) || problems.length > 0 || busy !== null
+              }
+              onClick={runPreview}
+            >
+              {busy === 'preview' ? 'Đang kiểm tra…' : 'Xem kết quả'}
+            </Button>
+            <span className='finding-sub'>Chỉ để xem, không lưu kết quả.</span>
+          </div>
+
+          {preview && <CheckPreviewTable preview={preview} nameOf={nameOf} />}
+    </>
+  ) : null;
+
   return (
     <DialogFrame
       embedded={embedded}
@@ -360,6 +387,8 @@ export function CriteriaModal({
       onClose={onClose}
       className='max-w-[1180px]'
       footer={footer}
+      status={!legacy && ready && <CheckState problems={problems.length} />}
+      preview={previewPart}
     >
       {!columns && !errors && <p className='muted'>Đang tải…</p>}
 
@@ -379,7 +408,7 @@ export function CriteriaModal({
           </p>
           <div className='schema-grid'>
             <label className='audit-field'>
-              <span className='aside-label text-sm text-ink'>Bộ tiêu chí</span>
+              <span className='aside-label text-sm text-navy'>Bộ tiêu chí</span>
               <Select value={existingKey ?? ''} onChange={(event) => pick(event.target.value)}>
                 <option value=''>Tạo bộ tiêu chí mới</option>
                 {sets.map((s) => (
@@ -390,7 +419,7 @@ export function CriteriaModal({
               </Select>
             </label>
             <label className='audit-field'>
-              <span className='aside-label text-sm text-ink'>Tên bộ tiêu chí</span>
+              <span className='aside-label text-sm text-navy'>Tên bộ tiêu chí</span>
               <input
                 type='text'
                 value={draft.name}
@@ -431,7 +460,7 @@ export function CriteriaModal({
             <>
               {!onReconcile && orderColumns && (
                 <fieldset className='schema-modes reconcile-aggregation'>
-                  <legend className='aside-label text-sm text-ink'>Bảng của tệp</legend>
+                  <legend className='aside-label text-sm text-navy'>Bảng của tệp</legend>
                   {(
                     [
                       ['LINE', 'Bảng theo dòng hàng', 'Mỗi dòng của tệp một dòng.'],
@@ -546,26 +575,6 @@ export function CriteriaModal({
             </>
           )}
 
-          <h4 className='reconcile-heading text-xl'>{legacy ? 'Xem trước' : '3. Xem trước'} trên tệp mẫu</h4>
-          <div className='mapping-file-bar'>
-            {fileLabels.map((label, index) => (
-              <Button key={index} variant='secondary' onClick={() => choose(index)}>
-                {paths[index] ? fileName(paths[index] ?? '') : label}
-              </Button>
-            ))}
-            <Button
-              variant='secondary'
-              disabled={
-                paths.slice(0, neededFiles).some((p) => !p) || problems.length > 0 || busy !== null
-              }
-              onClick={runPreview}
-            >
-              {busy === 'preview' ? 'Đang kiểm tra…' : 'Xem kết quả'}
-            </Button>
-            <span className='finding-sub'>Chỉ để xem, không lưu kết quả.</span>
-          </div>
-
-          {preview && <CheckPreviewTable preview={preview} nameOf={nameOf} />}
         </>
       )}
 

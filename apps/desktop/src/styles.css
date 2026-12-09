@@ -1,36 +1,47 @@
 /* ==========================================================================
-   Rà soát hóa đơn KiotViet — ledger-inspired desktop shell
-   Paper, ink, oxblood seal, tabular numerals. No external fonts or assets.
+   Rà soát hóa đơn KiotViet — desktop shell (CR-015: Navy / Blue)
+   System fonts, tabular numerals. No external fonts or assets.
    ========================================================================== */
 
 :root {
   color-scheme: light;
 
-  --paper: #f4f0e6;
-  --paper-raised: #fbf8f1;
-  --paper-deep: #eee8da;
-  --ink: #1c1b18;
-  --ink-soft: #5f5a50;
-  --ink-faint: #8a8377;
-  --rule: #d9d1c1;
-  --rule-strong: #b9ad98;
+  /* CR-015 §2.1: Navy / Blue palette. */
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --surface-sunken: #f1f5f9;
+  --navy: #172b4d;
+  --navy-soft: #334766;
+  --blue: #2563eb;
+  --blue-deep: #1d4ed8;
+  --blue-wash: #eff4ff;
+  --blue-line: #bfdbfe;
+  --line: #e2e8f0;
+  --line-strong: #cbd5e1;
+  --neutral: #64748b;
+  /* Meaning colours: base for icons / dots / borders, -text for text (4.5:1 on its wash). */
+  --in: #16a34a;
+  --in-text: #15803d;
+  --in-wash: #ecfdf3;
+  --in-line: #bbf7d0;
+  --out: #dc2626;
+  --out-text: #b91c1c;
+  --out-wash: #fef2f2;
+  --out-line: #fecaca;
+  --warn: #d97706;
+  --warn-text: #b45309;
+  --warn-wash: #fffbeb;
+  --warn-line: #fde68a;
 
-  --accent: #7a2e2e;
-  --accent-deep: #5c1e1e;
-  --accent-wash: #f0dfd9;
+  /* Only dialogs and floating menus cast a shadow (CR-015 §2.3). */
+  --shadow: 0 8px 24px -8px rgb(23 43 77 / 0.18);
 
-  --teal: #1f5c55;
-  --teal-wash: #dce9e4;
-  --amber: #8a5a12;
-  --amber-wash: #f2e4c7;
-  --danger: #9b2c2c;
-  --danger-wash: #f3dcd8;
-
-  --shadow:
-    0 1px 0 rgba(28, 27, 24, 0.04), 0 22px 44px -34px rgba(28, 27, 24, 0.45);
-
-  --font-ui: 'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif;
-  --font-display: 'Cambria', 'Noto Serif', Georgia, 'Times New Roman', serif;
+  --font-ui:
+    'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-display:
+    'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Helvetica Neue', Arial,
+    sans-serif;
   --font-mono:
     'Cascadia Mono', 'Consolas', 'SFMono-Regular', 'Liberation Mono', monospace;
 }
@@ -40,27 +51,15 @@
 }
 
 html {
-  background: var(--paper);
+  background: var(--bg);
 }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  color: var(--ink);
-  background-color: var(--paper);
-  background-image:
-    radial-gradient(
-      circle at 12% 4%,
-      rgba(122, 46, 46, 0.055),
-      transparent 30%
-    ),
-    radial-gradient(circle at 92% 0%, rgba(31, 92, 85, 0.05), transparent 26%),
-    repeating-linear-gradient(
-      0deg,
-      rgba(28, 27, 24, 0.016) 0 1px,
-      transparent 1px 4px
-    );
+  color: var(--navy);
+  background-color: var(--bg);
   font-family: var(--font-ui);
   font-size: 14px;
   line-height: 1.5;
@@ -69,8 +68,8 @@ body {
 }
 
 ::selection {
-  color: var(--paper-raised);
-  background: var(--accent);
+  color: var(--surface);
+  background: var(--blue);
 }
 
 button,
@@ -88,9 +87,9 @@ button {
 input:where(:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color'], [type='hidden'])),
 textarea {
   padding: 4px 8px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background-color: var(--paper-raised);
+  background-color: var(--surface);
 }
 
 input:disabled,
@@ -142,10 +141,10 @@ ol {
   min-width: 0;
   max-width: 100%;
   padding: 2px 6px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 3px;
-  background-color: var(--paper-raised);
-  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background-color: var(--surface);
+  color: var(--navy);
   text-align: left;
   cursor: default;
 }
@@ -161,7 +160,7 @@ ol {
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
 
@@ -181,32 +180,468 @@ ol {
    Shell
    -------------------------------------------------------------------------- */
 
-/* Full width: no outer margin; one gutter for header, page and footer. */
+/* WF-166 (CR-015 §5.4): a left bar beside the page; the page scrolls, the bar stays. */
 .app-shell {
   --gutter: 24px;
+  --sidebar: 240px;
+  display: grid;
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
   width: 100%;
-  display: flex;
   min-height: 100vh;
-  flex-direction: column;
 }
 
 main {
-  flex: 1;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
   padding: 0 var(--gutter);
 }
 
-/* --------------------------------------------------------------------------
-   Masthead
-   -------------------------------------------------------------------------- */
+main > footer {
+  margin-top: auto;
+}
 
-.masthead {
+main > .preview-note {
+  align-self: flex-start;
+}
+
+main.is-full {
+  height: 100vh;
+  padding: 0;
+  overflow: auto;
+}
+
+main.is-full > .preview-note {
+  margin: 6px 12px 0;
+}
+
+.wf-detail {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+main.is-full > .wf-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.wf-detail-bar,
+.wf-detail > .wf-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* WF-161: the name, then the tabs, then the actions. */
+.wf-tabs-root {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.wf-detail-title {
+  display: grid;
+  min-width: 0;
+  max-width: 300px;
+  margin-right: 8px;
+}
+
+.wf-detail-title h2 {
+  overflow: hidden;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wf-detail-sub {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 6px;
+  color: var(--neutral);
+  font-size: 12px;
+}
+
+.wf-tabs {
+  display: flex;
+  align-self: stretch;
+  gap: 2px;
+  margin-block: -8px;
+}
+
+.wf-detail-bar .wf-tabs button {
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: inset 0 -2px 0 transparent;
+  color: var(--navy-soft);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wf-detail-bar .wf-tabs button:hover {
+  color: var(--navy);
+}
+
+.wf-detail-bar .wf-tabs button[data-state="active"] {
+  box-shadow: inset 0 -2px 0 var(--blue);
+  color: var(--blue);
+}
+
+.wf-detail-bar .wf-tabs button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -4px;
+}
+
+.wf-tab-diagram {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.wf-tab-diagram:focus-visible,
+.wf-tab-page:focus-visible {
+  outline: 0;
+}
+
+.wf-tab-page {
+  padding: 20px 24px;
+}
+
+.wf-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+  max-width: 1100px;
+}
+
+.wf-overview-card {
+  padding: 16px 20px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.wf-overview-card h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.wf-overview {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 10px 32px;
+  margin: 0;
+}
+
+.wf-overview > div {
+  display: contents;
+}
+
+.wf-overview dt {
+  color: var(--navy-soft);
+}
+
+.wf-overview dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.wf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+
+.wf-table th,
+.wf-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+
+.wf-table th {
+  background: var(--surface-sunken);
+  color: var(--navy-soft);
+  font-weight: 600;
+}
+
+.wf-table-actions {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.wf-table-actions button {
+  padding: 4px 12px;
+}
+
+.wf-table-actions button + button {
+  margin-left: 6px;
+}
+
+.wf-table-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wf-table tr.is-selected td {
+  background: var(--blue-wash);
+}
+
+.wf-tab-page > .wf-confirm {
+  max-width: 720px;
+}
+
+/* The bar is labelled by what it holds: field names stay for screen readers only. */
+.wf-detail-bar .aside-label,
+.wf-detail .wf-stage-bar .aside-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.wf-detail-bar .audit-field .select-trigger {
+  min-width: 0;
+  max-width: 200px;
+  padding: 6px 10px;
+}
+
+.wf-detail .wf-stage-bar .select-trigger {
+  min-width: 0;
+  max-width: 200px;
+  padding: 5px 10px;
+}
+
+.wf-detail .wf-stage-bar button {
+  padding: 5px 12px;
+}
+
+.wf-detail-bar button {
+  padding: 6px 12px;
+}
+
+.wf-detail-bar .wf-back {
+  padding-inline: 9px;
+}
+
+.wf-detail > .wf-confirm,
+.wf-detail > .notice,
+.wf-tabs-root > .wf-confirm,
+.wf-tabs-root > .notice,
+.wf-tab-diagram > .wf-diff {
+  margin: 8px 12px 0;
+}
+
+.wf-detail .wf-view,
+.wf-detail .wf-main {
+  flex: 1;
+  min-height: 0;
+}
+
+.wf-detail .wf-main {
+  gap: 0;
+}
+
+.wf-detail .wf-stage-bar {
+  gap: 8px;
+  margin: 0;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wf-detail .wf-view-stage {
+  flex: 1;
+  height: auto;
+  min-height: 420px;
+}
+
+.wf-detail .wf-view-stage .wf-canvas {
+  border: 0;
+  border-radius: 0;
+}
+
+/* --------------------------------------------------------------------------
+   Sidebar
+   -------------------------------------------------------------------------- */
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  height: 100vh;
+  flex-direction: column;
   gap: 20px;
-  padding: 12px var(--gutter);
-  border-bottom: 1px solid var(--rule);
-  background: var(--paper-raised);
+  padding: 16px 12px;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.sidebar .brand {
+  padding: 0 6px;
+  padding-right: 34px;
+}
+
+.sidebar-toggle {
+  position: absolute;
+  top: 16px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--neutral);
+  cursor: pointer;
+}
+
+.sidebar-toggle:hover {
+  background: var(--surface-sunken);
+  color: var(--navy);
+}
+
+/* Folded: icons only; names come back as tooltips. */
+.app-shell.is-collapsed {
+  --sidebar: 64px;
+}
+
+.sidebar.is-collapsed {
+  align-items: center;
+  padding-top: 56px;
+}
+
+.sidebar.is-collapsed .sidebar-toggle {
+  right: 17px;
+}
+
+.sidebar.is-collapsed .brand {
+  padding: 0;
+}
+
+.sidebar.is-collapsed .brand-copy,
+.sidebar.is-collapsed .sidebar-label,
+.sidebar.is-collapsed .runtime-label,
+.sidebar.is-collapsed .runtime-path,
+.sidebar.is-collapsed .account-name {
+  display: none;
+}
+
+.sidebar.is-collapsed .sidebar-link {
+  justify-content: center;
+  width: 40px;
+  padding: 10px 0;
+}
+
+.sidebar.is-collapsed .sidebar-foot {
+  justify-items: center;
+  padding-inline: 0;
+}
+
+.sidebar-nav {
+  display: grid;
+  gap: 2px;
+}
+
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--navy-soft);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-link:hover {
+  background: var(--surface-sunken);
+  color: var(--navy);
+}
+
+.sidebar-link[aria-current="page"] {
+  background: var(--blue-wash);
+  color: var(--blue);
+}
+
+.sidebar-foot {
+  display: grid;
+  gap: 12px;
+  margin-top: auto;
+  padding: 12px 6px 0;
+  border-top: 1px solid var(--line);
+}
+
+.sidebar-foot .runtime {
+  flex-wrap: wrap;
+}
+
+.sidebar-foot .runtime-path {
+  max-width: 100%;
+}
+
+/* In the foot the account menu opens upward. */
+.sidebar .account-menu {
+  top: auto;
+  bottom: calc(100% + 4px);
+  left: 0;
+  right: auto;
+}
+
+@media (max-width: 760px) {
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar {
+    position: relative;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .sidebar-nav {
+    display: flex;
+  }
+
+  .sidebar-foot {
+    margin: 0 0 0 auto;
+    padding: 0;
+    border-top: 0;
+  }
 }
 
 .brand {
@@ -216,21 +651,17 @@ main {
 }
 
 .brand-mark {
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--paper);
+  width: 38px;
+  height: 38px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  background: var(--navy);
+  color: var(--surface);
   display: inline-flex;
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  padding: 0 11px;
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 248, 237, 0.55),
-    inset 0 0 0 5px var(--accent),
-    inset 0 0 0 6px rgba(255, 248, 237, 0.42),
-    0 10px 18px -14px var(--accent-deep);
+  padding: 0 9px;
 }
 
 .brand-mark span {
@@ -259,12 +690,12 @@ main {
   font-weight: 650;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .brand-name {
   font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 700;
   letter-spacing: 0.01em;
 }
@@ -275,7 +706,7 @@ main {
   gap: 9px;
   min-width: 0;
   font-size: 11.5px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
 }
 
 .runtime-dot {
@@ -283,13 +714,13 @@ main {
   height: 7px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: var(--amber);
-  box-shadow: 0 0 0 3px var(--amber-wash);
+  background: var(--warn-text);
+  box-shadow: 0 0 0 3px var(--warn-wash);
 }
 
 .runtime-dot.is-local {
-  background: var(--teal);
-  box-shadow: 0 0 0 3px var(--teal-wash);
+  background: var(--in-text);
+  box-shadow: 0 0 0 3px var(--in-wash);
 }
 
 .runtime-label {
@@ -303,10 +734,10 @@ main {
   text-overflow: ellipsis;
   white-space: nowrap;
   padding-left: 9px;
-  border-left: 1px solid var(--rule);
+  border-left: 1px solid var(--line);
   font-family: var(--font-mono);
   font-size: 10.5px;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .eyebrow {
@@ -314,17 +745,17 @@ main {
   font-weight: 700;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--blue);
 }
 
 .preview-note {
   display: inline-block;
   margin-top: 14px;
   padding: 6px 10px;
-  border: 1px solid var(--amber);
+  border: 1px solid var(--warn-text);
   border-radius: 2px;
-  background: var(--amber-wash);
-  color: var(--amber);
+  background: var(--warn-wash);
+  color: var(--warn-text);
   font-size: 11.5px;
   font-weight: 600;
 }
@@ -336,7 +767,7 @@ main {
 .tabs {
   display: flex;
   gap: 2px;
-  border-bottom: 1px solid var(--rule-strong);
+  border-bottom: 1px solid var(--line-strong);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -353,7 +784,7 @@ main {
   padding: 13px 18px 15px;
   border: 0;
   background: transparent;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -368,19 +799,19 @@ main {
   position: absolute;
   inset: auto 12px -1px;
   height: 2px;
-  background: var(--accent);
+  background: var(--blue);
   transform: scaleX(0);
   transform-origin: left;
   transition: transform 200ms ease;
 }
 
 .tab:hover {
-  background: rgba(255, 255, 255, 0.35);
-  color: var(--ink);
+  background: var(--surface-sunken);
+  color: var(--navy);
 }
 
 .tab.is-active {
-  color: var(--ink);
+  color: var(--navy);
 }
 
 .tab.is-active::after {
@@ -403,9 +834,9 @@ main {
    -------------------------------------------------------------------------- */
 
 .panel {
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--paper-raised);
+  background: var(--surface);
   box-shadow: var(--shadow);
 }
 
@@ -421,7 +852,7 @@ main {
 .panel-lede {
   max-width: 62ch;
   margin-top: 10px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 13.5px;
   line-height: 1.6;
 }
@@ -431,7 +862,7 @@ main {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent);
+  color: var(--blue);
   font-size: 12.5px;
   font-weight: 650;
   text-decoration: underline;
@@ -441,23 +872,7 @@ main {
 }
 
 .link-button:hover {
-  color: var(--accent-deep);
-}
-
-.spinner {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 720ms linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+  color: var(--blue-deep);
 }
 
 .aside-label {
@@ -467,7 +882,7 @@ main {
   font-weight: 750;
   letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--ink);
+  color: var(--navy);
 }
 
 /* --------------------------------------------------------------------------
@@ -478,10 +893,10 @@ main {
 
 .validation {
   margin-top: 16px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-left-width: 3px;
   border-radius: 3px;
-  background: var(--paper-raised);
+  background: var(--surface);
 }
 
 .notice {
@@ -497,9 +912,9 @@ main {
 }
 
 .notice-error {
-  border-color: #e4c4be;
-  border-left-color: var(--danger);
-  background: var(--danger-wash);
+  border-color: var(--out-line);
+  border-left-color: var(--out-text);
+  background: var(--out-wash);
 }
 
 .notice-success {
@@ -507,9 +922,9 @@ main {
   align-items: flex-end;
   justify-content: space-between;
   gap: 18px;
-  border-color: #c3d8d2;
-  border-left-color: var(--teal);
-  background: var(--teal-wash);
+  border-color: var(--in-line);
+  border-left-color: var(--in-text);
+  background: var(--in-wash);
 }
 
 .notice-kicker {
@@ -521,17 +936,17 @@ main {
 }
 
 .notice-error .notice-kicker {
-  color: var(--danger);
+  color: var(--out-text);
 }
 
 .notice-success .notice-kicker {
-  color: var(--teal);
+  color: var(--in-text);
 }
 
 .notice-body {
   display: block;
   margin-top: 4px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 12.5px;
   overflow-wrap: anywhere;
 }
@@ -541,9 +956,9 @@ main {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
   margin-top: 22px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 5px;
-  background: var(--rule);
+  background: var(--line);
   overflow: hidden;
   box-shadow: var(--shadow);
 }
@@ -553,7 +968,7 @@ main {
   flex-direction: column;
   gap: 3px;
   padding: 18px 20px 17px;
-  background: var(--paper-raised);
+  background: var(--surface);
 }
 
 .stat-label {
@@ -561,7 +976,7 @@ main {
   font-weight: 750;
   letter-spacing: 0.15em;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .stat-value {
@@ -573,7 +988,7 @@ main {
 }
 
 .stat-caption {
-  color: var(--ink-faint);
+  color: var(--neutral);
   font-size: 11.5px;
 }
 
@@ -590,9 +1005,9 @@ main {
   display: inline-flex;
   gap: 2px;
   padding: 3px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: var(--paper-raised);
+  background: var(--surface);
 }
 
 .segmented button {
@@ -600,7 +1015,7 @@ main {
   border: 0;
   border-radius: 2px;
   background: transparent;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 12.5px;
   font-weight: 620;
   cursor: pointer;
@@ -610,19 +1025,19 @@ main {
 }
 
 .segmented button:hover:not(.is-active) {
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--bg);
+  color: var(--navy);
 }
 
 .segmented button.is-active {
-  background: var(--ink);
-  color: var(--paper-raised);
+  background: var(--navy);
+  color: var(--surface);
 }
 
 .table-frame {
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 5px;
-  background: var(--paper-raised);
+  background: var(--surface);
   box-shadow: var(--shadow);
   overflow: auto;
   max-height: 520px;
@@ -640,9 +1055,9 @@ main {
   top: 0;
   z-index: 1;
   padding: 11px 14px;
-  border-bottom: 1px solid var(--rule-strong);
-  background: var(--paper-raised);
-  color: var(--ink-faint);
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--neutral);
   font-size: 9.5px;
   font-weight: 750;
   letter-spacing: 0.13em;
@@ -653,7 +1068,7 @@ main {
 
 .table-frame td {
   padding: 11px 14px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--line);
   vertical-align: top;
 }
 
@@ -662,7 +1077,7 @@ main {
 }
 
 .table-frame tbody tr:hover {
-  background: #f6f1e6;
+  background: var(--blue-wash);
 }
 
 .numeric {
@@ -689,7 +1104,7 @@ th.numeric {
 }
 
 .muted {
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .empty-state {
@@ -698,11 +1113,11 @@ th.numeric {
 }
 
 .empty-state-ok {
-  background: var(--teal-wash);
+  background: var(--in-wash);
 }
 
 .empty-state-ok .empty-title {
-  color: var(--teal);
+  color: var(--in-text);
 }
 
 .empty-title {
@@ -714,7 +1129,7 @@ th.numeric {
 .empty-body {
   max-width: 44ch;
   margin: 6px auto 0;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 12.5px;
   line-height: 1.55;
 }
@@ -731,8 +1146,8 @@ th.numeric {
   gap: 8px 20px;
   margin-top: 32px;
   padding: 14px var(--gutter) 18px;
-  border-top: 1px solid var(--rule);
-  color: var(--ink-faint);
+  border-top: 1px solid var(--line);
+  color: var(--neutral);
   font-size: 10.5px;
   letter-spacing: 0.02em;
 }
@@ -748,12 +1163,6 @@ th.numeric {
 }
 
 @media (max-width: 720px) {
-  .masthead {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 12px;
-  }
-
   .runtime-path {
     display: none;
   }
@@ -809,11 +1218,11 @@ th.numeric {
 .audit-field > input[type='text'],
 .audit-field > input[type='number'] {
   padding: 8px 10px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: var(--paper-raised);
+  background: var(--surface);
   font: inherit;
-  color: var(--ink);
+  color: var(--navy);
 }
 
 .audit-message {
@@ -823,7 +1232,7 @@ th.numeric {
 }
 
 .stat-value.is-danger {
-  color: var(--danger);
+  color: var(--out-text);
 }
 
 .audit-status-filter .select-trigger,
@@ -832,11 +1241,11 @@ th.numeric {
 .review-form input {
   width: 100%;
   padding: 8px 10px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: var(--paper-raised);
+  background: var(--surface);
   font: inherit;
-  color: var(--ink);
+  color: var(--navy);
 }
 
 .audit-status-filter {
@@ -850,7 +1259,7 @@ tr.is-clickable {
 
 tr.is-clickable:hover,
 tr.is-clickable:focus-visible {
-  background: var(--paper-deep);
+  background: var(--surface-sunken);
   outline: none;
 }
 
@@ -878,7 +1287,7 @@ tr.is-clickable:focus-visible {
 .finding-sub {
   margin: 6px 0 10px;
   font-size: 12.5px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
 }
 
 .finding-facts {
@@ -893,7 +1302,7 @@ tr.is-clickable:focus-visible {
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .finding-facts dd {
@@ -926,19 +1335,19 @@ tr.is-clickable:focus-visible {
   flex-wrap: wrap;
   gap: 4px 12px;
   padding: 8px 12px;
-  border-left: 2px solid var(--rule-strong);
+  border-left: 2px solid var(--line-strong);
   font-size: 12.5px;
 }
 
 .review-when {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .review-note {
   flex-basis: 100%;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
 }
 
 /* --------------------------------------------------------------------------
@@ -954,16 +1363,16 @@ tr.is-clickable:focus-visible {
 .mapping .select-trigger {
   min-width: 0;
   padding: 6px 9px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: var(--paper-raised);
+  background: var(--surface);
   font: inherit;
-  color: var(--ink);
+  color: var(--navy);
 }
 
 .mapping input.is-invalid {
-  border-color: var(--danger);
-  background: var(--danger-wash);
+  border-color: var(--out-text);
+  background: var(--out-wash);
 }
 
 .column-input {
@@ -993,7 +1402,7 @@ tr.is-clickable:focus-visible {
 .table-notes {
   margin: 4px 0 0;
   padding-left: 18px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 0.9em;
 }
 
@@ -1010,8 +1419,8 @@ tr.is-clickable:focus-visible {
    -------------------------------------------------------------------------- */
 
 @media (max-height: 760px), (max-width: 980px) {
-  .masthead {
-    padding-block: 8px;
+  .sidebar {
+    padding-block: 10px;
   }
 
   .preview-note {
@@ -1025,37 +1434,11 @@ tr.is-clickable:focus-visible {
   padding: 22px 24px;
 }
 
-.wf-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-  align-items: end;
-  margin: 18px 0;
-}
-
-.wf-toolbar .audit-field {
-  min-width: 220px;
-}
-
-.wf-version {
-  display: flex;
-  gap: 22px;
-  margin: 0;
-}
-
-.wf-version dt,
 .wf-facts dt {
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--ink-faint);
-}
-
-.wf-version dd {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 0 0;
+  color: var(--neutral);
 }
 
 .wf-main {
@@ -1065,19 +1448,18 @@ tr.is-clickable:focus-visible {
   min-width: 0;
 }
 
-.wf-caption,
 .wf-description {
   margin: 0;
   font-size: 12.5px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
 }
 
 .wf-canvas {
   overflow: auto;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background-color: var(--paper);
-  background-image: radial-gradient(var(--rule) 1px, transparent 1px);
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
   background-size: 18px 18px;
 }
 
@@ -1091,7 +1473,7 @@ tr.is-clickable:focus-visible {
 
 .wf-edge {
   fill: none;
-  stroke: var(--rule-strong);
+  stroke: var(--line-strong);
   stroke-width: 1.6;
 }
 
@@ -1101,13 +1483,13 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-edge.is-focus {
-  stroke: var(--accent);
+  stroke: var(--blue);
   stroke-width: 2.2;
   opacity: 1;
 }
 
 .wf-arrow {
-  fill: var(--rule-strong);
+  fill: var(--line-strong);
 }
 
 .wf-node {
@@ -1116,104 +1498,117 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-node-box {
-  fill: var(--paper-raised);
-  stroke: var(--rule-strong);
+  fill: var(--surface);
+  stroke: var(--line-strong);
   stroke-width: 1;
 }
 
+/* WF-133 (CR-015 §3.4): the band says what a step does. Run states below win. */
 .wf-node-band {
-  fill: var(--ink-faint);
+  fill: var(--line-strong);
+}
+
+.wf-node[data-family="file"] .wf-node-band {
+  fill: var(--navy);
+}
+
+.wf-node[data-family="reconcile"] .wf-node-band {
+  fill: var(--blue);
+}
+
+.wf-node[data-family="check"] .wf-node-band {
+  fill: var(--warn);
+}
+
+.wf-node[data-family="output"] .wf-node-band {
+  fill: var(--neutral);
 }
 
 /* The saved definition a step uses (column declaration, reconcile config, criteria set), by name. */
 .wf-step-badge rect {
-  fill: var(--teal-wash);
-  stroke: color-mix(in srgb, var(--teal) 35%, transparent);
+  fill: var(--in-wash);
+  stroke: color-mix(in srgb, var(--in-text) 35%, transparent);
 }
 
 .wf-step-badge text {
-  fill: var(--teal);
+  fill: var(--in-text);
   font-size: 11px;
   font-weight: 650;
 }
 
 .wf-step-badge.is-source rect {
-  fill: var(--paper-deep);
-  stroke: var(--rule-strong);
+  fill: var(--surface-sunken);
+  stroke: var(--line-strong);
 }
 
 .wf-step-badge.is-source text {
-  fill: var(--ink-soft);
+  fill: var(--navy-soft);
 }
 
 .wf-step-badge.is-reconcile rect {
-  fill: var(--accent-wash);
-  stroke: color-mix(in srgb, var(--accent) 30%, transparent);
+  fill: var(--blue-wash);
+  stroke: color-mix(in srgb, var(--blue) 30%, transparent);
 }
 
 .wf-step-badge.is-reconcile text {
-  fill: var(--accent-deep);
+  fill: var(--blue-deep);
 }
 
 .wf-step-badge.is-empty rect {
-  fill: var(--amber-wash);
-  stroke: color-mix(in srgb, var(--amber) 35%, transparent);
+  fill: var(--warn-wash);
+  stroke: color-mix(in srgb, var(--warn-text) 35%, transparent);
   stroke-dasharray: 3 3;
 }
 
 .wf-step-badge.is-empty text {
-  fill: var(--amber);
+  fill: var(--warn-text);
   font-weight: 500;
   font-style: italic;
 }
 
-.wf-node.is-rule .wf-node-band {
-  fill: var(--accent);
-}
-
 .wf-node:hover .wf-node-box {
-  fill: #fffdf8;
+  fill: var(--surface);
 }
 
 .wf-node:focus-visible .wf-node-box,
 .wf-node.is-selected .wf-node-box {
-  stroke: var(--accent);
+  stroke: var(--blue);
   stroke-width: 2;
 }
 
 .wf-node.is-succeeded .wf-node-box {
-  fill: var(--teal-wash);
+  fill: var(--in-wash);
 }
 
 .wf-node.is-succeeded .wf-node-band {
-  fill: var(--teal);
+  fill: var(--in-text);
 }
 
 .wf-node.is-failed .wf-node-box {
-  fill: var(--danger-wash);
+  fill: var(--out-wash);
 }
 
 .wf-node.is-failed .wf-node-band {
-  fill: var(--danger);
+  fill: var(--out-text);
 }
 
 .wf-node.is-insufficient-data .wf-node-box {
-  fill: var(--amber-wash);
+  fill: var(--warn-wash);
 }
 
 .wf-node.is-insufficient-data .wf-node-band {
-  fill: var(--amber);
+  fill: var(--warn-text);
 }
 
 .wf-node.is-skipped .wf-node-box,
 .wf-node.is-absent .wf-node-box {
-  fill: var(--paper-deep);
+  fill: var(--surface-sunken);
   stroke-dasharray: 4 3;
 }
 
 .wf-node.is-skipped .wf-node-band,
 .wf-node.is-absent .wf-node-band {
-  fill: var(--rule-strong);
+  fill: var(--line-strong);
 }
 
 .wf-node-kicker {
@@ -1221,29 +1616,20 @@ tr.is-clickable:focus-visible {
   font-size: 9.5px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  fill: var(--ink-faint);
+  fill: var(--neutral);
 }
 
 .wf-node-title {
   font-family: var(--font-ui);
   font-size: 12.5px;
   font-weight: 600;
-  fill: var(--ink);
+  fill: var(--navy);
 }
 
 .wf-node-detail {
   font-family: var(--font-mono);
   font-size: 10px;
-  fill: var(--ink-soft);
-}
-
-.wf-steps-frame {
-  margin: 0;
-  max-height: none;
-}
-
-.wf-steps tr.is-selected td {
-  background: var(--accent-wash);
+  fill: var(--navy-soft);
 }
 
 .wf-node-id {
@@ -1251,14 +1637,14 @@ tr.is-clickable:focus-visible {
   margin-top: 2px;
   font-family: var(--font-mono);
   font-size: 10.5px;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .wf-card {
   padding: 14px 16px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
-  background: var(--paper);
+  background: var(--bg);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
@@ -1306,12 +1692,12 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-run:hover {
-  background: var(--paper-raised);
+  background: var(--surface);
 }
 
 .wf-run.is-active {
-  border-color: var(--accent);
-  background: var(--paper-raised);
+  border-color: var(--blue);
+  background: var(--surface);
 }
 
 .wf-run-date {
@@ -1325,7 +1711,7 @@ tr.is-clickable:focus-visible {
 .wf-run-meta {
   font-family: var(--font-mono);
   font-size: 10.5px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
 }
 
 .wf-facts {
@@ -1346,7 +1732,7 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-node-kind {
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .wf-actions {
@@ -1377,7 +1763,7 @@ tr.is-clickable:focus-visible {
     padding: 16px;
   }
 
-  .wf-toolbar .audit-field {
+  .wf-detail-bar .audit-field {
     min-width: 0;
     width: 100%;
   }
@@ -1390,20 +1776,8 @@ tr.is-clickable:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
-  align-items: end;
+  align-items: center;
   margin-bottom: 10px;
-}
-
-/* CR-007: Lưu / Hủy and the note stay in view while editing. */
-.wf-save-sticky {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  padding: 12px 14px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 10px;
-  background: var(--paper-raised);
-  box-shadow: 0 6px 16px -12px rgba(0, 0, 0, 0.35);
 }
 
 .wf-save-hint {
@@ -1421,8 +1795,8 @@ tr.is-clickable:focus-visible {
   flex-direction: column;
   gap: 10px;
   margin-bottom: 16px;
-  border-color: var(--amber);
-  background: var(--amber-wash);
+  border-color: var(--warn-text);
+  background: var(--warn-wash);
 }
 
 .wf-diff {
@@ -1439,12 +1813,12 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-node.is-added .wf-node-box {
-  stroke: var(--teal);
+  stroke: var(--in-text);
   stroke-width: 2.5;
 }
 
 .wf-node.is-changed .wf-node-box {
-  stroke: var(--amber);
+  stroke: var(--warn-text);
   stroke-width: 2.5;
   stroke-dasharray: 6 3;
 }
@@ -1456,7 +1830,6 @@ tr.is-clickable:focus-visible {
   margin-top: 16px;
 }
 
-.wf-editor-bar,
 .wf-save {
   display: flex;
   flex-wrap: wrap;
@@ -1473,11 +1846,11 @@ tr.is-clickable:focus-visible {
 .wf-editor .select-trigger,
 .wf-confirm input {
   padding: 8px 10px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: var(--paper-raised);
+  background: var(--surface);
   font: inherit;
-  color: var(--ink);
+  color: var(--navy);
 }
 
 .wf-palette {
@@ -1492,7 +1865,7 @@ tr.is-clickable:focus-visible {
   font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .wf-palette ul {
@@ -1510,9 +1883,9 @@ tr.is-clickable:focus-visible {
   justify-content: space-between;
   gap: 6px;
   padding: 7px 9px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 4px;
-  background: var(--paper-raised);
+  background: var(--surface);
   cursor: grab;
 }
 
@@ -1530,12 +1903,12 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-node.is-problem .wf-node-box {
-  stroke: var(--danger);
+  stroke: var(--out-text);
   stroke-width: 2;
 }
 
 .wf-edge.is-problem {
-  stroke: var(--danger);
+  stroke: var(--out-text);
 }
 
 .wf-edge-hit {
@@ -1546,14 +1919,14 @@ tr.is-clickable:focus-visible {
 }
 
 .wf-edge-draft {
-  stroke: var(--accent);
+  stroke: var(--blue);
   stroke-dasharray: 5 4;
   pointer-events: none;
 }
 
 .wf-port-dot {
-  fill: var(--paper-raised);
-  stroke: var(--ink-soft);
+  fill: var(--surface);
+  stroke: var(--navy-soft);
   stroke-width: 1.5;
   pointer-events: none;
 }
@@ -1568,14 +1941,14 @@ tr.is-clickable:focus-visible {
 
 .wf-port-out:hover .wf-port-dot,
 .wf-port-in:hover .wf-port-dot {
-  fill: var(--accent);
-  stroke: var(--accent);
+  fill: var(--blue);
+  stroke: var(--blue);
 }
 
 .wf-port-label {
   font-family: var(--font-mono);
   font-size: 9.5px;
-  fill: var(--ink-faint);
+  fill: var(--neutral);
   pointer-events: none;
 }
 
@@ -1597,7 +1970,7 @@ tr.is-clickable:focus-visible {
   flex-direction: column;
   gap: 4px;
   padding: 6px 0;
-  border-top: 1px dashed var(--rule);
+  border-top: 1px dashed var(--line);
 }
 
 .wf-link {
@@ -1613,16 +1986,6 @@ tr.is-clickable:focus-visible {
 .wf-connect .select-trigger {
   flex: 1;
   min-width: 0;
-}
-
-/* WF-042: full-width canvas, step list and properties as drawers over it,
-   "Giải thích" popover that does not dim the canvas. */
-
-.wf-editor-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
 }
 
 .wf-tools-gap {
@@ -1641,17 +2004,12 @@ tr.is-clickable:focus-visible {
   z-index: 10;
   overflow-y: auto;
   padding: 14px 16px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 6px;
-  background: var(--paper-raised);
+  background: var(--surface);
   box-shadow: var(--shadow);
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-
-.wf-drawer-left {
-  left: 8px;
-  width: 240px;
 }
 
 .wf-drawer-right {
@@ -1670,7 +2028,7 @@ tr.is-clickable:focus-visible {
 .wf-palette-kind {
   display: block;
   font-size: 10px;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 .wf-close {
@@ -1685,7 +2043,7 @@ tr.is-clickable:focus-visible {
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 20px;
   line-height: 1;
   cursor: pointer;
@@ -1693,8 +2051,8 @@ tr.is-clickable:focus-visible {
 
 .wf-close:hover,
 .wf-close:focus-visible {
-  border-color: var(--rule-strong);
-  color: var(--ink);
+  border-color: var(--line-strong);
+  color: var(--navy);
 }
 
 .wf-popover h3 {
@@ -1716,7 +2074,7 @@ tr.is-clickable:focus-visible {
 
 .wf-diff-code {
   font-size: 11px;
-  color: var(--ink-faint);
+  color: var(--neutral);
 }
 
 @media (max-width: 720px) {
@@ -1724,7 +2082,6 @@ tr.is-clickable:focus-visible {
     height: 520px;
   }
 
-  .wf-drawer-left,
   .wf-drawer-right {
     left: 8px;
     right: 8px;
@@ -1749,12 +2106,12 @@ tr.is-clickable:focus-visible {
   width: 340px;
 }
 
+/* WF-165 (owner 09/12/2026): top right corner of the canvas, 1rem in. */
 .wf-runs-anchor {
   position: absolute;
-  top: 10px;
-  left: 50%;
+  top: 1rem;
+  right: 1rem;
   z-index: 20;
-  transform: translateX(-50%);
 }
 
 .wf-runs-badge {
@@ -1762,11 +2119,11 @@ tr.is-clickable:focus-visible {
   align-items: center;
   gap: 8px;
   padding: 6px 12px 6px 8px;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 999px;
-  background: var(--paper-raised);
+  background: var(--surface);
   box-shadow: var(--shadow);
-  color: var(--ink);
+  color: var(--navy);
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;
@@ -1776,22 +2133,21 @@ tr.is-clickable:focus-visible {
 
 .wf-runs-badge:hover,
 .wf-runs-badge.is-open {
-  border-color: var(--accent);
+  border-color: var(--blue);
 }
 
 .wf-runs-count {
   min-width: 22px;
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--accent);
-  color: var(--paper-raised);
+  background: var(--blue);
+  color: var(--surface);
   font-size: 11.5px;
   text-align: center;
 }
 
-.wf-runs-sep,
 .wf-runs-caret {
-  color: var(--ink-faint);
+  color: var(--neutral);
   font-weight: 400;
 }
 
@@ -1802,7 +2158,7 @@ tr.is-clickable:focus-visible {
 .wf-pop-section + .wf-pop-section {
   margin-top: 14px;
   padding-top: 14px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
 }
 
 @media (max-width: 720px) {
@@ -1848,14 +2204,14 @@ tr.is-clickable:focus-visible {
   align-items: flex-start;
   gap: 8px;
   padding: 8px 10px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
   cursor: pointer;
 }
 
 .schema-mode:has(input:checked) {
-  border-color: var(--rule-strong);
-  background: var(--paper);
+  border-color: var(--line-strong);
+  background: var(--bg);
 }
 
 .schema-mode > span {
@@ -1869,7 +2225,7 @@ tr.is-clickable:focus-visible {
 }
 
 .mapping-table tr.is-muted td {
-  color: var(--ink-soft, inherit);
+  color: var(--navy-soft, inherit);
   opacity: 0.6;
 }
 
@@ -1890,7 +2246,7 @@ tr.is-clickable:focus-visible {
 .reconcile-comparison {
   align-items: flex-end;
   padding: 8px 10px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 6px;
 }
 
@@ -1937,21 +2293,9 @@ tr.is-clickable:focus-visible {
   overflow: auto;
 }
 
-/* WF-075: criteria modal */
-.criteria-row .criteria-id {
-  max-width: 80px;
-}
-
 .criteria-row .criteria-operand {
   min-width: 220px;
   max-width: none;
-}
-
-.criteria-severity {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px 12px;
-  margin: 6px 0 12px;
 }
 
 /* Sources of a user-made check (WF-078): one file per line. */
@@ -2000,8 +2344,8 @@ tr.is-clickable:focus-visible {
 }
 
 .mapping-table .select-trigger.is-invalid {
-  border-color: var(--danger);
-  background: var(--danger-wash);
+  border-color: var(--out-text);
+  background: var(--out-wash);
 }
 
 .schema-select-all {
@@ -2019,11 +2363,6 @@ tr.is-clickable:focus-visible {
 }
 
 /* WF-086: "Quy trình mới" dropdown ------------------------------------- */
-.wf-new-menu {
-  position: relative;
-  align-self: flex-end;
-}
-
 .wf-new-menu-list {
   position: absolute;
   top: calc(100% + 4px);
@@ -2032,9 +2371,9 @@ tr.is-clickable:focus-visible {
   display: grid;
   min-width: 290px;
   padding: 4px 0;
-  border: 1px solid var(--rule-strong);
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: var(--paper-raised);
+  background: var(--surface);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
 }
 
@@ -2045,18 +2384,18 @@ tr.is-clickable:focus-visible {
   border: 0;
   background: none;
   font: inherit;
-  color: var(--ink);
+  color: var(--navy);
   text-align: left;
   cursor: pointer;
 }
 
 .wf-new-menu-list button:hover:not(:disabled),
 .wf-new-menu-list button:focus-visible {
-  background: var(--accent-wash);
+  background: var(--blue-wash);
 }
 
 .wf-new-menu-list button:disabled {
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   cursor: default;
 }
 
@@ -2069,13 +2408,6 @@ tr.is-clickable:focus-visible {
 }
 
 /* Account menu and settings dialog (CR-006). */
-.masthead-end {
-  display: inline-flex;
-  align-items: center;
-  gap: 18px;
-  min-width: 0;
-}
-
 .account {
   position: relative;
 }
@@ -2085,18 +2417,18 @@ tr.is-clickable:focus-visible {
   align-items: center;
   gap: 8px;
   padding: 4px 10px 4px 4px;
-  border: 1px solid var(--rule);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--paper-raised);
+  background: var(--surface);
   font: inherit;
   font-size: 13px;
-  color: var(--ink);
+  color: var(--navy);
   cursor: pointer;
 }
 
 .account-button:hover,
 .account-button[aria-expanded='true'] {
-  border-color: var(--rule-strong);
+  border-color: var(--line-strong);
 }
 
 .account-avatar {
@@ -2105,7 +2437,7 @@ tr.is-clickable:focus-visible {
   width: 26px;
   height: 26px;
   border-radius: 50%;
-  background: var(--accent-wash);
+  background: var(--blue-wash);
   font-size: 11px;
   font-weight: 600;
 }
@@ -2126,6 +2458,151 @@ tr.is-clickable:focus-visible {
   margin-top: 18px;
 }
 
+/* WF-166 (CR-015 §5.4): the workflow list. */
+.wf-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.wf-list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin: 18px 0;
+}
+
+.wf-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(380px, 100%);
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--neutral);
+}
+
+.wf-search:focus-within {
+  border-color: var(--blue);
+}
+
+.wf-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--navy);
+  font: inherit;
+}
+
+.wf-list-archived {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--navy-soft);
+  font-size: 13px;
+}
+
+.wf-list-empty {
+  padding: 28px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 8px;
+  color: var(--navy-soft);
+  text-align: center;
+}
+
+.wf-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-card-item {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--navy);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 150ms ease;
+}
+
+.wf-card-item:hover {
+  border-color: var(--blue-line);
+}
+
+.wf-card-item:hover .wf-card-go {
+  color: var(--blue);
+}
+
+.wf-card-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wf-card-name {
+  margin-right: auto;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.wf-card-go {
+  flex: 0 0 auto;
+  color: var(--neutral);
+}
+
+.wf-card-code {
+  margin: -6px 0 0;
+  color: var(--neutral);
+  font-size: 12px;
+}
+
+.wf-card-facts {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.wf-card-facts > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wf-card-facts > span > span:first-child {
+  color: var(--navy-soft);
+}
+
+.wf-card-facts > span > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
 /* WF-089: "Cột tính theo đơn" in the Excel-file modal. */
 .schema-computed {
   display: grid;
@@ -2139,7 +2616,7 @@ tr.is-clickable:focus-visible {
   align-items: start;
   gap: 12px;
   padding-top: 8px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
 }
 
 /* WF-093: result table — colour plus a symbol (✓ / ✗ / ?), never colour alone */
@@ -2147,19 +2624,19 @@ tr.is-clickable:focus-visible {
   margin: 6px 0;
 }
 
-.result-cell.result-teal {
-  background: var(--teal-wash);
-  color: var(--teal);
+.result-cell.result-ok {
+  background: var(--in-wash);
+  color: var(--in-text);
 }
 
-.result-cell.result-danger {
-  background: var(--danger-wash);
-  color: var(--danger);
+.result-cell.result-error {
+  background: var(--out-wash);
+  color: var(--out-text);
 }
 
 .result-cell.result-muted {
-  background: var(--paper-deep);
-  color: var(--ink-soft);
+  background: var(--surface-sunken);
+  color: var(--navy-soft);
 }
 
 .result-mark {
@@ -2167,7 +2644,7 @@ tr.is-clickable:focus-visible {
 }
 
 .result-sources td {
-  background: var(--paper-deep);
+  background: var(--surface-sunken);
 }
 
 .result-sources ul,
@@ -2198,16 +2675,405 @@ tr.is-clickable:focus-visible {
 
 .wf-run-head-meta {
   margin-top: 4px;
-  color: var(--ink-soft);
+  color: var(--navy-soft);
   font-size: 13px;
 }
 
-/* WF-111: one cell of a decision-table row (its column, then the test). */
-.table-cell-group {
-  display: inline-flex;
+/* WF-136 (CR-015 §3.2): a signed amount's colour; the sign carries the meaning too. */
+.amount-in {
+  color: var(--in-text);
+}
+
+.amount-out {
+  color: var(--out-text);
+}
+
+.amount-zero {
+  color: var(--neutral);
+}
+
+/* --------------------------------------------------------------------------
+   WF-163 (CR-015 §5.4): the editor fills the page — one bar, then the step
+   list, the canvas and the inspector side by side.
+   -------------------------------------------------------------------------- */
+
+.wf-detail > .wf-editor {
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+  margin: 0;
+}
+
+.wf-editor > .notice {
+  margin: 8px 12px 0;
+}
+
+.wf-detail-bar.wf-save {
+  align-items: center;
+  gap: 8px;
+}
+
+.wf-editor-title {
+  overflow: hidden;
+  max-width: 280px;
+  margin: 0 8px 0 0;
+  font-size: 16px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The note takes what the buttons leave, so the bar stays on one line. */
+.wf-detail-bar .wf-note {
+  flex: 1 1 140px;
+  min-width: 120px;
+  max-width: 360px;
+}
+
+.wf-detail-bar .wf-note input {
+  padding: 6px 10px;
+}
+
+.wf-editor-stage {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 240px minmax(0, 1fr) 320px;
+  height: auto;
+  min-height: 420px;
+}
+
+.wf-editor-stage > .wf-palette {
+  overflow-y: auto;
+  padding: 12px 14px;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13px;
+}
+
+.wf-editor-canvas {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.wf-editor-canvas .wf-canvas {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+.wf-inspector {
+  overflow-y: auto;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.wf-inspector-part {
+  position: relative;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wf-inspector-part h3 {
+  margin: 0 28px 10px 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.wf-inspector .audit-field {
+  margin-bottom: 10px;
+}
+
+.wf-inspector .wf-problems {
+  margin: 0;
+  border-width: 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.wf-inspector .wf-save-hint {
+  padding: 12px 16px;
+}
+
+/* Thu phóng: over the bottom-left corner of a canvas. */
+.wf-zoom {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px -4px rgba(23, 43, 77, 0.3);
+}
+
+.wf-zoom button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--navy-soft);
+  cursor: pointer;
+}
+
+.wf-zoom button:hover:not(:disabled) {
+  background: var(--surface-sunken);
+  color: var(--navy);
+}
+
+.wf-zoom button:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.wf-zoom button[aria-pressed="true"] {
+  background: var(--blue-wash);
+  color: var(--blue);
+}
+
+.wf-zoom-level {
+  min-width: 64px;
+  color: var(--navy-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* WF-133: a step with a problem: red dot and a word. */
+.wf-node-alert circle {
+  fill: var(--out);
+}
+
+.wf-node-alert text {
+  fill: var(--out-text);
+  font-size: 10px;
+  font-weight: 650;
+}
+
+@media (max-width: 1100px) {
+  .wf-editor-stage {
+    grid-template-columns: 200px minmax(0, 1fr) 280px;
+  }
+}
+
+/* WF-134 (CR-015 §3.2): the run page; steps on the left, the step and the results on the right. */
+.wf-run-page > .wf-run-head {
+  margin-bottom: 0;
+}
+
+.wf-run-head-when {
+  font-weight: 500;
+  color: var(--neutral);
+}
+
+.wf-run-head-file code {
+  font-size: 12px;
+}
+
+.wf-run-body {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.wf-run-steps {
+  overflow-y: auto;
+  padding: 12px;
+  border-right: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.wf-run-steps h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--neutral);
+}
+
+.wf-run-steps ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wf-run-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--navy);
+  text-align: left;
+  cursor: pointer;
+}
+
+.wf-run-step:hover {
+  border-color: var(--line-strong);
+}
+
+.wf-run-step.is-selected {
+  border-color: var(--blue);
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+
+.wf-run-step-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.wf-run-step-meta {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--neutral);
+  font-variant-numeric: tabular-nums;
+}
+
+.wf-run-main {
+  overflow-y: auto;
+  padding: 16px;
+  min-width: 0;
+}
+
+.wf-run-step-detail {
+  position: relative;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--blue);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.wf-run-filter {
+  margin-bottom: 12px;
+}
+
+/* WF-167 (owner 09/12/2026): a colored dash runs along each edge from its start to its end. */
+.wf-edge-flow {
+  fill: none;
+  stroke: var(--blue);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 6 18;
+  opacity: 0.7;
+  pointer-events: none;
+  animation: wf-edge-flow 1.2s linear infinite;
+}
+
+@keyframes wf-edge-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wf-edge-flow {
+    display: none;
+  }
+}
+
+/* WF-135 (CR-015 §3.3): dialogs. The check state by the title; Hủy left, the note, Lưu right. */
+.dialog-title-line {
+  display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 6px 8px;
-  padding-left: 8px;
-  border-left: 2px solid var(--rule);
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.check-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.check-state.is-ok {
+  background: var(--in-wash);
+  color: var(--in-text);
+}
+
+.check-state.is-bad {
+  background: var(--out-wash);
+  color: var(--out-text);
+}
+
+.dialog-foot-note {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Form on the left, the preview on real files always in view on the right. */
+.dialog-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.dialog-split > .dialog-form {
+  border-right: 1px solid var(--line);
+}
+
+.dialog-preview {
+  min-width: 0;
+  overflow-y: auto;
+  padding: 12px 18px;
+  background: var(--surface-sunken);
+}
+
+.dialog-preview > .reconcile-heading:first-child {
+  margin-top: 0;
+}
+
+@media (max-width: 900px) {
+  .dialog-split {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+
+  .dialog-split > .dialog-form {
+    border-right: 0;
+    overflow: visible;
+  }
+}
+
+/* WF-135: blocking issues red with an icon; notes in the warning color. */
+.issue-line {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+}
+
+.issue-icon {
+  flex: none;
+  margin-top: 3px;
+}
+
+.mapping-errors .issue-icon {
+  color: var(--out-text);
+}
+
+.table-notes .issue-icon {
+  color: var(--warn-text);
 }

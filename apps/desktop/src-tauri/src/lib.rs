@@ -47,6 +47,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         workflows::list_workflows,
         workflows::get_workflow_graph,
         workflows::list_workflow_runs,
+        workflows::get_workflow_stats,
         workflows::get_workflow_run,
         workflows::load_run_results,
         workflows::get_workflow_catalog,

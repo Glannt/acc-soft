@@ -7,9 +7,9 @@ import type { CheckRow, CriteriaSetDefinition, MatchOutcome, ReconcileRow, Sever
 
 /** A key's or record's outcome as the core gives it. */
 export const OUTCOME: Record<MatchOutcome, { label: string; tone: Tone }> = {
-  FULL_MATCH: { label: "Full Match", tone: "teal" },
-  PARTIAL_MATCH: { label: "Partial Match", tone: "amber" },
-  NO_MATCH: { label: "No Match", tone: "danger" },
+  FULL_MATCH: { label: "Full Match", tone: "ok" },
+  PARTIAL_MATCH: { label: "Partial Match", tone: "warn" },
+  NO_MATCH: { label: "No Match", tone: "error" },
   INSUFFICIENT_DATA: { label: "Không đủ dữ liệu", tone: "muted" },
 };
 
@@ -21,8 +21,8 @@ export interface Mark {
 }
 
 const MARKS: Record<Truth, Mark> = {
-  TRUE: { symbol: "✓", tone: "teal", label: "Khớp" },
-  FALSE: { symbol: "✗", tone: "danger", label: "Lệch" },
+  TRUE: { symbol: "✓", tone: "ok", label: "Khớp" },
+  FALSE: { symbol: "✗", tone: "error", label: "Lệch" },
   UNKNOWN: { symbol: "?", tone: "muted", label: "Chưa đủ dữ liệu" },
 };
 
@@ -32,9 +32,9 @@ export const truthMark = (truth: Truth): Mark => MARKS[truth];
 /** A rule of a check: its expression true means the record fails it (WF-091). */
 export function ruleMark(truth: Truth): Mark {
   if (truth === "TRUE") {
-    return { symbol: "✗", tone: "danger", label: "Không đạt" };
+    return { symbol: "✗", tone: "error", label: "Không đạt" };
   }
-  return truth === "FALSE" ? { symbol: "✓", tone: "teal", label: "Đạt" } : MARKS.UNKNOWN;
+  return truth === "FALSE" ? { symbol: "✓", tone: "ok", label: "Đạt" } : MARKS.UNKNOWN;
 }
 
 /**
@@ -45,7 +45,7 @@ export function checkMark(outcome: MatchOutcome | null, severity: Severity | nul
   if (outcome === "INSUFFICIENT_DATA") {
     return MARKS.UNKNOWN;
   }
-  return severity ? { symbol: "✗", tone: "danger", label: "Cần kiểm tra" } : { symbol: "✓", tone: "teal", label: "Đạt" };
+  return severity ? { symbol: "✗", tone: "error", label: "Cần kiểm tra" } : { symbol: "✓", tone: "ok", label: "Đạt" };
 }
 
 export interface ReconcileFilter {

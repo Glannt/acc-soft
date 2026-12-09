@@ -13,7 +13,7 @@ export function Tooltip({ content, children }: { content: ReactNode; children: R
         <TooltipPrimitive.Portal>
           <TooltipPrimitive.Content
             sideOffset={6}
-            className="z-70 max-w-72 rounded border border-rule-strong bg-ink px-2.5 py-1.5 text-xs leading-snug text-paper-raised shadow-md"
+            className="z-70 max-w-72 rounded-md bg-navy px-2.5 py-1.5 text-xs leading-snug text-white shadow-(--shadow)"
           >
             {content}
           </TooltipPrimitive.Content>

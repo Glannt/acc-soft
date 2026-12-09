@@ -51,7 +51,7 @@ export function TechnicalToggle({
     <Tooltip content={on ? "Ẩn mã bước, mã lỗi và các ký hiệu" : "Hiện mã bước, tên cổng, mã lỗi và các ký hiệu"}>
       <Button
         variant="secondary"
-        className={on ? "border-accent text-accent" : undefined}
+        className={on ? "border-blue text-blue" : undefined}
         aria-pressed={on}
         onClick={() => onChange(!on)}
       >

@@ -7,7 +7,10 @@ import {
   formatDuration,
   layout,
   nodeStatusLabels,
+  stepFamily,
 } from "../lib/workflow";
+import { svgSize } from "../lib/zoom";
+import type { Zoom } from "../lib/zoom";
 import { formatNumber } from "../lib/format";
 import { fileLabels } from "../lib/plainWorkflow";
 import type { WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
@@ -23,6 +26,8 @@ interface WorkflowDiagramProps {
   marks?: Map<string, "added" | "changed"> | null;
   /** Show step types and error codes (WF-FR-007). */
   technical?: boolean;
+  /** WF-163: scale of the drawing. */
+  zoom?: Zoom;
 }
 
 /** "Bước 2 · Hóa đơn ↔ báo cáo" → ["Bước 2", "Hóa đơn ↔ báo cáo"]. */
@@ -62,7 +67,15 @@ function detailLine(node: WorkflowNode, step: WorkflowNodeRun | undefined, techn
  * positions, connections labelled on hover with what travels on them.
  * With a run selected, each step shows its status, counts and duration.
  */
-export function WorkflowDiagram({ graph, steps, selected, onSelect, marks = null, technical = false }: WorkflowDiagramProps) {
+export function WorkflowDiagram({
+  graph,
+  steps,
+  selected,
+  onSelect,
+  marks = null,
+  technical = false,
+  zoom = 1,
+}: WorkflowDiagramProps) {
   const { boxes, viewBox: base } = layout(graph);
   const badged = graph.nodes.some((node) => stepRefOf(node, node.kind) !== null);
   const stepNames = useStepNames(stepRefsKey(graph.nodes));
@@ -82,8 +95,7 @@ export function WorkflowDiagram({ graph, steps, selected, onSelect, marks = null
       <svg
         className="wf-svg"
         viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}
-        width={viewBox.width}
-        height={viewBox.height}
+        {...svgSize(zoom, viewBox.width, viewBox.height)}
         role="group"
         aria-label={`Sơ đồ ${graph.name}, phiên bản ${graph.version.version}`}
       >
@@ -111,15 +123,15 @@ export function WorkflowDiagram({ graph, steps, selected, onSelect, marks = null
             const target = statusOf(edge.toNode);
             const muted = target === "SKIPPED" || statusOf(edge.fromNode) === "SKIPPED";
             const touches = selected === edge.fromNode || selected === edge.toNode;
+            const d = edgePath(from, to);
             return (
-              <path
-                key={`${edge.fromNode}.${edge.fromPort}-${edge.toNode}.${edge.toPort}`}
-                d={edgePath(from, to)}
-                className={`wf-edge${muted ? " is-muted" : ""}${touches ? " is-focus" : ""}`}
-                markerEnd="url(#wf-arrow)"
-              >
-                <title>{edge.dataLabel || `${edge.fromPort} → ${edge.toPort}`}</title>
-              </path>
+              <g key={`${edge.fromNode}.${edge.fromPort}-${edge.toNode}.${edge.toPort}`}>
+                <path d={d} className={`wf-edge${muted ? " is-muted" : ""}${touches ? " is-focus" : ""}`} markerEnd="url(#wf-arrow)">
+                  <title>{edge.dataLabel || `${edge.fromPort} → ${edge.toPort}`}</title>
+                </path>
+                {/* WF-167: data flowing from start to end; off for skipped edges and reduced motion. */}
+                {!muted && <path d={d} className="wf-edge-flow" aria-hidden="true" />}
+              </g>
             );
           })}
         </g>
@@ -151,6 +163,7 @@ export function WorkflowDiagram({ graph, steps, selected, onSelect, marks = null
             <g
               key={node.id}
               className={classes}
+              data-family={stepFamily(node.kind)}
               transform={`translate(${box.x} ${box.y})`}
               role="button"
               tabIndex={0}

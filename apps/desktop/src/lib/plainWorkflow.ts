@@ -108,26 +108,26 @@ function edgeText(edge: DefEdge, side: Side): string {
 export function diffLines(diff: DefinitionDiff, before: Side, after: Side): DiffLine[] {
   const lines: DiffLine[] = [];
   if (diff.nameChanged) {
-    lines.push({ key: "name", tone: "amber", tag: "Đổi tên", text: `“${before.name}” thành “${after.name}”`, code: null });
+    lines.push({ key: "name", tone: "warn", tag: "Đổi tên", text: `“${before.name}” thành “${after.name}”`, code: null });
   }
   if (diff.descriptionChanged) {
-    lines.push({ key: "description", tone: "amber", tag: "Đổi", text: "mô tả quy trình", code: null });
+    lines.push({ key: "description", tone: "warn", tag: "Đổi", text: "mô tả quy trình", code: null });
   }
   for (const id of diff.added) {
-    lines.push({ key: `a-${id}`, tone: "teal", tag: "Thêm", text: `bước ${after.stepName(id)}`, code: id });
+    lines.push({ key: `a-${id}`, tone: "ok", tag: "Thêm", text: `bước ${after.stepName(id)}`, code: id });
   }
   for (const id of diff.removed) {
-    lines.push({ key: `r-${id}`, tone: "danger", tag: "Bỏ", text: `bước ${before.stepName(id)}`, code: id });
+    lines.push({ key: `r-${id}`, tone: "error", tag: "Bỏ", text: `bước ${before.stepName(id)}`, code: id });
   }
   for (const change of diff.changed) {
     const what = change.fields.map((field) => fieldText[field] ?? field).join(", ");
-    lines.push({ key: `c-${change.id}`, tone: "amber", tag: "Đổi", text: `${after.stepName(change.id)}: ${what}`, code: change.id });
+    lines.push({ key: `c-${change.id}`, tone: "warn", tag: "Đổi", text: `${after.stepName(change.id)}: ${what}`, code: change.id });
   }
   for (const edge of diff.edgesAdded) {
-    lines.push({ key: `ea-${edgeCode(edge)}`, tone: "teal", tag: "Nối", text: edgeText(edge, after), code: edgeCode(edge) });
+    lines.push({ key: `ea-${edgeCode(edge)}`, tone: "ok", tag: "Nối", text: edgeText(edge, after), code: edgeCode(edge) });
   }
   for (const edge of diff.edgesRemoved) {
-    lines.push({ key: `er-${edgeCode(edge)}`, tone: "danger", tag: "Gỡ nối", text: edgeText(edge, before), code: edgeCode(edge) });
+    lines.push({ key: `er-${edgeCode(edge)}`, tone: "error", tag: "Gỡ nối", text: edgeText(edge, before), code: edgeCode(edge) });
   }
   return lines;
 }

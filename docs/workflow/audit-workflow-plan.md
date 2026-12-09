@@ -73,7 +73,7 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
 |---|---|---|---|
-| WF-001 | Duyệt WF-SPEC-001 và ADR-011 | — | Chủ dự án duyệt; câu hỏi WF-Q1..Q5 có câu trả lời hoặc được hoãn rõ. **Một phần**: WF-Q2..Q5 đã trả lời, WF-Q1 chờ tệp mẫu; chủ dự án cho làm tiếp (04/12/2026); ADR-011 vẫn Proposed |
+| WF-001 | Duyệt WF-SPEC-001 và ADR-011 | — | Chủ dự án duyệt; câu hỏi WF-Q1..Q5 có câu trả lời hoặc được hoãn rõ. **Một phần**: WF-Q1..Q5 đã trả lời (WF-Q1: tệp trả hàng chuẩn 05/12/2026, chủ dự án nhắc lại 09/12/2026); chủ dự án cho làm tiếp (04/12/2026); ADR-011 vẫn Proposed |
 | WF-002 | JSON schema cho workflow + kiểu dữ liệu cổng (ADR-006) | WF-001 | Schema có `schema_version`; ví dụ "Đối soát ngày" hợp lệ; ví dụ sai bị từ chối. **IN_REVIEW**: `docs/workflow/workflow.schema.json`, mẫu `crates/workflow-engine/templates/daily-audit.json` (bước 1, 2, 4); 07/12/2026: mẫu này gỡ theo CR-005 (WF-094), ví dụ hợp lệ nay là `crates/workflow-engine/tests/fixtures/reconcile_and_check.json` |
 | WF-003 | Source profile + mapping có phiên bản (DATA-001/006) cho 2 tệp hiện có, **và cặp đối soát do người dùng chọn** | WF-001 | Bộ đọc dùng profile thay vì dò cột cố định; 2 tệp 3.12.26 cho kết quả **y hệt** hiện tại. **IN_REVIEW**: xem mục 7 |
 
@@ -265,7 +265,53 @@ Chủ dự án chọn (06/12/2026): Q-1 gỡ 2 quy trình mẫu cố định và
 | WF-126 | Xem trước: bảng tình huống sinh từ quy tắc | WF-124 | vitest khớp CR-014 §3.4 — `IN_REVIEW` (08/12/2026: `lib/conditionalRules.ts`; ô "Nếu" = Không xác định của Bắt buộc theo công thức, xem CR-014 Q-5) |
 | WF-127 | e2e thay test của giao diện cũ bằng test bộ SALE | WF-125 | Playwright xanh — `IN_REVIEW` 08/12/2026: `e2e/conditional-rules.e2e.ts` (dựng R1–R2, bảng tình huống, xem trước, lưu, mở lại; bộ cũ chỉ xem); xóa `criteria-rules`, `decision-table`; sửa phần tiêu chí của `column-groups` |
 | WF-128 | Hướng dẫn thử tay, ghi chú CR-010 | WF-127 | — `IN_REVIEW` 08/12/2026: `docs/testing/manual-test-WF-125.md`; CR-010 có dòng "thay bởi CR-014" |
-| WF-129 | Lịch sử chạy hiện các chỗ không xác định của bước dừng (CR-014 §3.7) | WF-125 | Cần đổi hợp đồng lỗi bước — chưa làm |
+| WF-129 | Lịch sử chạy hiện các chỗ không xác định của bước dừng (CR-014 §3.7) | WF-125 | Cần đổi hợp đồng lỗi bước — chưa làm; 09/12/2026 gộp vào WF-134 (CR-015) |
+
+### W18 — Hệ thiết kế Navy / Blue, mọi màn hình (CR-015, `PROPOSED` 09/12/2026)
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
+|---|---|---|---|
+| WF-130 | Token màu / chữ mới, bí danh tên cũ, bỏ nền vân giấy | CR-015 | `IN_REVIEW` 09/12/2026: `styles.css` `:root` theo CR-015 §2.1 (tên cũ là bí danh), `app.css` thêm lớp Tailwind `navy`, `blue`, `in`, `out`, `warn`…; bỏ nền vân giấy, dấu tròn đỏ rượu, font serif; mã màu viết cứng trong `styles.css`, `Badge`, `button`, `dialog` đổi sang token. build, vitest 161, e2e 28 xanh |
+| WF-131 | Component `ui/` theo token mới, Badge theo nghĩa | WF-130 | `IN_REVIEW` 09/12/2026: `Tone` đổi tên theo nghĩa (`info`, `ok`, `warn`, `error`, `neutral`, `muted`; thay `accent`, `teal`, `amber`, `danger`) ở mọi chỗ dùng; Badge có biểu tượng cho `error`; Button, Tooltip, Popover, Dialog, Sheet, Select dùng token mới, bo góc theo CR-015 §2.3. build, vitest 161, e2e 28 xanh |
+| WF-132 | Thanh công cụ tab Quy trình 2 tầng (CR-015 §5.1) | WF-131 | `IN_REVIEW` 09/12/2026: `WorkflowTab` tầng 1 quy trình + ⋯ + Quy trình mới, tầng 2 phiên bản + nhãn "Đang xem vN" + Sửa / Tạo phiên bản mới + Kỹ thuật; Sửa thành nút phụ, Chạy vN là nút chính duy nhất, ở thanh trên sơ đồ với dòng "Đang chọn phiên bản vN để thực thi"; bỏ `.wf-toolbar`, `.wf-version`. build, vitest 164, e2e 28 xanh |
+| WF-160 | Lõi thống kê quy trình + lần chạy gần nhất (CR-015 §5) | CR-015 §5 | `IN_REVIEW` 09/12/2026: `workflow_store::run_stats` (đếm theo `COMPLETED` / `PARTIAL` / `FAILED`, thời gian trung bình ms bằng `julianday` trên giờ có `+07:00`; giờ không đọc được bị bỏ khỏi trung bình, không tính là 0; không có lần chạy → `None`), lệnh `get_workflow_stats`, `api.getWorkflowStats` + bản xem trước. Không tính tỷ lệ ở lõi: giao diện hiện từ số đếm. Test: `workflow_stats_test` (4), smoke IPC. fmt, clippy, cargo test 393, vitest 164 xanh |
+| WF-161 | Trang chi tiết: đầu trang + 4 tab | WF-166 | `IN_REVIEW` 09/12/2026: một dòng đầu trang (← danh sách, tên + mã + Đang dùng / Đã lưu trữ, tab Tổng quan · Sơ đồ · Phiên bản · Lịch sử, Kỹ thuật, Chạy vN…, ⋯ = Đổi tên, Nhân bản, Tạo phiên bản mới, Lưu trữ / Hiện lại). Sơ đồ mở trước; thanh mảnh chọn phiên bản + Sửa / Tạo phiên bản mới; sơ đồ lấp phần còn lại. Tab giữ nguyên khi mở rồi quay lại từ lần chạy. Bỏ ô chọn quy trình và menu "Quy trình mới ▾": đổi / tạo quy trình qua trang danh sách. Tổng quan, Phiên bản (Xem), Lịch sử (Mở) ở mức tối thiểu; WF-162/164/165 làm đầy, popover "Lần chạy" trên sơ đồ còn đến WF-165. e2e: `workflow-detail.e2e.ts` (5), e2e cũ đi qua trang danh sách. build, vitest 164, e2e 38 xanh |
+| WF-162 | Tab Tổng quan | WF-160, WF-161 | `IN_REVIEW` 09/12/2026: hai thẻ. Thông tin chung: mã, trạng thái, mô tả ("Chưa có mô tả" khi trống), ngày tạo = lúc lưu v1, người tạo = "Người dùng cục bộ" (G-3), phiên bản mới nhất, số phiên bản. Lần chạy (từ `get_workflow_stats`, đếm lại sau mỗi lần chạy / chạy lại): tổng, Hoàn tất / Một phần / Không lưu được kèm tỷ lệ trên tổng (chỉ hiển thị, không phải tiền), thời gian chạy trung bình ("Chưa có" khi lõi trả rỗng, không thay bằng 0), lần chạy gần nhất. Bỏ "danh mục" theo Q-2. e2e: số liệu khớp dữ liệu mẫu + quy trình chưa chạy. build, vitest 164, e2e 39 xanh |
+| WF-163 | Tab Sơ đồ 3 vùng (gồm WF-133) | WF-161 | `IN_REVIEW` 09/12/2026: trình sửa chiếm trọn trang: một thanh (tên, Hoàn tác / Làm lại / Giải thích dạng biểu tượng, Kỹ thuật, ghi chú, Lưu nháp, Lưu thành phiên bản, Bỏ bản nháp, Hủy); dưới là danh mục bước (trái, luôn hiện, kéo vào sơ đồ) · sơ đồ · khung Thuộc tính (phải: bước / đường nối đang chọn, không chọn gì thì tên + mô tả quy trình; luôn có phần Kiểm tra và ghi chú lưu). Thu phóng −, %, +, Vừa khung nổi ở góc sơ đồ, cả khi xem và khi sửa (`lib/zoom.ts` + vitest). Nút "Danh mục bước" bỏ (danh mục luôn hiện). e2e: bố cục 3 vùng, thu phóng; build, vitest 168, e2e 41 xanh |
+| WF-164 | Tab Phiên bản + Khôi phục | WF-161 | `IN_REVIEW` 09/12/2026: bảng phiên bản (Mới nhất / Đã lưu, Có bản nháp, ngày lưu, ghi chú; hàng đang xem tô nền). Hàng mới nhất: Xem, Sửa; hàng cũ: Xem, Khôi phục. Khôi phục hỏi lại rồi lưu bản chép y nguyên thành v(n+1), ghi chú "Khôi phục từ vN"; không phiên bản nào bị ghi đè; từ chối khi bản cũ có bước không còn trong danh mục. Dùng lệnh lưu phiên bản sẵn có, không thêm lệnh lõi. e2e: khôi phục v1 tạo v3 giống v1, Sửa từ bảng |
+| WF-165 | Tab Lịch sử (gồm WF-134) | WF-161 | `IN_REVIEW` 09/12/2026: Lịch sử lọc theo kết quả (Tất cả / Hoàn tất / Một phần / Không lưu được, kèm số); nút "Lần chạy" ở góc trên phải khung sơ đồ, cách 1rem; danh sách chỉ còn các lần chạy (bỏ "Chỉ xem sơ đồ" và phần "Lần chạy đang xem", Chạy lại lên đầu màn lần chạy) |
+| WF-166 | Thanh bên + trang danh sách quy trình | WF-160 | `IN_REVIEW` 09/12/2026: `Sidebar` (thay `Masthead`: thương hiệu, Quy trình, Cài đặt, chân là tệp dữ liệu + menu tài khoản mở lên trên); `WorkflowList` là trang mở đầu: tìm theo tên / mã (bỏ dấu), lọc đã lưu trữ, cả thẻ bấm được để vào quy trình (chủ dự án 09/12/2026: bỏ nút Mở / Chạy trên thẻ), thẻ có mã, phiên bản mới nhất, lần chạy gần nhất + trạng thái, số lần chạy. Thanh bên thu gọn thành biểu tượng (nhớ trên máy). Màn quy trình: toàn chiều rộng, không lề; một thanh gọn trên sơ đồ (← về danh sách, quy trình, ⋯, Quy trình mới, phiên bản, Sửa, Tạo phiên bản mới, Kỹ thuật, Chạy vN…); sơ đồ chiếm phần còn lại của cửa sổ. Chưa có mục "Lần chạy" toàn cục (cần lệnh mới, làm cùng WF-165). e2e: `workflow-list.e2e.ts` (5), các e2e cũ vào qua `openWorkflowScreen`. build, vitest 164, e2e 33 xanh |
+| WF-167 | Đường nối có hiệu ứng dòng chảy màu từ điểm đầu tới điểm cuối (chủ dự án 09/12/2026) | WF-163 | `IN_REVIEW` 09/12/2026: nét Blue chạy theo chiều dây (CSS, 1,2 s), khi xem và khi sửa; dây của bước bị bỏ qua không chạy; tắt khi hệ thống bật giảm chuyển động. e2e |
+| WF-133 | Sơ đồ: thẻ bước, cạnh nối | WF-131 | `IN_REVIEW` 09/12/2026 (cùng WF-163): dải màu theo loại bước (Tệp Navy, Đối soát Blue, Kiểm tra Cảnh báo, Kết quả Trung tính; trạng thái lần chạy vẫn đè lên), chọn = viền Blue, bước có lỗi = chấm đỏ + chữ "Có lỗi" |
+| WF-134 | Màn xem lần chạy mới + WF-129 | WF-131, WF-136 | `IN_REVIEW` 09/12/2026 (cùng WF-165), trừ WF-129: đầu màn ← Sơ đồ, tên · thời điểm chạy, phiên bản, ngày bán, kích hoạt, trạng thái, tệp (SHA-256 khi Kỹ thuật), Chạy lại; trái là các bước theo thứ tự chạy (trạng thái, vào / ra, thời gian), bấm để xem chi tiết bước ở đầu cột phải; phải là bảng kết quả và danh sách kết quả như cũ; không còn sơ đồ. Chưa làm: chip lọc theo Đạt / Chênh lệch / Không xác định (bảng kết quả chưa có bộ lọc dùng chung), ngăn chi tiết dòng dưới bảng, số chỗ không xác định của bước dừng (WF-129 cần đổi hợp đồng lỗi bước ở lõi). Bản xem trước: lần chạy mẫu có nhật ký bước (số liệu 0) |
+| WF-135 | 5 hộp thoại cấu hình: form + xem trước | WF-131 | `IN_REVIEW` 09/12/2026: khung hộp thoại dùng chung nhận phần xem trước và trạng thái kiểm tra. Đối soát, Kiểm tra: cấu hình bên trái, xem trước trên tệp thật bên phải luôn hiện (hẹp hơn 900px thì xếp dọc; trong Cài đặt vẫn xếp dọc). Đầu hộp: "Hợp lệ" / "n lỗi" có biểu tượng (cả Tệp Excel). Chân hộp: Hủy trái, ghi chú, nút chính Blue phải (cả Tệp Excel, Chạy; "Đóng" đổi thành "Hủy"). Lỗi chặn có biểu tượng đỏ, ghi chú biểu tượng màu cảnh báo. Chưa làm: hộp Tệp Excel giữ một cột vì bảng cột đã là phần xem trên tệp mẫu; hộp Cài đặt không đổi bố cục. e2e |
+| WF-136 | Định dạng số có dấu + màu nghĩa | WF-130 | `IN_REVIEW` 09/12/2026: `formatSignedMoney` (`lib/format.ts`) và `signedCellText` (`lib/reconcileSet.ts`, đọc dấu của DECIMAL từ chữ lõi trả, không tính lại) trả chữ có dấu + / − và hướng `in` / `out` / `zero` / `none`; lớp `.amount-*` tô màu. Dùng ở cột Chênh lệch của bảng đối soát (chỉ dấu, nền ô vẫn theo kết quả), `FindingPanel`, `RunFindings`. vitest 164 (+3), e2e 28 xanh |
+| WF-137 | Xóa tên cũ / CSS thừa, đo bundle, thử tay | WF-132…136 | `IN_REVIEW` 09/12/2026: bỏ 17 bí danh màu cũ (`--paper*`, `--ink*`, `--rule*`, `--accent*`, `--teal*`, `--amber*`, `--danger*`) và lớp Tailwind theo tên cũ, mọi chỗ dùng trỏ thẳng tên theo vai trò; bỏ 14 bộ chọn không còn thành phần nào dùng. CSS 58,05 → 56,23 kB (gzip 12,72 → 12,21); JS 686 kB (gzip 204). Tài liệu thử tay `docs/testing/manual-test-WF-130.md` (chưa có người thử) |
+
+### W19 — Đối soát nhiều tệp; Tệp Excel đọc nhiều tệp (CR-016, `PROPOSED` 09/12/2026)
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
+|---|---|---|---|
+| WF-140 | Lõi `ReconcileSet` N tệp, ô trống khi thiếu, cấu hình cũ không đổi | CR-016 | `TODO` |
+| WF-141 | Cổng `sources` nhiều cạnh, validator 2…8, đọc sơ đồ cũ | WF-140 | `TODO` |
+| WF-142 | `source.excel` nhận nhiều tệp khi chạy | CR-016 | `TODO` |
+| WF-143 | Hộp Chạy: chọn nhiều tệp / thư mục | WF-142 | `TODO` |
+| WF-144 | Hộp Đối soát N tệp | WF-141 | `TODO` |
+| WF-145 | Bảng kết quả N tệp; tiêu chí đọc cột mới | WF-144 | `TODO` |
+| WF-146 | Đo hiệu năng, thử tay | WF-145 | `TODO` |
+
+### W20 — Sao kê ngân hàng + mô hình gợi ý cách đọc (CR-017, `PROPOSED` 09/12/2026)
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
+|---|---|---|---|
+| WF-150 | M0: từ điển mẫu sao kê + fixture đã che | CR-017 Q-1, tệp mẫu | `BLOCKED`: chờ duyệt phạm vi + tệp mẫu |
+| WF-151 | M1: `header_row`, `section_rows` tổng quát; BC KiotViet chuyển sang | CR-017 | `TODO` (không cần tệp ngân hàng) |
+| WF-152 | M1: `debit_credit`, cách đọc sẵn từng ngân hàng | WF-150, WF-151 | `TODO` |
+| WF-153 | M1: giao diện | WF-152 | `TODO` |
+| WF-154 | M2: ADR-014 | WF-150 | `TODO` |
+| WF-155 | M2: đặc trưng + suy luận + script huấn luyện | WF-154 | `TODO` |
+| WF-156 | M2: nút "Gợi ý cách đọc" | WF-155 | `TODO` |
+| WF-157 | M3: PDF / OCR Windows | duyệt riêng | ngoài phạm vi MVP |
 
 ## 4. Thứ tự đề xuất
 
@@ -279,7 +325,9 @@ W9 (CR-004): `WF-087 → WF-089 → WF-092 → WF-093`; song song `WF-090 → WF
 
 W10 (CR-005): `WF-094 → WF-095 → (WF-096, WF-097, WF-098) → WF-099`.
 
-W11…W17: theo bảng từng giai đoạn ở trên. Việc còn mở và việc khác hướng đi: xem [`decisions-index.md`](../decisions-index.md) §3–§4.
+W11…W17: theo bảng từng giai đoạn ở trên.
+
+W18 (CR-015): `WF-130 → WF-131 → WF-136 → WF-132` (xong); tiếp `WF-160 → WF-166 → WF-161 → (WF-162, WF-163, WF-164, WF-165) → WF-135 → WF-137` (§5, 09/12/2026). W19 (CR-016): `WF-140 → WF-141 → WF-142 → (WF-143, WF-144) → WF-145 → WF-146`. W20 (CR-017): `WF-151` làm ngay được; `WF-150 → WF-152 → WF-153 → WF-154 → WF-155 → WF-156`. Ưu tiên 09/12/2026: W18 → W19 → W20. Việc còn mở và việc khác hướng đi: xem [`decisions-index.md`](../decisions-index.md) §3–§4.
 
 W1–W2 có giá trị ngay cả khi chưa có canvas: tab Đối soát chạy qua engine có nhật ký từng bước và phiên bản. Canvas (W3–W4) là phần tốn công nhất nên làm sau khi lõi ổn định.
 

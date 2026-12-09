@@ -1413,6 +1413,49 @@ pub fn list_runs(
     Ok(runs)
 }
 
+/// How a workflow has been used (WF-160, CR-015 §5.4): counts by status,
+/// average duration and the latest run. Counts only; the screen shows them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunStats {
+    pub total: i64,
+    pub completed: i64,
+    pub partial: i64,
+    pub failed: i64,
+    /// Average of `completed_at - started_at` in milliseconds; `None` with no
+    /// run whose two times parse (never 0 for "unknown").
+    pub average_duration_ms: Option<i64>,
+    pub last_run: Option<RunLog>,
+}
+
+/// The [`RunStats`] of `key`.
+///
+/// # Errors
+///
+/// `WORKFLOW_NOT_FOUND` or a database error.
+pub fn run_stats(conn: &Connection, key: &str) -> Result<RunStats, WorkflowStoreError> {
+    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    // julianday reads the stored `+07:00` offset; a time it cannot read is left out of the average.
+    let (total, completed, partial, failed, average_duration_ms) = conn.query_row(
+        "SELECT COUNT(*),
+                COUNT(*) FILTER (WHERE status = 'COMPLETED'),
+                COUNT(*) FILTER (WHERE status = 'PARTIAL'),
+                COUNT(*) FILTER (WHERE status = 'FAILED'),
+                CAST(ROUND(AVG((julianday(completed_at) - julianday(started_at)) * 86400000.0)) AS INTEGER)
+         FROM workflow_run WHERE workflow_id = ?1",
+        params![id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+    )?;
+    let last_run = list_runs(conn, key, 1)?.into_iter().next();
+    Ok(RunStats {
+        total,
+        completed,
+        partial,
+        failed,
+        average_duration_ms,
+        last_run,
+    })
+}
+
 /// One step of a logged run: codes and counts only, never cell values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NodeLog {

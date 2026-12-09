@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { expectOption } from "./select";
+import { openWorkflowScreen, startNewWorkflow } from "./open";
 
 // WF-127 (CR-014 §3–§5): the "Nếu – thì" criteria editor on the browser
 // preview. SALE R1–R2 are built on a declared file with two column groups, the
@@ -50,20 +50,18 @@ async function openSettings(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
+  await openWorkflowScreen(page);
   await expect(
-    page.getByRole("heading", { name: "Quy trình", exact: true }),
+    page.getByRole("group", { name: "Quản lý quy trình" }),
   ).toBeVisible();
 });
 
 test("builds SALE R1–R2 as “Nếu – thì” rules, checks the scenario table, previews and saves", async ({
   page,
 }) => {
-  await page.getByRole("button", { name: "Quy trình mới ▾" }).click();
-  await page.getByRole("menuitem", { name: /Tạo quy trình mới/ }).click();
+  await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill("SALE");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
-  await page.getByRole("button", { name: "Danh mục bước" }).click();
   await page.getByRole("button", { name: "Thêm bước Tệp Excel" }).click();
   await excel(page).getByLabel("Tên tệp").fill("Hóa đơn SALE");
   await excel(page).getByLabel("Mã ngắn").fill("HDS");
@@ -284,11 +282,7 @@ test("an old criteria set opens read-only and can be rewritten the new way", asy
   page,
 }) => {
   // The seeded workflows load first; the end-of-day report is one of their files.
-  await expectOption(
-    page,
-    page.getByRole("combobox", { name: "Quy trình", exact: true }),
-    "Đối soát theo đơn (HDCT ↔ BC)",
-  );
+  await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
   await openSettings(page);
   const s = settings(page);
   await pick(

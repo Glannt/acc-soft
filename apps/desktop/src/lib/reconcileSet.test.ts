@@ -5,6 +5,7 @@ import {
   amountColumns,
   missingColumnsHint,
   cellText,
+  signedCellText,
   emptySetDraft,
   fromSetDefinition,
   keyColumns,
@@ -240,5 +241,20 @@ describe("WF-104: báo đơn chỉ có ở một tệp", () => {
       keyless_right: [9],
     };
     expect(oneSidedCounts(table)).toEqual({ leftOnly: 1, rightOnly: 2 });
+  });
+});
+
+describe("signedCellText (WF-136)", () => {
+  it("signs money and decimal differences without recomputing them", () => {
+    expect(signedCellText({ kind: "MONEY", value: -500 }).direction).toBe("out");
+    expect(signedCellText({ kind: "DECIMAL", value: "-1.5" })).toEqual({ text: "−1.5", direction: "out" });
+    expect(signedCellText({ kind: "DECIMAL", value: "2" })).toEqual({ text: "+2", direction: "in" });
+    expect(signedCellText({ kind: "DECIMAL", value: "-0.00" })).toEqual({ text: "0.00", direction: "zero" });
+  });
+
+  it("leaves missing and invalid cells unsigned", () => {
+    expect(signedCellText(null)).toEqual({ text: "—", direction: "none" });
+    expect(signedCellText({ kind: "MISSING" })).toEqual({ text: "—", direction: "none" });
+    expect(signedCellText({ kind: "INVALID", value: "NOT_MONEY" })).toEqual({ text: "không hợp lệ", direction: "none" });
   });
 });

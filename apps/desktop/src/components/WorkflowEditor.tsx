@@ -1,4 +1,4 @@
-import { Menu, TextAlignStart, X } from "lucide-react";
+import { CircleHelp, Redo2, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
 
@@ -33,6 +33,8 @@ import { CriteriaModal } from "./CriteriaModal";
 import type { CheckSource } from "./CriteriaModal";
 import { TechnicalToggle } from "./TechnicalToggle";
 import { PALETTE_MIME, WorkflowCanvas } from "./WorkflowCanvas";
+import { ZoomControls } from "./ZoomControls";
+import type { Zoom } from "../lib/zoom";
 import type { Selection } from "./WorkflowCanvas";
 import { Select } from "./Select";
 import { Button } from "./ui/button";
@@ -102,6 +104,8 @@ interface WorkflowEditorProps {
   /** The saved version and the workflow's key (new for a first save). */
   onSaved: (version: number, key: string) => void;
   onCancel: () => void;
+  /** WF-163: what is being edited, shown first on the bar. */
+  title: string;
 }
 
 const HISTORY_LIMIT = 100;
@@ -135,6 +139,7 @@ export function WorkflowEditor({
   technical,
   onSaved,
   onCancel,
+  title,
 }: WorkflowEditorProps) {
   const [definition, setDefinition] = useState<Definition>(initial);
   const [past, setPast] = useState<Definition[]>([]);
@@ -149,7 +154,7 @@ export function WorkflowEditor({
   const [draftStored, setDraftStored] = useState<Definition>(initial);
   const [error, setError] = useState<string | null>(null);
   const [idDraft, setIdDraft] = useState("");
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [zoom, setZoom] = useState<Zoom>(1);
   const [helpOpen, setHelpOpen] = useState(false);
   // WF-048: the step whose configuration is open over the canvas.
   const [schemaFor, setSchemaFor] = useState<string | null>(null);
@@ -438,8 +443,57 @@ export function WorkflowEditor({
           <span className="notice-body">{savedNotice}</span>
         </div>
       )}
-      <div className="wf-save wf-save-sticky" role="group" aria-label="Lưu sơ đồ">
-        <label className="audit-field wf-grow">
+      {/* WF-163 (CR-015 §5.4): one bar on top; palette, canvas, inspector below. */}
+      <div className="wf-detail-bar wf-save" role="group" aria-label="Lưu sơ đồ">
+        <h2 id="wf-edit-title" className="wf-editor-title" title={title}>
+          {title}
+        </h2>
+        <Button variant="secondary" onClick={undo} disabled={past.length === 0} aria-label="Hoàn tác" title="Hoàn tác (Ctrl+Z)">
+          <Undo2 size={16} aria-hidden />
+        </Button>
+        <Button variant="secondary" onClick={redo} disabled={future.length === 0} aria-label="Làm lại" title="Làm lại (Ctrl+Y)">
+          <Redo2 size={16} aria-hidden />
+        </Button>
+        <Popover open={helpOpen} onOpenChange={setHelpOpen}>
+          <PopoverTrigger asChild>
+            <Button variant="secondary" aria-label="Giải thích" title="Giải thích">
+              <CircleHelp size={16} aria-hidden />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="wf-popover" align="end" aria-labelledby="wf-help-title">
+            <PopoverClose className="wf-close" aria-label="Đóng giải thích">
+              <X size={16} aria-hidden />
+            </PopoverClose>
+            <h3 id="wf-help-title">Cách sửa sơ đồ</h3>
+            <ul>
+              <li>
+                <strong>Thêm bước:</strong> kéo một bước từ “Danh mục bước” bên trái vào sơ đồ, hoặc bấm “Thêm”.
+              </li>
+              <li>
+                <strong>Nối hai bước:</strong> kéo từ chấm bên phải của một bước tới chấm bên trái của bước
+                khác. Chỉ nối được khi cùng loại dữ liệu.
+              </li>
+              <li>
+                <strong>Xem và sửa một bước:</strong> bấm vào bước; khung thuộc tính hiện bên phải.
+              </li>
+              <li>
+                <strong>Bàn phím:</strong> Tab để tới từng bước, phím mũi tên để dời (giữ Shift để dời xa
+                hơn), Delete để xóa, Ctrl+Z / Ctrl+Y để hoàn tác / làm lại.
+              </li>
+              <li>
+                <strong>Nối bằng bàn phím:</strong> chọn bước, ở mục “Gửi dữ liệu” chọn bước nhận trong danh
+                sách “Nối tới…” rồi bấm “Nối”.
+              </li>
+              <li>
+                <strong>Lưu:</strong> “Lưu nháp” giữ bản đang sửa (còn vấn đề vẫn lưu được), không tạo phiên bản.
+                “Lưu thành phiên bản” chỉ được khi phần “Kiểm tra” không còn vấn đề; bấm Chạy… để chạy phiên bản đã lưu.
+              </li>
+            </ul>
+          </PopoverContent>
+        </Popover>
+        <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
+        <span className="wf-tools-gap" />
+        <label className="audit-field wf-note">
           <span className="aside-label">Ghi chú cho phiên bản</span>
           <input
             type="text"
@@ -470,12 +524,6 @@ export function WorkflowEditor({
         <Button variant="secondary" onClick={onCancel}>
           Hủy
         </Button>
-        <p className="muted wf-hint wf-save-hint">
-          {workflowKey === null
-            ? "Quy trình mới: bấm Lưu để tạo v1; bấm Hủy thì không lưu gì."
-            : `Sửa từ v${baseVersion}. Lưu nháp: giữ bản đang sửa của v${baseVersion}, chưa tạo phiên bản, chưa dùng khi chạy. Lưu thành phiên bản: tạo phiên bản mới; các lần chạy cũ giữ nguyên.`}
-          {draftAt !== null && ` Bản nháp lưu lúc ${new Date(draftAt).toLocaleString("vi-VN")}${draftDirty ? " · có thay đổi chưa lưu" : ""}.`}
-        </p>
       </div>
       {error && (
         <div className="notice notice-error" role="alert">
@@ -483,88 +531,9 @@ export function WorkflowEditor({
           <span className="notice-body">{error}</span>
         </div>
       )}
-      <div className="wf-editor-bar">
-        <label className="audit-field wf-grow">
-          <span className="aside-label">Tên quy trình</span>
-          <input
-            type="text"
-            value={definition.name}
-            maxLength={120}
-            onChange={(event) => apply({ ...definition, name: event.target.value })}
-          />
-        </label>
-        <label className="audit-field wf-grow">
-          <span className="aside-label">Mô tả</span>
-          <input
-            type="text"
-            value={definition.description ?? ""}
-            maxLength={500}
-            onChange={(event) => {
-              const { description: _old, ...rest } = definition;
-              apply(event.target.value ? { ...rest, description: event.target.value } : rest);
-            }}
-          />
-        </label>
-      </div>
 
-      <div className="wf-editor-tools" role="toolbar" aria-label="Công cụ sơ đồ">
-        <Button
-          variant="secondary"
-          aria-expanded={paletteOpen}
-          aria-controls="wf-palette"
-          onClick={() => setPaletteOpen((open) => !open)}
-        >
-          {paletteOpen ? <TextAlignStart size={16} aria-hidden /> : <Menu size={16} aria-hidden />}
-          {paletteOpen ? "Đóng danh mục bước" : "Danh mục bước"}
-        </Button>
-        <span className="wf-tools-gap" />
-        <Button variant="secondary" onClick={undo} disabled={past.length === 0}>
-          Hoàn tác
-        </Button>
-        <Button variant="secondary" onClick={redo} disabled={future.length === 0}>
-          Làm lại
-        </Button>
-        <Popover open={helpOpen} onOpenChange={setHelpOpen}>
-          <PopoverTrigger asChild>
-            <Button variant="secondary">Giải thích</Button>
-          </PopoverTrigger>
-          <PopoverContent className="wf-popover" align="end" aria-labelledby="wf-help-title">
-            <PopoverClose className="wf-close" aria-label="Đóng giải thích">
-              <X size={16} aria-hidden />
-            </PopoverClose>
-            <h3 id="wf-help-title">Cách sửa sơ đồ</h3>
-            <ul>
-              <li>
-                <strong>Thêm bước:</strong> mở “Danh mục bước”, kéo một bước vào sơ đồ hoặc bấm “Thêm”.
-              </li>
-              <li>
-                <strong>Nối hai bước:</strong> kéo từ chấm bên phải của một bước tới chấm bên trái của bước
-                khác. Chỉ nối được khi cùng loại dữ liệu.
-              </li>
-              <li>
-                <strong>Xem và sửa một bước:</strong> bấm vào bước; khung thuộc tính hiện bên phải.
-              </li>
-              <li>
-                <strong>Bàn phím:</strong> Tab để tới từng bước, phím mũi tên để dời (giữ Shift để dời xa
-                hơn), Delete để xóa, Ctrl+Z / Ctrl+Y để hoàn tác / làm lại.
-              </li>
-              <li>
-                <strong>Nối bằng bàn phím:</strong> chọn bước, ở mục “Gửi dữ liệu” chọn bước nhận trong danh
-                sách “Nối tới…” rồi bấm “Nối”.
-              </li>
-              <li>
-                <strong>Lưu:</strong> “Lưu nháp” giữ bản đang sửa (còn vấn đề vẫn lưu được), không tạo phiên bản.
-                “Lưu thành phiên bản” chỉ được khi phần “Kiểm tra” không còn vấn đề; bấm Chạy… để chạy phiên bản đã lưu.
-              </li>
-            </ul>
-          </PopoverContent>
-        </Popover>
-        <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
-      </div>
-
-      <div className="wf-stage">
-        {paletteOpen && (
-          <aside id="wf-palette" className="wf-drawer wf-drawer-left wf-palette" aria-label="Danh mục bước">
+      <div className="wf-stage wf-editor-stage">
+          <aside id="wf-palette" className="wf-palette" aria-label="Danh mục bước">
             <p className="wf-hint muted">Kéo một bước vào sơ đồ, hoặc bấm “Thêm”.</p>
             {families.map(([family, specs]) => (
               <section key={family}>
@@ -604,8 +573,8 @@ export function WorkflowEditor({
               </section>
             ))}
           </aside>
-        )}
 
+        <div className="wf-editor-canvas">
         <WorkflowCanvas
           definition={definition}
           catalog={catalog}
@@ -628,10 +597,14 @@ export function WorkflowEditor({
             }
           }}
           onDelete={deleteSelection}
+          zoom={zoom}
         />
+          <ZoomControls zoom={zoom} onChange={setZoom} />
+        </div>
 
-        {(selectedNode || selectedEdge) && (
-          <aside className="wf-drawer wf-drawer-right" aria-label="Thuộc tính">
+        <aside className="wf-inspector" aria-label="Thuộc tính">
+            {selectedNode || selectedEdge ? (
+          <div className="wf-inspector-part">
             <button
               type="button"
               className="wf-close"
@@ -803,7 +776,7 @@ export function WorkflowEditor({
                   </div>
                 )}
 
-                <Button variant="secondary" className="mt-3.5 text-danger" onClick={deleteSelection}>
+                <Button variant="secondary" className="mt-3.5 text-out-text" onClick={deleteSelection}>
                   Xóa bước này
                 </Button>
               </>
@@ -822,13 +795,96 @@ export function WorkflowEditor({
                     </code>
                   </p>
                 )}
-                <Button variant="secondary" className="mt-3.5 text-danger" onClick={deleteSelection}>
+                <Button variant="secondary" className="mt-3.5 text-out-text" onClick={deleteSelection}>
                   Gỡ đường nối
                 </Button>
               </>
             ) : null}
+          </div>
+            ) : (
+              <section className="wf-inspector-part" aria-labelledby="wf-workflow-props">
+                <h3 id="wf-workflow-props">Quy trình</h3>
+        <label className="audit-field">
+          <span className="aside-label">Tên quy trình</span>
+          <input
+            type="text"
+            value={definition.name}
+            maxLength={120}
+            onChange={(event) => apply({ ...definition, name: event.target.value })}
+          />
+        </label>
+        <label className="audit-field">
+          <span className="aside-label">Mô tả</span>
+          <input
+            type="text"
+            value={definition.description ?? ""}
+            maxLength={500}
+            onChange={(event) => {
+              const { description: _old, ...rest } = definition;
+              apply(event.target.value ? { ...rest, description: event.target.value } : rest);
+            }}
+          />
+        </label>
+              </section>
+            )}
+
+          <section className="wf-inspector-part wf-problems" aria-live="polite" aria-labelledby="wf-problems-title">
+            <h3 id="wf-problems-title">
+              Kiểm tra{" "}
+              {checking || problems === null
+                ? "…"
+                : problems.length === 0
+                  ? "· hợp lệ"
+                  : `· ${problems.length} vấn đề`}
+            </h3>
+            {problems && problems.length > 0 ? (
+              <ul>
+                {problems.map((problem, index) => {
+                  const text = technical.on ? problem.message : problemText(problem, definition.nodes, catalog);
+                  return (
+                    <li key={`${problem.code}-${index}`}>
+                      {technical.on && (
+                        <>
+                          <code>{problem.code}</code>{" "}
+                        </>
+                      )}
+                      {problem.node || problem.edge !== null ? (
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() =>
+                            setSelection(
+                              problem.node
+                                ? { kind: "node", id: problem.node }
+                                : { kind: "edge", index: problem.edge ?? 0 },
+                            )
+                          }
+                        >
+                          {text}
+                        </button>
+                      ) : (
+                        text
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              problems && (
+                <p className="muted">
+                  Không có vấn đề. {unchanged ? "Chưa có thay đổi nào." : "Có thể lưu."}
+                </p>
+              )
+            )}
+          </section>
+    
+          <p className="muted wf-hint wf-save-hint">
+            {workflowKey === null
+              ? "Quy trình mới: bấm Lưu để tạo v1; bấm Hủy thì không lưu gì."
+              : `Sửa từ v${baseVersion}. Lưu nháp: giữ bản đang sửa của v${baseVersion}, chưa tạo phiên bản, chưa dùng khi chạy. Lưu thành phiên bản: tạo phiên bản mới; các lần chạy cũ giữ nguyên.`}
+            {draftAt !== null && ` Bản nháp lưu lúc ${new Date(draftAt).toLocaleString("vi-VN")}${draftDirty ? " · có thay đổi chưa lưu" : ""}.`}
+          </p>
           </aside>
-        )}
 
         {schemaFor && definition.nodes.some((node) => node.id === schemaFor) && (
           <SourceSchemaModal
@@ -884,57 +940,6 @@ export function WorkflowEditor({
           />
         )}
       </div>
-
-      <section className="wf-card wf-problems" aria-live="polite" aria-labelledby="wf-problems-title">
-        <h3 id="wf-problems-title">
-          Kiểm tra{" "}
-          {checking || problems === null
-            ? "…"
-            : problems.length === 0
-              ? "· hợp lệ"
-              : `· ${problems.length} vấn đề`}
-        </h3>
-        {problems && problems.length > 0 ? (
-          <ul>
-            {problems.map((problem, index) => {
-              const text = technical.on ? problem.message : problemText(problem, definition.nodes, catalog);
-              return (
-                <li key={`${problem.code}-${index}`}>
-                  {technical.on && (
-                    <>
-                      <code>{problem.code}</code>{" "}
-                    </>
-                  )}
-                  {problem.node || problem.edge !== null ? (
-                    <button
-                      type="button"
-                      className="link-button"
-                      onClick={() =>
-                        setSelection(
-                          problem.node
-                            ? { kind: "node", id: problem.node }
-                            : { kind: "edge", index: problem.edge ?? 0 },
-                        )
-                      }
-                    >
-                      {text}
-                    </button>
-                  ) : (
-                    text
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          problems && (
-            <p className="muted">
-              Không có vấn đề. {unchanged ? "Chưa có thay đổi nào." : "Có thể lưu."}
-            </p>
-          )
-        )}
-      </section>
-
     </div>
   );
 }

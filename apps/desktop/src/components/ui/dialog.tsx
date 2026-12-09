@@ -20,7 +20,7 @@ export const DialogTitle = DialogPrimitive.Title;
 export function DialogContent({ className, children, onKeyDown, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-60 flex items-center justify-center bg-ink/12 p-3">
+      <DialogPrimitive.Overlay className="fixed inset-0 z-60 flex items-center justify-center bg-navy/30 p-3">
         <DialogPrimitive.Content
           aria-describedby={undefined}
           onInteractOutside={(event) => event.preventDefault()}
@@ -29,7 +29,7 @@ export function DialogContent({ className, children, onKeyDown, ...props }: Comp
             onKeyDown?.(event);
           }}
           className={cn(
-            "flex max-h-full w-full max-w-[920px] flex-col rounded-lg border border-rule-strong bg-paper-raised shadow-paper",
+            "flex max-h-full w-full max-w-[920px] flex-col rounded-xl border border-line bg-surface shadow-paper",
             className,
           )}
           {...props}
@@ -44,7 +44,7 @@ export function DialogContent({ className, children, onKeyDown, ...props }: Comp
 export function DialogHeader({ className, ...props }: ComponentProps<"header">) {
   return (
     <header
-      className={cn("flex items-start justify-between gap-3 border-b border-rule px-[18px] pt-3.5 pb-2.5", className)}
+      className={cn("flex items-start justify-between gap-3 border-b border-line px-[18px] pt-3.5 pb-2.5", className)}
       {...props}
     />
   );
@@ -55,7 +55,7 @@ export function DialogCloseButton({ label }: { label: string }) {
   return (
     <DialogPrimitive.Close
       aria-label={label}
-      className="grid size-7 shrink-0 cursor-pointer place-items-center rounded border border-transparent bg-transparent text-ink-soft hover:border-rule-strong hover:text-ink focus-visible:border-rule-strong focus-visible:text-ink"
+      className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md border border-transparent bg-transparent text-navy-soft hover:bg-surface-sunken hover:text-navy focus-visible:text-navy"
     >
       <X size={16} aria-hidden="true" />
     </DialogPrimitive.Close>
@@ -71,7 +71,7 @@ export function DialogBody({ className, ...props }: ComponentProps<"div">) {
 export function DialogFooter({ className, ...props }: ComponentProps<"footer">) {
   return (
     <footer
-      className={cn("flex items-center justify-between gap-3 border-t border-rule px-[18px] py-2.5", className)}
+      className={cn("flex items-center justify-between gap-3 border-t border-line px-[18px] py-2.5", className)}
       {...props}
     />
   );
@@ -84,7 +84,7 @@ export function DialogFooter({ className, ...props }: ComponentProps<"footer">) 
 export function SheetContent({ className, children, onKeyDown, ...props }: ComponentProps<typeof DialogPrimitive.Content>) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-[rgba(28,27,24,0.32)]" />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-navy/30" />
       <DialogPrimitive.Content
         aria-describedby={undefined}
         onKeyDown={(event) => {
@@ -92,7 +92,7 @@ export function SheetContent({ className, children, onKeyDown, ...props }: Compo
           onKeyDown?.(event);
         }}
         className={cn(
-          "fixed inset-y-0 right-0 z-50 h-full w-[min(860px,100%)] overflow-y-auto bg-paper px-[26px] pt-[22px] pb-10 shadow-[-20px_0_40px_-30px_rgba(28,27,24,0.6)]",
+          "fixed inset-y-0 right-0 z-50 h-full w-[min(860px,100%)] overflow-y-auto bg-bg px-[26px] pt-[22px] pb-10 shadow-[-20px_0_40px_-30px_rgb(23_43_77/0.45)]",
           className,
         )}
         {...props}
@@ -118,6 +118,8 @@ export function DialogFrame({
   onClose,
   className,
   footer,
+  status,
+  preview,
   children,
 }: {
   embedded?: boolean;
@@ -128,12 +130,19 @@ export function DialogFrame({
   onClose: () => void;
   className?: string;
   footer: ReactNode;
+  /** WF-135: the check state by the title ("Hợp lệ" / "n lỗi"). */
+  status?: ReactNode;
+  /** WF-135: the preview on real files, always in view on the right. */
+  preview?: ReactNode;
   children: ReactNode;
 }) {
   if (embedded) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col border-t border-rule">
-        <DialogBody className="px-0">{children}</DialogBody>
+      <div className="flex min-h-0 flex-1 flex-col border-t border-line">
+        <DialogBody className="px-0">
+          {children}
+          {preview}
+        </DialogBody>
         <DialogFooter className="px-0">{footer}</DialogFooter>
       </div>
     );
@@ -144,13 +153,25 @@ export function DialogFrame({
         <DialogHeader>
           <div>
             <p className={cn("eyebrow", eyebrowClassName)}>{eyebrow}</p>
-            <DialogTitle asChild>
-              <h3 className="mt-0.5 mb-0">{title}</h3>
-            </DialogTitle>
+            <div className="dialog-title-line">
+              <DialogTitle asChild>
+                <h3 className="mt-0.5 mb-0">{title}</h3>
+              </DialogTitle>
+              {status}
+            </div>
           </div>
           <DialogCloseButton label={closeLabel} />
         </DialogHeader>
-        <DialogBody>{children}</DialogBody>
+        {preview ? (
+          <div className="dialog-split">
+            <DialogBody className="dialog-form">{children}</DialogBody>
+            <section className="dialog-preview" aria-label="Xem trước trên tệp thật">
+              {preview}
+            </section>
+          </div>
+        ) : (
+          <DialogBody>{children}</DialogBody>
+        )}
         <DialogFooter>{footer}</DialogFooter>
       </DialogContent>
     </Dialog>

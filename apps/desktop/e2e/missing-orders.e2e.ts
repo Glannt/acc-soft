@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { expectOption } from "./select";
+import { openWorkflowScreen } from "./open";
 
 // WF-104 (CR-008 §3, phần A): "Đơn chỉ có ở một tệp" in the Đối soát editor,
 // on the browser preview. A ticked side starts at Cảnh báo and its severity
@@ -33,9 +33,8 @@ async function openSettings(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
-  await expectOption(page, page.getByRole("combobox", { name: "Quy trình", exact: true }), "Đối soát theo đơn (HDCT ↔ BC)");
+  await openWorkflowScreen(page);
+  await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
   await openSettings(page);
 });
 

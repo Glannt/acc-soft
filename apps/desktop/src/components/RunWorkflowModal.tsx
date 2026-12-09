@@ -232,12 +232,12 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
         )}
 
         <DialogFooter>
-          <span className="finding-sub">
+          <Button variant="secondary" onClick={onClose}>
+            Hủy
+          </Button>
+          <span className="finding-sub dialog-foot-note">
             Tệp chỉ được đọc, không bị sửa. Lần chạy thật ghi lại mã SHA-256 của từng tệp để chạy lại đúng như cũ.
           </span>
-          <Button variant="secondary" onClick={onClose}>
-            Đóng
-          </Button>
           <Button variant="primary" disabled={!ready || running} onClick={() => void run()}>
             {running ? "Đang chạy…" : "Chạy"}
           </Button>

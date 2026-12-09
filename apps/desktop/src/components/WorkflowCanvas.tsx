@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import type { DragEvent, KeyboardEvent, PointerEvent } from "react";
 
-import { NODE_WIDTH } from "../lib/workflow";
+import { NODE_WIDTH, stepFamily } from "../lib/workflow";
+import { svgSize } from "../lib/zoom";
+import type { Zoom } from "../lib/zoom";
 import { fileLabels, portLabel, stepName } from "../lib/plainWorkflow";
 import { BADGE_HEIGHT, StepBadge, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
 import { specOf } from "../lib/workflowEditor";
@@ -35,6 +37,8 @@ interface WorkflowCanvasProps {
   onConnect: (from: PortRef, to: PortRef) => void;
   onDropKind: (kind: string, x: number, y: number) => void;
   onDelete: () => void;
+  /** WF-163: scale of the drawing; pointer positions follow it (getScreenCTM). */
+  zoom?: Zoom;
 }
 
 type Drag =
@@ -76,7 +80,7 @@ function curve(x1: number, y1: number, x2: number, y2: number): string {
  * in the step panel.
  */
 export function WorkflowCanvas(props: WorkflowCanvasProps) {
-  const { definition, catalog, selection, problemNodes, problemEdges, technical } = props;
+  const { definition, catalog, selection, problemNodes, problemEdges, technical, zoom = 1 } = props;
   const nameOf = (id: string) => {
     const found = definition.nodes.find((node) => node.id === id);
     return found ? stepName(found, catalog) : id;
@@ -244,8 +248,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
         ref={svgRef}
         className="wf-svg"
         viewBox={`${minX} ${minY} ${width - minX} ${tall - minY}`}
-        width={width - minX}
-        height={tall - minY}
+        {...svgSize(zoom, width - minX, tall - minY)}
         role="group"
         aria-label="Sơ đồ đang sửa"
         onPointerMove={handleMove}
@@ -280,6 +283,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
                 className={`wf-edge${selected ? " is-focus" : ""}${problemEdges.has(index) ? " is-problem" : ""}`}
                 markerEnd="url(#wf-edit-arrow)"
               />
+              <path d={d} className="wf-edge-flow" aria-hidden="true" />
               <path
                 d={d}
                 className="wf-edge-hit"
@@ -319,6 +323,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
             <g
               key={node.id}
               className={classes}
+              data-family={stepFamily(node.type)}
               transform={`translate(${box.x} ${box.y})`}
               role="button"
               tabIndex={0}
@@ -336,6 +341,15 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
               <text x="16" y="36" className="wf-node-title">
                 {(spec?.label ?? node.type).replace(/^Bước \d · /, "")}
               </text>
+              {problemNodes.has(node.id) && (
+                // WF-133: a red dot and a word, not colour alone.
+                <g className="wf-node-alert" aria-hidden="true">
+                  <circle cx={NODE_WIDTH - 14} cy="14" r="4" />
+                  <text x={NODE_WIDTH - 22} y="18" textAnchor="end">
+                    Có lỗi
+                  </text>
+                </g>
+              )}
               {stepRef && <StepBadge y={HEADER - 2} stepRef={stepRef} names={stepNames} />}
               {box.inputs.map((port, index) => (
                 <g key={`in-${port}`} data-in-port={port} data-node={node.id} className="wf-port wf-port-in">

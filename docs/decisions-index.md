@@ -1,6 +1,6 @@
 # Chỉ mục ADR / CR — đọc file này trước
 
-Cập nhật: 08/12/2026. File ADR / CR gốc là nguồn chi tiết; file này là bản đồ: hướng đi hiện tại, CR nào còn hiệu lực, việc còn mở, việc đã bỏ.
+Cập nhật: 09/12/2026. File ADR / CR gốc là nguồn chi tiết; file này là bản đồ: hướng đi hiện tại, CR nào còn hiệu lực, việc còn mở, việc đã bỏ.
 Trạng thái task lấy từ [`docs/workflow/audit-workflow-plan.md`](workflow/audit-workflow-plan.md) và `tasks.md`.
 
 ---
@@ -30,19 +30,25 @@ App offline một người dùng. Người dùng tự dựng **quy trình** trê
 | CR-012 | Tailwind 4 + shadcn/ui + Radix (W16) | Còn hiệu lực | Thiếu file ADR-013 |
 | CR-013 | Chạy theo thư mục | **Khác hướng đi** | [off-direction](change-requests/off-direction/README.md) |
 | CR-014 | Bộ tiêu chí "Nếu – thì" (W17) | Còn hiệu lực, đang làm | Thay giao diện CR-010 |
+| CR-015 | Hệ thiết kế Navy / Blue mọi màn hình (W18) | `APPROVED` 09/12/2026, WF-130 `IN_REVIEW` | Thay bảng màu giấy / đỏ rượu (CR-012 Q-4) |
+| CR-016 | Đối soát N tệp; Tệp Excel đọc nhiều tệp (W19) | `PROPOSED` 09/12/2026 | Mở rộng CR-004 / CR-008 A; không theo dõi thư mục (CR-013 vẫn khác hướng) |
+| CR-017 | Sao kê ngân hàng + mô hình gợi ý cách đọc (W20) | `PROPOSED` 09/12/2026 | Cần đổi phạm vi `spec.md` (Q-1), ADR-014 |
 
 ## 3. Việc còn mở trong hướng đi
 
 | Việc | Còn lại | Chờ gì |
 | --- | --- | --- |
 | CR-014 · WF-124…128 | Đã code, `IN_REVIEW` | Chủ dự án thử ([`manual-test-WF-125.md`](testing/manual-test-WF-125.md)); Q-1…Q-5 có đề xuất, Q-5 cần xác nhận |
-| CR-014 · WF-129 | Lịch sử chạy hiện các chỗ không xác định của bước dừng | Đổi hợp đồng lỗi bước của workflow-engine; chưa làm |
+| CR-014 · WF-129 | Lịch sử chạy hiện các chỗ không xác định của bước dừng | Gộp vào WF-134 (CR-015) |
+| CR-015 · WF-160…166, 135, 137 | Cấu trúc trang Quy trình (§5): danh sách, chi tiết 4 tab (WF-130, 131, 132, 136 `IN_REVIEW`) | §5.5 Q-1, Q-2 đã chốt 09/12/2026; WF-160, WF-166, WF-161, WF-162, WF-163 (+ WF-133), WF-164, WF-165 (+ WF-134), WF-167, WF-135, WF-137 `IN_REVIEW`; CR-015 chờ thử tay |
+| CR-016 · WF-140…146 | Đối soát N tệp | Chủ dự án duyệt CR-016 |
+| CR-017 · WF-150…157 | Sao kê ngân hàng + ML | Q-1 (phạm vi), tệp mẫu ngân hàng |
 | CR-012 · WF-117…122 | Đã code, `IN_REVIEW` | Chủ dự án thử trên app desktop; viết ADR-013 |
 | CR-003 · WF-086 | Quản lý quy trình | Đã code, `IN_REVIEW` |
 | CR-009 A · WF-106 | Nút Lưu không tạo phiên bản | Chủ dự án chọn A1 / A2 / A3 |
 | WF-052 | Xuất Excel (`output.export_excel`), chống formula injection | Chưa xếp lịch |
-| WF-060, WF-062 | Tệp trả hàng: nhập và so với báo cáo cuối ngày | G-1 |
-| WF-001 | Duyệt WF-SPEC-001 / ADR-011 (một phần) | WF-Q1 (G-1), G-5 |
+| WF-060, WF-062 | Tệp trả hàng: nhập và so với báo cáo cuối ngày | Đã có tệp mẫu (G-1 đóng); chưa xếp lịch |
+| WF-001 | Duyệt WF-SPEC-001 / ADR-011 (một phần) | G-5 (WF-Q1 đã có tệp) |
 
 ## 4. Đã bỏ hoặc khác hướng đi
 
@@ -78,7 +84,7 @@ Khi gặp lại, chỉ ghi mã (ví dụ "chờ G-1").
 
 | Mã | Khoảng trống | Ảnh hưởng |
 | --- | --- | --- |
-| G-1 | Chưa có tệp mẫu trả hàng (WF-Q1) | WF-060, WF-062, WF-061 |
+| G-1 | ~~Chưa có tệp mẫu trả hàng (WF-Q1)~~ **Đóng**: tệp chuẩn 05/12/2026 | — |
 | G-2 | Kế toán chưa xác nhận luật và golden data (DISC-008/009/011/012) | Chưa được tuyên bố production-ready; luật SALE là cấu hình của chủ dự án |
 | G-3 | Chưa có tài khoản / vai trò (ADR-010) | WF-044, mọi thứ "theo account" |
 | G-4 | `AGENTS.md` §5 (Draft → Active) lệch CR-005 (bỏ duyệt) | Chủ dự án cần sửa `AGENTS.md` nếu giữ lâu dài |

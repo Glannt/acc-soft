@@ -18,7 +18,7 @@ export function PopoverContent({ className, ...props }: ComponentProps<typeof Po
       sideOffset={8}
       collisionPadding={8}
       className={cn(
-        "relative z-30 max-h-[min(520px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-48px))] overflow-y-auto rounded-md border border-rule-strong bg-paper-raised px-[18px] py-4 text-[13px] shadow-(--shadow)",
+        "relative z-30 max-h-[min(520px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-48px))] overflow-y-auto rounded-lg border border-line bg-surface px-[18px] py-4 text-[13px] shadow-(--shadow)",
         className,
       )}
       {...props}

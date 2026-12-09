@@ -1,7 +1,7 @@
 // WF-077: editing a reconcile set between two Excel files (CR-002, ADR-012 §2).
 // Pure helpers; the Rust validator is the authority when saving or previewing.
 
-import { formatMoney } from "./format";
+import { formatMoney, formatSignedMoney, type Direction } from "./format";
 import { keyFromLabel } from "./sourceSchema";
 import type {
   Aggregation,
@@ -231,6 +231,25 @@ export function oneSidedCounts(table: ReconcileTableData): { leftOnly: number; r
 }
 
 /** A cell of the reconciliation table in words; never a guessed value. */
+/**
+ * WF-136: a difference cell with its sign. A DECIMAL arrives as the core's
+ * text; its sign is read from that text, not recomputed.
+ */
+export function signedCellText(value: CellValue | null): { text: string; direction: Direction } {
+  if (value?.kind === "MONEY") {
+    return formatSignedMoney(value.value);
+  }
+  if (value?.kind === "DECIMAL") {
+    const negative = value.value.startsWith("-");
+    const digits = negative ? value.value.slice(1) : value.value;
+    if (/^0*(\.0*)?$/.test(digits)) {
+      return { text: value.value.replace(/^-/, ""), direction: "zero" };
+    }
+    return negative ? { text: `−${digits}`, direction: "out" } : { text: `+${digits}`, direction: "in" };
+  }
+  return { text: cellText(value), direction: "none" };
+}
+
 export function cellText(value: CellValue | null): string {
   if (value === null) {
     return "—";
