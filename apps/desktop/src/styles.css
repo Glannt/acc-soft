@@ -414,6 +414,24 @@ main.is-full > .wf-panel {
   padding: 4px 12px;
 }
 
+.wf-table-actions button + button {
+  margin-left: 6px;
+}
+
+.wf-table-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wf-table tr.is-selected td {
+  background: var(--blue-wash);
+}
+
+.wf-tab-page > .wf-confirm {
+  max-width: 720px;
+}
+
 /* The bar is labelled by what it holds: field names stay for screen readers only. */
 .wf-detail-bar .aside-label,
 .wf-detail .wf-stage-bar .aside-label {

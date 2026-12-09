@@ -187,3 +187,36 @@ test("the canvas zooms in steps and fits its frame, viewing and editing", async 
   await editZoom.getByRole("button", { name: "Thu nhỏ" }).click();
   await expect(editZoom).toContainText("75 %");
 });
+
+test("Phiên bản: Khôi phục v1 makes v3 the same as v1; nothing is overwritten", async ({ page }) => {
+  await createWorkflow(page, "Khôi phục");
+  await page.getByRole("button", { name: "Sửa" }).click();
+  await description(page).fill("bản 2");
+  await saveVersion(page).click();
+  await expect(versionSelect(page)).toHaveAttribute("data-value", "2");
+
+  await page.getByRole("tab", { name: "Phiên bản" }).click();
+  const row = (version: number) => page.getByRole("row", { name: new RegExp(`^v${version} `) });
+  await expect(row(2).getByText("Mới nhất")).toBeVisible();
+  await expect(row(1).getByText("Đã lưu")).toBeVisible();
+  await expect(row(2).getByRole("button", { name: "Khôi phục v2" })).toHaveCount(0);
+
+  await row(1).getByRole("button", { name: "Khôi phục v1" }).click();
+  await expect(page.getByText("Khôi phục v1 thành v3?")).toBeVisible();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Khôi phục v1" }).click();
+  await expect(page.getByText("Đã tạo v3 giống hệt v1.")).toBeVisible();
+  await expect(row(3).getByText("Mới nhất")).toBeVisible();
+  await expect(row(3)).toContainText("Khôi phục từ v1");
+  await expect(page.getByRole("row")).toHaveCount(4); // header + v3, v2, v1
+
+  // v3 has v1's diagram: no description, where v2 has one.
+  await page.getByRole("tab", { name: "Tổng quan" }).click();
+  await expect(page.getByText("Chưa có mô tả")).toBeVisible();
+});
+
+test("Phiên bản: Sửa on the newest row opens the editor on it", async ({ page }) => {
+  await createWorkflow(page, "Sửa từ bảng");
+  await page.getByRole("tab", { name: "Phiên bản" }).click();
+  await page.getByRole("button", { name: "Sửa v1" }).click();
+  await expect(page.getByRole("heading", { name: "Sửa quy trình · v1" })).toBeVisible();
+});

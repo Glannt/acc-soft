@@ -15,6 +15,7 @@ import {
   listWorkflows,
   renameWorkflow,
   restoreWorkflow,
+  saveWorkflowDraft,
   loadAuditRun,
   rerunWorkflowRun,
   getVersionDraft,
@@ -396,18 +397,18 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
   };
 
   // CR-007: Sửa opens the draft of the version when there is one.
-  const startEdit = async () => {
-    if (!viewed || acting) {
+  const startEdit = async (target: WorkflowGraph | null = viewed) => {
+    if (!target || acting) {
       return;
     }
-    const saved = definitionFromGraph(viewed, schemaVersion);
+    const saved = definitionFromGraph(target, schemaVersion);
     setActing(true);
     try {
-      const draft = await getVersionDraft(key, viewed.version.version);
+      const draft = await getVersionDraft(key, target.version.version);
       openEditor({
         definition: draft ? (draft.definition as Definition) : saved,
         saved,
-        version: viewed.version.version,
+        version: target.version.version,
         draftSavedAt: draft?.updatedAt ?? null,
       });
     } catch (cause) {
@@ -425,6 +426,67 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
     const saved = definitionFromGraph(viewed, schemaVersion);
     // A copy of the newest version needs a change; an older one may become newest again as it is.
     openEditor({ definition: saved, saved, version: viewed.version.version, draftSavedAt: null, newVersion: true });
+  };
+
+  // WF-164: which versions have a draft, for the Phiên bản tab.
+  const [drafted, setDrafted] = useState<Set<number>>(new Set());
+  useEffect(() => {
+    if (!key || editing || versions.length === 0) {
+      return;
+    }
+    let cancelled = false;
+    Promise.all(versions.map((item) => getVersionDraft(key, item.version).then((draft) => (draft ? item.version : null))))
+      .then((found) => {
+        if (!cancelled) {
+          setDrafted(new Set(found.filter((item): item is number => item !== null)));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [key, versions, editing]);
+
+  // WF-164: "Khôi phục" asks first, then saves a copy of the old version as the newest.
+  const [restoring, setRestoring] = useState<number | null>(null);
+  const restoreVersion = async (from: number) => {
+    if (acting || !catalog) {
+      return;
+    }
+    setActing(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const old = await getWorkflowGraph(key, from);
+      if (old.nodes.some((node) => !catalog.nodes.some((spec) => spec.kind === node.kind))) {
+        setError(`v${from} có bước không còn trong danh mục nên không khôi phục được; vẫn xem được sơ đồ và lần chạy cũ.`);
+        return;
+      }
+      const made = await saveWorkflowDraft(key, definitionFromGraph(old, schemaVersion), `Khôi phục từ v${from}`, from);
+      setRestoring(null);
+      setVersions(await listWorkflowVersions(key));
+      setVersion(made);
+      setNotice({
+        title: "Đã khôi phục",
+        text: `Đã tạo v${made} giống hệt v${from}. Các phiên bản và lần chạy cũ giữ nguyên.`,
+      });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setActing(false);
+    }
+  };
+
+  /** "Sửa" on a row: the editor opens on that version (or its draft). */
+  const editVersion = async (target: number) => {
+    try {
+      const next = await getWorkflowGraph(key, target);
+      setVersion(target);
+      setTab("diagram");
+      await startEdit(next);
+    } catch (cause) {
+      setError(errorMessage(cause));
+    }
   };
 
   // Whether the version on screen has a draft (CR-007).
@@ -1397,12 +1459,33 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
         </Tabs.Content>
 
         <Tabs.Content value="versions" className="wf-tab-page">
+          {/* WF-164 (CR-015 §5.4): versions are never changed or deleted; an old one comes back as a new copy. */}
+          {restoring !== null && (
+            <div className="wf-confirm" role="alertdialog" aria-labelledby="wf-restore-title">
+              <strong id="wf-restore-title">
+                Khôi phục v{restoring} thành v{(versions[0]?.version ?? 0) + 1}?
+              </strong>
+              <span>
+                Phiên bản mới chép y nguyên sơ đồ của v{restoring}. Không phiên bản nào bị ghi đè hay xóa; các lần chạy cũ
+                giữ nguyên.
+              </span>
+              <div className="wf-actions">
+                <Button variant="primary" disabled={acting} onClick={() => void restoreVersion(restoring)}>
+                  {acting ? "Đang khôi phục…" : `Khôi phục v${restoring}`}
+                </Button>
+                <Button variant="secondary" onClick={() => setRestoring(null)}>
+                  Hủy
+                </Button>
+              </div>
+            </div>
+          )}
           <div className="table-frame">
             <table className="wf-table">
               <caption className="sr-only">Các phiên bản sơ đồ, mới nhất trước</caption>
               <thead>
                 <tr>
                   <th scope="col">Phiên bản</th>
+                  <th scope="col">Trạng thái</th>
                   <th scope="col">Ngày lưu</th>
                   <th scope="col">Ghi chú</th>
                   <th scope="col">
@@ -1412,9 +1495,16 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
               </thead>
               <tbody>
                 {versions.map((item, index) => (
-                  <tr key={item.version}>
+                  <tr key={item.version} className={item.version === version ? "is-selected" : undefined}>
                     <td>
-                      v{item.version} {index === 0 && <Badge tone="info">Mới nhất</Badge>}
+                      v{item.version}
+                      {item.version === version && <span className="sr-only"> (đang xem)</span>}
+                    </td>
+                    <td>
+                      <span className="wf-table-badges">
+                        {index === 0 ? <Badge tone="info">Mới nhất</Badge> : <Badge tone="neutral">Đã lưu</Badge>}
+                        {drafted.has(item.version) && <Badge tone="warn">Có bản nháp</Badge>}
+                      </span>
                     </td>
                     <td>{formatDateTime(item.createdAt)}</td>
                     <td>{item.note ?? "—"}</td>
@@ -1429,6 +1519,25 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                       >
                         Xem
                       </Button>
+                      {index === 0 ? (
+                        <Button
+                          variant="secondary"
+                          aria-label={`Sửa v${item.version}`}
+                          disabled={!catalog || acting}
+                          onClick={() => void editVersion(item.version)}
+                        >
+                          Sửa
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          aria-label={`Khôi phục v${item.version}`}
+                          disabled={!catalog || acting}
+                          onClick={() => setRestoring(item.version)}
+                        >
+                          Khôi phục
+                        </Button>
+                      )}
                     </td>
                   </tr>
                 ))}

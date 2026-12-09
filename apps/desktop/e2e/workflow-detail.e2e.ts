@@ -28,6 +28,7 @@ test("Tổng quan: what the workflow is, and its runs as the core counts them", 
   await page.getByRole("tab", { name: "Tổng quan" }).click();
   await expect(page.locator(".wf-view-stage")).toHaveCount(0);
   // The sample: one version, so it was made when v1 was saved; one completed run that took no time.
+  await expect(fact(page, "Phiên bản mới nhất")).toHaveText(/^v1 · lưu lúc /); // loaded
   const saved = (await fact(page, "Phiên bản mới nhất").textContent())!.replace(/^v1 · lưu lúc /, "");
   await expect(fact(page, "Ngày tạo")).toHaveText(saved);
   await expect(fact(page, "Người tạo")).toHaveText("Người dùng cục bộ");
