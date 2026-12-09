@@ -73,7 +73,7 @@ Mỗi task theo quy trình hiện tại: test đỏ trước, nhánh riêng, PR 
 
 | ID | Task | Phụ thuộc | Tiêu chí nghiệm thu |
 |---|---|---|---|
-| WF-001 | Duyệt WF-SPEC-001 và ADR-011 | — | Chủ dự án duyệt; câu hỏi WF-Q1..Q5 có câu trả lời hoặc được hoãn rõ. **Một phần**: WF-Q2..Q5 đã trả lời, WF-Q1 chờ tệp mẫu; chủ dự án cho làm tiếp (04/12/2026); ADR-011 vẫn Proposed |
+| WF-001 | Duyệt WF-SPEC-001 và ADR-011 | — | Chủ dự án duyệt; câu hỏi WF-Q1..Q5 có câu trả lời hoặc được hoãn rõ. **Một phần**: WF-Q1..Q5 đã trả lời (WF-Q1: tệp trả hàng chuẩn 05/12/2026, chủ dự án nhắc lại 09/12/2026); chủ dự án cho làm tiếp (04/12/2026); ADR-011 vẫn Proposed |
 | WF-002 | JSON schema cho workflow + kiểu dữ liệu cổng (ADR-006) | WF-001 | Schema có `schema_version`; ví dụ "Đối soát ngày" hợp lệ; ví dụ sai bị từ chối. **IN_REVIEW**: `docs/workflow/workflow.schema.json`, mẫu `crates/workflow-engine/templates/daily-audit.json` (bước 1, 2, 4); 07/12/2026: mẫu này gỡ theo CR-005 (WF-094), ví dụ hợp lệ nay là `crates/workflow-engine/tests/fixtures/reconcile_and_check.json` |
 | WF-003 | Source profile + mapping có phiên bản (DATA-001/006) cho 2 tệp hiện có, **và cặp đối soát do người dùng chọn** | WF-001 | Bộ đọc dùng profile thay vì dò cột cố định; 2 tệp 3.12.26 cho kết quả **y hệt** hiện tại. **IN_REVIEW**: xem mục 7 |
 
@@ -265,7 +265,45 @@ Chủ dự án chọn (06/12/2026): Q-1 gỡ 2 quy trình mẫu cố định và
 | WF-126 | Xem trước: bảng tình huống sinh từ quy tắc | WF-124 | vitest khớp CR-014 §3.4 — `IN_REVIEW` (08/12/2026: `lib/conditionalRules.ts`; ô "Nếu" = Không xác định của Bắt buộc theo công thức, xem CR-014 Q-5) |
 | WF-127 | e2e thay test của giao diện cũ bằng test bộ SALE | WF-125 | Playwright xanh — `IN_REVIEW` 08/12/2026: `e2e/conditional-rules.e2e.ts` (dựng R1–R2, bảng tình huống, xem trước, lưu, mở lại; bộ cũ chỉ xem); xóa `criteria-rules`, `decision-table`; sửa phần tiêu chí của `column-groups` |
 | WF-128 | Hướng dẫn thử tay, ghi chú CR-010 | WF-127 | — `IN_REVIEW` 08/12/2026: `docs/testing/manual-test-WF-125.md`; CR-010 có dòng "thay bởi CR-014" |
-| WF-129 | Lịch sử chạy hiện các chỗ không xác định của bước dừng (CR-014 §3.7) | WF-125 | Cần đổi hợp đồng lỗi bước — chưa làm |
+| WF-129 | Lịch sử chạy hiện các chỗ không xác định của bước dừng (CR-014 §3.7) | WF-125 | Cần đổi hợp đồng lỗi bước — chưa làm; 09/12/2026 gộp vào WF-134 (CR-015) |
+
+### W18 — Hệ thiết kế Navy / Blue, mọi màn hình (CR-015, `PROPOSED` 09/12/2026)
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
+|---|---|---|---|
+| WF-130 | Token màu / chữ mới, bí danh tên cũ, bỏ nền vân giấy | CR-015 | `IN_REVIEW` 09/12/2026: `styles.css` `:root` theo CR-015 §2.1 (tên cũ là bí danh), `app.css` thêm lớp Tailwind `navy`, `blue`, `in`, `out`, `warn`…; bỏ nền vân giấy, dấu tròn đỏ rượu, font serif; mã màu viết cứng trong `styles.css`, `Badge`, `button`, `dialog` đổi sang token. build, vitest 161, e2e 28 xanh |
+| WF-131 | Component `ui/` theo token mới, Badge theo nghĩa | WF-130 | `TODO` |
+| WF-132 | Khung chung: thanh bên Navy thay Masthead | WF-131 | `TODO` |
+| WF-133 | Sơ đồ: thẻ bước, cạnh nối | WF-131 | `TODO` |
+| WF-134 | Màn xem lần chạy mới + WF-129 | WF-131, WF-136 | `TODO` |
+| WF-135 | 5 hộp thoại cấu hình: form + xem trước | WF-131 | `TODO` |
+| WF-136 | Định dạng số có dấu + màu nghĩa | WF-130 | `TODO` |
+| WF-137 | Xóa tên cũ / CSS thừa, đo bundle, thử tay | WF-132…136 | `TODO` |
+
+### W19 — Đối soát nhiều tệp; Tệp Excel đọc nhiều tệp (CR-016, `PROPOSED` 09/12/2026)
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
+|---|---|---|---|
+| WF-140 | Lõi `ReconcileSet` N tệp, ô trống khi thiếu, cấu hình cũ không đổi | CR-016 | `TODO` |
+| WF-141 | Cổng `sources` nhiều cạnh, validator 2…8, đọc sơ đồ cũ | WF-140 | `TODO` |
+| WF-142 | `source.excel` nhận nhiều tệp khi chạy | CR-016 | `TODO` |
+| WF-143 | Hộp Chạy: chọn nhiều tệp / thư mục | WF-142 | `TODO` |
+| WF-144 | Hộp Đối soát N tệp | WF-141 | `TODO` |
+| WF-145 | Bảng kết quả N tệp; tiêu chí đọc cột mới | WF-144 | `TODO` |
+| WF-146 | Đo hiệu năng, thử tay | WF-145 | `TODO` |
+
+### W20 — Sao kê ngân hàng + mô hình gợi ý cách đọc (CR-017, `PROPOSED` 09/12/2026)
+
+| Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
+|---|---|---|---|
+| WF-150 | M0: từ điển mẫu sao kê + fixture đã che | CR-017 Q-1, tệp mẫu | `BLOCKED`: chờ duyệt phạm vi + tệp mẫu |
+| WF-151 | M1: `header_row`, `section_rows` tổng quát; BC KiotViet chuyển sang | CR-017 | `TODO` (không cần tệp ngân hàng) |
+| WF-152 | M1: `debit_credit`, cách đọc sẵn từng ngân hàng | WF-150, WF-151 | `TODO` |
+| WF-153 | M1: giao diện | WF-152 | `TODO` |
+| WF-154 | M2: ADR-014 | WF-150 | `TODO` |
+| WF-155 | M2: đặc trưng + suy luận + script huấn luyện | WF-154 | `TODO` |
+| WF-156 | M2: nút "Gợi ý cách đọc" | WF-155 | `TODO` |
+| WF-157 | M3: PDF / OCR Windows | duyệt riêng | ngoài phạm vi MVP |
 
 ## 4. Thứ tự đề xuất
 
@@ -279,7 +317,9 @@ W9 (CR-004): `WF-087 → WF-089 → WF-092 → WF-093`; song song `WF-090 → WF
 
 W10 (CR-005): `WF-094 → WF-095 → (WF-096, WF-097, WF-098) → WF-099`.
 
-W11…W17: theo bảng từng giai đoạn ở trên. Việc còn mở và việc khác hướng đi: xem [`decisions-index.md`](../decisions-index.md) §3–§4.
+W11…W17: theo bảng từng giai đoạn ở trên.
+
+W18 (CR-015): `WF-130 → WF-131 → WF-136 → (WF-132, WF-133, WF-135) → WF-134 → WF-137`. W19 (CR-016): `WF-140 → WF-141 → WF-142 → (WF-143, WF-144) → WF-145 → WF-146`. W20 (CR-017): `WF-151` làm ngay được; `WF-150 → WF-152 → WF-153 → WF-154 → WF-155 → WF-156`. Ưu tiên 09/12/2026: W18 → W19 → W20. Việc còn mở và việc khác hướng đi: xem [`decisions-index.md`](../decisions-index.md) §3–§4.
 
 W1–W2 có giá trị ngay cả khi chưa có canvas: tab Đối soát chạy qua engine có nhật ký từng bước và phiên bản. Canvas (W3–W4) là phần tốn công nhất nên làm sau khi lõi ổn định.
 
