@@ -438,6 +438,37 @@ pub fn list_criteria_sets(state: State<'_, AppState>) -> Result<Vec<DefinitionVi
     list(&state, DefinitionKind::CriteriaSet)
 }
 
+/// WF-113 (CR-010 §6.4): the operators a criteria set may use, from the enums.
+#[tauri::command]
+#[must_use]
+pub fn list_operators() -> Vec<audit_core::operators::OperatorInfo> {
+    audit_core::operators::catalog()
+}
+
+/// WF-111 (CR-010 §7): a WF-105 prefix table as the decision table it means
+/// (same results); any other set as it is. `columns` name the columns in the
+/// finding text, as the old table did.
+#[tauri::command]
+pub fn criteria_as_table(
+    definition: serde_json::Value,
+    columns: Vec<ColumnSpec>,
+) -> Result<serde_json::Value, CommandError> {
+    let set: CriteriaSet = parse(definition, "Bộ tiêu chí")?;
+    let table = set.prefix_as_table(&columns).unwrap_or(set);
+    serde_json::to_value(table).map_err(|_| CommandError {
+        code: "DEFINITION_INVALID",
+        message: "Bộ tiêu chí không đúng định dạng.".into(),
+    })
+}
+
+/// WF-111 (CR-010 §5.4): what may be wrong but does not block saving (rows a
+/// higher-priority row always takes first).
+#[tauri::command]
+pub fn criteria_warnings(definition: serde_json::Value) -> Result<Vec<String>, CommandError> {
+    let set: CriteriaSet = parse(definition, "Bộ tiêu chí")?;
+    Ok(set.warnings().into_iter().map(|w| w.message).collect())
+}
+
 /// Saves a criteria set as a new draft version.
 #[tauri::command]
 pub fn save_criteria_set(
@@ -491,6 +522,9 @@ pub struct CheckRow {
     /// WF-093: the file, sheet and source rows of the record on each file
     /// read (on a reconciliation table: the key's rows on both sides).
     pub sources: Vec<EditorSourceView>,
+    /// WF-110: name of the table row the record was taken by.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub applied: Option<String>,
 }
 
 fn side_source(side: &PreviewSide, rows: Vec<u32>) -> EditorSourceView {
@@ -508,14 +542,21 @@ fn side_source(side: &PreviewSide, rows: Vec<u32>) -> EditorSourceView {
 pub struct CheckPreview {
     pub sides: Vec<PreviewSide>,
     pub results: Option<Vec<CheckRow>>,
-    /// WF-105: the rules a prefix table compiles into (names and messages of
-    /// the rule ids in `results`); empty for any other set.
+    /// WF-105 / WF-110: the rules a table compiles into (names and messages
+    /// of the rule ids in `results`); empty for any other set.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<Rule>,
+    /// WF-110 (CR-010 §5.4): table rows that are never used; saving is
+    /// still allowed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 fn prefix_rules(set: &CriteriaSet, columns: &[ColumnSpec]) -> Vec<Rule> {
-    if matches!(set.combination, Combination::PrefixTable { .. }) {
+    if matches!(
+        set.combination,
+        Combination::PrefixTable { .. } | Combination::DecisionTable { .. }
+    ) {
         set.compiled(columns).rules().to_vec()
     } else {
         Vec::new()
@@ -553,6 +594,7 @@ pub fn preview_criteria(
                         .map(|result| CheckRow {
                             label: file_label(&result),
                             sources: vec![side_source(&side, result.rows.clone())],
+                            applied: set.applied_row(&result).map(|row| row.name.clone()),
                             result,
                         })
                         .collect();
@@ -600,6 +642,7 @@ pub fn preview_criteria(
                             ];
                             CheckRow {
                                 label,
+                                applied: set.applied_row(&result).map(|row| row.name.clone()),
                                 result,
                                 sources,
                             }
@@ -620,5 +663,6 @@ pub fn preview_criteria(
         sides,
         results,
         rules,
+        warnings: set.warnings().into_iter().map(|w| w.message).collect(),
     })
 }

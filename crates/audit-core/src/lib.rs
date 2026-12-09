@@ -6,10 +6,12 @@
 //!
 //! Active rules and their approval: `docs/change-requests/CR-001-owner-directed-audit-rules.md`.
 
+pub mod compare;
 pub mod criteria;
 pub mod definition_store;
 pub mod finding;
 pub mod input;
+pub mod operators;
 pub mod order_table;
 pub mod reconcile_profile;
 pub mod reconcile_tables;

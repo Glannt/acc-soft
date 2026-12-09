@@ -41,6 +41,8 @@ const criterion = (id: string, column: string, patch: Partial<CriterionDraft> = 
   text: "",
   min: "",
   max: "",
+  right: "",
+  caseSensitive: false,
   quantifier: "ANY_LINE",
   onMissing: "UNKNOWN",
   ...patch,

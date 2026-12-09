@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use audit_core::definition_store::{self, DefinitionKind, DefinitionStatus, RunMode};
-use audit_core::repository::{finding_detail, list_runs, load_run};
+use audit_core::repository::{finding_detail, load_run};
 use audit_core::workflow_store::{rerun, run_from_editor};
 use audit_core::{Finding, Severity};
 use common::{criteria_check, database, user_workbooks, user_workflow};
@@ -87,12 +87,9 @@ fn excel_steps_run_from_drafts_and_store_traceable_results() {
     let run_id = real.audit_run_id.clone().unwrap();
 
     let stored = load_run(&conn, &run_id).unwrap();
-    assert_eq!(stored.invoice_batch_id, None);
-    assert_eq!(stored.keyword_set_version, None);
-    assert_eq!(stored.reconcile_profile_version, None);
     let findings: Vec<Finding> = stored.findings.iter().map(|f| f.finding.clone()).collect();
     assert_eq!(summary(&findings), summary(&real.findings));
-    assert_eq!(list_runs(&conn, DAY).unwrap().len(), 1);
+    assert_eq!(stored.business_date, DAY);
 
     // The keyword finding points at row 2 of the file, with the versions used.
     let ao = stored
@@ -173,10 +170,10 @@ fn excel_steps_run_from_drafts_and_store_traceable_results() {
         ),
         3
     );
-    // Review works on a run without an invoice batch.
+    // Review works on a workflow run.
     let detail = finding_detail(&conn, &ao.id).unwrap();
-    assert!(detail.bill.is_none());
-    assert_eq!(detail.run.invoice_file, None);
+    assert_eq!(detail.run.id, run_id);
+    assert_eq!(detail.events, []);
 
     // The run log names each file with its SHA-256 and schema version.
     let inputs: Value = serde_json::from_str(

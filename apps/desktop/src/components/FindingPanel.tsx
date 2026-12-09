@@ -119,7 +119,6 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
   };
 
   const finding = detail?.finding;
-  const flagged = new Set(finding?.detailRows ?? []);
   const keyword = detail ? evidenceText(detail.evidence, "keyword") : null;
   const matched = detail ? evidenceText(detail.evidence, "matched_text") : null;
   const noteMissing = next !== "" && statusNeedsNote(next) && note.trim() === "";
@@ -194,93 +193,9 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
                     </dd>
                   </div>
                 )}
-                {detail.evidence.origin === USER_DEFINED ? (
-                  <UserRuleSource evidence={detail.evidence} />
-                ) : (
-                  <div>
-                    <dt>Nguồn</dt>
-                    <dd>
-                      {detail.run.invoiceFile}
-                      {detail.run.dailyFile ? ` · ${detail.run.dailyFile}` : ""}
-                    </dd>
-                  </div>
-                )}
+                {detail.evidence.origin === USER_DEFINED && <UserRuleSource evidence={detail.evidence} />}
               </dl>
             </section>
-
-            {detail.bill && (
-              <section className="finding-block">
-                <h3>
-                  Bill {detail.bill.code} · tệp chi tiết, từ dòng {detail.bill.sourceRow}
-                </h3>
-                <p className="finding-sub">
-                  Tổng tiền hàng {formatMoney(detail.bill.gross)} · Giảm giá hóa đơn{" "}
-                  {formatMoney(detail.bill.discount)} · Khách cần trả {formatMoney(detail.bill.payable)} ·
-                  Khách đã trả {formatMoney(detail.bill.paid)}
-                  {detail.bill.status ? ` · ${detail.bill.status}` : ""}
-                </p>
-                <div className="table-frame">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th scope="col">Dòng</th>
-                        <th scope="col">Sản phẩm</th>
-                        <th scope="col" className="numeric">SL</th>
-                        <th scope="col" className="numeric">Đơn giá</th>
-                        <th scope="col" className="numeric">Giảm %</th>
-                        <th scope="col" className="numeric">Giảm giá</th>
-                        <th scope="col" className="numeric">Thành tiền</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {detail.bill.lines.map((line) => (
-                        <tr key={line.sourceRow} className={flagged.has(line.sourceRow) ? "is-flagged" : undefined}>
-                          <td className="numeric">{line.sourceRow}</td>
-                          <td>{line.productName}</td>
-                          <td className="numeric">{line.quantity}</td>
-                          <td className="numeric">{formatMoney(line.unitPrice)}</td>
-                          <td className="numeric">{line.discountPercent ?? "—"}</td>
-                          <td className="numeric">{formatMoney(line.unitDiscount)}</td>
-                          <td className="numeric">{formatMoney(line.lineTotal)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            )}
-
-            {detail.dailyRows.length > 0 && (
-              <section className="finding-block">
-                <h3>Báo cáo cuối ngày</h3>
-                <div className="table-frame">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th scope="col">Dòng</th>
-                        <th scope="col" className="numeric">Tổng tiền hàng</th>
-                        <th scope="col" className="numeric">Giảm giá</th>
-                        <th scope="col" className="numeric">Doanh thu</th>
-                        <th scope="col" className="numeric">Thu khác</th>
-                        <th scope="col" className="numeric">Thực thu</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {detail.dailyRows.map((row) => (
-                        <tr key={row.sourceRow}>
-                          <td className="numeric">{row.sourceRow}</td>
-                          <td className="numeric">{formatMoney(row.gross)}</td>
-                          <td className="numeric">{formatMoney(row.discount)}</td>
-                          <td className="numeric">{formatMoney(row.netRevenue)}</td>
-                          <td className="numeric">{formatMoney(row.otherIncome)}</td>
-                          <td className="numeric">{formatMoney(row.paid)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            )}
 
             <section className="finding-block">
               <h3>Xác minh</h3>

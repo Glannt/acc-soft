@@ -7,16 +7,15 @@ import type {
   ReviewStatus,
   RunResults,
   RunSummary,
-  DailySummaryRow,
-  ImportBatch,
-  InvoiceRow,
   Mapping,
   ProfileKind,
   ProfileSet,
   WorkbookColumns,
   WorkbookHeaders,
   WorkflowCatalog,
+  OperatorInfo,
 } from "./types";
+import operatorsJson from "./seeds/operators.json";
 import { recordWorkflowRun } from "./mockWorkflow";
 import { SEEDED_RUN_ID, seededAuditRun, seededResults } from "./mockRunResults";
 import { getWorkflowCatalog as editCatalog } from "./mockWorkflowEdit";
@@ -36,197 +35,11 @@ import {
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const id = () => globalThis.crypto?.randomUUID?.() ?? `mock-${Math.random()}`;
 
-const seedDaily: DailySummaryRow[] = [
-  {
-    id: id(),
-    documentCode: "HD900101",
-    recordType: "INVOICE",
-    paymentMethod: "ALL",
-    reportDate: "2026-12-03",
-    quantity: "3",
-    grossAmount: 1_250_000,
-    paidAmount: 1_250_000,
-    debtAmount: null,
-    sourceRow: 41,
-  },
-  {
-    id: id(),
-    documentCode: "HD900102",
-    recordType: "INVOICE",
-    paymentMethod: "ALL",
-    reportDate: "2026-12-03",
-    quantity: "1",
-    grossAmount: 320_000,
-    paidAmount: 320_000,
-    debtAmount: null,
-    sourceRow: 42,
-  },
-  {
-    id: id(),
-    documentCode: "HD900103",
-    recordType: "INVOICE",
-    paymentMethod: "ALL",
-    reportDate: "2026-12-03",
-    quantity: "2",
-    grossAmount: 780_000,
-    paidAmount: 0,
-    debtAmount: 780_000,
-    sourceRow: 43,
-  },
-  {
-    id: id(),
-    documentCode: "CHHD900001",
-    recordType: "RETURN",
-    paymentMethod: "ALL",
-    reportDate: "2026-12-03",
-    quantity: "1",
-    grossAmount: -120_000,
-    paidAmount: -120_000,
-    debtAmount: null,
-    sourceRow: 55,
-  },
-  {
-    id: id(),
-    documentCode: "Hóa đơn: 120",
-    recordType: "INVOICE",
-    paymentMethod: "ALL",
-    reportDate: "2026-12-03",
-    quantity: "240",
-    grossAmount: 62_400_000,
-    paidAmount: 48_200_000,
-    debtAmount: 14_200_000,
-    sourceRow: 60,
-  },
-  {
-    id: id(),
-    documentCode: "TM",
-    recordType: "PAYMENT_METHOD",
-    paymentMethod: "CASH",
-    reportDate: "2026-12-03",
-    quantity: null,
-    grossAmount: 22_500_000,
-    paidAmount: 22_500_000,
-    debtAmount: null,
-    sourceRow: 68,
-  },
-  {
-    id: id(),
-    documentCode: "CK",
-    recordType: "PAYMENT_METHOD",
-    paymentMethod: "TRANSFER",
-    reportDate: "2026-12-03",
-    quantity: null,
-    grossAmount: 25_700_000,
-    paidAmount: 25_700_000,
-    debtAmount: null,
-    sourceRow: 69,
-  },
-  {
-    id: id(),
-    documentCode: "Khác",
-    recordType: "OTHER",
-    paymentMethod: "OTHER",
-    reportDate: "2026-12-03",
-    quantity: null,
-    grossAmount: 150_000,
-    paidAmount: null,
-    debtAmount: null,
-    sourceRow: 71,
-  },
-];
-
-const seedInvoices: InvoiceRow[] = [
-  {
-    id: id(),
-    invoiceCode: "HD900101",
-    invoiceDate: "2026-12-03T09:12:00.000+07:00",
-    customerName: "KHÁCH LẺ",
-    status: "Hoàn thành",
-    payableAmount: 420_000,
-    paidAmount: 420_000,
-    debtAmount: 0,
-    lineCount: 3,
-  },
-  {
-    id: id(),
-    invoiceCode: "HD900102",
-    invoiceDate: "2026-12-03T09:40:00.000+07:00",
-    customerName: "CÔNG TY MINH AN",
-    status: "Hoàn thành",
-    payableAmount: 320_000,
-    paidAmount: 320_000,
-    debtAmount: 0,
-    lineCount: 1,
-  },
-  {
-    id: id(),
-    invoiceCode: "HD900103",
-    invoiceDate: "2026-12-03T10:05:00.000+07:00",
-    customerName: "CHỊ HỒNG",
-    status: "Hoàn thành",
-    payableAmount: 780_000,
-    paidAmount: 0,
-    debtAmount: 780_000,
-    lineCount: 2,
-  },
-  {
-    id: id(),
-    invoiceCode: "HD900104",
-    invoiceDate: "2026-12-03T10:25:00.000+07:00",
-    customerName: "ANH TUẤN",
-    status: "Đã hủy",
-    payableAmount: 150_000,
-    paidAmount: 0,
-    debtAmount: 150_000,
-    lineCount: 1,
-  },
-  {
-    id: id(),
-    invoiceCode: "HD900105",
-    invoiceDate: "2026-12-03T11:02:00.000+07:00",
-    customerName: "NHÀ THUỐC SỐ 4",
-    status: "Hoàn thành",
-    payableAmount: 2_100_000,
-    paidAmount: 1_000_000,
-    debtAmount: 1_100_000,
-    lineCount: 4,
-  },
-];
-
-const seedBatches: ImportBatch[] = [
-  {
-    id: id(),
-    fileName: "HOA DON NGAY (mau).xlsx",
-    fileType: "INVOICE_DETAIL",
-    status: "COMPLETED",
-    importedAt: "2026-12-04T10:18:00.000+07:00",
-    periodFrom: "2026-12-03",
-    periodTo: "2026-12-03",
-    recordCount: 5,
-  },
-  {
-    id: id(),
-    fileName: "BAO CAO CUOI NGAY (mau).xls",
-    fileType: "DAILY_SUMMARY",
-    status: "COMPLETED",
-    importedAt: "2026-12-04T10:13:00.000+07:00",
-    periodFrom: "2026-12-03",
-    periodTo: "2026-12-03",
-    recordCount: 8,
-  },
-];
-
-let dailyRows = [...seedDaily];
-let invoices = [...seedInvoices];
-let batches = [...seedBatches];
 
 export async function getStatus(): Promise<AppStatus> {
   await wait(120);
   return {
     databasePath: "C:\\Users\\...\\AppData\\Roaming\\com.accsoft.kiotviet-audit\\audit.sqlite",
-    dailySummaryRows: dailyRows.length,
-    invoices: invoices.length,
-    importBatches: batches.length,
   };
 }
 
@@ -247,10 +60,7 @@ function summary(run: AuditRun): RunSummary {
     id: run.id,
     businessDate: run.businessDate,
     startedAt: run.startedAt,
-    invoiceFile: run.invoiceFile,
-    dailyFile: run.dailyFile,
     policyVersion: run.policyVersion,
-    keywordSetVersion: run.keywordSetVersion,
     errorCount: run.errorCount,
     infoCount: run.infoCount,
     openCount: run.findings.filter((f) => f.status === "OPEN" && f.severity !== "INFO").length,
@@ -285,46 +95,11 @@ export async function loadRunResults(runId: string): Promise<RunResults> {
 export async function getFindingDetail(findingId: string): Promise<FindingDetail> {
   await wait(120);
   const [run, finding] = locate(findingId);
-  const row = finding.detailRows[0] ?? 2;
   return {
     finding: structuredClone(finding),
-    evidence: { policy_version: run.policyVersion, keyword_set_version: run.keywordSetVersion },
+    evidence: { policy_version: run.policyVersion },
     run: summary(run),
     events: events.get(findingId) ?? [],
-    bill: finding.invoiceCode?.startsWith("HD")
-      ? {
-          code: finding.invoiceCode,
-          sourceRow: row,
-          status: "Hoàn thành",
-          gross: 320_000,
-          discount: finding.ruleCode === "DG01" ? 20_000 : 0,
-          otherIncome: 0,
-          payable: 300_000,
-          paid: 300_000,
-          lines: [
-            {
-              sourceRow: row,
-              productCode: "SP0001",
-              productName: finding.productName ?? "SẢN PHẨM MẪU A",
-              quantity: "1",
-              unitPrice: 320_000,
-              discountPercent: "5",
-              unitDiscount: 16_000,
-              netUnitPrice: 304_000,
-              lineTotal: 304_000,
-            },
-          ],
-        }
-      : null,
-    dailyRows: finding.dailyRows.map((sourceRow) => ({
-      sourceRow,
-      gross: 1_000_000,
-      discount: 0,
-      netRevenue: 1_000_000,
-      otherIncome: 0,
-      paid: finding.expected,
-      debt: 0,
-    })),
   };
 }
 
@@ -392,6 +167,11 @@ export async function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun>
 }
 
 export { listWorkflowVersions } from "./mockWorkflow";
+
+/** WF-113: the Rust catalog, copied by `operators_test.rs` (which fails when it drifts). */
+export async function listOperators(): Promise<OperatorInfo[]> {
+  return structuredClone(operatorsJson as OperatorInfo[]);
+}
 export {
   checkWorkflow,
   listCriteriaSets,
@@ -399,6 +179,8 @@ export {
   previewCriteria,
   reconcileTableColumns,
   saveCriteriaSet,
+  criteriaAsTable,
+  criteriaWarnings,
   listSourceSchemas,
   previewReconcile,
   previewSourceTable,

@@ -79,6 +79,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0012_reconcile_result",
         sql: include_str!("../migrations/0012_reconcile_result.sql"),
     },
+    Migration {
+        version: 13,
+        name: "0013_drop_legacy_import",
+        sql: include_str!("../migrations/0013_drop_legacy_import.sql"),
+    },
 ];
 
 /// Failure while applying a migration.

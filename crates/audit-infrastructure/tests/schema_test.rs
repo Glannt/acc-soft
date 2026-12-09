@@ -39,84 +39,30 @@ fn column_names(conn: &Connection, table: &str) -> Vec<String> {
         .collect()
 }
 
-fn column_type(conn: &Connection, table: &str, column: &str) -> String {
-    columns(conn, table)
-        .into_iter()
-        .find(|(name, _)| name == column)
-        .map_or_else(
-            || panic!("missing column {table}.{column}"),
-            |(_, sql_type)| sql_type,
-        )
-}
-
-fn assert_columns(conn: &Connection, table: &str, expected: &[&str]) {
-    let names = column_names(conn, table);
-    for column in expected {
-        assert!(
-            names.iter().any(|name| name == column),
-            "missing {table}.{column}; got {names:?}"
-        );
-    }
-}
-
-fn seed_batch(conn: &Connection) -> (String, String) {
-    let batch_id = "batch-1".to_string();
-    let file_id = "file-1".to_string();
-
-    conn.execute(
-        "INSERT INTO import_batch (id, status, created_at) VALUES (?1, 'PROCESSING', ?2)",
-        params![batch_id, TS],
-    )
-    .expect("insert import batch");
-
-    conn.execute(
-        "INSERT INTO source_file (
-            id, import_batch_id, file_name, file_type, file_hash,
-            file_size, storage_status, imported_at
-         ) VALUES (?1, ?2, 'invoice-detail.xlsx', 'INVOICE_DETAIL', ?3, 1024, 'NOT_STORED', ?4)",
-        params![file_id, batch_id, "sha256:abc", TS],
-    )
-    .expect("insert source file");
-
-    (batch_id, file_id)
-}
-
-fn seed_invoice(conn: &Connection) -> String {
-    let (batch_id, file_id) = seed_batch(conn);
-    let invoice_id = "invoice-1".to_string();
-
-    conn.execute(
-        "INSERT INTO invoice (
-            id, import_batch_id, source_file_id, invoice_code, invoice_date,
-            gross_amount, gross_amount_currency, created_at
-         ) VALUES (?1, ?2, ?3, 'HD-0001', ?4, 100000, 'VND', ?5)",
-        params![invoice_id, batch_id, file_id, TS, TS],
-    )
-    .expect("insert invoice");
-
-    invoice_id
-}
+/// The seven tables of the import ledger and built-in audit (CR-011).
+const LEGACY_TABLES: [&str; 7] = [
+    "import_batch",
+    "source_file",
+    "daily_summary",
+    "invoice",
+    "invoice_line",
+    "payment",
+    "sale_keyword_set",
+];
 
 #[test]
-fn creates_every_mvp_table() {
+fn creates_every_table_and_none_of_the_legacy_ones() {
     let conn = migrated();
     let names = table_names(&conn);
 
-    for expected in [
-        "import_batch",
-        "source_file",
-        "daily_summary",
-        "invoice",
-        "invoice_line",
-        "payment",
-        "audit_run",
-        "audit_finding",
-        "currency",
-    ] {
+    for expected in ["audit_run", "audit_finding", "currency", "mapping_profile"] {
         assert!(
             names.iter().any(|name| name == expected),
             "missing table {expected}; got {names:?}"
         );
+    }
+    for legacy in LEGACY_TABLES {
+        assert!(!names.iter().any(|name| name == legacy), "{legacy} dropped");
     }
 }
 
@@ -140,267 +86,16 @@ fn seeds_vnd_as_the_base_currency() {
 }
 
 #[test]
-fn replaces_vnd_suffix_with_amount_and_currency_pairs() {
-    let conn = migrated();
-
-    let money_pairs = [
-        ("invoice", "gross_amount"),
-        ("invoice", "discount_amount"),
-        ("invoice", "other_income_amount"),
-        ("invoice", "payable_amount"),
-        ("invoice", "paid_amount"),
-        ("invoice", "debt_amount"),
-        ("daily_summary", "gross_amount"),
-        ("daily_summary", "discount_amount"),
-        ("daily_summary", "net_revenue_amount"),
-        ("daily_summary", "other_income_amount"),
-        ("daily_summary", "vat_amount"),
-        ("daily_summary", "rounding_amount"),
-        ("daily_summary", "return_fee_amount"),
-        ("daily_summary", "paid_amount"),
-        ("daily_summary", "debt_amount"),
-        ("invoice_line", "unit_price"),
-        ("invoice_line", "unit_discount"),
-        ("invoice_line", "net_unit_price"),
-        ("invoice_line", "line_total"),
-        ("payment", "amount"),
-        ("audit_finding", "expected_amount"),
-        ("audit_finding", "actual_amount"),
-        ("audit_finding", "difference"),
-    ];
-
-    for (table, amount) in money_pairs {
-        let names = column_names(&conn, table);
-        assert!(
-            names.iter().any(|name| name == amount),
-            "missing {table}.{amount}"
-        );
-        assert!(
-            names
-                .iter()
-                .any(|name| name == &format!("{amount}_currency")),
-            "missing {table}.{amount}_currency"
-        );
-        assert!(
-            !names.iter().any(|name| name.ends_with("_vnd")),
-            "{table} still exposes a *_vnd column: {names:?}"
-        );
-    }
-}
-
-#[test]
-fn stores_money_as_integer_minor_units() {
-    let conn = migrated();
-
-    assert_eq!(column_type(&conn, "invoice", "gross_amount"), "INTEGER");
-    assert_eq!(column_type(&conn, "payment", "amount"), "INTEGER");
-    assert_eq!(column_type(&conn, "audit_finding", "difference"), "INTEGER");
-    assert_eq!(
-        column_type(&conn, "invoice_line", "quantity"),
-        "TEXT",
-        "decimal quantities must stay lossless"
-    );
-    assert_eq!(
-        column_type(&conn, "invoice_line", "discount_percent"),
-        "TEXT",
-        "source percentages must not be coerced to floating point"
-    );
-    assert_eq!(
-        column_type(&conn, "daily_summary", "quantity"),
-        "TEXT",
-        "report quantities must stay lossless"
-    );
-}
-
-#[test]
-fn daily_summary_matches_the_end_of_day_report_shape() {
-    let conn = migrated();
-    assert_columns(
-        &conn,
-        "daily_summary",
-        &[
-            "report_date",
-            "payment_date",
-            "generated_at",
-            "branch_name",
-            "record_type",
-            "payment_method",
-            "document_count",
-            "quantity",
-            "gross_amount",
-            "discount_amount",
-            "net_revenue_amount",
-            "other_income_amount",
-            "vat_amount",
-            "rounding_amount",
-            "return_fee_amount",
-            "paid_amount",
-            "debt_amount",
-            "source_sheet",
-            "source_row",
-        ],
-    );
-}
-
-#[test]
-fn invoice_matches_the_invoice_detail_export_shape() {
-    let conn = migrated();
-    assert_columns(
-        &conn,
-        "invoice",
-        &[
-            "invoice_code",
-            "invoice_date",
-            "source_created_at",
-            "source_updated_at",
-            "return_code",
-            "customer_code",
-            "customer_name",
-            "price_list",
-            "seller_name",
-            "creator_name",
-            "note",
-            "status",
-            "gross_amount",
-            "discount_amount",
-            "other_income_amount",
-            "payable_amount",
-            "paid_amount",
-            "debt_amount",
-            "source_sheet",
-            "source_row",
-        ],
-    );
-    assert!(
-        !column_names(&conn, "invoice")
-            .iter()
-            .any(|name| name == "customer_phone"),
-        "phone numbers must not be stored by default"
-    );
-}
-
-#[test]
-fn invoice_line_matches_the_invoice_detail_export_shape() {
-    let conn = migrated();
-    assert_columns(
-        &conn,
-        "invoice_line",
-        &[
-            "product_barcode",
-            "product_code",
-            "product_name",
-            "category_name",
-            "brand_name",
-            "unit_name",
-            "line_note",
-            "quantity",
-            "unit_price",
-            "discount_percent",
-            "unit_discount",
-            "net_unit_price",
-            "line_total",
-            "source_sheet",
-            "source_row",
-        ],
-    );
-    assert!(
-        !column_names(&conn, "invoice_line")
-            .iter()
-            .any(|name| name == "discount"),
-        "ambiguous 'discount' must become unit_discount"
-    );
-}
-
-#[test]
-fn requires_currency_whenever_a_money_amount_is_present() {
-    let conn = migrated();
-    let (batch_id, file_id) = seed_batch(&conn);
-
-    let error = conn
-        .execute(
-            "INSERT INTO invoice (
-                id, import_batch_id, source_file_id, invoice_code, invoice_date,
-                gross_amount, created_at
-             ) VALUES ('invoice-bad', ?1, ?2, 'HD-BAD', ?3, 50000, ?3)",
-            params![batch_id, file_id, TS],
-        )
-        .expect_err("amount without currency must be rejected");
-
-    assert!(
-        error.to_string().to_lowercase().contains("check"),
-        "expected CHECK constraint failure, got: {error}"
-    );
-}
-
-#[test]
-fn rejects_unknown_daily_summary_record_type_or_payment_method() {
-    let conn = migrated();
-    let (batch_id, file_id) = seed_batch(&conn);
-
-    let record_type_error = conn
-        .execute(
-            "INSERT INTO daily_summary (
-                id, import_batch_id, source_file_id, report_date,
-                record_type, payment_method, created_at
-             ) VALUES ('ds-bad-1', ?1, ?2, '2026-12-03', 'UNKNOWN', 'ALL', ?3)",
-            params![batch_id, file_id, TS],
-        )
-        .expect_err("unknown record_type must be rejected");
-    assert!(
-        record_type_error
-            .to_string()
-            .to_lowercase()
-            .contains("check")
-    );
-
-    let payment_error = conn
-        .execute(
-            "INSERT INTO daily_summary (
-                id, import_batch_id, source_file_id, report_date,
-                record_type, payment_method, created_at
-             ) VALUES ('ds-bad-2', ?1, ?2, '2026-12-03', 'INVOICE', 'BITCOIN', ?3)",
-            params![batch_id, file_id, TS],
-        )
-        .expect_err("unknown payment_method must be rejected");
-    assert!(payment_error.to_string().to_lowercase().contains("check"));
-}
-
-#[test]
-fn preserves_decimal_quantity_as_text() {
-    let conn = migrated();
-    let invoice_id = seed_invoice(&conn);
-
-    conn.execute(
-        "INSERT INTO invoice_line (
-            id, invoice_id, product_name, quantity
-         ) VALUES ('line-1', ?1, 'Cà phê', '1.250')",
-        params![invoice_id],
-    )
-    .expect("insert invoice line");
-
-    let quantity: String = conn
-        .query_row(
-            "SELECT quantity FROM invoice_line WHERE id = 'line-1'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("read quantity");
-
-    assert_eq!(quantity, "1.250");
-}
-
-#[test]
 fn enforces_foreign_keys() {
     let conn = migrated();
 
     let error = conn
         .execute(
-            "INSERT INTO invoice (
-                id, import_batch_id, source_file_id, invoice_code, invoice_date, created_at
-             ) VALUES ('invoice-orphan', 'missing-batch', 'missing-file', 'HD-ORPHAN', ?1, ?1)",
+            "INSERT INTO audit_finding (id, audit_run_id, rule_code, severity, status, title, message, created_at)
+             VALUES ('f-orphan', 'missing-run', 'X', 'ERROR', 'OPEN', 't', 'm', ?1)",
             params![TS],
         )
-        .expect_err("orphan invoice must be rejected");
+        .expect_err("orphan finding must be rejected");
 
     assert!(
         error.to_string().to_lowercase().contains("foreign key"),
@@ -489,24 +184,24 @@ fn migration_errors_have_a_stable_code() {
 }
 
 #[test]
-fn audit_run_records_the_business_day_both_batches_and_rule_version() {
+fn audit_run_records_the_business_day_and_rule_version_only() {
     let conn = migrated();
-    let names = column_names(&conn, "audit_run");
-    for column in ["business_date", "daily_batch_id", "rule_policy_version"] {
-        assert!(
-            names.contains(&column.to_string()),
-            "missing audit_run.{column}: {names:?}"
-        );
-    }
-    let version: i64 = conn
-        .query_row("SELECT MAX(version) FROM schema_migrations", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
-    assert!(version >= 2);
+    assert_eq!(
+        column_names(&conn, "audit_run"),
+        [
+            "id",
+            "status",
+            "started_at",
+            "completed_at",
+            "error_message",
+            "business_date",
+            "rule_policy_version"
+        ]
+    );
 }
 
-fn seed_finding(conn: &Connection) -> String {
+/// A run and finding as the built-in audit stored them before 0010 / 0013.
+fn seed_legacy_finding(conn: &Connection) -> String {
     conn.execute_batch(&format!(
         "INSERT INTO import_batch (id, status, created_at) VALUES ('b1', 'COMPLETED', '{TS}');
          INSERT INTO audit_run (id, import_batch_id, status, started_at) VALUES ('r1', 'b1', 'COMPLETED', '{TS}');
@@ -520,7 +215,13 @@ fn seed_finding(conn: &Connection) -> String {
 #[test]
 fn review_history_is_append_only() {
     let conn = migrated();
-    let finding = seed_finding(&conn);
+    conn.execute_batch(&format!(
+        "INSERT INTO audit_run (id, status, started_at) VALUES ('r1', 'COMPLETED', '{TS}');
+         INSERT INTO audit_finding (id, audit_run_id, rule_code, severity, status, title, message, created_at)
+         VALUES ('f1', 'r1', 'DG06', 'ERROR', 'OPEN', 't', 'm', '{TS}');"
+    ))
+    .unwrap();
+    let finding = "f1";
     conn.execute(
         "INSERT INTO audit_finding_event (id, audit_finding_id, from_status, to_status, note, created_at)
          VALUES ('e1', ?1, 'OPEN', 'RESOLVED', 'Đã sửa trên KiotViet', ?2)",
@@ -542,34 +243,6 @@ fn review_history_is_append_only() {
         .is_err(),
         "unknown status must be rejected"
     );
-}
-
-#[test]
-fn sale_keywords_are_versioned_append_only_and_seeded() {
-    let conn = migrated();
-    let (version, keywords): (i64, String) = conn
-        .query_row(
-            "SELECT version, keywords_json FROM sale_keyword_set ORDER BY version DESC LIMIT 1",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!((version, keywords.as_str()), (1, r#"["SALE"]"#));
-
-    assert!(
-        conn.execute("UPDATE sale_keyword_set SET keywords_json = '[]'", [])
-            .is_err()
-    );
-    assert!(conn.execute("DELETE FROM sale_keyword_set", []).is_err());
-    assert!(
-        conn.execute(
-            "INSERT INTO sale_keyword_set (version, keywords_json, created_at) VALUES (2, '\"SALE\"', ?1)",
-            [TS],
-        )
-        .is_err(),
-        "keywords must be a JSON array"
-    );
-    assert!(column_names(&conn, "audit_run").contains(&"keyword_set_version".to_string()));
 }
 
 #[test]
@@ -608,9 +281,6 @@ fn mapping_profiles_are_versioned_append_only_and_seeded() {
         [],
     );
     assert!(not_object.is_err(), "definition must be a JSON object");
-
-    assert!(column_names(&conn, "source_file").contains(&"profile_version".to_string()));
-    assert!(column_names(&conn, "audit_run").contains(&"reconcile_profile_version".to_string()));
 }
 
 #[test]
@@ -808,7 +478,7 @@ fn the_standard_returns_mapping_never_replaces_one_the_user_saved() {
 }
 
 #[test]
-fn migration_0010_keeps_old_runs_and_lets_a_run_have_no_invoice_batch() {
+fn migrations_0010_and_0013_keep_old_runs_and_drop_the_import_ledger() {
     let mut conn = open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL,
@@ -826,7 +496,7 @@ fn migration_0010_keeps_old_runs_and_lets_a_run_have_no_invoice_batch() {
         )
         .unwrap();
     }
-    let finding = seed_finding(&conn);
+    let finding = seed_legacy_finding(&conn);
     conn.execute(
         "INSERT INTO audit_finding_event (id, audit_finding_id, from_status, to_status, note, created_at)
          VALUES ('e1', ?1, 'OPEN', 'REVIEWED', NULL, ?2)",
@@ -836,16 +506,20 @@ fn migration_0010_keeps_old_runs_and_lets_a_run_have_no_invoice_batch() {
 
     apply_migrations(&mut conn).unwrap();
 
-    let kept: (String, String, i64) = conn
+    let kept: (String, String, String, i64) = conn
         .query_row(
-            "SELECT run.import_batch_id, f.id,
+            "SELECT run.id, run.started_at, f.id,
                     (SELECT COUNT(*) FROM audit_finding_event WHERE audit_finding_id = f.id)
              FROM audit_run run JOIN audit_finding f ON f.audit_run_id = run.id",
             [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .unwrap();
-    assert_eq!(kept, ("b1".to_string(), finding, 1));
+    assert_eq!(kept, ("r1".to_string(), TS.to_string(), finding, 1));
+    let names = table_names(&conn);
+    for legacy in LEGACY_TABLES {
+        assert!(!names.contains(&legacy.to_string()), "{legacy} dropped");
+    }
     let foreign_keys: i64 = conn
         .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
         .unwrap();

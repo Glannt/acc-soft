@@ -1,4 +1,4 @@
-// UI contract v0.5.0 — mirrors `src-tauri/src/views.rs`.
+// UI contract v0.11.0 — mirrors `src-tauri/src/views.rs`.
 // Update both sides together; never let the shapes drift silently.
 
 export type FileType = "DAILY_SUMMARY" | "INVOICE_DETAIL";
@@ -6,9 +6,6 @@ export type ImportKind = "daily" | "invoices";
 
 export interface AppStatus {
   databasePath: string;
-  dailySummaryRows: number;
-  invoices: number;
-  importBatches: number;
 }
 
 export interface ImportOutcome {
@@ -22,42 +19,6 @@ export interface ImportOutcome {
   periodFrom: string | null;
   periodTo: string | null;
   completedAt: string;
-}
-
-export interface DailySummaryRow {
-  id: string;
-  documentCode: string | null;
-  recordType: string;
-  paymentMethod: string;
-  reportDate: string;
-  quantity: string | null;
-  grossAmount: number | null;
-  paidAmount: number | null;
-  debtAmount: number | null;
-  sourceRow: number | null;
-}
-
-export interface InvoiceRow {
-  id: string;
-  invoiceCode: string;
-  invoiceDate: string;
-  customerName: string | null;
-  status: string | null;
-  payableAmount: number | null;
-  paidAmount: number | null;
-  debtAmount: number | null;
-  lineCount: number;
-}
-
-export interface ImportBatch {
-  id: string;
-  fileName: string;
-  fileType: FileType;
-  status: string;
-  importedAt: string;
-  periodFrom: string | null;
-  periodTo: string | null;
-  recordCount: number;
 }
 
 export type IssueSeverity = "ERROR" | "WARNING";
@@ -86,12 +47,6 @@ export interface ValidationReport {
   issues: ValidationIssue[];
 }
 
-/** One business day and the files imported for it (YYYY-MM-DD, UTC+7). */
-export interface BusinessDay {
-  date: string;
-  invoiceFile: string | null;
-  dailyFile: string | null;
-}
 
 export type FindingSeverity = "ERROR" | "WARNING" | "INFO";
 
@@ -123,15 +78,8 @@ export interface Finding {
 export interface AuditRun {
   id: string;
   businessDate: string;
-  /** `null` for a run of "Tệp Excel" steps only (WF-078). */
-  invoiceFile: string | null;
-  dailyFile: string | null;
   startedAt: string;
   policyVersion: string;
-  /** `null` when no built-in rule ran. */
-  keywordSetVersion: number | null;
-  /** Version of the comparison pairs the run used (WF-003); `null` when no built-in rule ran. */
-  reconcileProfileVersion: number | null;
   /** Set when the run was just made through a workflow (WF-014). */
   workflowRunId?: string | null;
   workflowStatus?: "COMPLETED" | "PARTIAL" | "FAILED" | null;
@@ -146,10 +94,7 @@ export interface RunSummary {
   id: string;
   businessDate: string | null;
   startedAt: string;
-  invoiceFile: string | null;
-  dailyFile: string | null;
   policyVersion: string | null;
-  keywordSetVersion: number | null;
   errorCount: number;
   infoCount: number;
   /** Errors and warnings still open. */
@@ -163,48 +108,12 @@ export interface ReviewEvent {
   createdAt: string;
 }
 
-export interface BillLine {
-  sourceRow: number;
-  productCode: string | null;
-  productName: string;
-  quantity: string;
-  unitPrice: number | null;
-  discountPercent: string | null;
-  unitDiscount: number | null;
-  netUnitPrice: number | null;
-  lineTotal: number | null;
-}
-
-export interface Bill {
-  code: string;
-  sourceRow: number;
-  status: string | null;
-  gross: number | null;
-  discount: number | null;
-  otherIncome: number | null;
-  payable: number | null;
-  paid: number | null;
-  lines: BillLine[];
-}
-
-export interface ReportRow {
-  sourceRow: number;
-  gross: number | null;
-  discount: number | null;
-  netRevenue: number | null;
-  otherIncome: number | null;
-  paid: number | null;
-  debt: number | null;
-}
-
 /** Everything shown when a finding is opened (APP-010). */
 export interface FindingDetail {
   finding: Finding;
   evidence: Record<string, unknown>;
   run: RunSummary;
   events: ReviewEvent[];
-  bill: Bill | null;
-  dailyRows: ReportRow[];
 }
 
 export interface KeywordVersion {
@@ -732,7 +641,45 @@ export type CriteriaTest =
   | { op: "GT"; value: string }
   | { op: "LT"; value: string }
   | { op: "BETWEEN"; min: string; max: string }
-  | { op: "PREFIX_IN"; prefixes: string[] };
+  | { op: "PREFIX_IN"; prefixes: string[] }
+  /** WF-109 (CR-010 §5.1): trimmed, case-insensitive unless `case_sensitive`. */
+  | { op: TextMatchOp; values: string[]; case_sensitive?: boolean }
+  /** WF-114 (CR-010 §6.1): `left` absent = the criterion's column. */
+  | { op: "COMPARE"; cmp: CompareOp; left?: Operand; right: Operand; high?: Operand };
+
+export type TextMatchOp = "TEXT_EQ" | "TEXT_NE" | "STARTS_WITH" | "ENDS_WITH" | "CONTAINS" | "NOT_CONTAINS" | "MATCHES";
+export type CompareOp = "EQ" | "NE" | "GT" | "GTE" | "LT" | "LTE" | "BETWEEN";
+export type ArithOp = "ADD" | "SUB" | "MUL" | "DIV" | "ABS";
+/** WF-114 (CR-010 §6.2.1): division rounding, chosen by the user. */
+export type Rounding = { mode: "NONE" } | { mode: "DOWN" | "UP"; scale: number };
+/** One side of a comparison: a column, a constant or an arithmetic step. */
+export type Operand =
+  | { column: string }
+  | { const: string }
+  | { op: ArithOp; left: Operand; right?: Operand; rounding?: Rounding };
+
+/** WF-110 (CR-010 §4.1): a condition column of a decision table. */
+export interface TableColumn {
+  id: string;
+  /** Empty when `expr` is set. */
+  column: string;
+  expr?: Operand;
+  /** Absent = the test's default (CR-010 §5.3). */
+  on_missing?: OnMissing | null;
+  quantifier?: Quantifier;
+}
+
+/** WF-110: one row of a decision table; the lowest priority is looked at first. */
+export interface TableRow {
+  id: string;
+  priority: number;
+  name: string;
+  key: CriteriaTest;
+  /** Test per condition column id; a column left out is not checked. */
+  cells: Record<string, CriteriaTest>;
+  message: string;
+  severity: Severity;
+}
 
 export type CriteriaOp = CriteriaTest["op"];
 export type Quantifier = "ANY_LINE" | "ALL_LINES";
@@ -783,7 +730,15 @@ export interface CriteriaSetDefinition {
     /** WF-091: fails when at least one rule is true; `severity` then has no FULL_MATCH. */
     | { kind: "RULES"; rules: CriteriaRule[] }
     /** WF-105: staff-code prefixes; `criteria` is empty, `severity` has INSUFFICIENT_DATA only. */
-    | { kind: "PREFIX_TABLE"; staff_column: string; rows: PrefixRow[]; unmatched: { report: boolean; severity: Severity } };
+    | { kind: "PREFIX_TABLE"; staff_column: string; rows: PrefixRow[]; unmatched: { report: boolean; severity: Severity } }
+    /** WF-110: key column, condition columns, rows by priority; `criteria` is empty. */
+    | {
+        kind: "DECISION_TABLE";
+        key_column: string;
+        columns: TableColumn[];
+        rows: TableRow[];
+        unmatched: { report: boolean; severity: Severity };
+      };
   /** An outcome left out makes no finding; there is no default. */
   severity: Partial<Record<MatchOutcome, Severity>>;
   message: string;
@@ -813,6 +768,8 @@ export interface CheckRow {
   severity: Severity | null;
   /** WF-093: file, sheet and source rows of the record on each file read. */
   sources?: { fileName: string; sheet: string; rows: number[] }[];
+  /** WF-110: name of the decision-table row the record was taken by. */
+  applied?: string;
 }
 
 /** A check run on sample files, not stored. */
@@ -822,6 +779,8 @@ export interface CheckPreview {
   results: CheckRow[] | null;
   /** WF-105: the rules a prefix table compiles into (names and messages of the `results` rule ids). */
   rules?: CriteriaRule[];
+  /** WF-110: decision-table rows that are never used (saving is still allowed). */
+  warnings?: string[];
 }
 
 /** One step of a run started from the editor (WF-078): codes and counts only. */
@@ -924,4 +883,17 @@ export interface RunCheck {
 export interface RunResults {
   reconciles: RunReconcile[];
   checks: RunCheck[];
+}
+
+/** WF-113 (CR-010 §6.4): one operator of the catalog (`list_operators`). */
+export interface OperatorInfo {
+  code: string;
+  family: "COMPARISON" | "ARITHMETIC" | "TEXT_MATCH" | "PRESENCE";
+  symbol: string;
+  name: string;
+  /** Operands besides the column (BETWEEN: 2; ABS and presence: 0). */
+  operands: number;
+  types: ColumnType[];
+  /** What a blank cell gives when the author chose nothing. */
+  blank: "UNKNOWN" | "FALSE" | "TRUE";
 }

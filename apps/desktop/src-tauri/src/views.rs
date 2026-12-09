@@ -1,18 +1,16 @@
 //! Read-only shapes returned to the React UI.
 //!
 //! Field names are camelCase so the TypeScript contract mirrors Rust without a
-//! hand-written translation layer. This is contract version `0.10.0`.
+//! hand-written translation layer. This is contract version `0.11.0`
+//! (CR-011: no import counts, run files or invoice bill any more).
 
 use serde::Serialize;
 
-/// Local database health and cumulative row counts.
+/// Where the local database lives.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppStatus {
     pub database_path: String,
-    pub daily_summary_rows: i64,
-    pub invoices: i64,
-    pub import_batches: i64,
 }
 
 /// One audit finding located in the source files (CR-001).
@@ -50,16 +48,8 @@ pub struct FindingView {
 pub struct AuditRunView {
     pub id: String,
     pub business_date: String,
-    /// `None` for a run of "Tệp Excel" steps only (WF-078).
-    pub invoice_file: Option<String>,
-    pub daily_file: Option<String>,
     pub started_at: String,
     pub policy_version: String,
-    /// SALE keyword version used by DG06; `None` when no built-in rule ran.
-    pub keyword_set_version: Option<i64>,
-    /// Version of the comparison pairs the run used (WF-003); `None` when no
-    /// built-in rule ran.
-    pub reconcile_profile_version: Option<i64>,
     /// Set when the run was just made through a workflow (WF-014).
     pub workflow_run_id: Option<String>,
     /// `COMPLETED`, `PARTIAL` or `FAILED`.
@@ -77,10 +67,7 @@ pub struct RunSummaryView {
     pub id: String,
     pub business_date: Option<String>,
     pub started_at: String,
-    pub invoice_file: Option<String>,
-    pub daily_file: Option<String>,
     pub policy_version: Option<String>,
-    pub keyword_set_version: Option<i64>,
     pub error_count: i64,
     pub info_count: i64,
     pub open_count: i64,
@@ -96,60 +83,15 @@ pub struct ReviewEventView {
     pub created_at: String,
 }
 
-/// One product line of the bill behind a finding.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BillLineView {
-    pub source_row: i64,
-    pub product_code: Option<String>,
-    pub product_name: String,
-    pub quantity: String,
-    pub unit_price: Option<i64>,
-    pub discount_percent: Option<String>,
-    pub unit_discount: Option<i64>,
-    pub net_unit_price: Option<i64>,
-    pub line_total: Option<i64>,
-}
-
-/// The invoice-detail bill behind a finding.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BillView {
-    pub code: String,
-    pub source_row: i64,
-    pub status: Option<String>,
-    pub gross: Option<i64>,
-    pub discount: Option<i64>,
-    pub other_income: Option<i64>,
-    pub payable: Option<i64>,
-    pub paid: Option<i64>,
-    pub lines: Vec<BillLineView>,
-}
-
-/// One end-of-day report row behind a finding.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ReportRowView {
-    pub source_row: i64,
-    pub gross: Option<i64>,
-    pub discount: Option<i64>,
-    pub net_revenue: Option<i64>,
-    pub other_income: Option<i64>,
-    pub paid: Option<i64>,
-    pub debt: Option<i64>,
-}
-
 /// Everything shown when a finding is opened (APP-010).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FindingDetailView {
     pub finding: FindingView,
-    /// Rule evidence (matched keyword, policy version, discounted lines...).
+    /// Rule evidence (node, record, criteria, policy version...).
     pub evidence: serde_json::Value,
     pub run: RunSummaryView,
     pub events: Vec<ReviewEventView>,
-    pub bill: Option<BillView>,
-    pub daily_rows: Vec<ReportRowView>,
 }
 
 /// One version of a workflow (WF-020).

@@ -86,7 +86,7 @@ const ruleCodes: Record<string, string[]> = {
 let log: WorkflowRunDetail[] = [];
 
 function steps(run: AuditRun): WorkflowNodeRun[] {
-  const hasReport = Boolean(run.dailyFile);
+  const hasReport = run.findings.some((f) => f.ruleCode.startsWith("BC"));
   const count = (codes: string[]) => run.findings.filter((f) => codes.includes(f.ruleCode)).length;
   const order = ["start", "daily", "invoices", "step1_sale", "step1_stacked", "step2_reconcile", "step4_returns", "merge", "save"];
   return order.map((nodeId, seq) => {
@@ -136,16 +136,9 @@ export function recordWorkflowRun(run: AuditRun, rerunOf: string | null): void {
       rerunnable: true,
     },
     inputs: {
-      keywordVersion: run.keywordSetVersion,
-      reconcileProfileVersion: run.reconcileProfileVersion,
-      sources: [run.dailyFile, run.invoiceFile]
-        .filter((name): name is string => Boolean(name))
-        .map((fileName) => ({
-          fileType: fileName.startsWith("BAO CAO") ? "DAILY_SUMMARY" : "INVOICE_DETAIL",
-          fileName,
-          sha256: "ab".repeat(32),
-          profileVersion: 1,
-        })),
+      keywordVersion: null,
+      reconcileProfileVersion: null,
+      sources: [],
     },
     nodes: steps(run),
     graph,

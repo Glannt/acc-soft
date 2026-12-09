@@ -168,8 +168,17 @@ fn the_app_starts_offline_with_no_workflow_until_one_is_created_through_ipc() {
 
     // Startup: an empty, migrated ledger and no built-in workflow.
     let status = invoke(&webview, "app_status", json!({})).unwrap();
-    assert_eq!(status["invoices"], 0);
-    assert_eq!(status["importBatches"], 0);
+    assert!(
+        status["databasePath"]
+            .as_str()
+            .unwrap()
+            .ends_with("audit.sqlite")
+    );
+    assert_eq!(
+        status.as_object().unwrap().len(),
+        1,
+        "only the path (CR-011)"
+    );
     let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
     assert_eq!(workflows, json!([]));
 
@@ -207,6 +216,75 @@ fn reopening_the_ledger_keeps_created_workflows() {
     let workflows = invoke(&webview, "list_workflows", json!({})).unwrap();
     assert_eq!(workflows.as_array().map(Vec::len), Some(1), "{workflows}");
     assert_eq!(workflows[0]["key"], key.as_str());
+}
+
+#[test]
+fn the_operator_catalog_is_listed() {
+    // WF-113: the UI reads the operators from the enums.
+    let data_dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    let listed = invoke(&webview, "list_operators", json!({})).unwrap();
+    let codes: Vec<&str> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|op| op["code"].as_str())
+        .collect();
+    for code in ["GTE", "DIV", "STARTS_WITH", "MATCHES", "IS_EMPTY"] {
+        assert!(codes.contains(&code), "{listed}");
+    }
+}
+
+#[test]
+fn an_old_prefix_table_opens_as_a_decision_table() {
+    // WF-111 (CR-010 §7): converted by the core, with its shadow warnings.
+    let data_dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(data_dir.path());
+    let prefix = json!({
+        "name": "Loại đơn",
+        "grain": { "kind": "ROW" },
+        "criteria": [],
+        "combination": {
+            "kind": "PREFIX_TABLE",
+            "staff_column": "staff_name",
+            "rows": [
+                { "prefix": "DT-", "non_zero": "debt_amount", "zero": "paid_amount", "severity": "WARNING" }
+            ],
+            "unmatched": { "report": true, "severity": "INFO" }
+        },
+        "severity": { "INSUFFICIENT_DATA": "INFO" },
+        "message": "Dữ liệu chưa đủ để kết luận — cần xác minh với chứng từ nguồn"
+    });
+    let columns = json!([
+        { "key": "staff_name", "label": "Nhân viên", "type": "TEXT" },
+        { "key": "paid_amount", "label": "Thực thu", "type": "MONEY" },
+        { "key": "debt_amount", "label": "Ghi nợ", "type": "MONEY" }
+    ]);
+    let table = invoke(
+        &webview,
+        "criteria_as_table",
+        json!({ "definition": prefix, "columns": columns }),
+    )
+    .unwrap();
+    assert_eq!(table["combination"]["kind"], "DECISION_TABLE", "{table}");
+    assert_eq!(table["combination"]["rows"][0]["priority"], 10, "{table}");
+
+    let mut shadowed = table.clone();
+    let mut row = shadowed["combination"]["rows"][0].clone();
+    row["id"] = json!("m2");
+    row["priority"] = json!(20);
+    row["key"]["values"] = json!(["DT-HN"]);
+    shadowed["combination"]["rows"]
+        .as_array_mut()
+        .unwrap()
+        .push(row);
+    let warnings = invoke(
+        &webview,
+        "criteria_warnings",
+        json!({ "definition": shadowed }),
+    )
+    .unwrap();
+    assert_eq!(warnings.as_array().map(Vec::len), Some(1), "{warnings}");
 }
 
 #[test]

@@ -2,17 +2,20 @@
 // Pure helpers; the Rust validator is the authority when saving or previewing.
 
 import { groupNameKey } from "./sourceSchema";
-import { fromPrefixCombination, prefixTableProblems, toPrefixCombination } from "./staffPrefix";
-import type { PrefixTableDraft } from "./staffPrefix";
+import operatorsSeed from "../seeds/operators.json";
+import { cellOf, cellProblem, cellTest, opOptions, optionOf, optionsFor } from "./cells";
+import type { CellDraft, CellOp, OpOption } from "./cells";
+import { fromTableCombination, tableProblems, toTableCombination } from "./decisionTable";
+import type { TableDraft } from "./decisionTable";
 import type {
   ColumnGroupDefinition,
   ColumnType,
   CriteriaExpr,
   CriteriaOp,
   CriteriaSetDefinition,
-  CriteriaTest,
   MatchOutcome,
   OnMissing,
+  OperatorInfo,
   Quantifier,
   SchemaColumn,
   Severity,
@@ -39,6 +42,13 @@ export const TESTS: { op: CriteriaOp; label: string; types: ColumnType[]; operan
 ];
 
 export const testsFor = (type: ColumnType | undefined) => (type ? TESTS.filter((t) => t.types.includes(type)) : []);
+
+export { splitList } from "./cells";
+
+// shortcut: tests run without the IPC, so they use the catalog copy that
+// operators_test.rs keeps equal to the Rust enums; the editor passes the one
+// `list_operators` returned.
+export const SEED_OPTIONS: OpOption[] = opOptions(operatorsSeed as OperatorInfo[]);
 /** WF-090: the only tests a column group takes. */
 export const GROUP_TESTS = TESTS.filter((t) => t.op === "HAS_VALUE" || t.op === "IS_EMPTY");
 
@@ -62,13 +72,14 @@ export const targetOf = (c: { column: string; group: string }) => (c.group ? GRO
 /** The draft fields for a picked column or group; the test is kept when it still applies. */
 export function pickTarget(
   value: string,
-  op: CriteriaOp,
+  op: CellOp,
   columns: SchemaColumn[],
-): { column: string; group: string; op: CriteriaOp } {
+  options: OpOption[] = SEED_OPTIONS,
+): { column: string; group: string; op: CellOp } {
   if (value.startsWith(GROUP_TARGET)) {
     return { column: "", group: value.slice(GROUP_TARGET.length), op: op === "IS_EMPTY" ? op : "HAS_VALUE" };
   }
-  const allowed = testsFor(columns.find((c) => c.key === value)?.type);
+  const allowed = optionsFor(columns.find((c) => c.key === value)?.type, options, op);
   return { column: value, group: "", op: allowed.some((t) => t.op === op) ? op : (allowed[0]?.op ?? "HAS_VALUE") };
 }
 
@@ -85,7 +96,8 @@ export function needsQuantifier(
   return !columns.find((col) => col.key === c.column)?.group_value;
 }
 
-export const operandOf = (op: CriteriaOp): Operand => TESTS.find((t) => t.op === op)?.operand ?? "none";
+export const operandOf = (op: CellOp, options: OpOption[] = SEED_OPTIONS): Operand =>
+  optionOf(op, options)?.operand ?? "none";
 
 /** Outcome names per combination; `EXPRESSION` reads true / false / unknown. */
 export function outcomesFor(
@@ -113,16 +125,12 @@ export function suggestedSeverity(combination: "EXPRESSION" | "CLASSIFY"): Parti
     : { PARTIAL_MATCH: "WARNING", NO_MATCH: "ERROR", INSUFFICIENT_DATA: "INFO" };
 }
 
-export interface CriterionDraft {
+/** A criterion: its test is a cell (`op`, values, number or column compared with). */
+export interface CriterionDraft extends CellDraft {
   id: string;
   column: string;
   /** WF-090: a column group name; "" = the criterion reads `column`. */
   group: string;
-  op: CriteriaOp;
-  /** Keywords, values or prefixes separated by commas; or the single value. */
-  text: string;
-  min: string;
-  max: string;
   quantifier: Quantifier;
   onMissing: OnMissing;
 }
@@ -161,8 +169,8 @@ export interface CriteriaDraft {
   rules: RuleDraft[];
   /** WF-089: on a file with a group column, which table is checked. */
   table: TableGrain;
-  /** WF-105: "Kiểm tra theo mã nhân viên"; `null` = a set of criteria. */
-  prefixTable: PrefixTableDraft | null;
+  /** WF-111: "Theo bảng"; `null` = "Theo luật". A WF-105 prefix table opens as one (CR-010 §7). */
+  decisionTable: TableDraft | null;
 }
 
 export const emptyCriteriaDraft = (groupKey: string[] = []): CriteriaDraft => ({
@@ -177,7 +185,7 @@ export const emptyCriteriaDraft = (groupKey: string[] = []): CriteriaDraft => ({
   message: "",
   rules: [],
   table: "LINE",
-  prefixTable: null,
+  decisionTable: null,
 });
 
 /** A new rule with the next free id (`r2`, `r3`…). */
@@ -196,33 +204,19 @@ export function newCriterion(draft: CriteriaDraft): CriterionDraft {
   while (taken.has(`c${n}`)) {
     n += 1;
   }
-  return { id: `c${n}`, column: "", group: "", op: "HAS_VALUE", text: "", min: "", max: "", quantifier: "ANY_LINE", onMissing: "UNKNOWN" };
-}
-
-export const splitList = (text: string) =>
-  text
-    .split(/[,\n]/)
-    .map((item) => item.trim())
-    .filter(Boolean);
-
-function testOf(c: CriterionDraft): CriteriaTest {
-  switch (c.op) {
-    case "CONTAINS_KEYWORD":
-      return { op: c.op, keywords: splitList(c.text) };
-    case "IN_LIST":
-      return { op: c.op, values: splitList(c.text) };
-    case "PREFIX_IN":
-      return { op: c.op, prefixes: splitList(c.text) };
-    case "EQUALS":
-    case "GT":
-    case "LT":
-      return { op: c.op, value: c.text.trim() };
-    case "BETWEEN":
-      return { op: c.op, min: c.min.trim(), max: c.max.trim() };
-    case "HAS_VALUE":
-    case "IS_EMPTY":
-      return { op: c.op };
-  }
+  return {
+    id: `c${n}`,
+    column: "",
+    group: "",
+    op: "HAS_VALUE",
+    text: "",
+    min: "",
+    max: "",
+    right: "",
+    caseSensitive: false,
+    quantifier: "ANY_LINE",
+    onMissing: "UNKNOWN",
+  };
 }
 
 // --- Expressions ------------------------------------------------------------
@@ -337,14 +331,16 @@ export function toCriteriaDefinition(
   columns: SchemaColumn[],
   groups: ColumnGroupDefinition[] = [],
 ): CriteriaSetDefinition {
-  if (draft.prefixTable) {
-    // WF-105: stored as the table; one row per record, no criteria of its own.
+  const grain: CriteriaSetDefinition["grain"] =
+    draft.grain === "GROUP" ? { kind: "GROUP", key: draft.groupKey } : { kind: "ROW" };
+  if (draft.decisionTable) {
+    // WF-111: stored as the table; no criteria of its own, severities per row.
     const { INSUFFICIENT_DATA } = draft.severity;
     return {
       name: draft.name.trim(),
-      grain: { kind: "ROW" },
+      grain,
       criteria: [],
-      combination: toPrefixCombination(draft.prefixTable),
+      combination: toTableCombination(draft.decisionTable, draft.grain === "GROUP", columns),
       severity: INSUFFICIENT_DATA ? { INSUFFICIENT_DATA } : {},
       message: draft.message.trim(),
       ...(draft.table === "ORDER" ? { table: "ORDER" as const } : {}),
@@ -378,12 +374,12 @@ export function toCriteriaDefinition(
         : { kind: "CLASSIFY" };
   return {
     name: draft.name.trim(),
-    grain: draft.grain === "GROUP" ? { kind: "GROUP", key: draft.groupKey } : { kind: "ROW" },
+    grain,
     criteria: draft.criteria.map((c) => ({
       id: c.id.trim(),
       column: c.group ? "" : c.column,
       ...(c.group ? { group: c.group } : {}),
-      test: testOf(c),
+      test: cellTest(c),
       ...(draft.grain === "GROUP" && needsQuantifier(c, columns, groups) ? { quantifier: c.quantifier } : {}),
       on_missing: c.onMissing,
     })),
@@ -401,33 +397,19 @@ export function fromCriteriaDefinition(key: string, definition: CriteriaSetDefin
     name: definition.name,
     grain: definition.grain.kind,
     groupKey: definition.grain.kind === "GROUP" ? definition.grain.key : [],
-    criteria: definition.criteria.map((c) => {
-      const t = c.test;
-      const text =
-        t.op === "CONTAINS_KEYWORD"
-          ? t.keywords.join(", ")
-          : t.op === "IN_LIST"
-            ? t.values.join(", ")
-            : t.op === "PREFIX_IN"
-              ? t.prefixes.join(", ")
-              : t.op === "EQUALS" || t.op === "GT" || t.op === "LT"
-                ? t.value
-                : "";
-      return {
-        id: c.id,
-        column: c.column,
-        group: c.group ?? "",
-        op: t.op,
-        text,
-        min: t.op === "BETWEEN" ? t.min : "",
-        max: t.op === "BETWEEN" ? t.max : "",
-        quantifier: c.quantifier ?? "ANY_LINE",
-        onMissing: c.on_missing,
-      };
-    }),
+    criteria: definition.criteria.map((c) => ({
+      ...cellOf(c.test),
+      id: c.id,
+      column: c.column,
+      group: c.group ?? "",
+      quantifier: c.quantifier ?? "ANY_LINE",
+      onMissing: c.on_missing,
+    })),
     ...fromCombination(definition),
     table: definition.table ?? "LINE",
-    prefixTable: definition.combination.kind === "PREFIX_TABLE" ? fromPrefixCombination(definition.combination) : null,
+    // A PREFIX_TABLE is converted by Rust (`criteria_as_table`) before it reaches here.
+    decisionTable:
+      definition.combination.kind === "DECISION_TABLE" ? fromTableCombination(definition.combination) : null,
   };
 }
 
@@ -438,7 +420,7 @@ function fromCombination(
   const c = definition.combination;
   if (c.kind !== "RULES") {
     return {
-      combination: c.kind === "PREFIX_TABLE" ? "EXPRESSION" : c.kind,
+      combination: c.kind === "PREFIX_TABLE" || c.kind === "DECISION_TABLE" ? "EXPRESSION" : c.kind,
       expression: c.kind === "EXPRESSION" ? expressionText(c.expr) : "",
       severity: definition.severity,
       message: definition.message,
@@ -469,16 +451,21 @@ export function criteriaProblems(
   draft: CriteriaDraft,
   columns: SchemaColumn[],
   groups: ColumnGroupDefinition[] = [],
+  options: OpOption[] = SEED_OPTIONS,
 ): string[] {
   const problems: string[] = [];
   if (!draft.name.trim()) {
     problems.push("Chưa đặt tên bộ tiêu chí.");
   }
-  if (draft.prefixTable) {
-    return [...problems, ...prefixTableProblems(draft.prefixTable, columns), ...messageProblems(draft.message, "")];
-  }
   if (draft.grain === "GROUP" && draft.groupKey.length === 0) {
     problems.push("Chọn cột nhóm, ví dụ Mã hóa đơn.");
+  }
+  if (draft.decisionTable) {
+    return [
+      ...problems,
+      ...tableProblems(draft.decisionTable, columns, options, messageProblems),
+      ...messageProblems(draft.message, ""),
+    ];
   }
   if (draft.criteria.length === 0) {
     problems.push("Chưa có tiêu chí nào.");
@@ -511,23 +498,9 @@ export function criteriaProblems(
       problems.push(`Tiêu chí ${c.id}: chọn cột.`);
       continue;
     }
-    if (!testsFor(column.type).some((t) => t.op === c.op)) {
-      problems.push(`Tiêu chí ${c.id}: phép thử không dùng được cho cột này.`);
-      continue;
-    }
-    const operand = operandOf(c.op);
-    const number = column.type === "MONEY" ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/;
-    if (operand === "list" && splitList(c.text).length === 0) {
-      problems.push(`Tiêu chí ${c.id}: nhập ít nhất một giá trị.`);
-    } else if (operand === "value" && !c.text.trim()) {
-      problems.push(`Tiêu chí ${c.id}: nhập giá trị so.`);
-    } else if (
-      ((c.op === "GT" || c.op === "LT") && !number.test(c.text.trim())) ||
-      (c.op === "BETWEEN" && !(number.test(c.min.trim()) && number.test(c.max.trim())))
-    ) {
-      problems.push(
-        `Tiêu chí ${c.id}: ${column.type === "MONEY" ? "số tiền là số nguyên đồng, ví dụ 50000" : "số viết dạng 12.5"}.`,
-      );
+    const problem = cellProblem(c, column.type, columns, options);
+    if (problem) {
+      problems.push(`Tiêu chí ${c.id}: ${problem}`);
     }
   }
   const expressionProblem = (text: string, prefix: string) => {
