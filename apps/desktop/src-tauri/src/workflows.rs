@@ -14,7 +14,7 @@ use crate::commands::{CommandError, lock_database};
 use crate::views::{
     VersionDraftView, WorkflowEdgeView, WorkflowGraphView, WorkflowInputsView, WorkflowNodeRunView,
     WorkflowNodeView, WorkflowRunDetailView, WorkflowRunView, WorkflowSourceView,
-    WorkflowSummaryView, WorkflowVersionView,
+    WorkflowStatsView, WorkflowSummaryView, WorkflowVersionView,
 };
 
 /// Runs shown at most in the run list.
@@ -177,6 +177,26 @@ pub fn list_workflow_runs(
     let limit = limit.unwrap_or(50).clamp(1, MAX_RUNS);
     workflow_store::list_runs(&database.conn, &key, limit)
         .map(|runs| runs.into_iter().map(run_view).collect())
+        .map_err(|error| store_error(&error))
+}
+
+/// How a workflow has been used: runs by status, average duration, latest
+/// run (WF-160, CR-015 §5.4). Read only.
+#[tauri::command]
+pub fn get_workflow_stats(
+    key: String,
+    state: State<'_, AppState>,
+) -> Result<WorkflowStatsView, CommandError> {
+    let database = lock_database(&state)?;
+    workflow_store::run_stats(&database.conn, &key)
+        .map(|stats| WorkflowStatsView {
+            total: stats.total,
+            completed: stats.completed,
+            partial: stats.partial,
+            failed: stats.failed,
+            average_duration_ms: stats.average_duration_ms,
+            last_run: stats.last_run.map(run_view),
+        })
         .map_err(|error| store_error(&error))
 }
 

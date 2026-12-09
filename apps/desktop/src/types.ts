@@ -322,6 +322,17 @@ export interface WorkflowGraph {
 }
 
 export type WorkflowRunStatus = "COMPLETED" | "PARTIAL" | "FAILED";
+
+/** How a workflow has been used (WF-160): counts from the core, shown as is. */
+export interface WorkflowStats {
+  total: number;
+  completed: number;
+  partial: number;
+  failed: number;
+  /** `null` = no run with readable times; never 0 for unknown. */
+  averageDurationMs: number | null;
+  lastRun: WorkflowRun | null;
+}
 export type NodeRunStatus = "SUCCEEDED" | "FAILED" | "SKIPPED" | "INSUFFICIENT_DATA";
 export type SkipKind = "UPSTREAM_FAILED" | "BLOCKED" | "BRANCH_NOT_TAKEN";
 

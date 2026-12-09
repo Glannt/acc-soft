@@ -9,6 +9,7 @@ import type {
   WorkflowGraph,
   WorkflowNodeRun,
   WorkflowRun,
+  WorkflowStats,
   WorkflowRunDetail,
   WorkflowSummary,
   WorkflowVersion,
@@ -254,6 +255,25 @@ export async function getWorkflowGraph(key: string, version: number | null): Pro
 export async function listWorkflowRuns(key: string): Promise<WorkflowRun[]> {
   await wait(60);
   return log.filter((entry) => entry.run.key === key).map((entry) => structuredClone(entry.run));
+}
+
+/** Preview stand-in for `get_workflow_stats`: same counts over the in-memory log. */
+export async function getWorkflowStats(key: string): Promise<WorkflowStats> {
+  await wait(40);
+  const runs = log.filter((entry) => entry.run.key === key).map((entry) => entry.run);
+  const count = (status: string) => runs.filter((run) => run.status === status).length;
+  const durations = runs
+    .map((run) => Date.parse(run.completedAt) - Date.parse(run.startedAt))
+    .filter((ms) => Number.isFinite(ms));
+  return {
+    total: runs.length,
+    completed: count("COMPLETED"),
+    partial: count("PARTIAL"),
+    failed: count("FAILED"),
+    averageDurationMs:
+      durations.length > 0 ? Math.round(durations.reduce((sum, ms) => sum + ms, 0) / durations.length) : null,
+    lastRun: runs[0] ? structuredClone(runs[0]) : null,
+  };
 }
 
 export async function getWorkflowRun(workflowRunId: string): Promise<WorkflowRunDetail> {

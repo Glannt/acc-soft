@@ -24,6 +24,7 @@ export {
   createWorkflow,
   getWorkflowGraph,
   getWorkflowRun,
+  getWorkflowStats,
   listWorkflowRuns,
   listWorkflows,
   renameWorkflow,

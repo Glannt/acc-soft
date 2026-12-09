@@ -157,6 +157,19 @@ pub struct WorkflowGraphView {
     pub edges: Vec<WorkflowEdgeView>,
 }
 
+/// How a workflow has been used (WF-160): counts by status, average
+/// duration (`None` = unknown, never 0) and the latest run.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkflowStatsView {
+    pub total: i64,
+    pub completed: i64,
+    pub partial: i64,
+    pub failed: i64,
+    pub average_duration_ms: Option<i64>,
+    pub last_run: Option<WorkflowRunView>,
+}
+
 /// One logged workflow run (WF-031).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

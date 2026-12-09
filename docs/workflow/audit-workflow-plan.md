@@ -272,12 +272,19 @@ Chủ dự án chọn (06/12/2026): Q-1 gỡ 2 quy trình mẫu cố định và
 | Task | Nội dung | Phụ thuộc | Tiêu chí / trạng thái |
 |---|---|---|---|
 | WF-130 | Token màu / chữ mới, bí danh tên cũ, bỏ nền vân giấy | CR-015 | `IN_REVIEW` 09/12/2026: `styles.css` `:root` theo CR-015 §2.1 (tên cũ là bí danh), `app.css` thêm lớp Tailwind `navy`, `blue`, `in`, `out`, `warn`…; bỏ nền vân giấy, dấu tròn đỏ rượu, font serif; mã màu viết cứng trong `styles.css`, `Badge`, `button`, `dialog` đổi sang token. build, vitest 161, e2e 28 xanh |
-| WF-131 | Component `ui/` theo token mới, Badge theo nghĩa | WF-130 | `TODO` |
-| WF-132 | Khung chung: thanh bên Navy thay Masthead | WF-131 | `TODO` |
+| WF-131 | Component `ui/` theo token mới, Badge theo nghĩa | WF-130 | `IN_REVIEW` 09/12/2026: `Tone` đổi tên theo nghĩa (`info`, `ok`, `warn`, `error`, `neutral`, `muted`; thay `accent`, `teal`, `amber`, `danger`) ở mọi chỗ dùng; Badge có biểu tượng cho `error`; Button, Tooltip, Popover, Dialog, Sheet, Select dùng token mới, bo góc theo CR-015 §2.3. build, vitest 161, e2e 28 xanh |
+| WF-132 | Thanh công cụ tab Quy trình 2 tầng (CR-015 §5.1) | WF-131 | `IN_REVIEW` 09/12/2026: `WorkflowTab` tầng 1 quy trình + ⋯ + Quy trình mới, tầng 2 phiên bản + nhãn "Đang xem vN" + Sửa / Tạo phiên bản mới + Kỹ thuật; Sửa thành nút phụ, Chạy vN là nút chính duy nhất, ở thanh trên sơ đồ với dòng "Đang chọn phiên bản vN để thực thi"; bỏ `.wf-toolbar`, `.wf-version`. build, vitest 164, e2e 28 xanh |
+| WF-160 | Lõi thống kê quy trình + lần chạy gần nhất (CR-015 §5) | CR-015 §5 | `IN_REVIEW` 09/12/2026: `workflow_store::run_stats` (đếm theo `COMPLETED` / `PARTIAL` / `FAILED`, thời gian trung bình ms bằng `julianday` trên giờ có `+07:00`; giờ không đọc được bị bỏ khỏi trung bình, không tính là 0; không có lần chạy → `None`), lệnh `get_workflow_stats`, `api.getWorkflowStats` + bản xem trước. Không tính tỷ lệ ở lõi: giao diện hiện từ số đếm. Test: `workflow_stats_test` (4), smoke IPC. fmt, clippy, cargo test 393, vitest 164 xanh |
+| WF-161 | Trang chi tiết: đầu trang + 4 tab | WF-166 | `TODO` |
+| WF-162 | Tab Tổng quan | WF-160, WF-161 | `TODO` |
+| WF-163 | Tab Sơ đồ 3 vùng (gồm WF-133) | WF-161 | `TODO` |
+| WF-164 | Tab Phiên bản + Khôi phục | WF-161 | `TODO` |
+| WF-165 | Tab Lịch sử (gồm WF-134) | WF-161 | `TODO` |
+| WF-166 | Thanh bên + trang danh sách quy trình | WF-160 | `TODO` |
 | WF-133 | Sơ đồ: thẻ bước, cạnh nối | WF-131 | `TODO` |
 | WF-134 | Màn xem lần chạy mới + WF-129 | WF-131, WF-136 | `TODO` |
 | WF-135 | 5 hộp thoại cấu hình: form + xem trước | WF-131 | `TODO` |
-| WF-136 | Định dạng số có dấu + màu nghĩa | WF-130 | `TODO` |
+| WF-136 | Định dạng số có dấu + màu nghĩa | WF-130 | `IN_REVIEW` 09/12/2026: `formatSignedMoney` (`lib/format.ts`) và `signedCellText` (`lib/reconcileSet.ts`, đọc dấu của DECIMAL từ chữ lõi trả, không tính lại) trả chữ có dấu + / − và hướng `in` / `out` / `zero` / `none`; lớp `.amount-*` tô màu. Dùng ở cột Chênh lệch của bảng đối soát (chỉ dấu, nền ô vẫn theo kết quả), `FindingPanel`, `RunFindings`. vitest 164 (+3), e2e 28 xanh |
 | WF-137 | Xóa tên cũ / CSS thừa, đo bundle, thử tay | WF-132…136 | `TODO` |
 
 ### W19 — Đối soát nhiều tệp; Tệp Excel đọc nhiều tệp (CR-016, `PROPOSED` 09/12/2026)
@@ -319,7 +326,7 @@ W10 (CR-005): `WF-094 → WF-095 → (WF-096, WF-097, WF-098) → WF-099`.
 
 W11…W17: theo bảng từng giai đoạn ở trên.
 
-W18 (CR-015): `WF-130 → WF-131 → WF-136 → (WF-132, WF-133, WF-135) → WF-134 → WF-137`. W19 (CR-016): `WF-140 → WF-141 → WF-142 → (WF-143, WF-144) → WF-145 → WF-146`. W20 (CR-017): `WF-151` làm ngay được; `WF-150 → WF-152 → WF-153 → WF-154 → WF-155 → WF-156`. Ưu tiên 09/12/2026: W18 → W19 → W20. Việc còn mở và việc khác hướng đi: xem [`decisions-index.md`](../decisions-index.md) §3–§4.
+W18 (CR-015): `WF-130 → WF-131 → WF-136 → WF-132` (xong); tiếp `WF-160 → WF-166 → WF-161 → (WF-162, WF-163, WF-164, WF-165) → WF-135 → WF-137` (§5, 09/12/2026). W19 (CR-016): `WF-140 → WF-141 → WF-142 → (WF-143, WF-144) → WF-145 → WF-146`. W20 (CR-017): `WF-151` làm ngay được; `WF-150 → WF-152 → WF-153 → WF-154 → WF-155 → WF-156`. Ưu tiên 09/12/2026: W18 → W19 → W20. Việc còn mở và việc khác hướng đi: xem [`decisions-index.md`](../decisions-index.md) §3–§4.
 
 W1–W2 có giá trị ngay cả khi chưa có canvas: tab Đối soát chạy qua engine có nhật ký từng bước và phiên bản. Canvas (W3–W4) là phần tốn công nhất nên làm sau khi lõi ổn định.
 

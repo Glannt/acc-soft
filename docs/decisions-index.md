@@ -40,7 +40,7 @@ App offline một người dùng. Người dùng tự dựng **quy trình** trê
 | --- | --- | --- |
 | CR-014 · WF-124…128 | Đã code, `IN_REVIEW` | Chủ dự án thử ([`manual-test-WF-125.md`](testing/manual-test-WF-125.md)); Q-1…Q-5 có đề xuất, Q-5 cần xác nhận |
 | CR-014 · WF-129 | Lịch sử chạy hiện các chỗ không xác định của bước dừng | Gộp vào WF-134 (CR-015) |
-| CR-015 · WF-131…137 | Giao diện mới (WF-130 `IN_REVIEW`) | Làm tiếp WF-131 |
+| CR-015 · WF-160…166, 135, 137 | Cấu trúc trang Quy trình (§5): danh sách, chi tiết 4 tab (WF-130, 131, 132, 136 `IN_REVIEW`) | §5.5 Q-1, Q-2 đã chốt 09/12/2026; WF-160 `IN_REVIEW`, tiếp WF-166 |
 | CR-016 · WF-140…146 | Đối soát N tệp | Chủ dự án duyệt CR-016 |
 | CR-017 · WF-150…157 | Sao kê ngân hàng + ML | Q-1 (phạm vi), tệp mẫu ngân hàng |
 | CR-012 · WF-117…122 | Đã code, `IN_REVIEW` | Chủ dự án thử trên app desktop; viết ADR-013 |
