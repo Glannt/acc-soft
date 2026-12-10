@@ -843,6 +843,8 @@ export interface EditorRunNode {
   errorCode: string | null;
   recordsIn: number;
   recordsOut: number;
+  /** CR-022: the finding codes this step produces. */
+  ruleCodes: string[];
 }
 
 export interface EditorRunFinding {

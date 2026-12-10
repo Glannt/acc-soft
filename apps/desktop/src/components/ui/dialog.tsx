@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { useRef, useState } from "react";
-import type { ComponentProps, PointerEvent as ReactPointerEvent, ReactNode } from "react";
+import { useSplit } from "./split";
+import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
 
@@ -178,48 +178,11 @@ const SPLIT_KEY = "dialog-split";
 
 /** WF-135, CR-019: the form and the preview side by side; the line between them drags (or ← / →). */
 function SplitPanes({ preview, children }: { preview: ReactNode; children: ReactNode }) {
-  const [share, setShare] = useState(() => Number(localStorage.getItem(SPLIT_KEY)) || 50);
-  const frame = useRef<HTMLDivElement>(null);
-  const keep = (next: number) => {
-    const clamped = Math.min(75, Math.max(25, Math.round(next)));
-    setShare(clamped);
-    localStorage.setItem(SPLIT_KEY, String(clamped));
-  };
-  const drag = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const box = frame.current?.getBoundingClientRect();
-    if (!box || event.button !== 0) {
-      return;
-    }
-    event.preventDefault();
-    const move = (e: PointerEvent) => keep(((e.clientX - box.left) / box.width) * 100);
-    const stop = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop);
-  };
+  const split = useSplit(SPLIT_KEY, 50);
   return (
-    <div ref={frame} className="dialog-split" style={{ gridTemplateColumns: `minmax(0, ${share}fr) 8px minmax(0, ${100 - share}fr)` }}>
+    <div ref={split.frameRef} className="dialog-split" style={{ gridTemplateColumns: split.columns }}>
       <DialogBody className="dialog-form">{children}</DialogBody>
-      <div
-        className="dialog-split-handle"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Kéo để đổi độ rộng hai khung"
-        aria-valuenow={share}
-        aria-valuemin={25}
-        aria-valuemax={75}
-        tabIndex={0}
-        onPointerDown={drag}
-        onDoubleClick={() => keep(50)}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-            event.preventDefault();
-            keep(share + (event.key === "ArrowLeft" ? -5 : 5));
-          }
-        }}
-      />
+      <div {...split.handleProps} />
       <section className="dialog-preview" aria-label="Xem trước trên tệp thật">
         {preview}
       </section>

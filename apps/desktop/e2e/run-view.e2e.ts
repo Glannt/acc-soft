@@ -12,7 +12,8 @@ async function openRun(page: Page) {
   await page.getByRole("button", { name: /Ngày 03\/12\/2026/ }).click();
 }
 
-const steps = (page: Page) => page.getByRole("navigation", { name: "Các bước của lần chạy" });
+// CR-022: the run is shown on its diagram; steps are picked on the canvas.
+const stage = (page: Page) => page.locator(".wf-run-stage");
 
 test.beforeEach(async ({ page }) => {
   await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
@@ -25,9 +26,9 @@ test("a run has its own page: name, version, steps and tables, no toolbar", asyn
   await expect(page.getByRole("heading", { name: WORKFLOW, level: 2 })).toBeVisible();
   await expect(page.locator(".wf-run-head-meta")).toContainText(/^v\d+ · Ngày bán 03\/12\/2026/);
   await expect(page.getByRole("button", { name: "← Sơ đồ" })).toBeVisible();
-  // The steps in run order on the left, the results on the right; no canvas.
-  await expect(page.locator(".wf-view-stage")).toHaveCount(0);
-  await expect(steps(page).getByRole("button").first()).toContainText(/vào \d+ · ra \d+/);
+  // CR-022: the diagram on the left with each step's result, the results on the right.
+  await expect(stage(page).locator(".wf-node").first()).toBeVisible();
+  await expect(page.getByRole("separator", { name: "Kéo để đổi độ rộng hai khung" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Bảng kết quả theo đơn" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Chạy lại" })).toBeVisible();
 
@@ -59,12 +60,15 @@ test("Esc closes the run list; on the run page it lets go of the step, then leav
   await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
 
   await openRun(page);
-  const step = steps(page).getByRole("button").first();
-  await step.click();
-  await expect(step).toHaveAttribute("aria-pressed", "true");
+  await stage(page).locator(".wf-node").first().click();
   await expect(page.locator(".wf-run-step-detail #wf-node-title")).toBeVisible();
+  // CR-022: full screen first; Esc leaves it, then lets go of the step.
+  await page.getByRole("button", { name: "Phóng to toàn màn hình" }).click();
+  await expect(page.locator(".wf-run-body")).toHaveClass(/is-fullscreen/);
   await page.keyboard.press("Escape");
-  await expect(step).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator(".wf-run-body")).not.toHaveClass(/is-fullscreen/);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".wf-run-step-detail")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "← Sơ đồ" })).toBeVisible();
 
   await page.keyboard.press("Escape");

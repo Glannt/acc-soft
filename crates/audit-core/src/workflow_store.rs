@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use workflow_engine::execute::{NodeRun, RunStatus};
-use workflow_engine::{ValidatedWorkflow, WorkflowError, findings_reach_store, validate_json};
+use workflow_engine::{
+    Node, ValidatedWorkflow, WorkflowError, findings_reach_store, validate_json,
+};
 
 use crate::definition_store::{self, DefinitionKind, RunMode};
 use crate::finding::Finding;
@@ -997,6 +999,22 @@ pub struct EditorRun {
     pub audit_run_id: Option<String>,
     /// What the run found, stored or not.
     pub findings: Vec<Finding>,
+    /// CR-019: the finding codes each step produces, by step id, so the
+    /// canvas can show a step's own findings.
+    pub rule_codes: BTreeMap<String, Vec<String>>,
+}
+
+fn rule_codes_by_node(conn: &Connection, nodes: &[Node]) -> BTreeMap<String, Vec<String>> {
+    nodes
+        .iter()
+        .map(|node| {
+            (
+                node.id.clone(),
+                crate::workflow::rule_codes(conn, node, None),
+            )
+        })
+        .filter(|(_, codes)| !codes.is_empty())
+        .collect()
 }
 
 /// Findings the run produced: what reached a "Lưu kết quả" step, else what
@@ -1140,6 +1158,7 @@ pub fn run_from_editor(
         }
     }
     let started_at = now_vietnam_iso();
+    let rule_codes = rule_codes_by_node(conn, &workflow.validated.workflow.nodes);
     let run = run_workflow(conn, &workflow.validated, &request);
     let workflow_run_id = if mode == RunMode::Production {
         let mut inputs = json!({ "sources": [] });
@@ -1162,6 +1181,7 @@ pub fn run_from_editor(
         nodes: run.report.nodes,
         workflow_run_id,
         audit_run_id: run.audit_run_id,
+        rule_codes,
     })
 }
 
@@ -1198,6 +1218,7 @@ pub fn run_draft(
             );
         }
     }
+    let rule_codes = rule_codes_by_node(conn, &validated.workflow.nodes);
     let run = run_workflow(conn, &validated, &request);
     Ok(EditorRun {
         mode: RunMode::Trial,
@@ -1209,6 +1230,7 @@ pub fn run_draft(
         nodes: run.report.nodes,
         workflow_run_id: None,
         audit_run_id: None,
+        rule_codes,
     })
 }
 // ---------------------------------------------------------------------------

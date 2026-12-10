@@ -536,11 +536,33 @@ export function CriteriaModal({
               )}
 
               <h4 className='reconcile-heading text-xl'>2. Quy tắc</h4>
-              <p className='finding-sub'>
-                Nếu các điều kiện đều thỏa thì mỗi tiêu chí tiếp theo là Bắt buộc có, Cấm có hoặc Tùy
-                chọn. Không thỏa thì đạt, trừ khi bật “Ngược lại”. Dữ liệu không xác định được thì
-                dừng và báo từng chỗ cần sửa.
-              </p>
+              <div className='finding-sub rule-help'>
+                <p>
+                  Mỗi quy tắc đọc như một câu: <strong>Nếu</strong> các điều kiện đều đúng{' '}
+                  <strong>thì</strong> từng tiêu chí phía sau phải:
+                </p>
+                <ul>
+                  <li>
+                    <strong>Bắt buộc có</strong>: tiêu chí phải đúng. Sai thì báo phát hiện.
+                  </li>
+                  <li>
+                    <strong>Cấm có</strong>: tiêu chí phải sai. Đúng thì báo phát hiện.
+                  </li>
+                  <li>
+                    <strong>Tùy chọn</strong>: đúng hay sai đều đạt, không bao giờ báo.
+                  </li>
+                </ul>
+                <p>
+                  Điều kiện ở “Nếu” không đúng: quy tắc bỏ qua dòng đó (đạt), trừ khi bật{' '}
+                  <strong>Ngược lại</strong>: khi đó Bắt buộc có đổi thành Cấm có và ngược lại.
+                  Không có điều kiện “Nếu”: quy tắc áp dụng cho mọi dòng. Ô thiếu hoặc không đọc
+                  được thì không kết luận đúng / sai: app dừng và chỉ ra từng ô cần sửa.
+                </p>
+                <p>
+                  Ví dụ muốn báo khi hai bên lệch nhau: để trống “Nếu”, “Thì” chọn tiêu chí “trái =
+                  phải” là <strong>Bắt buộc có</strong>.
+                </p>
+              </div>
               {draft.rules.map((rule, index) => (
                 <RuleCard
                   key={rule.id}
@@ -894,7 +916,7 @@ function RuleCard({
           disabled={rule.when.length === 0}
           onChange={(event) => onChange({ otherwise: event.target.checked })}
         />
-        Ngược lại: khi “Nếu” không thỏa thì đảo Bắt buộc có ↔ Cấm có
+        Ngược lại: khi “Nếu” không đúng thì đổi Bắt buộc có ↔ Cấm có (Tùy chọn giữ nguyên)
       </label>
 
       <ScenarioTables rule={compiled.rules[index]} labelOf={labelOf} />

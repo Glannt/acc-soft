@@ -909,11 +909,24 @@ export function seedOrderWorkflow(): Promise<void> {
 
 /** CR-019: the editor's unsaved definition; the browser reads no file either. */
 export async function runWorkflowDraft(
-  _definition: WorkflowDefinition,
+  definition: WorkflowDefinition,
   date: string,
   files: Record<string, string>,
 ): Promise<EditorRun> {
-  return runWorkflowFromEditor("", 0, date, files);
+  const run = await runWorkflowFromEditor("", 0, date, files);
+  // Every step without data: the canvas shows the steps, never invented counts.
+  return {
+    ...run,
+    nodes: definition.nodes.map((node) => ({
+      nodeId: node.id,
+      nodeKind: node.type,
+      status: "INSUFFICIENT_DATA" as const,
+      errorCode: null,
+      recordsIn: 0,
+      recordsOut: 0,
+      ruleCodes: [],
+    })),
+  };
 }
 
 export async function runWorkflowFromEditor(

@@ -278,6 +278,11 @@ test("CR-019: Chạy thử runs the draft and says nothing is stored", async ({ 
   await expect(dialog).toContainText("Chạy thử không lưu kết quả và không ghi vào Lịch sử.");
   await dialog.getByRole("button", { name: "Chạy thử" }).click();
   await expect(dialog.getByText("Chạy thử — không lưu kết quả")).toBeVisible();
+  // CR-022: the result on the diagram; a picked step shows its own result.
+  const onDiagram = dialog.getByRole("group", { name: "Kết quả trên sơ đồ" });
+  await expect(onDiagram.locator(".wf-node").first()).toBeVisible();
+  await onDiagram.locator(".wf-node").first().click();
+  await expect(onDiagram.getByRole("complementary", { name: "Kết quả của bước" })).toContainText("Thiếu dữ liệu");
 });
 
 test("CR-019: why Lưu thành phiên bản is off, in words", async ({ page }) => {

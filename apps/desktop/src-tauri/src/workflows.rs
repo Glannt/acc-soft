@@ -445,6 +445,8 @@ pub struct EditorNodeView {
     pub error_code: Option<String>,
     pub records_in: usize,
     pub records_out: usize,
+    /// CR-019: the finding codes this step produces.
+    pub rule_codes: Vec<String>,
 }
 
 /// Where a user check's finding comes from: a file, its sheet and rows.
@@ -566,6 +568,7 @@ pub fn run_workflow_draft(
 }
 
 fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
+    let mut rule_codes = run.rule_codes;
     EditorRunView {
         trial: run.mode == audit_core::definition_store::RunMode::Trial,
         trial_reasons: run.trial_reasons,
@@ -575,11 +578,12 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
             .into_iter()
             .map(|node| EditorNodeView {
                 status: node.status.as_str(),
-                node_id: node.node_id,
                 node_kind: node.node_kind,
                 error_code: node.error_code,
                 records_in: node.records_in,
                 records_out: node.records_out,
+                rule_codes: rule_codes.remove(&node.node_id).unwrap_or_default(),
+                node_id: node.node_id,
             })
             .collect(),
         workflow_run_id: run.workflow_run_id,

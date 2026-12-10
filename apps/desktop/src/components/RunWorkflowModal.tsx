@@ -5,7 +5,11 @@ import { Badge } from "./Badge";
 import { FileDetailModal } from "./FileDetailModal";
 import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../lib/audit";
 import { formatDate, formatNumber } from "../lib/format";
-import type { EditorRun, WorkflowDefinition, WorkflowNode } from "../types";
+import type { EditorRun, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
+import { WorkflowDiagram } from "./WorkflowDiagram";
+import { ZoomControls } from "./ZoomControls";
+import { useSplit } from "./ui/split";
+import type { Zoom } from "../lib/zoom";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
 
@@ -186,6 +190,9 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
                   ))}
                 </ul>
               )}
+              {draft && result.nodes.length > 0 && (
+                <RunOnDiagram draft={draft} nodes={nodes} result={result} version={version} workflowKey={workflowKey} />
+              )}
               {result.findings.length > 0 && (
                 <div className="table-frame">
                   <table>
@@ -250,5 +257,138 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const nodeStatusLabels: Record<WorkflowNodeRun["status"], string> = {
+  SUCCEEDED: "Chạy xong",
+  FAILED: "Lỗi",
+  SKIPPED: "Bỏ qua",
+  INSUFFICIENT_DATA: "Thiếu dữ liệu",
+};
+
+/**
+ * CR-022: the trial run on the diagram of the definition it ran; a picked
+ * step shows its status, counts and its own findings on the right.
+ */
+function RunOnDiagram({
+  draft,
+  nodes,
+  result,
+  version,
+  workflowKey,
+}: {
+  draft: WorkflowDefinition;
+  nodes: WorkflowNode[];
+  result: EditorRun;
+  version: number;
+  workflowKey: string;
+}) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<Zoom>(1);
+  const split = useSplit("trial-split", 62, 30, 80);
+  const graph: WorkflowGraph = {
+    key: `trial:${workflowKey}`,
+    name: draft.name,
+    description: null,
+    version: { version, status: "DRAFT", origin: "USER", sha256: "", note: null, createdAt: "" },
+    nodes,
+    edges: draft.edges.map((edge) => ({
+      fromNode: edge.from.node,
+      fromPort: edge.from.port,
+      toNode: edge.to.node,
+      toPort: edge.to.port,
+      dataLabel: "",
+    })),
+  };
+  const steps = new Map<string, WorkflowNodeRun>(
+    result.nodes.map((node, seq) => [
+      node.nodeId,
+      {
+        seq,
+        nodeId: node.nodeId,
+        nodeKind: node.nodeKind,
+        status: node.status,
+        skipKind: null,
+        skipNode: null,
+        errorCode: node.errorCode,
+        recordsIn: node.recordsIn,
+        recordsOut: node.recordsOut,
+        durationMs: 0,
+        missingInputs: [],
+        ruleCodes: node.ruleCodes,
+      },
+    ]),
+  );
+  const step = selected ? steps.get(selected) ?? null : null;
+  const label = nodes.find((node) => node.id === selected)?.label ?? selected;
+  const own = step ? result.findings.filter((finding) => step.ruleCodes.includes(finding.ruleCode)) : [];
+  return (
+    <div
+      ref={split.frameRef}
+      className="run-diagram"
+      style={{ gridTemplateColumns: split.columns }}
+      aria-label="Kết quả trên sơ đồ"
+      role="group"
+    >
+      <div className="wf-canvas-frame wf-run-stage">
+        <WorkflowDiagram
+          graph={graph}
+          steps={steps}
+          selected={selected}
+          onSelect={(id) => setSelected(id === selected ? null : id)}
+          zoom={zoom}
+          onZoom={setZoom}
+        />
+        <ZoomControls zoom={zoom} onChange={setZoom} />
+      </div>
+      <div {...split.handleProps} />
+      <aside className="wf-run-side" aria-label="Kết quả của bước">
+        {!step ? (
+          <p className="muted">Bấm một bước trên sơ đồ để xem kết quả của bước đó.</p>
+        ) : (
+          <>
+            <h4 className="run-diagram-title">{label}</h4>
+            <dl className="wf-facts">
+              <div>
+                <dt>Trạng thái</dt>
+                <dd>{nodeStatusLabels[step.status]}</dd>
+              </div>
+              {step.errorCode && (
+                <div>
+                  <dt>Mã lỗi</dt>
+                  <dd>
+                    <code>{step.errorCode}</code>
+                  </dd>
+                </div>
+              )}
+              <div>
+                <dt>Bản ghi</dt>
+                <dd>
+                  vào {formatNumber(step.recordsIn)} · ra {formatNumber(step.recordsOut)}
+                </dd>
+              </div>
+            </dl>
+            {step.ruleCodes.length > 0 && (
+              <>
+                <h4 className="run-diagram-title">Kết quả của bước: {formatNumber(own.length)}</h4>
+                {own.length === 0 ? (
+                  <p className="muted">Không có chênh lệch cần kiểm tra ở bước này.</p>
+                ) : (
+                  <ul className="run-diagram-findings">
+                    {own.slice(0, 200).map((finding, index) => (
+                      <li key={index}>
+                        <Badge tone={severityTone(finding.severity)}>{severityLabels[finding.severity]}</Badge>{" "}
+                        {finding.record ?? ""} · {finding.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </>
+        )}
+      </aside>
+    </div>
   );
 }
