@@ -151,7 +151,8 @@ export function WorkflowEditor({
   const [selection, setSelection] = useState<Selection>(null);
   const [problems, setProblems] = useState<WorkflowProblem[] | null>(null);
   const [checking, setChecking] = useState(false);
-  const [note, setNote] = useState("");
+  // Uncontrolled: typing the note must not redraw the whole editor (10/12/2026).
+  const noteRef = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   // CR-007: the draft as last stored, to tell whether "Lưu nháp" has anything to save.
   const [draftAt, setDraftAt] = useState<string | null>(draftSavedAt);
@@ -247,6 +248,27 @@ export function WorkflowEditor({
       window.clearTimeout(timer);
     };
   }, [definition, workflowKey]);
+
+  // The canvas handlers read the latest state through a ref, so their identity never changes.
+  const latest = useRef({ definition, connectPorts: (_f: PortRef, _t: PortRef) => {}, place: (_s: CatalogNode, _x?: number, _y?: number) => {}, deleteSelection: () => {} });
+  const canvasEvents = useMemo(
+    () => ({
+      onMoveStart: () => {
+        setPast((items) => [...items.slice(-HISTORY_LIMIT + 1), latest.current.definition]);
+        setFuture([]);
+      },
+      onMove: (id: string, x: number, y: number) => setDefinition((current) => moveNode(current, id, x, y)),
+      onConnect: (from: PortRef, to: PortRef) => latest.current.connectPorts(from, to),
+      onDropKind: (kind: string, x: number, y: number) => {
+        const spec = specOf(catalog, kind);
+        if (spec && spec.status === "AVAILABLE") {
+          latest.current.place(spec, x, y);
+        }
+      },
+      onDelete: () => latest.current.deleteSelection(),
+    }),
+    [catalog],
+  );
 
   const problemNodes = useMemo(
     () => new Set((problems ?? []).flatMap((p) => (p.node ? [p.node] : []))),
@@ -373,7 +395,7 @@ export function WorkflowEditor({
     setError(null);
     try {
       if (workflowKey) {
-        onSaved(await saveWorkflowDraft(workflowKey, definition, note.trim() || null, baseVersion), workflowKey);
+        onSaved(await saveWorkflowDraft(workflowKey, definition, noteRef.current?.value.trim() || null, baseVersion), workflowKey);
       } else {
         onSaved(1, await createWorkflow(definition.name, definition));
       }
@@ -456,6 +478,8 @@ export function WorkflowEditor({
     const found = definition.nodes.find((n) => n.id === id);
     return found ? stepName(found, catalog) : id;
   };
+  latest.current = { definition, connectPorts, place, deleteSelection };
+
   const portOf = (ref: PortRef) => {
     const found = definition.nodes.find((n) => n.id === ref.node);
     return found ? portLabel(found, ref.port, catalog) : ref.port;
@@ -597,10 +621,10 @@ export function WorkflowEditor({
           <span className="aside-label">Ghi chú cho phiên bản</span>
           <input
             type="text"
-            value={note}
+            ref={noteRef}
+            defaultValue=""
             maxLength={300}
             placeholder="Ghi chú cho phiên bản"
-            onChange={(event) => setNote(event.target.value)}
           />
         </label>
         <Button
@@ -702,19 +726,11 @@ export function WorkflowEditor({
           technical={technical.on}
           onSelect={setSelection}
           // One undo entry per drag (or per arrow-key nudge), taken at its start.
-          onMoveStart={() => {
-            setPast((items) => [...items.slice(-HISTORY_LIMIT + 1), definition]);
-            setFuture([]);
-          }}
-          onMove={(id, x, y) => setDefinition((current) => moveNode(current, id, x, y))}
-          onConnect={connectPorts}
-          onDropKind={(kind, x, y) => {
-            const spec = specOf(catalog, kind);
-            if (spec && spec.status === "AVAILABLE") {
-              place(spec, x, y);
-            }
-          }}
-          onDelete={deleteSelection}
+          onMoveStart={canvasEvents.onMoveStart}
+          onMove={canvasEvents.onMove}
+          onConnect={canvasEvents.onConnect}
+          onDropKind={canvasEvents.onDropKind}
+          onDelete={canvasEvents.onDelete}
           zoom={zoom}
           onZoom={setZoom}
           centerRef={centerRef}

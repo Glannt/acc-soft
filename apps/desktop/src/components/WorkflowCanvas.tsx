@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent, KeyboardEvent, MutableRefObject, PointerEvent } from "react";
 
 import { NODE_WIDTH, stepFamily } from "../lib/workflow";
@@ -83,7 +83,7 @@ function curve(x1: number, y1: number, x2: number, y2: number): string {
  * Delete removes the selected step or connection. Connecting by keyboard is
  * in the step panel.
  */
-export function WorkflowCanvas(props: WorkflowCanvasProps) {
+export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvasProps) {
   const { definition, catalog, selection, problemNodes, problemEdges, technical, zoom = 1 } = props;
   const nameOf = (id: string) => {
     const found = definition.nodes.find((node) => node.id === id);
@@ -540,4 +540,4 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       </svg>
     </div>
   );
-}
+});
