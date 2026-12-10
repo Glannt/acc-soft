@@ -2246,35 +2246,83 @@ tr.is-clickable:focus-visible {
 }
 
 .reconcile-key-row,
+/* CR-019: one card per comparison: code and delete on top, the two sides
+   in aligned columns around =, the options underneath. */
 .reconcile-comparison {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-bottom: 8px;
-}
-
-.reconcile-comparison {
-  align-items: flex-end;
-  padding: 8px 10px;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 6px;
 }
 
-.reconcile-comparison .audit-field {
-  max-width: 160px;
+.reconcile-comparison-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 14px;
+}
+
+.reconcile-comparison-head > .finding-sub {
+  flex: 1;
+  min-width: 120px;
+  padding-bottom: 8px;
+}
+
+.reconcile-comparison-head > .link-button {
+  margin-left: auto;
+  padding-bottom: 8px;
+}
+
+.reconcile-comparison-id {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 200px;
+}
+
+.reconcile-equation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: 8px 12px;
+}
+
+.reconcile-equals {
+  /* Level with the first column row, under the side label. */
+  padding-top: 30px;
+  font-weight: 650;
+  color: var(--navy);
+}
+
+.reconcile-comparison-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
 }
 
 .reconcile-terms {
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+}
+
+.reconcile-terms > .link-button {
+  align-self: flex-start;
 }
 
 .reconcile-term {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+}
+
+.reconcile-term-column {
+  flex: 1;
+  min-width: 0;
 }
 
 .reconcile-check {
@@ -2289,8 +2337,45 @@ tr.is-clickable:focus-visible {
   gap: 12px;
 }
 
-.reconcile-sides .schema-modes {
-  grid-template-columns: 1fr 1fr;
+/* CR-019: how each file is taken into the comparison, as two plain questions. */
+.reconcile-grain {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.reconcile-grain > legend {
+  padding: 0 4px;
+  font-weight: 650;
+  color: var(--navy);
+}
+
+.reconcile-grain-question {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reconcile-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.reconcile-choice > input {
+  margin-top: 3px;
+}
+
+.reconcile-choice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .reconcile-counts {
@@ -3045,8 +3130,34 @@ tr.is-clickable:focus-visible {
   min-height: 0;
 }
 
-.dialog-split > .dialog-form {
-  border-right: 1px solid var(--line);
+.dialog-split-handle {
+  position: relative;
+  cursor: col-resize;
+  background: var(--surface);
+  border-inline: 1px solid var(--line);
+  touch-action: none;
+}
+
+.dialog-split-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 32px;
+  border-radius: 1px;
+  background: var(--line-strong);
+  transform: translate(-50%, -50%);
+}
+
+.dialog-split-handle:hover::after,
+.dialog-split-handle:focus-visible::after {
+  background: var(--blue);
+}
+
+.dialog-split-handle:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
 }
 
 .dialog-preview {
@@ -3062,8 +3173,12 @@ tr.is-clickable:focus-visible {
 
 @media (max-width: 900px) {
   .dialog-split {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) !important;
     overflow-y: auto;
+  }
+
+  .dialog-split-handle {
+    display: none;
   }
 
   .dialog-split > .dialog-form {

@@ -430,3 +430,26 @@ test("CR-019: a step's drawer says what it does; the runs badge stays left of it
   await drawer.getByRole("button", { name: "Đóng chi tiết bước" }).click();
   await expect(drawer).toHaveCount(0);
 });
+
+test("CR-019: the line between a dialog's form and its preview drags, and moves with ← / →", async ({ page }) => {
+  await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
+  await page.getByRole("button", { name: "Sửa" }).click();
+  await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /Đối soát/ }).first().click();
+  await page.getByRole("button", { name: "Cấu hình đối soát…" }).click();
+  const dialog = page.getByRole("dialog");
+  const handle = dialog.getByRole("separator", { name: "Kéo để đổi độ rộng hai khung" });
+  const form = dialog.locator(".dialog-form");
+  const before = (await form.boundingBox())!.width;
+  const box = (await handle.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  expect((await form.boundingBox())!.width).toBeGreaterThan(before + 100);
+  const value = Number(await handle.getAttribute("aria-valuenow"));
+  await handle.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(handle).toHaveAttribute("aria-valuenow", String(value - 5));
+  // The plain words for how each file is taken.
+  await expect(dialog.getByText("Khi một mã có nhiều dòng").first()).toBeVisible();
+});

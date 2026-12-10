@@ -191,50 +191,32 @@ export function TableReconcileModal({
       update(side === "left" ? { leftAggregation: next } : { rightAggregation: next });
     const grain = side === "left" ? leftGrain : rightGrain;
     const setGrain = (next: TableGrain) => update(side === "left" ? { leftTable: next } : { rightTable: next });
+    const choice = (name: string, checked: boolean, onPick: () => void, label: string, hint: string) => (
+      <label className="reconcile-choice">
+        <input type="radio" name={name} checked={checked} onChange={onPick} />
+        <span>
+          {label}
+          <span className="finding-sub">{hint}</span>
+        </span>
+      </label>
+    );
     return (
-      <fieldset className="schema-modes reconcile-aggregation">
-        <legend className="aside-label">
-          {schema.definition.name} ({schema.definition.code})
+      <fieldset className="reconcile-grain">
+        <legend>
+          {schema.definition.name} <span className="finding-sub">({schema.definition.code})</span>
         </legend>
-        {schema.orderColumns && schema.orderColumns.length > 0 &&
-          (
-            [
-              ["ORDER", "Bảng theo đơn", "Mỗi mã một dòng, có các cột tính theo đơn."],
-              ["LINE", "Bảng theo dòng hàng", "Mỗi dòng của tệp một dòng."],
-            ] as const
-          ).map(([option, label, hint]) => (
-            <label key={option} className="schema-mode">
-              <input
-                type="radio"
-                name={`table-${side}`}
-                checked={grain === option}
-                onChange={() => setGrain(option)}
-              />
-              <span>
-                <strong>{label}</strong>
-                <span className="finding-sub">{hint}</span>
-              </span>
-            </label>
-          ))}
-        {(
-          [
-            ["NONE", "So từng dòng", "Mỗi mã một dòng; mã lặp lại được báo, không gộp."],
-            ["SUM_BY_KEY", "Cộng các dòng theo mã", "Cộng cột tiền / số lượng của các dòng cùng mã rồi mới so."],
-          ] as const
-        ).map(([option, label, hint]) => (
-          <label key={option} className="schema-mode">
-            <input
-              type="radio"
-              name={`aggregation-${side}`}
-              checked={value === option}
-              onChange={() => set(option)}
-            />
-            <span>
-              <strong>{label}</strong>
-              <span className="finding-sub">{hint}</span>
-            </span>
-          </label>
-        ))}
+        {schema.orderColumns && schema.orderColumns.length > 0 && (
+          <div className="reconcile-grain-question">
+            <span className="aside-label">Đem ra so</span>
+            {choice(`table-${side}`, grain === "ORDER", () => setGrain("ORDER"), "Mỗi đơn một dòng", "Các dòng hàng cùng mã gộp thành một đơn, kèm cột tính theo đơn.")}
+            {choice(`table-${side}`, grain === "LINE", () => setGrain("LINE"), "Từng dòng hàng", "Mỗi dòng trong tệp là một dòng đem so.")}
+          </div>
+        )}
+        <div className="reconcile-grain-question">
+          <span className="aside-label">Khi một mã có nhiều dòng</span>
+          {choice(`aggregation-${side}`, value === "NONE", () => set("NONE"), "Báo mã lặp, không cộng", "Mỗi mã phải chỉ có một dòng; mã lặp lại được báo để kiểm tra.")}
+          {choice(`aggregation-${side}`, value === "SUM_BY_KEY", () => set("SUM_BY_KEY"), "Cộng các dòng cùng mã", "Cộng cột tiền / số lượng của các dòng cùng mã rồi mới so.")}
+        </div>
       </fieldset>
     );
   };
@@ -252,7 +234,7 @@ export function TableReconcileModal({
     const options = text ? textColumns(columns) : amountColumns(columns);
     return (
       <div className="reconcile-terms">
-        <span className="aside-label">{code}</span>
+        <span className="aside-label">Bên {code}</span>
         {terms.map((term, t) => (
           <span key={t} className="reconcile-term">
             {!text && <Select
@@ -266,6 +248,7 @@ export function TableReconcileModal({
               <option value="-">−</option>
             </Select>}
             <Select
+              className="reconcile-term-column"
               aria-label={`Cột ${code}`}
               value={term.column}
               onChange={(event) => setTerms(terms.map((x, i) => (i === t ? { ...x, column: event.target.value } : x)))}
@@ -323,7 +306,11 @@ export function TableReconcileModal({
   // WF-135: the preview column of the dialog.
   const previewPart = sets && left && right ? (
     <>
-          <h4 className="reconcile-heading">Xem bảng đối soát trên tệp mẫu</h4>
+          <h4 className="reconcile-heading">Thử trên tệp mẫu</h4>
+          <p className="finding-sub">
+            Chọn một tệp mẫu cho mỗi bên rồi bấm “Xem bảng đối soát”: bảng ghép theo cột khóa và kết quả từng phép so của
+            cấu hình đang sửa hiện ở đây. Chỉ để thử, không lưu gì.
+          </p>
           <div className="mapping-file-bar">
             <Button variant="secondary" onClick={() => choose("left")}>
               {paths.left ? fileName(paths.left) : `Tệp mẫu ${leftCode}…`}
@@ -338,7 +325,6 @@ export function TableReconcileModal({
             >
               {busy === "preview" ? "Đang đối soát…" : "Xem bảng đối soát"}
             </Button>
-            <span className="finding-sub">Chỉ để xem, không lưu kết quả.</span>
           </div>
 
           {preview && (
@@ -504,7 +490,8 @@ export function TableReconcileModal({
             </button>
           )}
 
-          <h4 className="reconcile-heading">Gom dòng trước khi so</h4>
+          <h4 className="reconcile-heading">Mỗi tệp đem ra so thế nào</h4>
+          <p className="finding-sub">“Dòng” là một dòng trong tệp Excel; “mã” là giá trị ở cột khóa để ghép.</p>
           <div className="reconcile-sides">
             {aggregationField("left", left)}
             {aggregationField("right", right)}
@@ -518,19 +505,33 @@ export function TableReconcileModal({
           </p>
           {draft.comparisons.map((c, index) => (
             <div key={index} className="reconcile-comparison" data-testid="reconcile-comparison">
-              <label className="audit-field">
-                <span className="aside-label">Mã phép so</span>
-                <input
-                  type="text"
-                  value={c.id}
-                  maxLength={20}
-                  onChange={(event) => setComparison(index, { id: event.target.value.toLowerCase() })}
-                />
-              </label>
-              {c.text && <span className="aside-label">Phép so chữ</span>}
-              {termsField(index, "left", c.left, leftColumns, leftCode, c.text !== null)}
-              <span aria-hidden="true">=</span>
-              {termsField(index, "right", c.right, rightColumns, rightCode, c.text !== null)}
+              <div className="reconcile-comparison-head">
+                <label className="reconcile-comparison-id">
+                  <span className="aside-label">Mã phép so</span>
+                  <input
+                    type="text"
+                    value={c.id}
+                    maxLength={20}
+                    onChange={(event) => setComparison(index, { id: event.target.value.toLowerCase() })}
+                  />
+                </label>
+                <span className="finding-sub">{c.text ? "Phép so chữ: Trái = Phải" : "Phép so tiền: tổng bên trái = tổng bên phải"}</span>
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => update({ comparisons: draft.comparisons.filter((_, i) => i !== index) })}
+                >
+                  Xóa phép so
+                </button>
+              </div>
+              <div className="reconcile-equation">
+                {termsField(index, "left", c.left, leftColumns, leftCode, c.text !== null)}
+                <span className="reconcile-equals" aria-hidden="true">
+                  =
+                </span>
+                {termsField(index, "right", c.right, rightColumns, rightCode, c.text !== null)}
+              </div>
+              <div className="reconcile-comparison-options">
               {c.text ? (
                 <>
                   <label className="reconcile-check">
@@ -562,13 +563,7 @@ export function TableReconcileModal({
                   Ô trống tính là 0
                 </label>
               )}
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => update({ comparisons: draft.comparisons.filter((_, i) => i !== index) })}
-              >
-                Xóa phép so
-              </button>
+              </div>
             </div>
           ))}
           {draft.comparisons.length < MAX_COMPARISONS && (
