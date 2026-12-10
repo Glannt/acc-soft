@@ -25,6 +25,9 @@ async function openExcelStep(page: Page) {
   await page.getByLabel("Tên quy trình mới").fill("Cột tính");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
   await page.getByRole("button", { name: "Thêm bước Tệp Excel" }).click();
+  // CR-019: a new step waits on the canvas; picking it opens its dialog.
+  await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /^Tệp Excel/ }).click();
+  await page.getByRole("button", { name: "Khai báo cột…" }).click();
   await expect(modal(page)).toBeVisible();
 }
 

@@ -234,14 +234,14 @@ test("CR-019: the check state on the bar lists the problems", async ({ page }) =
   await expect(page.getByRole("dialog").getByRole("listitem").first()).toBeVisible();
 });
 
-test("CR-019: Thêm puts the step in the middle of the screen and opens its dialog", async ({ page }) => {
+test("CR-019: Thêm puts the step in the middle of the screen; its dialog waits for the user", async ({ page }) => {
   await createWorkflow(page, "Giữa");
   await page.getByRole("button", { name: "Sửa" }).click();
   const frame = (await page.locator(".wf-editor-canvas").boundingBox())!;
   await page.getByRole("button", { name: "Thêm bước Kiểm tra" }).click();
-  // The criteria dialog opens at once.
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await expect(page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /^Kiểm tra/ })).toBeVisible();
+  // Owner 10/12/2026: no dialog until the step is picked.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   const step = (await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /^Kiểm tra/ }).boundingBox())!;
   const middle = { x: step.x + step.width / 2, y: step.y + step.height / 2 };
   expect(Math.abs(middle.x - (frame.x + frame.width / 2))).toBeLessThan(60);

@@ -33,7 +33,7 @@ App offline một người dùng. Người dùng tự dựng **quy trình** trê
 | CR-015 | Hệ thiết kế Navy / Blue mọi màn hình (W18) | `APPROVED` 09/12/2026, WF-130 `IN_REVIEW` | Thay bảng màu giấy / đỏ rượu (CR-012 Q-4) |
 | CR-016 | Đối soát N tệp; Tệp Excel đọc nhiều tệp (W19) | `PROPOSED` 09/12/2026; tách theo CR-018: tệp nhiều ngày + hiệu năng trong MVP, N tệp **khác hướng đi** | Mở rộng CR-004 / CR-008 A; không theo dõi thư mục (CR-013 vẫn khác hướng) |
 | CR-019 | Trình sửa sơ đồ: kéo canvas, thanh trên cùng, chạy thử bản nháp không lưu, khung bước dễ hiểu (W22) | `PROPOSED` 09/12/2026; đã code, `IN_REVIEW` | Thêm chạy thử cho bản đang sửa (CR-005 giữ cho phiên bản đã lưu) |
-| CR-020 | Giấy phép offline (Ed25519, gốc → admin → giấy phép), phân quyền theo permission, cài acc-soft và quản lý giấy phép qua PortableSoftwareHub | `PROPOSED` 09/12/2026; chờ owner chốt Q-20.1…Q-20.7 | Sửa `spec.md` §11.4 (theo vai trò → theo permission), đóng Q-017; ADR-013 mới |
+| CR-020 | Giấy phép offline (Ed25519, gốc → admin → giấy phép), phân quyền theo permission, cài acc-soft và quản lý giấy phép qua PortableSoftwareHub | `PROPOSED` 09/12/2026; owner trả lời Q-20.1…Q-20.12 (10/12/2026), chờ duyệt | Sửa `spec.md` §11.4 (theo vai trò → theo permission), đóng Q-017; ADR-013 mới |
 | CR-018 | Chốt phạm vi MVP: dữ liệu một tháng / một năm trong một tệp Excel mỗi nguồn | `PROPOSED` 09/12/2026; chủ dự án trả lời Q-1…Q-8 trừ Q-4 | Tách CR-016, chuyển CR-017 sang off-direction |
 | CR-017 | Sao kê ngân hàng + mô hình gợi ý cách đọc (W20) | **Khác hướng đi** 09/12/2026 (CR-018), [off-direction](change-requests/off-direction/README.md) | Cần đổi phạm vi `spec.md` (Q-1), ADR-014 |
 

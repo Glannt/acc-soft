@@ -303,16 +303,9 @@ export function WorkflowEditor({
       }
     }
     const result = addNode(definition, spec, at);
+    // CR-019 (owner 10/12/2026): the new step only appears on the canvas; its
+    // panel and dialog open when the user picks it.
     apply(result.definition);
-    setSelection({ kind: "node", id: result.id });
-    // CR-019: a step with a configuration dialog opens it right away.
-    if (spec.kind === EXCEL_KIND) {
-      setSchemaFor(result.id);
-    } else if (spec.kind === TABLE_RECONCILE_KIND) {
-      setReconcileFor(result.id);
-    } else if (spec.kind === CHECK_KIND) {
-      setCriteriaFor(result.id);
-    }
   };
 
   /** Connects two ports; completing a compare step's inputs opens its configuration. */
