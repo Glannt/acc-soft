@@ -328,3 +328,24 @@ export function findingsReachStore(definition: Definition, node: string): boolea
   }
   return false;
 }
+
+/**
+ * CR-019: the input a wire dropped anywhere on a step connects to: the first
+ * input of the right data type that is still free (or takes many), else the
+ * first of the right type. `null` when the step takes nothing of that type.
+ */
+export function dropTarget(definition: Definition, catalog: WorkflowCatalog, from: PortRef, nodeId: string): PortRef | null {
+  const fits = compatibleTargets(definition, catalog, from).filter((target) => target.node === nodeId);
+  if (fits.length === 0) {
+    return null;
+  }
+  const node = definition.nodes.find((item) => item.id === nodeId);
+  const inputs = (node && specOf(catalog, node.type)?.inputs) ?? [];
+  const free = fits.find(
+    (target) =>
+      inputs.find((port) => port.name === target.port)?.many ||
+      !definition.edges.some((edge) => edge.to.node === nodeId && edge.to.port === target.port),
+  );
+  const pick = free ?? fits[0]!;
+  return { node: pick.node, port: pick.port };
+}

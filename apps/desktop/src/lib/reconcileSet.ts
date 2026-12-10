@@ -87,11 +87,15 @@ export const amountColumns = (columns: SchemaColumn[]) =>
  * Why a file offers nothing to pick (WF-084, CR-003), or `null` when it has
  * both a key column (any type, WF-092) and a comparable column (Tiền / Số lượng).
  */
-export function missingColumnsHint(code: string, columns: SchemaColumn[]): string | null {
+export function missingColumnsHint(code: string, columns: SchemaColumn[], lineColumns?: SchemaColumn[]): string | null {
   const noKey = keyColumns(columns).length === 0;
   const noAmount = amountColumns(columns).length === 0;
   if (!noKey && !noAmount) {
     return null;
+  }
+  // The order table holds only the group column, “Giá trị của nhóm” columns and computed columns (WF-089).
+  if (noAmount && !noKey && lineColumns && amountColumns(lineColumns).length > 0) {
+    return `Bảng theo đơn của tệp ${code} chưa có cột Tiền hoặc Số lượng: bảng này chỉ lấy cột “Nhóm theo”, cột đánh dấu “Giá trị của nhóm” và cột tính theo đơn. Đánh dấu “Giá trị của nhóm” cho cột tiền chung của cả đơn, thêm cột tính (ví dụ tổng theo đơn), hoặc chọn “Từng dòng hàng” ở mục bên dưới.`;
   }
   const missing = [noKey && "cột để ghép", noAmount && "cột Tiền hoặc Số lượng để so"].filter(Boolean);
   return `Tệp ${code} chưa có ${missing.join(" và ")}. Mở khai báo cột của tệp để chọn đúng kiểu.`;

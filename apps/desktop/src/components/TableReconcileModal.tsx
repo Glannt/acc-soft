@@ -402,10 +402,14 @@ export function TableReconcileModal({
           </div>
 
           {[
-            { schema: left, columns: leftColumns },
-            { schema: right, columns: rightColumns },
-          ].map(({ schema, columns }, side) => {
-            const hint = missingColumnsHint(schema.definition.code, columns);
+            { schema: left, columns: leftColumns, grain: leftGrain },
+            { schema: right, columns: rightColumns, grain: rightGrain },
+          ].map(({ schema, columns, grain }, side) => {
+            const hint = missingColumnsHint(
+              schema.definition.code,
+              columns,
+              grain === "ORDER" ? tableColumns(schema, "LINE") : undefined,
+            );
             return (
               hint && (
                 <div key={side} className="notice reconcile-missing" role="status">

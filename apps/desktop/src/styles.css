@@ -2291,8 +2291,8 @@ tr.is-clickable:focus-visible {
 }
 
 .reconcile-equals {
-  /* Level with the first column row, under the side label. */
-  padding-top: 30px;
+  /* Midway down the two sides' columns. */
+  align-self: center;
   font-weight: 650;
   color: var(--navy);
 }
@@ -3374,4 +3374,11 @@ tr.is-clickable:focus-visible {
 
 .wf-canvas-view.is-panning {
   cursor: move;
+}
+
+/* CR-019: the step a dragged wire will connect to. */
+.wf-node.is-drop-target .wf-node-box {
+  stroke: var(--blue);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 4px rgb(37 99 235 / 0.45));
 }

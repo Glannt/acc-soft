@@ -198,6 +198,13 @@ describe("missingColumnsHint (WF-084)", () => {
     expect(missingColumnsHint("BC", [])).toContain("cột để ghép và cột Tiền hoặc Số lượng để so");
     expect(missingColumnsHint("HDCT", [col("ma", "CODE"), col("sl", "QUANTITY")])).toBeNull();
   });
+
+  it("says the order table lacks money when the lines have it (10/12/2026)", () => {
+    const hint = missingColumnsHint("HDTH", [col("ma", "CODE")], [col("ma", "CODE"), col("tien", "MONEY")]);
+    expect(hint).toContain("Bảng theo đơn của tệp HDTH");
+    expect(hint).toContain("Giá trị của nhóm");
+    expect(missingColumnsHint("HDTH", [col("ma", "CODE")], [col("ma", "CODE")])).toContain("Tệp HDTH chưa có cột Tiền");
+  });
 });
 
 describe("WF-104: báo đơn chỉ có ở một tệp", () => {

@@ -7,7 +7,7 @@ import type { Zoom } from "../lib/zoom";
 import { fileLabels, portLabel, stepName } from "../lib/plainWorkflow";
 import { useCanvasZoom } from "./ZoomControls";
 import { BADGE_HEIGHT, StepBadge, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
-import { specOf } from "../lib/workflowEditor";
+import { dropTarget, specOf } from "../lib/workflowEditor";
 import type { Definition, PortRef } from "../lib/workflowEditor";
 import type { WorkflowCatalog } from "../types";
 
@@ -47,7 +47,7 @@ interface WorkflowCanvasProps {
 type Drag =
   | { kind: "move"; id: string; dx: number; dy: number; moved: boolean }
   | { kind: "pan"; x: number; y: number; left: number; top: number; moved: boolean }
-  | { kind: "connect"; from: PortRef; x1: number; y1: number; x: number; y: number };
+  | { kind: "connect"; from: PortRef; x1: number; y1: number; x: number; y: number; over: PortRef | null };
 
 const height = (inputs: number, outputs: number, head: number) =>
   head + Math.max(inputs, outputs, 1) * PORT_GAP + 4;
@@ -137,10 +137,24 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
   const scale = zoom === "fit" ? 1 : zoom;
   const padX = zoom === "fit" ? MARGIN : Math.max(MARGIN, frame.w / scale);
   const padY = zoom === "fit" ? MARGIN : Math.max(MARGIN, frame.h / scale);
-  const minX = left - padX;
-  const minY = top - padY;
-  const width = right + padX;
-  const tall = bottom + padY;
+  // While a step is dragged the drawing keeps its edges (moving them would
+  // scroll the whole view under the pointer at every step); it only grows
+  // when the step comes near an edge. They settle when the step is dropped.
+  const frozen = useRef<{ minX: number; minY: number; width: number; tall: number } | null>(null);
+  let minX = left - padX;
+  let minY = top - padY;
+  let width = right + padX;
+  let tall = bottom + padY;
+  if (drag?.kind === "move" && zoom !== "fit") {
+    frozen.current ??= { minX, minY, width, tall };
+    minX = Math.min(frozen.current.minX, left - MARGIN);
+    minY = Math.min(frozen.current.minY, top - MARGIN);
+    width = Math.max(frozen.current.width, right + MARGIN);
+    tall = Math.max(frozen.current.tall, bottom + MARGIN);
+    frozen.current = { minX, minY, width, tall };
+  } else {
+    frozen.current = null;
+  }
 
   // CR-019: until the user scrolls, drags, zooms or adds a step, the view
   // follows the steps (they may still be loading); then it stays where they put it.
@@ -259,6 +273,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       y1: box.y + portY(index, box.head),
       x: point.x,
       y: point.y,
+      over: null,
     });
   };
 
@@ -287,7 +302,14 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       }
       props.onMove(drag.id, point.x - drag.dx, point.y - drag.dy);
     } else {
-      setDrag({ ...drag, x: point.x, y: point.y });
+      // CR-019: a wire over any part of a step lights the step up when it can take it.
+      const nodeId = document
+        .elementFromPoint(event.clientX, event.clientY)
+        ?.closest("[data-node-id]")
+        ?.getAttribute("data-node-id");
+      const over =
+        nodeId && nodeId !== drag.from.node ? dropTarget(definition, catalog, drag.from, nodeId) : null;
+      setDrag({ ...drag, x: point.x, y: point.y, over });
     }
   };
 
@@ -301,6 +323,8 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       const port = target?.getAttribute("data-in-port");
       if (node && port && node !== drag.from.node) {
         props.onConnect(drag.from, { node, port });
+      } else if (drag.over) {
+        props.onConnect(drag.from, drag.over);
       }
     }
     if (drag?.kind === "pan" && !drag.moved) {
@@ -441,6 +465,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
             node.type.startsWith("rule.") ? "is-rule" : "",
             selected ? "is-selected" : "",
             problemNodes.has(node.id) ? "is-problem" : "",
+            drag?.kind === "connect" && drag.over?.node === node.id ? "is-drop-target" : "",
           ]
             .filter(Boolean)
             .join(" ");
@@ -449,6 +474,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
               key={node.id}
               className={classes}
               data-family={stepFamily(node.type)}
+              data-node-id={node.id}
               transform={`translate(${box.x} ${box.y})`}
               role="button"
               tabIndex={0}

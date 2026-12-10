@@ -453,3 +453,25 @@ test("CR-019: the line between a dialog's form and its preview drags, and moves 
   // The plain words for how each file is taken.
   await expect(dialog.getByText("Khi một mã có nhiều dòng").first()).toBeVisible();
 });
+
+test("CR-019: a wire dropped anywhere on a step connects to it; the step lights up first", async ({ page }) => {
+  await createWorkflow(page, "Thả dây");
+  await page.getByRole("button", { name: "Sửa" }).click();
+  await page.getByRole("button", { name: "Thêm bước Tệp Excel" }).click();
+  await page.getByRole("button", { name: "Thêm bước Kiểm tra" }).click();
+  const diagram = page.getByRole("group", { name: "Sơ đồ đang sửa" });
+  const edges = diagram.locator("path.wf-edge");
+  const before = await edges.count();
+  const excel = diagram.locator(".wf-node", { has: page.locator("text=Tệp Excel") }).first();
+  const out = (await excel.locator(".wf-port-out circle").first().boundingBox())!;
+  const check = diagram.getByRole("button", { name: /^Kiểm tra/ });
+  const target = (await check.boundingBox())!;
+  await page.mouse.move(out.x + out.width / 2, out.y + out.height / 2);
+  await page.mouse.down();
+  // The middle of the step, far from its input circle.
+  await page.mouse.move(target.x + target.width * 0.6, target.y + target.height / 2, { steps: 6 });
+  await expect(check).toHaveClass(/is-drop-target/);
+  await page.mouse.up();
+  await expect(edges).toHaveCount(before + 1);
+  await expect(check).not.toHaveClass(/is-drop-target/);
+});

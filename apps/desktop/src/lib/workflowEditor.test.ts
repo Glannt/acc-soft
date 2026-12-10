@@ -7,6 +7,7 @@ import {
   connect,
   definitionFromGraph,
   diffDefinitions,
+  dropTarget,
   findingsReachStore,
   freeId,
   isEmptyDiff,
@@ -122,6 +123,17 @@ describe("connections", () => {
     expect(fromFile).toEqual(["tables.left", "tables.right"]);
     const fromFindings = compatibleTargets(def, catalog, { node: "merge", port: "findings" }).map((t) => `${t.node}.${t.port}`);
     expect(fromFindings).not.toContain("tables.left");
+  });
+});
+
+describe("dropTarget (CR-019)", () => {
+  it("connects a wire dropped on a step to its first free input of the right type", () => {
+    let def = addNode(base(), spec("reconcile.tables"), { x: 400, y: 0 }).definition;
+    expect(dropTarget(def, catalog, { node: "invoices", port: "table" }, "tables")).toEqual({ node: "tables", port: "left" });
+    def = connect(def, catalog, { node: "invoices", port: "table" }, { node: "tables", port: "left" });
+    expect(dropTarget(def, catalog, { node: "daily", port: "table" }, "tables")).toEqual({ node: "tables", port: "right" });
+    // Nothing of that type on the step.
+    expect(dropTarget(def, catalog, { node: "merge", port: "findings" }, "tables")).toBeNull();
   });
 });
 
