@@ -1459,6 +1459,8 @@ tr.is-clickable:focus-visible {
 
 .wf-canvas {
   overflow: auto;
+  /* CR-019: no scrollbars; the view moves by dragging, the wheel or the touchpad. */
+  scrollbar-width: none;
   border: 1px solid var(--line);
   border-radius: 6px;
   background-color: var(--bg);
@@ -2993,9 +2995,12 @@ tr.is-clickable:focus-visible {
   }
 }
 
+/* The owner asked for the flow on the edges (WF-167); it stays when Windows turns
+   animation effects off, which the webview reports as reduced motion. */
 @media (prefers-reduced-motion: reduce) {
   .wf-edge-flow {
-    display: none;
+    animation-duration: 1.2s !important;
+    animation-iteration-count: infinite !important;
   }
 }
 
@@ -3246,4 +3251,12 @@ tr.is-clickable:focus-visible {
   min-width: 20px;
   color: var(--neutral, #64748b);
   text-align: center;
+}
+
+.wf-canvas::-webkit-scrollbar {
+  display: none;
+}
+
+.wf-canvas-view.is-panning {
+  cursor: move;
 }

@@ -723,6 +723,7 @@ export function WorkflowEditor({
           }}
           onDelete={deleteSelection}
           zoom={zoom}
+          onZoom={setZoom}
           centerRef={centerRef}
         />
           <ZoomControls zoom={zoom} onChange={setZoom} />

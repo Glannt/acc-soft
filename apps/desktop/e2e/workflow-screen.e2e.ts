@@ -341,13 +341,62 @@ test("Phiên bản: Sửa on the newest row opens the editor on it", async ({ pa
   await expect(page.getByText("Sửa từ v1", { exact: true })).toBeVisible();
 });
 
-test("edges carry a flowing dash, and none when the system asks for less motion", async ({ page }) => {
+test("edges carry a flowing dash, also when Windows turns animation effects off", async ({ page }) => {
   await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
   const flow = page.locator(".wf-view-stage .wf-edge-flow");
   await expect(flow.first()).toBeAttached();
   expect(await flow.first().evaluate((el) => getComputedStyle(el).animationName)).toBe("wf-edge-flow");
+  // CR-019 (owner 10/12/2026): the flow stays when the system asks for less motion.
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(flow.first()).toBeHidden();
+  await expect(flow.first()).toBeVisible();
+  expect(await flow.first().evaluate((el) => getComputedStyle(el).animationDuration)).toBe("1.2s");
+});
+
+test("CR-019: the diagram opens showing every step, without scrollbars; Ctrl + wheel and Ctrl + = / − / 0 zoom", async ({ page }) => {
+  await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
+  const frame = page.locator(".wf-view-stage .wf-canvas");
+  const box = (await frame.boundingBox())!;
+  for (const node of await frame.locator(".wf-node").all()) {
+    const b = (await node.boundingBox())!;
+    expect(b.x).toBeGreaterThanOrEqual(box.x - 1);
+    expect(b.x + b.width).toBeLessThanOrEqual(box.x + box.width + 1);
+    expect(b.y).toBeGreaterThanOrEqual(box.y - 1);
+    expect(b.y + b.height).toBeLessThanOrEqual(box.y + box.height + 1);
+  }
+  expect(await frame.evaluate((el) => el.offsetWidth - el.clientWidth)).toBe(0);
+
+  const level = page.locator(".wf-zoom-level");
+  const before = await level.textContent();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await expect(level).not.toHaveText(before!);
+  await page.keyboard.press("Control+0");
+  await expect(level).toHaveText("Vừa khung");
+  await page.keyboard.press("Control+-");
+  await expect(level).toHaveText("75 %");
+});
+
+test("CR-019: the editor opens with the steps in the middle of the canvas", async ({ page }) => {
+  await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
+  await page.getByRole("button", { name: "Sửa" }).click();
+  const frame = page.locator(".wf-canvas-edit");
+  await expect(frame.locator(".wf-node").first()).toBeVisible();
+  const box = (await frame.boundingBox())!;
+  // Every step is in view, after the catalog and step names have loaded.
+  await expect
+    .poll(async () => {
+      let inside = 0;
+      for (const node of await frame.locator(".wf-node").all()) {
+        const b = (await node.boundingBox())!;
+        if (b.x >= box.x - 1 && b.x + b.width <= box.x + box.width + 1 && b.y >= box.y - 1 && b.y + b.height <= box.y + box.height + 1) {
+          inside += 1;
+        }
+      }
+      return inside;
+    })
+    .toBe(await frame.locator(".wf-node").count());
 });
 
 test("a step dialog: check state by the title, form left, preview right, Hủy left of Lưu", async ({ page }) => {

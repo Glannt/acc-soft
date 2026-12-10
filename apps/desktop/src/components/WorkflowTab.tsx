@@ -873,6 +873,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                 marks={detail ? null : marks}
                 technical={technical.on}
                 zoom={zoom}
+                onZoom={setZoom}
               />
             ) : (
               <p className="muted">{loading ? "Đang mở sơ đồ…" : "Chưa có sơ đồ."}</p>

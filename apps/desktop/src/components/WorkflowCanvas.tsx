@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DragEvent, KeyboardEvent, MutableRefObject, PointerEvent } from "react";
 
 import { NODE_WIDTH, stepFamily } from "../lib/workflow";
-import { svgSize } from "../lib/zoom";
+import { fitZoom, svgSize } from "../lib/zoom";
 import type { Zoom } from "../lib/zoom";
 import { fileLabels, portLabel, stepName } from "../lib/plainWorkflow";
+import { useCanvasZoom } from "./ZoomControls";
 import { BADGE_HEIGHT, StepBadge, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
 import { specOf } from "../lib/workflowEditor";
 import type { Definition, PortRef } from "../lib/workflowEditor";
@@ -37,6 +38,8 @@ interface WorkflowCanvasProps {
   onDelete: () => void;
   /** WF-163: scale of the drawing; pointer positions follow it (getScreenCTM). */
   zoom?: Zoom;
+  /** CR-019: the canvas opens at the scale that shows every step, and Ctrl + wheel zooms. */
+  onZoom?: (zoom: Zoom) => void;
   /** CR-019: filled with a function giving the middle of the visible area, in diagram units. */
   centerRef?: MutableRefObject<(() => { x: number; y: number }) | null>;
 }
@@ -139,7 +142,44 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
   const width = right + padX;
   const tall = bottom + padY;
 
-  // Growing to the left or up shifts the drawing; scroll by as much so the view stays put.
+  // CR-019: until the user scrolls, drags, zooms or adds a step, the view
+  // follows the steps (they may still be loading); then it stays where they put it.
+  const touched = useRef(false);
+  const touch = () => {
+    touched.current = true;
+  };
+  const anchor = useCanvasZoom(frameRef, zoom, props.onZoom, touch);
+
+  // Opens at the scale that shows every step, as long as the user has not taken over.
+  const onZoom = props.onZoom;
+  const fit = fitZoom(right - left + 2 * MARGIN, bottom - top + 2 * MARGIN, frame.w, frame.h);
+  useEffect(() => {
+    if (!touched.current && frame.w > 0 && onZoom && zoom !== "fit" && zoom !== fit) {
+      onZoom(fit);
+    }
+    // Only a new fit (steps loaded, frame resized) re-runs this; not the zoom itself.
+  }, [fit, frame.w > 0]);
+
+  // The steps in the middle of the frame, while the user has not taken over.
+  const centerSteps = useRef(() => {});
+  centerSteps.current = () => {
+    const element = frameRef.current;
+    if (element && zoom !== "fit" && !touched.current) {
+      element.scrollLeft = ((left + right) / 2 - minX) * scale - element.clientWidth / 2;
+      element.scrollTop = ((top + bottom) / 2 - minY) * scale - element.clientHeight / 2;
+    }
+  };
+  // The drawing's scroll room is only known once it is laid out; center again then.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) {
+      return;
+    }
+    const observer = new ResizeObserver(() => centerSteps.current());
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
+
   const origin = useRef<{ x: number; y: number; scale: number } | null>(null);
   useLayoutEffect(() => {
     const element = frameRef.current;
@@ -149,16 +189,19 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       return;
     }
     origin.current = { x: minX, y: minY, scale };
-    if (!previous || previous.scale !== scale) {
-      // First view and each zoom change: the steps in the middle.
-      element.scrollLeft = ((left + right) / 2 - minX) * scale - element.clientWidth / 2;
-      element.scrollTop = ((top + bottom) / 2 - minY) * scale - element.clientHeight / 2;
+    if (!previous || !touched.current) {
+      centerSteps.current();
       return;
     }
-    element.scrollLeft += (previous.x - minX) * scale;
-    element.scrollTop += (previous.y - minY) * scale;
-    // Only the drawing's origin and scale move the view; the rest is read inside.
-  }, [minX, minY, scale, frame.w > 0]);
+    // The drawing grew, shrank or zoomed: keep the same point under the pointer (or the middle).
+    const ox = anchor.current?.ox ?? element.clientWidth / 2;
+    const oy = anchor.current?.oy ?? element.clientHeight / 2;
+    anchor.current = null;
+    const x = previous.x + (element.scrollLeft + ox) / previous.scale;
+    const y = previous.y + (element.scrollTop + oy) / previous.scale;
+    element.scrollLeft = (x - minX) * scale - ox;
+    element.scrollTop = (y - minY) * scale - oy;
+  }, [minX, minY, scale, frame.w, frame.h, left, right, top, bottom]);
 
   // Keeps the drag when the pointer leaves the step; not every pointer can be captured.
   const capture = (pointerId: number) => {
@@ -181,6 +224,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
 
   if (props.centerRef) {
     props.centerRef.current = () => {
+      touch();
       const rect = frameRef.current?.getBoundingClientRect();
       return rect ? toSvg(rect.left + rect.width / 2, rect.top + rect.height / 2) : { x: 0, y: 0 };
     };
@@ -319,7 +363,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
         ref={svgRef}
         className="wf-svg"
         viewBox={`${minX} ${minY} ${width - minX} ${tall - minY}`}
-        {...svgSize(zoom, width - minX, tall - minY)}
+        style={svgSize(zoom, width - minX, tall - minY)}
         role="group"
         aria-label="Sơ đồ đang sửa"
         onPointerMove={handleMove}

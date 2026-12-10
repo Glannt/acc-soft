@@ -1,4 +1,5 @@
-import type { KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 
 import {
   NODE_HEIGHT,
@@ -9,11 +10,12 @@ import {
   nodeStatusLabels,
   stepFamily,
 } from "../lib/workflow";
-import { svgSize } from "../lib/zoom";
+import { fitZoom, svgSize } from "../lib/zoom";
 import type { Zoom } from "../lib/zoom";
 import { formatNumber } from "../lib/format";
 import { fileLabels } from "../lib/plainWorkflow";
 import type { WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
+import { useCanvasZoom } from "./ZoomControls";
 import { BADGE_HEIGHT, StepBadge, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
 
 interface WorkflowDiagramProps {
@@ -28,6 +30,8 @@ interface WorkflowDiagramProps {
   technical?: boolean;
   /** WF-163: scale of the drawing. */
   zoom?: Zoom;
+  /** CR-019: opens at the scale that shows every step; Ctrl + wheel zooms. */
+  onZoom?: (zoom: Zoom) => void;
 }
 
 /** "Bước 2 · Hóa đơn ↔ báo cáo" → ["Bước 2", "Hóa đơn ↔ báo cáo"]. */
@@ -75,6 +79,7 @@ export function WorkflowDiagram({
   marks = null,
   technical = false,
   zoom = 1,
+  onZoom,
 }: WorkflowDiagramProps) {
   const { boxes, viewBox: base } = layout(graph);
   const badged = graph.nodes.some((node) => stepRefOf(node, node.kind) !== null);
@@ -82,6 +87,63 @@ export function WorkflowDiagram({
   // Room for the badge of a step on the bottom row.
   const viewBox = badged ? { ...base, height: base.height + BADGE_HEIGHT } : base;
   const statusOf = (id: string) => steps?.get(id)?.status ?? null;
+
+  const frameRef = useRef<HTMLDivElement>(null);
+  const touched = useRef(false);
+  const anchor = useCanvasZoom(frameRef, zoom, onZoom, () => {
+    touched.current = true;
+  });
+
+  // CR-019: each diagram opens showing all of its steps.
+  const graphKey = `${graph.key}@${graph.version.version}`;
+  useEffect(() => {
+    touched.current = false;
+  }, [graphKey]);
+  const fitTo = viewBox.width + viewBox.height;
+  useEffect(() => {
+    const frame = frameRef.current;
+    if (!frame || !onZoom || touched.current) {
+      return;
+    }
+    const fit = fitZoom(viewBox.width, viewBox.height, frame.clientWidth, frame.clientHeight);
+    if (zoom !== "fit" && zoom !== fit) {
+      onZoom(fit);
+    }
+  }, [graphKey, fitTo]);
+
+  // A zoom keeps the point under the pointer (or the middle) still.
+  const previousZoom = useRef(zoom);
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    const before = previousZoom.current;
+    previousZoom.current = zoom;
+    if (!frame || before === zoom || before === "fit" || zoom === "fit") {
+      return;
+    }
+    const ox = anchor.current?.ox ?? frame.clientWidth / 2;
+    const oy = anchor.current?.oy ?? frame.clientHeight / 2;
+    anchor.current = null;
+    frame.scrollLeft = ((frame.scrollLeft + ox) * zoom) / before - ox;
+    frame.scrollTop = ((frame.scrollTop + oy) * zoom) / before - oy;
+  }, [zoom]);
+
+  // Dragging the background moves the view (the scrollbars are hidden).
+  const [pan, setPan] = useState<{ x: number; y: number; left: number; top: number } | null>(null);
+  const startPan = (event: PointerEvent<HTMLDivElement>) => {
+    const frame = frameRef.current;
+    if (!frame || event.button !== 0 || (event.target as Element).closest(".wf-node")) {
+      return;
+    }
+    frame.setPointerCapture?.(event.pointerId);
+    setPan({ x: event.clientX, y: event.clientY, left: frame.scrollLeft, top: frame.scrollTop });
+  };
+  const movePan = (event: PointerEvent<HTMLDivElement>) => {
+    const frame = frameRef.current;
+    if (frame && pan) {
+      frame.scrollLeft = pan.left - (event.clientX - pan.x);
+      frame.scrollTop = pan.top - (event.clientY - pan.y);
+    }
+  };
 
   const handleKey = (event: KeyboardEvent<SVGGElement>, id: string) => {
     if (event.key === "Enter" || event.key === " ") {
@@ -91,11 +153,18 @@ export function WorkflowDiagram({
   };
 
   return (
-    <div className="wf-canvas">
+    <div
+      ref={frameRef}
+      className={`wf-canvas wf-canvas-view${pan ? " is-panning" : ""}`}
+      onPointerDown={startPan}
+      onPointerMove={movePan}
+      onPointerUp={() => setPan(null)}
+      onPointerCancel={() => setPan(null)}
+    >
       <svg
         className="wf-svg"
         viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}
-        {...svgSize(zoom, viewBox.width, viewBox.height)}
+        style={svgSize(zoom, viewBox.width, viewBox.height)}
         role="group"
         aria-label={`Sơ đồ ${graph.name}, phiên bản ${graph.version.version}`}
       >
