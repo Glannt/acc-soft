@@ -30,6 +30,9 @@ test("a run has its own page: name, version, steps and tables, no toolbar", asyn
   await expect(stage(page).locator(".wf-node").first()).toBeVisible();
   await expect(page.getByRole("separator", { name: "Kéo để đổi độ rộng hai khung" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Bảng kết quả theo đơn" })).toBeVisible();
+  // A result table shows one page; its page size is picked under it (5–100).
+  const results = page.getByRole("region", { name: "Bảng kết quả theo đơn" });
+  await expect(results.getByRole("combobox", { name: "Số dòng mỗi trang" }).first()).toHaveText(/10/);
   await expect(page.getByRole("button", { name: "Chạy lại" })).toBeVisible();
 
   for (const name of ["Sửa", "Tạo phiên bản mới"]) {

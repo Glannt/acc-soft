@@ -3438,3 +3438,18 @@ tr.is-clickable:focus-visible {
 .run-diagram-findings li {
   margin-bottom: 6px;
 }
+
+/* Result tables: one page at a time, its size picked under the table. */
+.table-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+.table-pager-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

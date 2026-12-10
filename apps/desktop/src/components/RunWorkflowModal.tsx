@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { chooseWorkbook, errorMessage, runWorkflowDraft, runWorkflowFromEditor } from "../api";
 import { Badge } from "./Badge";
-import { FileDetailModal } from "./FileDetailModal";
+import { FileDetailModal, SourceRowsView } from "./FileDetailModal";
 import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../lib/audit";
 import { formatDate, formatNumber } from "../lib/format";
 import type { EditorRun, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
@@ -193,7 +193,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
                 </ul>
               )}
               {draft && result.nodes.length > 0 && (
-                <RunOnDiagram draft={draft} nodes={nodes} result={result} version={version} workflowKey={workflowKey} />
+                <RunOnDiagram draft={draft} nodes={nodes} result={result} version={version} workflowKey={workflowKey} files={files} />
               )}
               {result.findings.length > 0 && (
                 <div className="table-frame">
@@ -279,7 +279,10 @@ function RunOnDiagram({
   result,
   version,
   workflowKey,
+  files,
 }: {
+  /** Step id → the file picked for it: a "Tệp Excel" step shows what it read. */
+  files: Record<string, string>;
   draft: WorkflowDefinition;
   nodes: WorkflowNode[];
   result: EditorRun;
@@ -395,6 +398,16 @@ function RunOnDiagram({
               </>
             )}
             <ResultTables results={tables} step={{ nodeId: step.nodeId, ruleCodes: step.ruleCodes }} />
+            {FILE_STEPS.has(picked.kind) && files[picked.id] && typeof picked.params.schema === "string" && (
+              <section aria-label="Dữ liệu đã đọc">
+                <h4 className="run-diagram-title">Dữ liệu đã đọc</h4>
+                <SourceRowsView
+                  path={files[picked.id]}
+                  schema={picked.params.schema}
+                  schemaVersion={typeof picked.params.schema_version === "number" ? picked.params.schema_version : null}
+                />
+              </section>
+            )}
           </>
         )}
       </aside>
