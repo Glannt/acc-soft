@@ -569,6 +569,8 @@ export interface ReconcileComparison {
   blank_as: "UNKNOWN" | "ZERO";
   /** WF-092: present = text comparison, one text / code column per side; absent = sum comparison. */
   text?: { trim: boolean; ignore_case: boolean };
+  /** CR-022 §3.4: report a key on both sides whose comparison fails or lacks data; absent = off. */
+  report?: FindingSeverity;
 }
 
 export interface ReconcileSetDefinition {
@@ -866,6 +868,9 @@ export interface EditorRun {
   workflowRunId: string | null;
   auditRunId: string | null;
   findings: EditorRunFinding[];
+  /** CR-022: each "Đối soát" step's table and the checks by record, as a stored run shows them. */
+  reconciles: RunReconcile[];
+  checks: RunCheck[];
 }
 
 // --- Definition approval (WF-079) -------------------------------------------

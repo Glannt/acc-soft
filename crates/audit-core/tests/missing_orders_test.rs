@@ -130,6 +130,7 @@ fn reconciled(missing: MissingReport) -> UserReconciled {
         right: file("bc.xlsx", "bc"),
         left_name: "Hóa đơn chi tiết".into(),
         right_name: "Báo cáo cuối ngày".into(),
+        comparison_names: std::collections::BTreeMap::new(),
     }
 }
 
@@ -358,6 +359,9 @@ fn reconcile_findings_are_stored_through_merge_and_store() {
     let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
     let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files).unwrap();
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);
+    // CR-022: the editor sees each reconcile step's table, as the stored run keeps it.
+    assert_eq!(run.reconciles.len(), 1);
+    assert_ne!(run.reconciles[0].table.rows.len(), 0);
 
     let stored = load_run(&conn, run.audit_run_id.as_ref().unwrap()).unwrap();
     let mut missing: Vec<(String, Severity, String, Value)> = stored

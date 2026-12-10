@@ -7,6 +7,8 @@ import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../
 import { formatDate, formatNumber } from "../lib/format";
 import type { EditorRun, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
 import { WorkflowDiagram } from "./WorkflowDiagram";
+import { ResultTables } from "./ResultTable";
+import { StepSummary } from "./StepSummary";
 import { ZoomControls } from "./ZoomControls";
 import { useSplit } from "./ui/split";
 import type { Zoom } from "../lib/zoom";
@@ -323,6 +325,8 @@ function RunOnDiagram({
   const step = selected ? steps.get(selected) ?? null : null;
   const label = nodes.find((node) => node.id === selected)?.label ?? selected;
   const own = step ? result.findings.filter((finding) => step.ruleCodes.includes(finding.ruleCode)) : [];
+  const picked = nodes.find((node) => node.id === selected) ?? null;
+  const tables = { reconciles: result.reconciles, checks: result.checks };
   return (
     <div
       ref={split.frameRef}
@@ -344,11 +348,15 @@ function RunOnDiagram({
       </div>
       <div {...split.handleProps} />
       <aside className="wf-run-side" aria-label="Kết quả của bước">
-        {!step ? (
-          <p className="muted">Bấm một bước trên sơ đồ để xem kết quả của bước đó.</p>
+        {!step || !picked ? (
+          <>
+            <p className="muted">Bấm một bước trên sơ đồ để xem kết quả của bước đó.</p>
+            <ResultTables results={tables} />
+          </>
         ) : (
           <>
             <h4 className="run-diagram-title">{label}</h4>
+            <StepSummary node={picked} nodes={nodes} edges={graph.edges} />
             <dl className="wf-facts">
               <div>
                 <dt>Trạng thái</dt>
@@ -386,6 +394,7 @@ function RunOnDiagram({
                 )}
               </>
             )}
+            <ResultTables results={tables} step={{ nodeId: step.nodeId, ruleCodes: step.ruleCodes }} />
           </>
         )}
       </aside>

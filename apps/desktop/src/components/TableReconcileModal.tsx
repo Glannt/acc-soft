@@ -567,6 +567,29 @@ export function TableReconcileModal({
                   Ô trống tính là 0
                 </label>
               )}
+              <label className="reconcile-check">
+                <input
+                  type="checkbox"
+                  checked={c.report !== null}
+                  onChange={(event) =>
+                    setComparison(index, { report: event.target.checked ? DEFAULT_MISSING_SEVERITY : null })
+                  }
+                />
+                Khi không khớp thì báo
+              </label>
+              {c.report && (
+                <Select
+                  aria-label={`Mức độ khi phép so ${c.id} không khớp`}
+                  value={c.report}
+                  onChange={(event) => setComparison(index, { report: event.target.value as FindingSeverity })}
+                >
+                  {(Object.keys(severityLabels) as FindingSeverity[]).map((level) => (
+                    <option key={level} value={level}>
+                      {severityLabels[level]}
+                    </option>
+                  ))}
+                </Select>
+              )}
               </div>
             </div>
           ))}

@@ -544,6 +544,7 @@ fn a_reconcile_on_the_order_table_keeps_every_source_row_of_the_code() {
             }],
             blank_as: BlankAs::Unknown,
             text: None,
+            report: None,
         }],
         left_table: Some(TableGrain::Order),
         right_table: None,

@@ -363,7 +363,7 @@ impl AuditHandler<'_> {
         // WF-104: the set used reports one-sided keys but this version does
         // not store them (the set changed after the workflow was saved):
         // fail rather than drop the findings silently (AGENTS.md §6.1).
-        if !set.missing.is_off() && !findings_reach_store(&self.workflow.workflow, &node.id) {
+        if set.reports() && !findings_reach_store(&self.workflow.workflow, &node.id) {
             return failed("FINDINGS_NOT_STORED");
         }
         // WF-089: the line or order table of each file, as the set says.
@@ -384,6 +384,16 @@ impl AuditHandler<'_> {
         .or_else(|_| failed("DEFINITION_COLUMNS_MISMATCH"))?;
         let records_in = left_table.records.len() + right_table.records.len();
         let count = table.rows.len();
+        let comparison_names = set
+            .comparisons
+            .iter()
+            .map(|c| {
+                (
+                    c.id.clone(),
+                    ReconcileSet::comparison_name(c, &left_columns, &right_columns),
+                )
+            })
+            .collect();
         let reconciled = UserReconciled {
             node: node.id.clone(),
             columns: set.table_columns(&left_columns),
@@ -394,6 +404,7 @@ impl AuditHandler<'_> {
             right: right.file.clone(),
             left_name: left.schema.name.clone(),
             right_name: right.schema.name.clone(),
+            comparison_names,
         };
         // WF-104: the optional findings port; empty unless the set reports
         // one-sided keys. Its outcomes are the table rows, as a check stores.

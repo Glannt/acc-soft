@@ -8,9 +8,11 @@
 //! are personal settings checked by the user (Q-4), labelled
 //! [`USER_DEFINED`], not accountant-approved rules.
 
+use std::collections::BTreeMap;
+
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::{ColumnSpec, SourceSchema, TableGrain};
-use import_engine::source_table::SourceTable;
+use import_engine::source_table::{CellValue, SourceTable};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -79,6 +81,8 @@ pub struct UserReconciled {
     /// Schema names of the two files, as messages name them (WF-104).
     pub left_name: String,
     pub right_name: String,
+    /// CR-022: each comparison as messages name it, by comparison id.
+    pub comparison_names: BTreeMap<String, String>,
 }
 
 /// One record's outcome in a check or reconcile step (`record_outcome`), with
@@ -140,6 +144,10 @@ pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutc
     let mut findings = Vec::new();
     let mut outcomes = reconcile_outcomes(input);
     for (row, outcome) in input.table.rows.iter().zip(&mut outcomes) {
+        if row.presence == Presence::Both {
+            compared_findings(input, row, outcome, &mut findings);
+            continue;
+        }
         let (severity, reason, found, absent, file, rows) = match row.presence {
             Presence::LeftOnly => (
                 report.left_only,
@@ -194,6 +202,82 @@ pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutc
         outcome.has_finding = true;
     }
     (findings, outcomes)
+}
+
+/// CR-022 §3.4: one finding per comparison the set reports that does not
+/// hold (`FALSE`) or cannot be decided (`UNKNOWN`) on a key found on both
+/// sides. One-sided keys stay with `missing` (Q-22.1). The values come from
+/// the table; nothing is recomputed. Neutral wording (AGENTS.md §8).
+fn compared_findings(
+    input: &UserReconciled,
+    row: &crate::reconcile_tables::ReconcileRow,
+    outcome: &mut RecordOutcome,
+    findings: &mut Vec<Finding>,
+) {
+    let label = row.key.join(" · ");
+    for result in &row.comparisons {
+        let Some(severity) = input
+            .definition
+            .comparisons
+            .iter()
+            .find(|c| c.id == result.id)
+            .and_then(|c| c.report)
+        else {
+            continue;
+        };
+        let name = input.comparison_names.get(&result.id).unwrap_or(&result.id);
+        let (reason, message) = match result.truth {
+            Truth::True => continue,
+            Truth::False => (
+                "COMPARISON_MISMATCH",
+                format!("Đơn {label}: {name} không khớp — chênh lệch cần kiểm tra"),
+            ),
+            Truth::Unknown => (
+                "INSUFFICIENT_DATA",
+                format!(
+                    "Đơn {label}: {name} — dữ liệu chưa đủ để kết luận, cần xác minh với chứng từ nguồn"
+                ),
+            ),
+        };
+        let money = |value: &CellValue| match value {
+            CellValue::Money(amount) => Some(*amount),
+            _ => None,
+        };
+        findings.push(Finding {
+            rule_code: input.set.key.clone(),
+            severity,
+            title: format!("{} · {name}", input.definition.name),
+            message,
+            invoice_code: None,
+            daily_rows: Vec::new(),
+            detail_rows: Vec::new(),
+            product_name: None,
+            // Left is the side read as recomputed, right as reported.
+            expected: money(&result.right),
+            actual: money(&result.left),
+            difference: result.difference.as_ref().and_then(money),
+            evidence: json!({
+                "origin": USER_DEFINED,
+                "node": input.node,
+                "reconcile_set": input.set,
+                "reason_code": reason,
+                "presence": "BOTH",
+                "comparison": result.id,
+                "comparison_name": name,
+                "left": result.left,
+                "right": result.right,
+                "difference": result.difference,
+                "truth": result.truth,
+                "key": row.key,
+                "outcome": row.outcome,
+                "record": label,
+                "record_ref": outcome.record_ref,
+                "sources": [source(&input.left, &row.left_rows), source(&input.right, &row.right_rows)],
+            }),
+        });
+        outcome.severity = Some(outcome.severity.map_or(severity, |s| s.min(severity)));
+        outcome.has_finding = true;
+    }
 }
 
 fn source(file: &FileRef, rows: &[u32]) -> Value {

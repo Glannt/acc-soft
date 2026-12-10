@@ -294,13 +294,13 @@ pub fn check_with_definitions(conn: &Connection, definition: &str) -> Vec<Workfl
             )
             .ok()
             .and_then(|stored| serde_json::from_value::<ReconcileSet>(stored.definition).ok())
-            .is_some_and(|set| !set.missing.is_off())
+            .is_some_and(|set| set.reports())
         })
         .filter(|node| !findings_reach_store(workflow, &node.id))
         .map(|node| WorkflowError {
             code: "FINDINGS_NOT_STORED",
             message: format!(
-                "Bước “{}” đang bật báo đơn chỉ có ở một tệp, nhưng cổng “Kết quả” chưa nối tới “Lưu lần đối soát”, nên các kết quả này sẽ không xem lại được.",
+                "Bước “{}” đang bật báo kết quả (đơn chỉ có ở một tệp hoặc phép so không khớp), nhưng cổng “Kết quả” chưa nối tới “Lưu lần đối soát”, nên các kết quả này sẽ không xem lại được.",
                 node.id
             ),
             node: Some(node.id.clone()),
@@ -1002,6 +1002,20 @@ pub struct EditorRun {
     /// CR-019: the finding codes each step produces, by step id, so the
     /// canvas can show a step's own findings.
     pub rule_codes: BTreeMap<String, Vec<String>>,
+    /// CR-022: each "Đối soát" step's table, so the editor shows it after a
+    /// run as a stored run does (nothing is stored for a trial).
+    pub reconciles: Vec<crate::user_steps::UserReconciled>,
+}
+
+fn reconciles_of(run: &WorkflowRun) -> Vec<crate::user_steps::UserReconciled> {
+    run.report
+        .nodes
+        .iter()
+        .filter_map(|node| match run.report.output(&node.node_id, "table") {
+            Some(Data::Reconciled(table)) => Some((**table).clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 fn rule_codes_by_node(conn: &Connection, nodes: &[Node]) -> BTreeMap<String, Vec<String>> {
@@ -1178,6 +1192,7 @@ pub fn run_from_editor(
         trial_reasons,
         status: run.report.status,
         findings: findings_of(&run),
+        reconciles: reconciles_of(&run),
         nodes: run.report.nodes,
         workflow_run_id,
         audit_run_id: run.audit_run_id,
@@ -1227,6 +1242,7 @@ pub fn run_draft(
         ],
         status: run.report.status,
         findings: findings_of(&run),
+        reconciles: reconciles_of(&run),
         nodes: run.report.nodes,
         workflow_run_id: None,
         audit_run_id: None,

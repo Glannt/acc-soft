@@ -1117,7 +1117,13 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
             ) : (
               <p className="muted wf-run-hint">Bấm một bước trên sơ đồ để xem kết quả của bước đó.</p>
             )}
-            {auditRun && <RunResultTables key={`results-${auditRun.id}`} runId={auditRun.id} />}
+            {auditRun && (
+              <RunResultTables
+                key={`results-${auditRun.id}`}
+                runId={auditRun.id}
+                step={node ? { nodeId: node.id, ruleCodes: step?.ruleCodes ?? [] } : undefined}
+              />
+            )}
             {auditRun && (
               <RunFindings
                 key={auditRun.id}

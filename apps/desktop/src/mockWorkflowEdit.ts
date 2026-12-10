@@ -211,10 +211,11 @@ export async function checkWorkflow(definition: WorkflowDefinition): Promise<Wor
     const versions = reconcileSets.get(String(node.params.set ?? "")) ?? [];
     const pinned = node.params.set_version;
     const set = versions.find((v) => v.version === pinned) ?? versions[versions.length - 1];
-    if (set?.definition.missing && !findingsReachStore(definition, node.id)) {
+    const reports = set?.definition.missing || set?.definition.comparisons.some((c) => c.report);
+    if (reports && !findingsReachStore(definition, node.id)) {
       problems.push({
         code: "FINDINGS_NOT_STORED",
-        message: `Bước “${node.id}” đang bật báo đơn chỉ có ở một tệp, nhưng cổng “Kết quả” chưa nối tới “Lưu lần đối soát”, nên các kết quả này sẽ không xem lại được.`,
+        message: `Bước “${node.id}” đang bật báo kết quả (đơn chỉ có ở một tệp hoặc phép so không khớp), nhưng cổng “Kết quả” chưa nối tới “Lưu lần đối soát”, nên các kết quả này sẽ không xem lại được.`,
         node: node.id,
         edge: null,
       });
@@ -947,5 +948,7 @@ export async function runWorkflowFromEditor(
     workflowRunId: null,
     auditRunId: null,
     findings: [],
+    reconciles: [],
+    checks: [],
   };
 }

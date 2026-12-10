@@ -483,6 +483,9 @@ pub struct EditorRunView {
     pub workflow_run_id: Option<String>,
     pub audit_run_id: Option<String>,
     pub findings: Vec<EditorFindingView>,
+    /// CR-022: each "Đối soát" step's table and the checks by record, as a stored run shows them.
+    pub reconciles: Vec<RunReconcileView>,
+    pub checks: Vec<RunCheckView>,
 }
 
 /// The file, sheet and rows a finding's evidence points at.
@@ -588,6 +591,33 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
             .collect(),
         workflow_run_id: run.workflow_run_id,
         audit_run_id: run.audit_run_id,
+        // A trial stores nothing, so its findings have no id; the order names them.
+        checks: run
+            .findings
+            .iter()
+            .enumerate()
+            .filter_map(|(n, f)| check_view(format!("trial-{n}"), f))
+            .collect(),
+        reconciles: run
+            .reconciles
+            .into_iter()
+            .map(|table| RunReconcileView {
+                left: RunTableSideView {
+                    file_name: table.left.file_name.clone(),
+                    sheet: table.left.sheet.clone(),
+                    name: table.left_name,
+                },
+                right: RunTableSideView {
+                    file_name: table.right.file_name.clone(),
+                    sheet: table.right.sheet.clone(),
+                    name: table.right_name,
+                },
+                node_id: table.node,
+                set_key: table.set.key,
+                set_version: table.set.version,
+                table: serde_json::json!(table.table),
+            })
+            .collect(),
         findings: run.findings.into_iter().map(editor_finding).collect(),
     }
 }
@@ -640,6 +670,39 @@ pub struct RunCheckView {
     pub sources: Vec<EditorSourceView>,
 }
 
+/// A user check's finding as the result table shows it; `None` for others.
+fn check_view(id: String, f: &audit_core::finding::Finding) -> Option<RunCheckView> {
+    if f.evidence["origin"] != audit_core::user_steps::USER_DEFINED
+        || !f.evidence["criteria_set"].is_object()
+    {
+        return None;
+    }
+    Some(RunCheckView {
+        finding_id: id,
+        rule_code: f.rule_code.clone(),
+        title: f.title.clone(),
+        message: f.message.clone(),
+        severity: f.severity.as_str(),
+        outcome: f.evidence["outcome"].as_str().map(str::to_string),
+        record: f.evidence["record"].as_str().map(str::to_string),
+        failed_rules: f.evidence["failed_rules"]
+            .as_array()
+            .map(|rules| {
+                rules
+                    .iter()
+                    .map(|r| FailedRuleView {
+                        id: r["id"].as_str().unwrap_or_default().to_string(),
+                        name: r["name"].as_str().unwrap_or_default().to_string(),
+                        message: r["message"].as_str().unwrap_or_default().to_string(),
+                        severity: r["severity"].as_str().unwrap_or_default().to_string(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        sources: evidence_sources(&f.evidence),
+    })
+}
+
 /// What a stored run shows in its result table (WF-093).
 #[derive(Debug, serde::Serialize)]
 pub struct RunResultsView {
@@ -679,32 +742,7 @@ pub fn load_run_results(
     let checks = run
         .findings
         .iter()
-        .filter(|f| f.evidence["origin"] == audit_core::user_steps::USER_DEFINED)
-        .filter(|f| f.evidence["criteria_set"].is_object())
-        .map(|f| RunCheckView {
-            finding_id: f.id.clone(),
-            rule_code: f.rule_code.clone(),
-            title: f.title.clone(),
-            message: f.message.clone(),
-            severity: f.severity.as_str(),
-            outcome: f.evidence["outcome"].as_str().map(str::to_string),
-            record: f.evidence["record"].as_str().map(str::to_string),
-            failed_rules: f.evidence["failed_rules"]
-                .as_array()
-                .map(|rules| {
-                    rules
-                        .iter()
-                        .map(|r| FailedRuleView {
-                            id: r["id"].as_str().unwrap_or_default().to_string(),
-                            name: r["name"].as_str().unwrap_or_default().to_string(),
-                            message: r["message"].as_str().unwrap_or_default().to_string(),
-                            severity: r["severity"].as_str().unwrap_or_default().to_string(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            sources: evidence_sources(&f.evidence),
-        })
+        .filter_map(|f| check_view(f.id.clone(), f))
         .collect();
     Ok(RunResultsView { reconciles, checks })
 }

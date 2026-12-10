@@ -177,7 +177,7 @@ export function StepSummary({
         <h4>So sánh ({set.definition.comparisons.length})</h4>
         <Limited
           items={set.definition.comparisons.map(
-            (c) => `${terms(c.left)} ${c.text ? "giống" : "="} ${terms(c.right)}${c.blank_as === "ZERO" ? " (ô trống tính là 0)" : ""}`,
+            (c) => `${terms(c.left)} ${c.text ? "giống" : "="} ${terms(c.right)}${c.blank_as === "ZERO" ? " (ô trống tính là 0)" : ""}${c.report ? ` · không khớp thì báo: ${severityText(c.report)}` : ""}`,
           )}
         />
         <dl className="wf-facts">

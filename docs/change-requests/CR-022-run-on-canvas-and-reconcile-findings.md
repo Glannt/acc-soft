@@ -4,7 +4,7 @@
 | -------------- | ------- |
 | Ngày           | 10/12/2026 |
 | Người yêu cầu  | Chủ dự án |
-| Trạng thái     | `PROPOSED` 10/12/2026. §3.1–§3.3 đã code (`IN_REVIEW`). §3.4 chờ chủ dự án trả lời Q-22.1…Q-22.3 và duyệt, **chưa code** |
+| Trạng thái     | `PROPOSED` 10/12/2026. §3.1–§3.3 đã code (`IN_REVIEW`). §3.4 chủ dự án đồng ý làm 10/12/2026 (“làm đi”), đã code (`IN_REVIEW`); chưa có golden test được kế toán duyệt nên **chưa dùng chính thức** |
 | Thay đổi       | CR-015 §3.2 (trang lần chạy "không có canvas"); WF-104 / CR-008 (bước Đối soát chỉ báo mã có ở một bên) |
 | Không thay đổi | Số liệu, công thức đối soát, cách lưu lần chạy; lần chạy cũ đọc như cũ |
 
@@ -61,7 +61,7 @@ Thêm vào đó:
 - Không có "Nếu" thì quy tắc áp dụng cho mọi dòng.
 - Có ví dụ báo khi hai bên lệch: để trống "Nếu", "Thì" chọn tiêu chí so hai bên và đặt là **Bắt buộc có**.
 
-### 3.4 Đề xuất: bước Đối soát tự báo phép so không khớp (chờ duyệt)
+### 3.4 Bước Đối soát tự báo phép so không khớp (đã code, chờ golden test)
 
 Trong hộp Cấu hình đối soát, mỗi phép so có thêm lựa chọn **"Khi không khớp thì báo"**:
 - không báo (như hiện nay), hoặc
@@ -77,7 +77,21 @@ Khi đó, đối soát thông thường chỉ cần: Tệp Excel → Đối soá
 - **Bộ đối soát cũ:** lựa chọn mặc định là "không báo", nên lần chạy cũ và cấu hình cũ cho kết quả y như trước.
 - **Nghiệp vụ:** đây là thay đổi cách sinh phát hiện (AGENTS.md §12). Cần chủ dự án duyệt mức báo, và golden test cho phát hiện mới trước khi dùng thật.
 
+Đã code:
+- Lựa chọn lưu trong phép so: `comparisons[].report` (mức báo). Không bật thì không ghi trường này, nên bộ cũ giữ nguyên nội dung và mã băm.
+- Mỗi phát hiện có:
+  - giá trị hai bên, lấy từ bảng đối soát, không tính lại (`actual` = bên trái, `expected` = bên phải, `difference` = chênh lệch của bảng);
+  - dòng nguồn của cả hai tệp;
+  - mã lý do `COMPARISON_MISMATCH` hoặc `INSUFFICIENT_DATA`;
+  - tên phép so ghép từ nhãn cột, ví dụ "Thành tiền = Thực thu + Ghi nợ".
+- Khi bộ đối soát có báo mà cổng Kết quả chưa nối tới Lưu lần đối soát, bước dừng với `FINDINGS_NOT_STORED`, như WF-104.
+
 ## 4. Câu hỏi cho chủ dự án
+
+Ngày 10/12/2026 chủ dự án đồng ý làm (“làm đi”) theo các đề xuất dưới đây:
+- Q-22.1 làm theo đề xuất.
+- Q-22.2 người dùng chọn mức cho từng phép so; khi bật, mức gợi ý sẵn là Cảnh báo, như "Chỉ có ở bên…".
+- Q-22.3 chưa làm phần nhắc trùng.
 
 - **Q-22.1** Phép so "chưa đủ dữ liệu", ví dụ mã chỉ có ở một bên, có báo cùng lúc với "Chỉ có ở bên trái / phải" không? Đề xuất: không, để khỏi báo hai lần cho cùng một mã. Mã chỉ có một bên do "Chỉ có ở bên…" báo; "chưa đủ dữ liệu" chỉ báo khi mã có ở cả hai bên mà ô tiền trống hoặc không đọc được.
 - **Q-22.2** Mức báo mặc định khi bật là Cảnh báo hay Lỗi?
@@ -90,5 +104,6 @@ Khi đó, đối soát thông thường chỉ cần: Tệp Excel → Đối soá
 | WF-192 | Trang lần chạy: sơ đồ, khung kết quả kéo được, toàn màn hình (§3.1) | `IN_REVIEW` |
 | WF-193 | Chạy thử: kết quả trên sơ đồ; `ruleCodes` cho mỗi bước (§3.2) | `IN_REVIEW` |
 | WF-194 | Lời giải thích quy tắc (§3.3) | `IN_REVIEW` |
-| WF-195 | Bước Đối soát tự báo phép so không khớp (§3.4): schema `ReconcileSet.comparisons[].report`, lõi, giao diện, golden test | Chờ Q-22.1…Q-22.3 |
+| WF-195 | Bước Đối soát tự báo phép so không khớp (§3.4): `comparisons[].report`, lõi, giao diện, test | `IN_REVIEW`; còn golden test được kế toán duyệt và nhắc trùng (Q-22.3) |
+| WF-197 | Chạy thử: khung kết quả của bước có bảng đối soát, bảng kiểm tra và cách bước đã đối soát | `IN_REVIEW` |
 | WF-196 | Trang hướng dẫn sử dụng (xem `docs/plans/user-guide-site.md`) | Kế hoạch |

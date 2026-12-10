@@ -92,6 +92,11 @@ pub struct Comparison {
     /// the sum comparison, as before (old sets read and hash unchanged).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<TextMatch>,
+    /// CR-022 §3.4: a key on both sides whose comparison does not hold, or
+    /// lacks data, is reported at this severity. Absent = not reported, as
+    /// before (old sets read and hash unchanged).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<Severity>,
 }
 
 /// A user-defined reconcile set.
@@ -125,6 +130,47 @@ pub struct MissingReport {
     /// Keys on the right only (`RIGHT_ONLY`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub right_only: Option<Severity>,
+}
+
+impl ReconcileSet {
+    /// The step's findings port carries something (WF-104, CR-022 §3.4).
+    #[must_use]
+    pub fn reports(&self) -> bool {
+        !self.missing.is_off() || self.comparisons.iter().any(|c| c.report.is_some())
+    }
+
+    /// How a comparison reads: its column labels, `a + b = c` (CR-022).
+    #[must_use]
+    pub fn comparison_name(
+        comparison: &Comparison,
+        left: &[ColumnSpec],
+        right: &[ColumnSpec],
+    ) -> String {
+        let side = |terms: &[Term], columns: &[ColumnSpec]| {
+            terms
+                .iter()
+                .enumerate()
+                .map(|(index, term)| {
+                    let label = columns
+                        .iter()
+                        .find(|c| c.key == term.column)
+                        .and_then(|c| c.label.clone())
+                        .unwrap_or_else(|| term.column.clone());
+                    match (index, term.negate) {
+                        (0, false) => label,
+                        (0, true) => format!("− {label}"),
+                        (_, false) => format!(" + {label}"),
+                        (_, true) => format!(" − {label}"),
+                    }
+                })
+                .collect::<String>()
+        };
+        format!(
+            "{} = {}",
+            side(&comparison.left, left),
+            side(&comparison.right, right)
+        )
+    }
 }
 
 impl MissingReport {

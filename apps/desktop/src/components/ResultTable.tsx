@@ -382,7 +382,7 @@ export function CheckResultTable({ items }: { items: CheckItem[] }) {
  * and the user checks by order. A run stored before WF-093 has none; its
  * findings below still show.
  */
-export function RunResultTables({ runId }: { runId: string }) {
+export function RunResultTables({ runId, step }: { runId: string; step?: StepFilter }) {
   const [results, setResults] = useState<RunResults | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -396,10 +396,29 @@ export function RunResultTables({ runId }: { runId: string }) {
     };
   }, [runId]);
 
+  if (error) {
+    return <p className="notice notice-error">{error}</p>;
+  }
+  return results ? <ResultTables results={results} step={step} /> : null;
+}
+
+/** CR-022: one step's share of the results: its table and its findings. */
+export interface StepFilter {
+  nodeId: string;
+  ruleCodes: string[];
+}
+
+/**
+ * The result tables of a run, stored or trial: every reconciliation table
+ * and the checks by order, or only those of `step`.
+ */
+export function ResultTables({ results, step }: { results: RunResults; step?: StepFilter }) {
+  const reconciles = step ? results.reconciles.filter((t) => t.nodeId === step.nodeId) : results.reconciles;
+  const own = step ? results.checks.filter((c) => step.ruleCodes.includes(c.ruleCode)) : results.checks;
   const checks = useMemo(
     () =>
       groupChecks(
-        (results?.checks ?? []).map((check) => ({
+        own.map((check) => ({
           label: check.record ?? "—",
           outcome: check.outcome,
           severity: check.severity,
@@ -410,19 +429,16 @@ export function RunResultTables({ runId }: { runId: string }) {
           sources: check.sources,
         })),
       ),
-    [results],
+    [own],
   );
 
-  if (error) {
-    return <p className="notice notice-error">{error}</p>;
-  }
-  if (!results || (results.reconciles.length === 0 && checks.length === 0)) {
+  if (reconciles.length === 0 && checks.length === 0) {
     return null;
   }
   return (
     <section className="run-results" aria-labelledby="run-results-title">
       <h3 id="run-results-title">Bảng kết quả theo đơn</h3>
-      {results.reconciles.map((stored) => (
+      {reconciles.map((stored) => (
         <div key={stored.nodeId} data-testid="run-reconcile">
           <h4 className="reconcile-heading">
             Đối soát {stored.left.name} ↔ {stored.right.name} · {stored.setKey} v{stored.setVersion}

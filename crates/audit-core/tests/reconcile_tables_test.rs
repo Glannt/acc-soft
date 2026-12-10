@@ -104,6 +104,7 @@ fn comparison(id: &str, left: Vec<Term>, right: Vec<Term>) -> Comparison {
         right,
         blank_as: BlankAs::Unknown,
         text: None,
+        report: None,
     }
 }
 
