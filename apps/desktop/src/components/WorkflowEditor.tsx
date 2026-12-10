@@ -32,7 +32,7 @@ import { TableReconcileModal } from "./TableReconcileModal";
 import { CriteriaModal } from "./CriteriaModal";
 import type { CheckSource } from "./CriteriaModal";
 import { TechnicalToggle } from "./TechnicalToggle";
-import { PALETTE_MIME, WorkflowCanvas } from "./WorkflowCanvas";
+import { WorkflowCanvas } from "./WorkflowCanvas";
 import { ZoomControls } from "./ZoomControls";
 import type { Zoom } from "../lib/zoom";
 import type { Selection } from "./WorkflowCanvas";
@@ -172,6 +172,36 @@ export function WorkflowEditor({
   const [problemsOpen, setProblemsOpen] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
   const centerRef = useRef<(() => { x: number; y: number }) | null>(null);
+  const dropRef = useRef<((clientX: number, clientY: number, kind: string) => boolean) | null>(null);
+  /** A step being dragged from the list, and where the pointer is. */
+  const [listDrag, setListDrag] = useState<{ kind: string; label: string; x: number; y: number; moved: boolean } | null>(null);
+  const listDragRef = useRef(listDrag);
+  listDragRef.current = listDrag;
+  useEffect(() => {
+    if (!listDrag) {
+      return;
+    }
+    const move = (event: globalThis.PointerEvent) =>
+      setListDrag((d) =>
+        d && { ...d, x: event.clientX, y: event.clientY, moved: d.moved || Math.hypot(event.clientX - d.x, event.clientY - d.y) > 4 },
+      );
+    const up = (event: globalThis.PointerEvent) => {
+      const d = listDragRef.current;
+      if (d?.moved) {
+        dropRef.current?.(event.clientX, event.clientY, d.kind);
+      }
+      setListDrag(null);
+    };
+    const cancel = (event: globalThis.KeyboardEvent) => event.key === "Escape" && setListDrag(null);
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("keydown", cancel);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("keydown", cancel);
+    };
+  }, [listDrag !== null]);
   // Names, not keys, of the saved definitions the steps use.
   const stepNames = useStepNames(stepRefsKey(definition.nodes.map((node) => ({ kind: node.type, params: node.params }))));
   const usedName = (node: Definition["nodes"][number]) => {
@@ -271,7 +301,16 @@ export function WorkflowEditor({
   );
 
   const problemNodes = useMemo(
-    () => new Set((problems ?? []).flatMap((p) => (p.node ? [p.node] : []))),
+    () => {
+      // Each step with problems, and their messages (shown on the step and in its panel).
+      const byNode = new Map<string, string[]>();
+      for (const p of problems ?? []) {
+        if (p.node) {
+          byNode.set(p.node, [...(byNode.get(p.node) ?? []), p.message]);
+        }
+      }
+      return byNode;
+    },
     [problems],
   );
   const problemEdges = useMemo(
@@ -663,6 +702,11 @@ export function WorkflowEditor({
       <div
         className={`wf-stage wf-editor-stage${paletteOpen ? "" : " no-palette"}${inspectorOpen ? "" : " no-inspector"}`}
       >
+          {listDrag?.moved && (
+            <div className="wf-palette-ghost" style={{ left: listDrag.x, top: listDrag.y }} aria-hidden="true">
+              {listDrag.label}
+            </div>
+          )}
           <aside id="wf-palette" className="wf-palette" aria-label="Danh mục bước" hidden={!paletteOpen}>
             <p className="wf-hint muted">Kéo một bước vào sơ đồ, hoặc bấm “Thêm”.</p>
             {families.map(([family, specs]) => (
@@ -675,10 +719,12 @@ export function WorkflowEditor({
                       <li
                         key={spec.kind}
                         className={`wf-palette-item${available ? "" : " is-reserved"}`}
-                        draggable={available}
-                        onDragStart={(event) => {
-                          event.dataTransfer.setData(PALETTE_MIME, spec.kind);
-                          event.dataTransfer.effectAllowed = "copy";
+                        onPointerDown={(event) => {
+                          if (!available || event.button !== 0 || (event.target as Element).closest("button")) {
+                            return;
+                          }
+                          event.preventDefault();
+                          setListDrag({ kind: spec.kind, label: spec.label, x: event.clientX, y: event.clientY, moved: false });
                         }}
                         title={spec.description}
                       >
@@ -734,6 +780,7 @@ export function WorkflowEditor({
           zoom={zoom}
           onZoom={setZoom}
           centerRef={centerRef}
+          dropRef={dropRef}
         />
           <ZoomControls zoom={zoom} onChange={setZoom} />
         </div>
@@ -761,6 +808,16 @@ export function WorkflowEditor({
                   </p>
                 )}
                 {selectedSpec?.description && <p>{selectedSpec.description}</p>}
+                {problemNodes.has(selectedNode.id) && (
+                  <div className="notice notice-error wf-node-problems" role="status">
+                    <strong>Bước này còn lỗi:</strong>
+                    <ul>
+                      {problemNodes.get(selectedNode.id)!.map((message) => (
+                        <li key={message}>{message}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {selectedNode.type === EXCEL_KIND && (
                   <>
                     <Button variant="secondary" className="mt-1 mb-2.5" onClick={() => setSchemaFor(selectedNode.id)}>

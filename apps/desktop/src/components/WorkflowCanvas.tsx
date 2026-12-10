@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { DragEvent, KeyboardEvent, MutableRefObject, PointerEvent } from "react";
+import type { KeyboardEvent, MutableRefObject, PointerEvent } from "react";
 
 import { NODE_WIDTH, stepFamily } from "../lib/workflow";
 import { fitZoom, svgSize } from "../lib/zoom";
@@ -14,7 +14,6 @@ import type { WorkflowCatalog } from "../types";
 export type Selection = { kind: "node"; id: string } | { kind: "edge"; index: number } | null;
 
 /** MIME type of a catalog item dragged from the palette. */
-export const PALETTE_MIME = "application/x-acc-workflow-node";
 
 const HEADER = 46;
 const PORT_GAP = 20;
@@ -25,7 +24,8 @@ interface WorkflowCanvasProps {
   catalog: WorkflowCatalog;
   selection: Selection;
   /** Steps and connections the validator reported. */
-  problemNodes: Set<string>;
+  /** Steps with problems, and the problems' messages. */
+  problemNodes: Map<string, string[]>;
   problemEdges: Set<number>;
   /** Show step ids and port names instead of words (WF-FR-007). */
   technical: boolean;
@@ -42,6 +42,8 @@ interface WorkflowCanvasProps {
   onZoom?: (zoom: Zoom) => void;
   /** CR-019: filled with a function giving the middle of the visible area, in diagram units. */
   centerRef?: MutableRefObject<(() => { x: number; y: number }) | null>;
+  /** Places a step of `kind` under a screen point; false when the point is off the canvas. */
+  dropRef?: MutableRefObject<((clientX: number, clientY: number, kind: string) => boolean) | null>;
 }
 
 type Drag =
@@ -361,27 +363,25 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
     }
   };
 
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    const kind = event.dataTransfer.getData(PALETTE_MIME);
-    if (!kind) {
-      return;
-    }
-    event.preventDefault();
-    const point = toSvg(event.clientX, event.clientY);
-    props.onDropKind(kind, point.x - NODE_WIDTH / 2, point.y - HEADER / 2);
-  };
+  // CR-019: the step list drags with the pointer, not HTML drag-and-drop,
+  // which the desktop webview can refuse.
+  if (props.dropRef) {
+    props.dropRef.current = (clientX, clientY, kind) => {
+      const frame = frameRef.current?.getBoundingClientRect();
+      if (!frame || clientX < frame.left || clientX > frame.right || clientY < frame.top || clientY > frame.bottom) {
+        return false;
+      }
+      touch();
+      const point = toSvg(clientX, clientY);
+      props.onDropKind(kind, point.x - NODE_WIDTH / 2, point.y - HEADER / 2);
+      return true;
+    };
+  }
 
   return (
     <div
       ref={frameRef}
       className={`wf-canvas wf-canvas-edit${technical ? "" : " is-plain"}${drag?.kind === "pan" ? " is-panning" : ""}`}
-      onDragOver={(event) => {
-        if (event.dataTransfer.types.includes(PALETTE_MIME)) {
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "copy";
-        }
-      }}
-      onDrop={handleDrop}
     >
       <svg
         ref={svgRef}
@@ -492,6 +492,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
               <text x="16" y="36" className="wf-node-title">
                 {(spec?.label ?? node.type).replace(/^Bước \d · /, "")}
               </text>
+              {problemNodes.has(node.id) && <title>{problemNodes.get(node.id)!.join("\n")}</title>}
               {problemNodes.has(node.id) && (
                 // WF-133: a red dot and a word, not colour alone.
                 <g className="wf-node-alert" aria-hidden="true">

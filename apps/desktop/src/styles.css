@@ -2285,16 +2285,47 @@ tr.is-clickable:focus-visible {
 
 .reconcile-equation {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  align-items: start;
-  gap: 8px 12px;
+  grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
+  /* Both sides as tall as the taller one; the = sits at their centre. */
+  align-items: stretch;
+  gap: 8px;
 }
 
+.reconcile-equation > .reconcile-terms {
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+}
+
+/* Two thick bars, centred between the two boxes. */
 .reconcile-equals {
-  /* Midway down the two sides' columns. */
+  position: relative;
   align-self: center;
-  font-weight: 650;
-  color: var(--navy);
+  justify-self: center;
+  width: 32px;
+  height: 22px;
+  font-size: 0;
+}
+
+.reconcile-equals::before,
+.reconcile-equals::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--navy);
+  opacity: 0.8;
+}
+
+.reconcile-equals::before {
+  top: 0;
+}
+
+.reconcile-equals::after {
+  bottom: 0;
 }
 
 .reconcile-comparison-options {
@@ -3381,4 +3412,23 @@ tr.is-clickable:focus-visible {
   stroke: var(--blue);
   stroke-width: 2.5;
   filter: drop-shadow(0 0 4px rgb(37 99 235 / 0.45));
+}
+
+/* CR-019: the step dragged from the list follows the pointer. */
+.wf-palette-item:not(.is-reserved) {
+  cursor: grab;
+  touch-action: none;
+}
+.wf-palette-ghost {
+  position: fixed;
+  z-index: 60;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  padding: 8px 14px;
+  border: 1.5px solid var(--blue);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  box-shadow: 0 6px 18px rgb(23 43 77 / 0.18);
+  font-weight: 600;
+  cursor: grabbing;
 }

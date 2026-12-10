@@ -475,3 +475,24 @@ test("CR-019: a wire dropped anywhere on a step connects to it; the step lights 
   await expect(edges).toHaveCount(before + 1);
   await expect(check).not.toHaveClass(/is-drop-target/);
 });
+
+test("CR-019: a step drags from the list onto the canvas with the pointer", async ({ page }) => {
+  await createWorkflow(page, "Kéo từ danh mục");
+  await page.getByRole("button", { name: "Sửa" }).click();
+  const diagram = page.getByRole("group", { name: "Sơ đồ đang sửa" });
+  await expect(diagram.locator(".wf-node").first()).toBeVisible();
+  const before = await diagram.locator(".wf-node").count();
+  const item = page.locator(".wf-palette-item", { hasText: "Kiểm tra" }).first().locator("span").first();
+  const from = (await item.boundingBox())!;
+  const canvas = (await page.locator(".wf-canvas-edit").boundingBox())!;
+  await page.mouse.move(from.x + 10, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + canvas.height / 2, { steps: 8 });
+  await expect(page.locator(".wf-palette-ghost")).toHaveText("Kiểm tra");
+  await page.mouse.up();
+  await expect(diagram.locator(".wf-node")).toHaveCount(before + 1);
+  await expect(page.locator(".wf-palette-ghost")).toHaveCount(0);
+  // The new step has no wires yet: its panel says why it is marked.
+  await diagram.getByRole("button", { name: /^Kiểm tra, có lỗi/ }).click();
+  await expect(page.locator(".wf-node-problems")).toContainText("Bước này còn lỗi");
+});
