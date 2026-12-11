@@ -165,10 +165,6 @@ pub fn read_records(range: &Range<Data>, sheet: &str) -> Result<DailyRecords, St
             "record_type".to_string(),
             derived(parsed_row.record_type.as_str().to_string(), &code),
         );
-        cells.insert(
-            "payment_method".to_string(),
-            derived(parsed_row.payment_method.as_str().to_string(), &code),
-        );
         let mut count = derived(String::new(), &code);
         count.value = parsed_row
             .document_count
@@ -212,18 +208,24 @@ pub fn read_records(range: &Range<Data>, sheet: &str) -> Result<DailyRecords, St
                 read_cell(range, row, layout.column(field), data_type),
             );
         }
-        cells.insert(
-            "payment_group".to_string(),
-            match group {
-                Some((heading, label)) => {
-                    let mut cell = read_cell(range, heading, Some(code_col), ColumnType::Text);
-                    cell.value = CellValue::Text(label.to_string());
-                    cell.row = Some(heading + 1);
-                    cell
-                }
-                None => missing(Some(code_col)),
-            },
-        );
+        // The white heading row above the document (TM, CK or one of its banks,
+        // Ví, Thẻ, Khác) gives its payment method; no heading: missing, never "ALL".
+        let group_cell = match group {
+            Some((heading, label)) => {
+                let mut cell = read_cell(range, heading, Some(code_col), ColumnType::Text);
+                cell.value = CellValue::Text(label.to_string());
+                cell.row = Some(heading + 1);
+                cell
+            }
+            None => missing(Some(code_col)),
+        };
+        let mut heading_row = group_cell.clone();
+        heading_row.value = group.map_or(CellValue::Missing, |(heading, _)| {
+            CellValue::Text((heading + 1).to_string())
+        });
+        cells.insert("payment_method".to_string(), group_cell.clone());
+        cells.insert("payment_group_row".to_string(), heading_row);
+        cells.insert("payment_group".to_string(), group_cell);
         cells.insert("document_code".to_string(), code);
         records.push(TableRecord {
             row: row + 1,
