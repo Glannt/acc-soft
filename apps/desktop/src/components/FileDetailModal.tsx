@@ -4,6 +4,8 @@ import { errorMessage, readSourceRows } from "../api";
 import { formatNumber } from "../lib/format";
 import { PAGE_SIZE, pageLabel, sourceCellText } from "../lib/sourceRows";
 import type { SchemaColumn, SourceRecord, SourceRows } from "../types";
+import type { Mark } from "../lib/resultTable";
+import { SearchBox } from "./SearchBox";
 import { TableIssues } from "./TableIssues";
 import { Pagination } from "./ui/pagination";
 import { Select } from "./Select";
@@ -31,10 +33,20 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
   const [page, setPage] = useState<SourceRows | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  // Typing waits a moment before the file is read again.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSearch(query.trim());
+      setOffset(0);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query]);
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    readSourceRows(path, schema, schemaVersion, offset, size)
+    readSourceRows(path, schema, schemaVersion, offset, size, search || null)
       .then((next) => {
         if (!cancelled) {
           setPage(next);
@@ -54,7 +66,7 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
     return () => {
       cancelled = true;
     };
-  }, [path, schema, schemaVersion, offset, size]);
+  }, [path, schema, schemaVersion, offset, size, search]);
 
   const issues = page?.issues ?? [];
   return (
@@ -75,6 +87,18 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
             {page.blankRows > 0 && ` · ${formatNumber(page.blankRows)} dòng trống`}
           </p>
           {issues.length > 0 && <TableIssues issues={issues.map((issue) => ({ ...issue, file: page.fileName }))} />}
+          <SearchBox
+            className="mb-3"
+            value={query}
+            onChange={setQuery}
+            label="Tìm trong các dòng của tệp"
+            placeholder="Tìm mã, tên hàng, số tiền…"
+          />
+          {search && (
+            <p className="finding-sub">
+              {formatNumber(page.total)} dòng có “{search}”.
+            </p>
+          )}
           <RowsTable columns={page.columns} rows={page.rows} caption={`Các dòng của tệp ${page.fileName}`} />
           <div className="table-pager">
             <span className="muted">{pageLabel(page.offset, page.rows.length, page.total)}</span>
@@ -138,7 +162,18 @@ const sourceRowsText = (record: SourceRecord) => {
   return `${rows.slice(0, 10).join(", ")}${rows.length > 10 ? `… (${rows.length} dòng)` : ""}`;
 };
 
-export function RowsTable({ columns, rows, caption }: { columns: SchemaColumn[]; rows: SourceRecord[]; caption: string }) {
+export function RowsTable({
+  columns,
+  rows,
+  caption,
+  marks,
+}: {
+  columns: SchemaColumn[];
+  rows: SourceRecord[];
+  caption: string;
+  /** A check's result for each row, shown first. */
+  marks?: (Mark | undefined)[];
+}) {
   // CR-027: a grouped record names every source row of its group.
   const grouped = rows.some((record) => (record.group_rows?.length ?? 0) > 0);
   return (
@@ -147,6 +182,7 @@ export function RowsTable({ columns, rows, caption }: { columns: SchemaColumn[];
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
+            {marks && <th scope="col">Kết quả</th>}
             <th scope="col">{grouped ? "Dòng nguồn" : "Dòng"}</th>
             {columns.map((column) => (
               <th key={column.key} scope="col">
@@ -156,8 +192,13 @@ export function RowsTable({ columns, rows, caption }: { columns: SchemaColumn[];
           </tr>
         </thead>
         <tbody>
-          {rows.map((record) => (
+          {rows.map((record, index) => (
             <tr key={record.row}>
+              {marks && (
+                <td className={marks[index] ? `result-cell result-${marks[index].tone}` : undefined}>
+                  {marks[index] ? `${marks[index].symbol} ${marks[index].label}` : "—"}
+                </td>
+              )}
               <td>{grouped ? sourceRowsText(record) : record.row}</td>
               {columns.map((column) => (
                 <td key={column.key}>{sourceCellText(record.cells[column.key])}</td>

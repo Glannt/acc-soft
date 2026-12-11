@@ -336,9 +336,10 @@ export function readSourceRows(
   schemaVersion: number | null,
   offset: number,
   limit: number,
+  query: string | null = null,
 ): Promise<SourceRows> {
   return isDesktop
-    ? invoke<SourceRows>("read_source_rows", { path, schema, schemaVersion, offset, limit })
+    ? invoke<SourceRows>("read_source_rows", { path, schema, schemaVersion, offset, limit, query })
     : mock.readSourceRows(path, schema, schemaVersion, offset, limit);
 }
 

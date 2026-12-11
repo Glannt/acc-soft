@@ -335,6 +335,7 @@ pub fn read_source_rows(
     schema_version: Option<i64>,
     offset: usize,
     limit: usize,
+    query: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<SourceRows, CommandError> {
     let stored = {
@@ -354,9 +355,19 @@ pub fn read_source_rows(
         group: None,
     };
     let (parsed, side, table) = read_source(&source)?;
-    let total = table.records.len();
-    let rows: Vec<_> = table
+    // The search box of the file's rows: only the rows it finds are paged.
+    let needle = query
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_lowercase();
+    let found: Vec<_> = table
         .records
+        .into_iter()
+        .filter(|record| record_matches(record, &needle))
+        .collect();
+    let total = found.len();
+    let rows: Vec<_> = found
         .into_iter()
         .skip(offset)
         .take(limit.clamp(1, MAX_PAGE))
@@ -378,6 +389,17 @@ pub fn read_source_rows(
         blank_rows: table.blank_rows,
         issues: side.issues,
     })
+}
+
+/// A row is found when one of its cells, as read from the sheet, contains
+/// `needle` (already lower case); an empty needle finds every row.
+fn record_matches(record: &source_table::TableRecord, needle: &str) -> bool {
+    needle.is_empty()
+        || record.cells.values().any(|cell| {
+            cell.raw
+                .as_deref()
+                .is_some_and(|raw| raw.to_lowercase().contains(needle))
+        })
 }
 
 fn parse<T: serde::de::DeserializeOwned>(
@@ -656,4 +678,39 @@ pub fn preview_criteria(
         rules,
         warnings: set.warnings().into_iter().map(|w| w.message).collect(),
     })
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::record_matches;
+    use import_engine::source_table::{CellValue, TableCell, TableRecord};
+
+    fn record(raw: &[Option<&str>]) -> TableRecord {
+        TableRecord {
+            row: 2,
+            cells: raw
+                .iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    let cell = TableCell {
+                        raw: r.map(str::to_owned),
+                        value: CellValue::Missing,
+                        column: "A".to_owned(),
+                        row: None,
+                    };
+                    (format!("c{i}"), cell)
+                })
+                .collect(),
+            group_rows: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_row_is_found_by_part_of_a_cell_ignoring_case() {
+        let row = record(&[Some("HD300381"), None, Some("Áo SALE")]);
+        assert!(record_matches(&row, ""));
+        assert!(record_matches(&row, "hd3003"));
+        assert!(record_matches(&row, "sale"));
+        assert!(!record_matches(&row, "quần"));
+    }
 }

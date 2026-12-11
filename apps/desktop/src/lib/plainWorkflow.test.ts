@@ -86,6 +86,20 @@ describe("problemText", () => {
     expect(text).toBe("Bước “Đối soát” chưa được nối vào cổng “Bảng từ tệp Excel (bên trái)”.");
   });
 
+  it("names a port from the step the message ties it to, not another step with that port", () => {
+    const text = problemText(
+      {
+        code: "EDGE_TYPE_MISMATCH",
+        message: "Cạnh 7: cổng “table” của “rec” cho Bảng đối soát, nhưng cổng “findings” của “save” cần Kết quả đối soát.",
+        node: null,
+        edge: 6,
+      },
+      nodes,
+      catalog,
+    );
+    expect(text).toContain("cổng “Bảng đối soát” của “Đối soát”");
+  });
+
   it("reads a port at the start of a sentence too", () => {
     const text = problemText(
       {

@@ -79,6 +79,7 @@ fn set(missing: MissingReport, left: Aggregation) -> ReconcileSet {
         right_aggregation: Aggregation::SumByKey,
         comparisons: Vec::new(),
         missing,
+        groups: Vec::new(),
     }
 }
 

@@ -159,9 +159,11 @@ export function problemText(
       .replace(/một cạnh/g, "một đường nối")
       // After "cổng" a quoted word is a port name; elsewhere it may be a step
       // id. The two can be equal (step "invoices", port "invoices").
-      .replace(/([Cc]ổng\s+)?“([^”]+)”/g, (whole, port: string | undefined, token: string) => {
+      // "cổng “table” của “doi_soat”": the port belongs to the step named after it,
+      // not to the first step that has a port of that name (11/12/2026).
+      .replace(/([Cc]ổng\s+)?“([^”]+)”(?=(\s+của\s+(?:bước\s+)?“([^”]+)”)?)/g, (whole, port: string | undefined, token: string, _of, after: string | undefined) => {
         if (port) {
-          const step = portOwner(token);
+          const step = (after ? byId.get(after) : undefined) ?? portOwner(token);
           const label = step ? portLabel(step, token, catalog) : token;
           return `${port}“${label}”`;
         }

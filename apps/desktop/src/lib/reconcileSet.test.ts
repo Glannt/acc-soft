@@ -15,6 +15,9 @@ import {
   setProblems,
   textColumns,
   toSetDefinition,
+  newGroup,
+  withComparisonId,
+  withoutComparison,
 } from "./reconcileSet";
 import type { SchemaColumn } from "../types";
 
@@ -90,8 +93,8 @@ describe("reconcile set drafts", () => {
       leftAggregation: "NONE" as const,
       rightAggregation: "NONE" as const,
       comparisons: [
-        { id: "a", left: [{ column: "qty", negate: false }], right: [{ column: "amount", negate: false }], blankAsZero: false, text: null, report: null },
-        { id: "a", left: [], right: [{ column: "amount", negate: false }], blankAsZero: false, text: null, report: null },
+        { id: "a", left: [{ column: "qty", negate: false }], right: [{ column: "amount", negate: false }], blankAsZero: false, text: null, report: null, label: "" },
+        { id: "a", left: [], right: [{ column: "amount", negate: false }], blankAsZero: false, text: null, report: null, label: "" },
       ],
     };
     expect(setProblems(draft, left, right)).toEqual([
@@ -117,6 +120,7 @@ describe("reconcile set drafts", () => {
       blankAsZero: false,
       text: { trim: true, ignoreCase: false },
       report: null,
+      label: "",
     });
     const draft = {
       ...base,
@@ -159,6 +163,7 @@ describe("reconcile set drafts", () => {
           blankAsZero: false,
           text: { trim: true, ignoreCase: false },
           report: null,
+          label: "",
         },
         {
           id: "two",
@@ -170,6 +175,7 @@ describe("reconcile set drafts", () => {
           blankAsZero: false,
           text: { trim: true, ignoreCase: false },
           report: null,
+          label: "",
         },
       ],
     };
@@ -274,5 +280,49 @@ describe("signedCellText (WF-136)", () => {
     expect("report" in definition.comparisons[0]).toBe(false);
     expect(definition.comparisons[1].report).toBe("WARNING");
     expect(fromSetDefinition("k", definition).comparisons.map((c) => c.report)).toEqual([null, "WARNING"]);
+  });
+});
+
+describe("comparison groups (CR-029)", () => {
+  const comparison = (id: string) => ({
+    id,
+    left: [{ column: "a", negate: false }],
+    right: [{ column: "b", negate: false }],
+    blankAsZero: false,
+    text: null,
+    report: null,
+    label: "",
+  });
+  const draft = () => ({
+    ...emptySetDraft(),
+    name: "Thử",
+    comparisons: [comparison("tien"), comparison("no")],
+    groups: [
+      { id: "nhom_1", name: "Tiền", comparisons: ["tien"], report: null },
+      { id: "nhom_2", name: "Cả hai", comparisons: ["tien", "no"], report: "WARNING" as const },
+    ],
+  });
+
+  it("a renamed comparison stays in its groups; a removed one leaves them", () => {
+    const renamed = withComparisonId(draft(), 0, "tien_hang");
+    expect(renamed.groups.map((g) => g.comparisons)).toEqual([["tien_hang"], ["tien_hang", "no"]]);
+    const removed = withoutComparison(draft(), 0);
+    expect(removed.groups.map((g) => g.comparisons)).toEqual([[], ["no"]]);
+    // The emptied group is reported, not dropped.
+    expect(setProblems({ ...draft(), ...removed }, [], [])).toContain("Nhóm “Tiền” chưa có phép so nào.");
+  });
+
+  it("round-trips groups and labels; a set without them writes neither", () => {
+    const withLabel = { ...draft(), comparisons: [{ ...comparison("tien"), label: " Tiền hàng " }, comparison("no")] };
+    const definition = toSetDefinition(withLabel);
+    expect(definition.comparisons[0].label).toBe("Tiền hàng");
+    expect(definition.groups).toEqual([
+      { id: "nhom_1", name: "Tiền", comparisons: ["tien"] },
+      { id: "nhom_2", name: "Cả hai", comparisons: ["tien", "no"], report: "WARNING" },
+    ]);
+    expect(fromSetDefinition("k", definition).groups).toEqual(withLabel.groups);
+    const plain = toSetDefinition({ ...draft(), groups: [] });
+    expect("groups" in plain || "label" in plain.comparisons[0]).toBe(false);
+    expect(newGroup(draft()).id).toBe("nhom_3");
   });
 });

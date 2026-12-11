@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
-import { MAX_CELL_TERMS, optionOf, optionsFor, termsOf } from "../lib/cells";
+import { MAX_CELL_TERMS, optionOf, optionsFor, splitList, termsOf } from "../lib/cells";
 import type { CellDraft, CellTerm, OpOption } from "../lib/cells";
 import { columnName } from "../lib/reconcileSet";
+import type { CodeChoice } from "../lib/resultTable";
 import type { ColumnType, SchemaColumn } from "../types";
 import { Select } from "./Select";
 
@@ -34,6 +35,7 @@ export function CellEditor({
   left,
   allowNone = false,
   disabled = false,
+  choices = null,
   onChange,
 }: {
   cell: CellDraft;
@@ -46,8 +48,11 @@ export function CellEditor({
   /** Table condition cells: "— không xét —". */
   allowNone?: boolean;
   disabled?: boolean;
+  /** The column's known codes in words: picked, never typed (owner 11/12/2026). */
+  choices?: CodeChoice[] | null;
   onChange: (cell: CellDraft) => void;
 }) {
+  const picked = splitList(cell.text);
   const option = optionOf(cell.op, options);
   const set = (patch: Partial<CellDraft>) => onChange({ ...cell, ...patch });
   const compare = cell.op.startsWith("CMP_");
@@ -87,7 +92,28 @@ export function CellEditor({
       <div className="reconcile-terms">
         <span className="aside-label">Vế phải</span>
         {(!option || option.operand === "none") && <span className="finding-sub">Không cần giá trị.</span>}
-        {option?.operand === "list" && (
+        {option?.operand === "list" && choices && cell.op === "IN_LIST" && (
+          <span className="flex flex-col gap-1">
+            {choices.map((choice) => (
+              <label key={choice.value} className="reconcile-check">
+                <input
+                  type="checkbox"
+                  checked={picked.includes(choice.value)}
+                  onChange={(event) =>
+                    set({
+                      text: choices
+                        .map((c) => c.value)
+                        .filter((v) => (v === choice.value ? event.target.checked : picked.includes(v)))
+                        .join(", "),
+                    })
+                  }
+                />
+                {choice.label}
+              </label>
+            ))}
+          </span>
+        )}
+        {option?.operand === "list" && !(choices && cell.op === "IN_LIST") && (
           <input
             type="text"
             aria-label={`Giá trị ${label}`}
@@ -157,7 +183,17 @@ export function CellEditor({
             + cột hoặc số
           </button>
         )}
-        {option?.operand === "value" && !compare && (
+        {option?.operand === "value" && !compare && choices && cell.op === "EQUALS" && (
+          <Select aria-label={`Giá trị ${label}`} value={cell.text} onChange={(event) => set({ text: event.target.value })}>
+            <option value="">Chọn</option>
+            {choices.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+        )}
+        {option?.operand === "value" && !compare && !(choices && cell.op === "EQUALS") && (
           <input
             type="text"
             aria-label={`Giá trị ${label}`}

@@ -523,6 +523,43 @@ pub struct EditorRunView {
     pub inputs: Option<serde_json::Value>,
     /// CR-023: what each "Lọc bảng" step kept (first rows only).
     pub filters: Vec<FilterTableView>,
+    /// Each "Kiểm tra" step's input lines and every record's result.
+    pub check_tables: Vec<CheckTableView>,
+}
+
+/// A "Kiểm tra" step after a run: the lines it read and each record's result.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckTableView {
+    pub node_id: String,
+    pub input: Option<FilterTableView>,
+    pub total: usize,
+    pub results: Vec<CheckResultView>,
+}
+
+/// One record's result: where it is (file rows or keys), the outcome, the
+/// severity when flagged and each criterion's truth by id.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckResultView {
+    pub record: serde_json::Value,
+    pub outcome: audit_core::criteria::Outcome,
+    pub severity: Option<audit_core::finding::Severity>,
+    pub criteria: Vec<(String, audit_core::criteria::Truth)>,
+    pub has_finding: bool,
+}
+
+fn filter_view(t: audit_core::workflow_store::FilterTable) -> FilterTableView {
+    FilterTableView {
+        node_id: t.node_id,
+        file_name: t.file_name,
+        sheet: t.sheet,
+        columns: t.columns,
+        total: t.total,
+        filtered_rows: t.filtered_rows,
+        rows: t.rows,
+        issues: t.issues,
+    }
 }
 
 /// The file, sheet and rows a finding's evidence points at.
@@ -686,18 +723,25 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
             })
             .collect(),
         findings: run.findings.into_iter().map(editor_finding).collect(),
-        filters: run
-            .filters
+        filters: run.filters.into_iter().map(filter_view).collect(),
+        check_tables: run
+            .check_tables
             .into_iter()
-            .map(|t| FilterTableView {
+            .map(|t| CheckTableView {
                 node_id: t.node_id,
-                file_name: t.file_name,
-                sheet: t.sheet,
-                columns: t.columns,
+                input: t.input.map(filter_view),
                 total: t.total,
-                filtered_rows: t.filtered_rows,
-                rows: t.rows,
-                issues: t.issues,
+                results: t
+                    .results
+                    .into_iter()
+                    .map(|r| CheckResultView {
+                        record: r.record_ref,
+                        outcome: r.outcome,
+                        severity: r.severity,
+                        criteria: r.criteria,
+                        has_finding: r.has_finding,
+                    })
+                    .collect(),
             })
             .collect(),
     }

@@ -56,20 +56,24 @@ test("the Đối soát preview shows ✓ / ✗ / ?, filters and source rows", as
   await expect(rowOf("HD2").getByText("Lệch", { exact: true })).toHaveCount(1);
   await expect(dialog.getByTestId("mismatch-count")).toHaveText("Đơn lệch (có ít nhất một ✗): 1 / 5 mã");
 
-  // Chỉ đơn lệch.
-  await dialog.getByRole("button", { name: "Chỉ đơn lệch (1)" }).click();
+  // The filters sit behind the funnel next to the search box, each a switch.
+  await dialog.getByRole("button", { name: "Bộ lọc", exact: true }).first().click();
+  const menu = page.getByRole("dialog").last();
+  const toggle = (name: string) => menu.getByRole("switch", { name }).click();
+  await toggle("Chỉ đơn lệch (1)");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("HD2");
-  await dialog.getByRole("button", { name: "Chỉ đơn lệch (1)" }).click();
-  // Chỉ có ở một tệp, then Mã trùng.
-  await dialog.getByRole("button", { name: "Chỉ có ở một tệp (2)" }).click();
+  await expect(dialog.getByRole("button", { name: "Bộ lọc (1 đang bật)" })).toBeVisible();
+  await toggle("Chỉ đơn lệch (1)");
+  await toggle("Chỉ có ở một tệp (2)");
   await expect(rows).toHaveCount(2);
-  await dialog.getByRole("button", { name: "Chỉ có ở một tệp (2)" }).click();
-  await dialog.getByRole("button", { name: "Mã trùng (1)" }).click();
+  await toggle("Chỉ có ở một tệp (2)");
+  await toggle("Mã trùng (1)");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("HD4");
   await expect(rows.first()).toContainText("mã lặp");
-  await dialog.getByRole("button", { name: "Mã trùng (1)" }).click();
+  await toggle("Mã trùng (1)");
+  await page.keyboard.press("Escape");
 
   // A row opens its source rows on both sides.
   await rowOf("HD2").click();
@@ -90,7 +94,16 @@ test("a stored run shows its result table and its checks by order on Quy trình"
   await expect(table.getByTestId("mismatch-count")).toHaveText("Đơn lệch (có ít nhất một ✗): 1 / 5 mã");
   const rows = table.getByTestId("result-row");
   await expect(rows).toHaveCount(5);
-  await table.getByRole("button", { name: "Chỉ đơn lệch (1)" }).click();
+  // The search box keeps the rows that contain what is typed.
+  const search = table.getByRole("searchbox", { name: "Tìm trong bảng kết quả" });
+  await search.fill("hd2");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("HD2");
+  await search.fill("");
+  await expect(rows).toHaveCount(5);
+  await table.getByRole("button", { name: "Bộ lọc", exact: true }).click();
+  await page.getByRole("switch", { name: "Chỉ đơn lệch (1)" }).click();
+  await page.keyboard.press("Escape");
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText("HD2");
   await rows.first().click();

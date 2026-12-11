@@ -13,11 +13,13 @@ import {
 } from "../lib/audit";
 import { formatDate, formatDateTime, formatNumber, formatSignedMoney } from "../lib/format";
 import type { AuditRun, Finding, ReviewStatus } from "../types";
+import { matchesSearch } from "../lib/search";
 import { Badge } from "./Badge";
+import { SearchBox } from "./SearchBox";
+import { FilterField, FilterMenu, FilterSwitch } from "./FilterMenu";
 import { FindingPanel } from "./FindingPanel";
 import { Select } from "./Select";
 
-type Filter = "errors" | "all" | string;
 type StatusFilter = "all" | ReviewStatus;
 
 interface RunFindingsProps {
@@ -32,18 +34,29 @@ interface RunFindingsProps {
  * Đối soát tab. Every check ran in the Rust core; this only shows results.
  */
 export function RunFindings({ run, onChanged }: RunFindingsProps) {
-  const [filter, setFilter] = useState<Filter>(run.errorCount > 0 ? "errors" : "all");
+  const [errorsOnly, setErrorsOnly] = useState(run.errorCount > 0);
+  const [ruleFilter, setRuleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [openFinding, setOpenFinding] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
 
   const summary = useMemo(() => ruleSummary(run.findings), [run]);
   const visible = useMemo(() => {
-    const findings = run.findings.filter((finding) => statusFilter === "all" || finding.status === statusFilter);
-    if (filter === "errors") {
-      return findings.filter((finding) => finding.severity === "ERROR");
-    }
-    return filter === "all" ? findings : findings.filter((finding) => finding.ruleCode === filter);
-  }, [run, filter, statusFilter]);
+    const findings = run.findings.filter(
+      (finding) =>
+        (statusFilter === "all" || finding.status === statusFilter) &&
+        matchesSearch(query, [
+          ruleLabel(finding.ruleCode, finding.title),
+          finding.invoiceCode,
+          finding.record ?? findingLocation(finding),
+          finding.message,
+        ]),
+    );
+    return findings.filter(
+      (finding) =>
+        (!errorsOnly || finding.severity === "ERROR") && (ruleFilter === "all" || finding.ruleCode === ruleFilter),
+    );
+  }, [run, errorsOnly, ruleFilter, statusFilter, query]);
 
   return (
     <section className="run-findings" aria-labelledby="run-findings-title">
@@ -71,48 +84,41 @@ export function RunFindings({ run, onChanged }: RunFindingsProps) {
       </div>
 
       {run.findings.length > 0 && (
-        <div className="data-toolbar">
-          <div className="segmented" role="group" aria-label="Lọc kết quả">
-            <button
-              type="button"
-              className={filter === "errors" ? "is-active" : undefined}
-              aria-pressed={filter === "errors"}
-              onClick={() => setFilter("errors")}
-            >
-              Chỉ lỗi ({formatNumber(run.errorCount)})
-            </button>
-            <button
-              type="button"
-              className={filter === "all" ? "is-active" : undefined}
-              aria-pressed={filter === "all"}
-              onClick={() => setFilter("all")}
-            >
-              Tất cả ({formatNumber(run.findings.length)})
-            </button>
-            {summary.map((item) => (
-              <button
-                key={item.ruleCode}
-                type="button"
-                className={filter === item.ruleCode ? "is-active" : undefined}
-                aria-pressed={filter === item.ruleCode}
-                onClick={() => setFilter(item.ruleCode)}
-                title={item.label}
+        <div className="table-tools">
+          <SearchBox value={query} onChange={setQuery} label="Tìm kết quả" placeholder="Tìm mã, quy tắc, nội dung…" />
+          <FilterMenu
+            active={[errorsOnly, ruleFilter !== "all", statusFilter !== "all"].filter(Boolean).length}
+          >
+            <FilterSwitch
+              label={`Chỉ lỗi (${formatNumber(run.errorCount)})`}
+              checked={errorsOnly}
+              onChange={setErrorsOnly}
+            />
+            <FilterField label="Quy tắc">
+              <Select aria-label="Lọc theo quy tắc" value={ruleFilter} onChange={(event) => setRuleFilter(event.target.value)}>
+                <option value="all">Mọi quy tắc ({formatNumber(run.findings.length)})</option>
+                {summary.map((item) => (
+                  <option key={item.ruleCode} value={item.ruleCode}>
+                    {item.label} ({formatNumber(item.total)})
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+            <FilterField label="Trạng thái xác minh">
+              <Select
+                aria-label="Lọc theo trạng thái xác minh"
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
               >
-                {item.label} ({formatNumber(item.total)})
-              </button>
-            ))}
-          </div>
-          <label className="audit-status-filter">
-            <span className="sr-only">Lọc theo trạng thái xác minh</span>
-            <Select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}>
-              <option value="all">Mọi trạng thái</option>
-              {(Object.keys(reviewStatusLabels) as ReviewStatus[]).map((status) => (
-                <option key={status} value={status}>
-                  {reviewStatusLabels[status]}
-                </option>
-              ))}
-            </Select>
-          </label>
+                <option value="all">Mọi trạng thái</option>
+                {(Object.keys(reviewStatusLabels) as ReviewStatus[]).map((status) => (
+                  <option key={status} value={status}>
+                    {reviewStatusLabels[status]}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+          </FilterMenu>
         </div>
       )}
 

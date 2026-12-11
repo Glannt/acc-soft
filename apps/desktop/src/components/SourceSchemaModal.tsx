@@ -38,6 +38,9 @@ import type {
   SourceSchemaDefinition,
   WorkbookColumns,
 } from '../types';
+import { matchesSearch } from '../lib/search';
+import { SearchBox } from './SearchBox';
+import { FilterMenu, FilterSwitch } from './FilterMenu';
 import { Select } from './Select';
 import { CheckState } from './CheckState';
 import { TableIssues } from './TableIssues';
@@ -69,7 +72,7 @@ const MODES: { mode: ReadMode; label: string; hint: string }[] = [
   {
     mode: 'KIOTVIET_DAILY_REPORT',
     label: 'Báo cáo cuối ngày KiotViet',
-    hint: 'Cách đọc sẵn, 18 cột cố định; chỉ cần đặt tên và mã.',
+    hint: 'Cách đọc sẵn, 19 cột cố định; chỉ cần đặt tên và mã.',
   },
 ];
 
@@ -96,6 +99,7 @@ export function SourceSchemaModal({
 }: SourceSchemaModalProps) {
   const [schemas, setSchemas] = useState<Saved[] | null>(null);
   const [draft, setDraft] = useState<SchemaDraft>(emptyDraft);
+  const [columnQuery, setColumnQuery] = useState('');
   const [keyTouched, setKeyTouched] = useState(false);
   /** Key of the stored schema being edited; null = a new one. */
   const [existingKey, setExistingKey] = useState<string | null>(null);
@@ -210,6 +214,26 @@ export function SourceSchemaModal({
       setBusy(null);
     }
   };
+
+  // CR-025 / owner 11/12/2026: the row filter sits in the funnel of the column table.
+  const rowFilterMenu = (
+    <FilterMenu
+      active={draft.filter.on ? 1 : 0}
+      className='w-[min(640px,calc(100vw-48px))]'
+    >
+      <RowFilterSection
+        draft={draft}
+        presetColumns={
+          schemas?.find(
+            (s) =>
+              s.definition.layout.kind === 'KIOTVIET_DAILY_REPORT' && s.columns,
+          )?.columns ?? []
+        }
+        samplePath={samplePath}
+        onChange={(filter) => update({ filter })}
+      />
+    </FilterMenu>
+  );
 
   return (
     <Dialog
@@ -394,6 +418,13 @@ export function SourceSchemaModal({
                 ))}
               </fieldset>
 
+              {draft.mode === 'KIOTVIET_DAILY_REPORT' && (
+                <div className='table-tools'>
+                  <span className='aside-label'>Lọc dòng của báo cáo</span>
+                  {rowFilterMenu}
+                </div>
+              )}
+
               {draft.mode === 'KIOTVIET_DAILY_REPORT' && checked && (
                 <TableIssues
                   issues={checked.issues.map((issue) => ({
@@ -427,6 +458,17 @@ export function SourceSchemaModal({
                   )}
 
                   {draft.columns.length > 0 && (
+                    <div className='table-tools'>
+                      <SearchBox
+                        value={columnQuery}
+                        onChange={setColumnQuery}
+                        label='Tìm cột'
+                        placeholder='Tìm cột theo tên hoặc chữ cột'
+                      />
+                      {rowFilterMenu}
+                    </div>
+                  )}
+                  {draft.columns.length > 0 && (
                     <div className='table-frame mapping-table'>
                       <table>
                         <thead>
@@ -452,7 +494,8 @@ export function SourceSchemaModal({
                           </tr>
                         </thead>
                         <tbody>
-                          {draft.columns.map((c, index) => (
+                          {draft.columns.map((c, index) =>
+                            !matchesSearch(columnQuery, [c.label, c.letter, c.key]) ? null : (
                             <tr
                               key={index}
                               className={c.include ? undefined : 'is-muted'}
@@ -575,7 +618,8 @@ export function SourceSchemaModal({
                                 />
                               </td>
                             </tr>
-                          ))}
+                          )
+                          )}
                         </tbody>
                       </table>
                       <p className='finding-sub'>
@@ -587,21 +631,6 @@ export function SourceSchemaModal({
                 </>
               )}
 
-              {(draft.mode === 'KIOTVIET_DAILY_REPORT' ||
-                draft.columns.length > 0) && (
-                <RowFilterSection
-                  draft={draft}
-                  presetColumns={
-                    schemas.find(
-                      (s) =>
-                        s.definition.layout.kind === 'KIOTVIET_DAILY_REPORT' &&
-                        s.columns,
-                    )?.columns ?? []
-                  }
-                  samplePath={samplePath}
-                  onChange={(filter) => update({ filter })}
-                />
-              )}
             </>
           )}
 
@@ -704,31 +733,14 @@ function RowFilterSection({
   };
   return (
     <section
-      className='schema-computed row-filter-card'
+      className='filter-menu'
       aria-label='Bộ lọc dòng'
     >
-      <div className='mapping-file-bar'>
-        <span className='aside-label'>Bộ lọc dòng</span>
-        <Badge tone={f.on ? 'info' : 'muted'}>
-          {f.on ? 'Đang bật' : 'Đang tắt'}
-        </Badge>
-        {f.on ? (
-          <button
-            type='button'
-            className='link-button is-danger'
-            onClick={() => set({ on: false })}
-          >
-            Tắt bộ lọc
-          </button>
-        ) : (
-          <Button
-            variant='secondary'
-            onClick={() => set({ on: true })}
-          >
-            Bật bộ lọc
-          </Button>
-        )}
-      </div>
+      <FilterSwitch
+        label='Chỉ giữ một loại dòng'
+        checked={f.on}
+        onChange={(on) => set({ on })}
+      />
       {!f.on && (
         <p className='finding-sub'>
           Mọi dòng có số liệu của tệp đều được đọc. Bật bộ lọc khi chỉ muốn giữ

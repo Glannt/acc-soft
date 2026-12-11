@@ -69,6 +69,13 @@ fn term(column: &str) -> Vec<Term> {
 
 /// HD1 100 = 100; HD2 100 ≠ 90; HD3 left amount blank; HD4 left only.
 fn reconciled(report: Option<Severity>) -> UserReconciled {
+    reconciled_with(report, Vec::new())
+}
+
+fn reconciled_with(
+    report: Option<Severity>,
+    groups: Vec<audit_core::reconcile_tables::ComparisonGroup>,
+) -> UserReconciled {
     let columns = vec![
         column("code", "Mã", ColumnType::Code),
         column("amount", "Tổng tiền", ColumnType::Money),
@@ -101,8 +108,10 @@ fn reconciled(report: Option<Severity>) -> UserReconciled {
             blank_as: BlankAs::Unknown,
             text: None,
             report,
+            label: None,
         }],
         missing: MissingReport::default(),
+        groups,
     };
     let side = |records| Side {
         columns: &columns,
@@ -196,4 +205,43 @@ fn an_old_set_reads_and_hashes_unchanged() {
             .unwrap()
             .contains("report")
     );
+}
+
+#[test]
+fn cr029_a_reported_group_flags_each_both_sided_key_it_does_not_fully_match_once() {
+    let group = |report| audit_core::reconcile_tables::ComparisonGroup {
+        id: "tien".into(),
+        name: "Tiền".into(),
+        comparisons: vec!["tong".into()],
+        report,
+    };
+    // Not reported: nothing, as before.
+    let input = reconciled_with(None, vec![group(None)]);
+    assert!(!input.definition.reports());
+    assert_eq!(missing_findings(&input).0.len(), 0);
+    // Reported: HD2 (lệch) and HD3 (thiếu dữ liệu); HD1 khớp, HD4 one side only.
+    let input = reconciled_with(None, vec![group(Some(Severity::Warning))]);
+    assert!(input.definition.reports());
+    let (findings, outcomes) = missing_findings(&input);
+    let got: Vec<_> = findings
+        .iter()
+        .map(|f| {
+            (
+                f.evidence["record"].as_str().unwrap(),
+                f.evidence["reason_code"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [("HD2", "GROUP_MISMATCH"), ("HD3", "INSUFFICIENT_DATA")]
+    );
+    assert_eq!(findings[0].evidence["comparisons"][0]["id"], "tong");
+    assert_eq!(outcomes.iter().filter(|o| o.has_finding).count(), 2);
+    // The comparison reported too: both findings stay (Q-29.3).
+    let input = reconciled_with(
+        Some(Severity::Warning),
+        vec![group(Some(Severity::Warning))],
+    );
+    assert_eq!(missing_findings(&input).0.len(), 4);
 }

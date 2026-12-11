@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { criterionSummary, emptyConditionalDraft, moveItem, newRuleItem, ruleSummary } from "./conditionalDraft";
+import {
+  criterionSummary,
+  emptyConditionalDraft,
+  fromConditionalDefinition,
+  moveItem,
+  newRuleItem,
+  ruleSummary,
+  toConditionalDefinition,
+} from "./conditionalDraft";
 import type { CriterionItem } from "./conditionalDraft";
 import type { OpOption } from "./cells";
 import type { SchemaColumn } from "../types";
@@ -77,5 +85,30 @@ describe("CR-024: Nếu – Thì – Ngược lại thì", () => {
     expect(ruleSummary(rule, criteria)).toBe(
       "Nếu Online đúng thì Đã trả = 0 phải đúng; ngược lại thì Cần trả = −Đã trả phải đúng",
     );
+  });
+});
+
+describe("CR-030: VÀ / HOẶC between conditions", () => {
+  it("reads and stores HOẶC; a condition without it stays VÀ", () => {
+    const criteria = [criterion({ id: "a", label: "A" }), criterion({ id: "b", label: "B" }), criterion({ id: "c", label: "C" })];
+    const draft = { ...emptyConditionalDraft(), name: "X", criteria };
+    const rule = {
+      ...newRuleItem(draft),
+      when: [
+        { criterion: "a", holds: true },
+        { criterion: "b", holds: false },
+        { criterion: "c", holds: true, or: true },
+      ],
+      then: [{ criterion: "c", action: "FORBID" as const, message: "", otherwiseMessage: "" }],
+    };
+    expect(ruleSummary(rule, criteria)).toBe("Nếu A đúng VÀ B không đúng HOẶC C đúng thì C phải sai");
+    const stored = toConditionalDefinition({ ...draft, rules: [rule] });
+    const when = stored.combination.kind === "CONDITIONAL" ? stored.combination.rules[0]!.when : [];
+    expect(when).toEqual([
+      { criterion: "a", holds: true },
+      { criterion: "b", holds: false },
+      { criterion: "c", holds: true, or: true },
+    ]);
+    expect(fromConditionalDefinition("x", stored).rules[0]!.when.map((c) => c.or)).toEqual([false, false, true]);
   });
 });

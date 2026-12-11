@@ -1,8 +1,8 @@
 //! WF-124 (CR-014 §3): a criteria set written as "Nếu – thì" rules
 //! (`combination.kind = CONDITIONAL`).
 //!
-//! A rule: **when** 0–3 conditions all hold (each a criterion that holds or
-//! does not), **then** each of 1–5 next criteria is required (`REQUIRE`),
+//! A rule: **when** its conditions hold (each a criterion that holds or
+//! does not; joined by VÀ, or HOẶC since CR-030), **then** each of 1–5 next criteria is required (`REQUIRE`),
 //! forbidden (`FORBID`) or left free (`OPTIONAL`). When the conditions do not
 //! hold the rule passes, unless `otherwise` is on: then each next criterion
 //! gets the opposite action (REQUIRE ↔ FORBID; OPTIONAL stays OPTIONAL).
@@ -64,6 +64,10 @@ pub struct Condition {
     /// `false`: the condition is that the criterion does **not** hold.
     #[serde(default = "yes")]
     pub holds: bool,
+    /// CR-030: joined to the previous condition by HOẶC instead of VÀ. VÀ binds
+    /// first: `A VÀ B HOẶC C` is `(A VÀ B) HOẶC C`. Ignored on the first one.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub or: bool,
 }
 
 /// One next criterion of a rule.
@@ -87,7 +91,7 @@ pub struct ConditionalRule {
     pub name: String,
     #[serde(default = "yes")]
     pub enabled: bool,
-    /// All must hold (AND); empty = "Luôn luôn".
+    /// AND, or OR where a condition says so (CR-030); empty = "Luôn luôn".
     #[serde(default)]
     pub when: Vec<Condition>,
     pub then: Vec<Target>,
@@ -474,6 +478,40 @@ fn criterion_ids(expr: &Expr, out: &mut Vec<String>) {
 }
 
 /// The `RULES` set a `CONDITIONAL` set evaluates as.
+/// CR-030: runs of VÀ conditions, the runs joined by HOẶC (VÀ binds first).
+/// One item per VÀ condition when there is no HOẶC, as before CR-030.
+fn when_items(when: &[Condition], leaf: &mut impl FnMut(&str) -> Expr) -> Vec<Expr> {
+    let mut runs: Vec<Vec<Expr>> = Vec::new();
+    for (i, c) in when.iter().enumerate() {
+        let item = leaf(&c.criterion);
+        let item = if c.holds {
+            item
+        } else {
+            Expr::Not {
+                item: Box::new(item),
+            }
+        };
+        match runs.last_mut() {
+            Some(run) if !(c.or && i > 0) => run.push(item),
+            _ => runs.push(vec![item]),
+        }
+    }
+    if runs.len() < 2 {
+        return runs.pop().unwrap_or_default();
+    }
+    let items = runs
+        .into_iter()
+        .map(|mut run| {
+            if run.len() == 1 {
+                run.remove(0)
+            } else {
+                Expr::And { items: run }
+            }
+        })
+        .collect();
+    vec![Expr::Or { items }]
+}
+
 pub(super) fn compile(set: &CriteriaSet, rules: &[ConditionalRule]) -> CriteriaSet {
     let mut criteria: Vec<Criterion> = Vec::new();
     let mut leaf = |id: &str| -> Expr {
@@ -487,20 +525,7 @@ pub(super) fn compile(set: &CriteriaSet, rules: &[ConditionalRule]) -> CriteriaS
     };
     let mut compiled = Vec::new();
     for rule in rules.iter().filter(|r| r.enabled) {
-        let when: Vec<Expr> = rule
-            .when
-            .iter()
-            .map(|c| {
-                let item = leaf(&c.criterion);
-                if c.holds {
-                    item
-                } else {
-                    Expr::Not {
-                        item: Box::new(item),
-                    }
-                }
-            })
-            .collect();
+        let when = when_items(&rule.when, &mut leaf);
         let not_when = Expr::Not {
             item: Box::new(Expr::And {
                 items: when.clone(),

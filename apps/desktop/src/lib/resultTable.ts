@@ -7,9 +7,9 @@ import type { CheckRow, CriteriaSetDefinition, MatchOutcome, ReconcileRow, Sever
 
 /** A key's or record's outcome as the core gives it. */
 export const OUTCOME: Record<MatchOutcome, { label: string; tone: Tone }> = {
-  FULL_MATCH: { label: "Full Match", tone: "ok" },
-  PARTIAL_MATCH: { label: "Partial Match", tone: "warn" },
-  NO_MATCH: { label: "No Match", tone: "error" },
+  FULL_MATCH: { label: "Khớp hết", tone: "ok" },
+  PARTIAL_MATCH: { label: "Khớp một phần", tone: "warn" },
+  NO_MATCH: { label: "Không khớp", tone: "error" },
   INSUFFICIENT_DATA: { label: "Không đủ dữ liệu", tone: "muted" },
 };
 
@@ -57,17 +57,28 @@ export interface ReconcileFilter {
   oneSided: boolean;
   /** Only keys repeated on a side. */
   duplicates: boolean;
+  /** CR-029: one group's comparisons and result, or `null` for all. */
+  group?: { id: string; comparisons: string[] } | null;
 }
 
 export const NO_FILTER: ReconcileFilter = { mismatchOnly: false, comparison: null, oneSided: false, duplicates: false };
 
 /** The comparisons a row shows under the filter. */
 export const shownComparisons = (row: ReconcileRow, filter: ReconcileFilter) =>
-  filter.comparison === null ? row.comparisons : row.comparisons.filter((c) => c.id === filter.comparison);
+  row.comparisons.filter(
+    (c) =>
+      (filter.comparison === null || c.id === filter.comparison) &&
+      (!filter.group || filter.group.comparisons.includes(c.id)),
+  );
 
-/** A key with at least one comparison the core found false (✗). */
-export const isMismatch = (row: ReconcileRow, comparison: string | null = null) =>
-  row.comparisons.some((c) => c.truth === "FALSE" && (comparison === null || c.id === comparison));
+/** A key with at least one comparison the core found false (✗), among those the filter shows. */
+export const isMismatch = (row: ReconcileRow, comparison: string | null = null, group: ReconcileFilter["group"] = null) =>
+  row.comparisons.some(
+    (c) =>
+      c.truth === "FALSE" &&
+      (comparison === null || c.id === comparison) &&
+      (!group || group.comparisons.includes(c.id)),
+  );
 
 export const isDuplicate = (row: ReconcileRow) => row.left_duplicate || row.right_duplicate;
 
@@ -75,7 +86,7 @@ export const isDuplicate = (row: ReconcileRow) => row.left_duplicate || row.righ
 export function filterRows(rows: ReconcileRow[], filter: ReconcileFilter): ReconcileRow[] {
   return rows.filter(
     (row) =>
-      (!filter.mismatchOnly || isMismatch(row, filter.comparison)) &&
+      (!filter.mismatchOnly || isMismatch(row, filter.comparison, filter.group)) &&
       (!filter.oneSided || row.presence !== "BOTH") &&
       (!filter.duplicates || isDuplicate(row)),
   );
@@ -188,4 +199,31 @@ export function groupChecks(items: CheckItem[]): CheckItem[] {
     }
   }
   return [...groups.values()];
+}
+
+export interface CodeChoice {
+  value: string;
+  label: string;
+}
+
+/**
+ * Owner 11/12/2026: the codes of a reconciliation table's own columns, in
+ * Vietnamese, so a criterion picks "Chỉ có ở HDCT" instead of typing
+ * LEFT_ONLY. The stored value stays the code. Null for any other column.
+ */
+export function codeChoices(key: string, leftCode: string, rightCode: string): CodeChoice[] | null {
+  if (key === "presence") {
+    return [
+      { value: "BOTH", label: "Có ở cả hai tệp" },
+      { value: "LEFT_ONLY", label: `Chỉ có ở ${leftCode}` },
+      { value: "RIGHT_ONLY", label: `Chỉ có ở ${rightCode}` },
+    ];
+  }
+  if (key === "outcome" || key.endsWith("_outcome")) {
+    return (Object.keys(OUTCOME) as MatchOutcome[]).map((value) => ({ value, label: OUTCOME[value].label }));
+  }
+  if (key.endsWith("_result")) {
+    return (["TRUE", "FALSE", "UNKNOWN"] as Truth[]).map((value) => ({ value, label: MARKS[value].label }));
+  }
+  return null;
 }

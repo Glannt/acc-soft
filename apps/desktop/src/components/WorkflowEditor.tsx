@@ -22,6 +22,7 @@ import {
   removeEdge,
   removeNode,
   renameNode,
+  repairWires,
   sameDefinition,
   setParam,
   specOf,
@@ -154,7 +155,7 @@ export function WorkflowEditor({
   onCancel,
   context,
 }: WorkflowEditorProps) {
-  const [definition, setDefinition] = useState<Definition>(initial);
+  const [definition, setDefinition] = useState<Definition>(() => repairWires(initial, catalog));
   const [past, setPast] = useState<Definition[]>([]);
   const [future, setFuture] = useState<Definition[]>([]);
   const [selection, setSelection] = useState<Selection>(null);
@@ -205,7 +206,10 @@ export function WorkflowEditor({
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
     window.addEventListener("keydown", cancel);
+    // A dark cursor everywhere while a step is carried from the list.
+    document.body.style.cursor = "move";
     return () => {
+      document.body.style.cursor = "";
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       window.removeEventListener("keydown", cancel);

@@ -462,6 +462,7 @@ pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutc
     for (row, outcome) in input.table.rows.iter().zip(&mut outcomes) {
         if row.presence == Presence::Both {
             compared_findings(input, row, outcome, &mut findings);
+            group_findings(input, row, outcome, &mut findings);
             continue;
         }
         let (severity, reason, found, absent, file, rows) = match row.presence {
@@ -584,6 +585,86 @@ fn compared_findings(
                 "right": result.right,
                 "difference": result.difference,
                 "truth": result.truth,
+                "key": row.key,
+                "outcome": row.outcome,
+                "record": label,
+                "record_ref": outcome.record_ref,
+                "sources": [source(&input.left, &row.left_rows), source(&input.right, &row.right_rows)],
+            }),
+        });
+        outcome.severity = Some(outcome.severity.map_or(severity, |s| s.min(severity)));
+        outcome.has_finding = true;
+    }
+}
+
+/// CR-029 AC-6: one finding per reported group whose result on a key found
+/// on both sides is not a full match. The group result and each of its
+/// comparisons come from the table; nothing is recomputed.
+fn group_findings(
+    input: &UserReconciled,
+    row: &crate::reconcile_tables::ReconcileRow,
+    outcome: &mut RecordOutcome,
+    findings: &mut Vec<Finding>,
+) {
+    let label = row.key.join(" · ");
+    for (result, group) in row.groups.iter().zip(&input.definition.groups) {
+        let Some(severity) = group.report else {
+            continue;
+        };
+        let (reason, message) = match result.outcome {
+            Outcome::FullMatch => continue,
+            Outcome::InsufficientData => (
+                "INSUFFICIENT_DATA",
+                format!(
+                    "Đơn {label}: nhóm {} — dữ liệu chưa đủ để kết luận, cần xác minh với chứng từ nguồn",
+                    group.name
+                ),
+            ),
+            Outcome::PartialMatch | Outcome::NoMatch => (
+                "GROUP_MISMATCH",
+                format!(
+                    "Đơn {label}: nhóm {} không khớp theo quy tắc đã cấu hình — chênh lệch cần kiểm tra",
+                    group.name
+                ),
+            ),
+        };
+        let comparisons: Vec<Value> = row
+            .comparisons
+            .iter()
+            .filter(|c| group.comparisons.contains(&c.id))
+            .map(|c| {
+                json!({
+                    "id": c.id,
+                    "name": input.comparison_names.get(&c.id).unwrap_or(&c.id),
+                    "left": c.left,
+                    "right": c.right,
+                    "difference": c.difference,
+                    "truth": c.truth,
+                })
+            })
+            .collect();
+        findings.push(Finding {
+            rule_code: input.set.key.clone(),
+            severity,
+            title: format!("{} · {}", input.definition.name, group.name),
+            message,
+            invoice_code: None,
+            daily_rows: Vec::new(),
+            detail_rows: Vec::new(),
+            product_name: None,
+            expected: None,
+            actual: None,
+            difference: None,
+            evidence: json!({
+                "origin": USER_DEFINED,
+                "node": input.node,
+                "reconcile_set": input.set,
+                "reason_code": reason,
+                "presence": "BOTH",
+                "group": group.id,
+                "group_name": group.name,
+                "group_outcome": result.outcome,
+                "comparisons": comparisons,
                 "key": row.key,
                 "outcome": row.outcome,
                 "record": label,

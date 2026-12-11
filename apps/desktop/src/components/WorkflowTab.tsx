@@ -62,6 +62,9 @@ import { ZoomControls } from "./ZoomControls";
 import { useSplit } from "./ui/split";
 import type { Zoom } from "../lib/zoom";
 import { Select } from "./Select";
+import { SearchBox } from "./SearchBox";
+import { FilterField, FilterMenu } from "./FilterMenu";
+import { matchesSearch } from "../lib/search";
 import { Button } from "./ui/button";
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./ui/popover";
 
@@ -157,6 +160,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
   // Runs as a badge over the canvas (WF-045); its list opens as a popover.
   const [runsOpen, setRunsOpen] = useState(false);
   const [runFilter, setRunFilter] = useState<"all" | WorkflowRun["status"]>("all");
+  const [runQuery, setRunQuery] = useState("");
 
   // A success notice is a short confirmation: it closes by itself (WF-045).
   useEffect(() => {
@@ -1505,19 +1509,24 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
             <p className="wf-list-empty">Chưa có lần chạy nào. Bấm “Chạy” ở đầu trang, lần chạy sẽ hiện ở đây.</p>
           ) : (
             <>
-            <div className="segmented wf-run-filter" role="group" aria-label="Lọc theo kết quả">
-              {(["all", "COMPLETED", "PARTIAL", "FAILED"] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={runFilter === value ? "is-active" : undefined}
-                  aria-pressed={runFilter === value}
-                  onClick={() => setRunFilter(value)}
-                >
-                  {value === "all" ? "Tất cả" : runStatusLabels[value]} (
-                  {formatNumber(value === "all" ? runs.length : runs.filter((item) => item.status === value).length)})
-                </button>
-              ))}
+            <div className="table-tools">
+              <SearchBox value={runQuery} onChange={setRunQuery} label="Tìm lần chạy" placeholder="Tìm ngày bán, phiên bản…" />
+              <FilterMenu active={runFilter === "all" ? 0 : 1}>
+                <FilterField label="Kết quả">
+                  <Select
+                    aria-label="Lọc theo kết quả"
+                    value={runFilter}
+                    onChange={(event) => setRunFilter(event.target.value as typeof runFilter)}
+                  >
+                    {(["all", "COMPLETED", "PARTIAL", "FAILED"] as const).map((value) => (
+                      <option key={value} value={value}>
+                        {value === "all" ? "Tất cả" : runStatusLabels[value]} (
+                        {formatNumber(value === "all" ? runs.length : runs.filter((item) => item.status === value).length)})
+                      </option>
+                    ))}
+                  </Select>
+                </FilterField>
+              </FilterMenu>
             </div>
             <div className="table-frame">
               <table className="wf-table">
@@ -1536,7 +1545,17 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                 </thead>
                 <tbody>
                   {runs
-                    .filter((item) => runFilter === "all" || item.status === runFilter)
+                    .filter(
+                      (item) =>
+                        (runFilter === "all" || item.status === runFilter) &&
+                        matchesSearch(runQuery, [
+                          formatDate(item.businessDate),
+                          formatDateTime(item.startedAt),
+                          `v${item.version}`,
+                          triggerLabel(item.trigger),
+                          runStatusLabels[item.status],
+                        ]),
+                    )
                     .map((item) => (
                     <tr key={item.id}>
                       <td>{formatDate(item.businessDate)}</td>

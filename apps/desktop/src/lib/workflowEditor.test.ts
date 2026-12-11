@@ -8,6 +8,8 @@ import {
   definitionFromGraph,
   diffDefinitions,
   dropTarget,
+  dropWire,
+  repairWires,
   freeId,
   isEmptyDiff,
   moveNode,
@@ -133,6 +135,29 @@ describe("dropTarget (CR-019)", () => {
     expect(dropTarget(def, catalog, { node: "daily", port: "table" }, "tables")).toEqual({ node: "tables", port: "right" });
     // Nothing of that type on the step.
     expect(dropTarget(def, catalog, { node: "merge", port: "findings" }, "tables")).toBeNull();
+  });
+});
+
+describe("dropWire", () => {
+  it("takes the step's other output when the one the wire starts from does not fit", () => {
+    const def = addNode(base(), spec("reconcile.tables"), { x: 400, y: 0 }).definition;
+    // From the table dot onto "Gộp kết quả": the findings output connects.
+    expect(dropWire(def, catalog, { node: "tables", port: "table" }, "merge")).toEqual({
+      from: { node: "tables", port: "findings" },
+      to: { node: "merge", port: "findings" },
+    });
+    expect(dropWire(def, catalog, { node: "tables", port: "table" }, "merge", "findings")?.from.port).toBe("findings");
+    // Nothing of either type on a file step.
+    expect(dropWire(def, catalog, { node: "tables", port: "table" }, "invoices")).toBeNull();
+  });
+
+  it("never draws a wire that cannot carry the data, and an old one moves to the output that fits", () => {
+    const def = addNode(base(), spec("reconcile.tables"), { x: 400, y: 0 }).definition;
+    const wrong = { from: { node: "tables", port: "table" }, to: { node: "merge", port: "findings" } };
+    expect(connect(def, catalog, wrong.from, wrong.to)).toBe(def);
+    const old = { ...def, edges: [...def.edges, wrong] };
+    expect(repairWires(old, catalog).edges.at(-1)).toEqual({ ...wrong, from: { node: "tables", port: "findings" } });
+    expect(repairWires(def, catalog)).toBe(def);
   });
 });
 

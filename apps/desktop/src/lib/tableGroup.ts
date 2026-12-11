@@ -20,6 +20,17 @@ export const groupOf = (params: Record<string, unknown>): TableGroupParams => ({
   join: textList(params.join),
 });
 
+/**
+ * The "Nhóm theo" columns of the last Gom nhóm step on the way to a step, when
+ * they are all among `keys`: then every key is on one line only (unique on
+ * those columns means unique on the keys too). Otherwise undefined.
+ */
+export function groupedOnKeys(steps: { type: string; params: Record<string, unknown> }[], keys: string[]): string[] | undefined {
+  const last = steps.filter((step) => step.type === GROUP_KIND).at(-1);
+  const by = last ? groupOf(last.params).group_by : [];
+  return by.length > 0 && by.every((column) => keys.includes(column)) ? by : undefined;
+}
+
 /** How a column is used, from the step's parameters. */
 export function howOf(group: TableGroupParams, key: string): GroupHow {
   if (group.group_by.includes(key)) return 'by';

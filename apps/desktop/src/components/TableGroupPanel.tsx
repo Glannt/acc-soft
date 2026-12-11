@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { errorMessage, listSourceSchemas } from '../api';
 import { columnName } from '../lib/reconcileSet';
+import { matchesSearch } from '../lib/search';
 import { COLUMN_TYPES } from '../lib/sourceSchema';
 import { columnsAfter, tableSource } from '../lib/tableFilter';
 import {
@@ -18,6 +19,7 @@ import type {
   SchemaColumn,
   SourceSchemaDefinition,
 } from '../types';
+import { SearchBox } from './SearchBox';
 import { Select } from './Select';
 import { Button } from './ui/button';
 import {
@@ -118,6 +120,7 @@ function TableGroupModal({
   >(null);
   const [error, setError] = useState<string | null>(null);
   const [choice, setChoice] = useState<Record<string, GroupHow>>({});
+  const [query, setQuery] = useState('');
   useEffect(() => {
     listSourceSchemas()
       .then(setSchemas)
@@ -150,6 +153,11 @@ function TableGroupModal({
     columns.map((c) => c.key),
   );
   const problems = groupProblems(groupOf(params));
+  // The search only hides rows; hidden columns keep their choice.
+  const shown = columns.filter(
+    (c) =>
+      matchesSearch(query, [columnName(c), c.key]),
+  );
 
   return (
     <Dialog
@@ -217,6 +225,14 @@ function TableGroupModal({
                   khi chạy.
                 </p>
               </div>
+              <div className='table-tools'>
+                <SearchBox
+                  value={query}
+                  onChange={setQuery}
+                  label='Tìm cột'
+                  placeholder='Tìm cột theo tên'
+                />
+              </div>
               <div className='table-frame'>
                 <table aria-label='Cách gom từng cột'>
                   <thead>
@@ -227,7 +243,17 @@ function TableGroupModal({
                     </tr>
                   </thead>
                   <tbody>
-                    {columns.map((column) => (
+                    {shown.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={3}
+                          className='muted'
+                        >
+                          Không có cột nào khớp “{query.trim()}”.
+                        </td>
+                      </tr>
+                    )}
+                    {shown.map((column) => (
                       <tr key={column.key}>
                         <td>
                           {columnName(column)}
@@ -285,7 +311,7 @@ function TableGroupModal({
             disabled={!schema || problems.length > 0}
             onClick={() => onSave(params)}
           >
-            Xong
+            Lưu
           </Button>
         </DialogFooter>
       </DialogContent>

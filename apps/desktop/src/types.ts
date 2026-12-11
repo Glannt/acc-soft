@@ -554,6 +554,16 @@ export interface ReconcileComparison {
   text?: { trim: boolean; ignore_case: boolean };
   /** CR-022 §3.4: report a key on both sides whose comparison fails or lacks data; absent = off. */
   report?: FindingSeverity;
+  /** CR-029: the name shown in column labels; absent = the id. */
+  label?: string;
+}
+
+/** CR-029: comparisons judged together; one result per key. */
+export interface ReconcileGroup {
+  id: string;
+  name: string;
+  comparisons: string[];
+  report?: FindingSeverity;
 }
 
 export interface ReconcileSetDefinition {
@@ -564,6 +574,8 @@ export interface ReconcileSetDefinition {
   comparisons: ReconcileComparison[];
   /** WF-104: report keys found on one side only, with the severity chosen; absent = off. */
   missing?: { left_only?: FindingSeverity; right_only?: FindingSeverity };
+  /** CR-029: groups of comparisons; absent = none. */
+  groups?: ReconcileGroup[];
 }
 
 /** A typed cell as the Rust engine reports it; money is whole VND. */
@@ -593,12 +605,18 @@ export interface ReconcileRow {
     truth: Truth;
   }[];
   outcome: MatchOutcome;
+  /** CR-029: each group's result; absent when the set has no group. */
+  groups?: { id: string; outcome: MatchOutcome }[];
 }
 
 export interface ReconcileTableData {
   rows: ReconcileRow[];
   keyless_left: number[];
   keyless_right: number[];
+  /** CR-029: the set's groups, in order; absent for a set without groups. */
+  groups?: ReconcileGroup[];
+  /** CR-029: comparison id → the name the user gave; absent when none. */
+  labels?: Record<string, string>;
 }
 
 /** A problem found while reading a file through its schema; no cell values. */
@@ -698,6 +716,8 @@ export interface ConditionalCondition {
   criterion: string;
   /** false: the condition is that the criterion does not hold. */
   holds: boolean;
+  /** CR-030: joined to the previous condition by HOẶC; VÀ binds first. */
+  or?: boolean;
 }
 
 export interface ConditionalTarget {
@@ -844,6 +864,8 @@ export interface EditorRun {
   checks: RunCheck[];
   /** CR-023: what each "Lọc bảng" step kept (first 500 lines); absent before CR-023. */
   filters?: FilterTable[];
+  /** Each "Kiểm tra" step: the lines it read and every record's result. */
+  checkTables?: CheckTable[];
   /** CR-023: what "Lưu lần đối soát" sends back; `null` for a draft run. */
   inputs?: unknown;
 }
@@ -932,6 +954,23 @@ export interface OperatorInfo {
   types: ColumnType[];
   /** What a blank cell gives when the author chose nothing. */
   blank: "UNKNOWN" | "FALSE" | "TRUE";
+}
+
+/** A "Kiểm tra" step after a run; `input` is null when it read a reconciliation table. */
+export interface CheckTable {
+  nodeId: string;
+  input: FilterTable | null;
+  total: number;
+  /** One per record, in the order of the input lines (first 500). */
+  results: CheckRecordResult[];
+}
+
+export interface CheckRecordResult {
+  /** File rows and group, or `{ keys }` for a reconciliation key. */
+  record: { rows?: number[]; group?: string[] | null; keys?: string[] };
+  outcome: MatchOutcome;
+  severity: Severity | null;
+  hasFinding: boolean;
 }
 
 /** CR-023: a "Lọc bảng" step's kept columns and first lines after a run. */

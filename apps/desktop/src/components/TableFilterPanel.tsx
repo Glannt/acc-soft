@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
 
+import { matchesSearch } from "../lib/search";
+import { SearchBox } from "./SearchBox";
+
 import { chooseWorkbook, errorMessage, listSourceSchemas, readSourceRows } from "../api";
 import { fileName } from "../lib/format";
 import { sourceCellText } from "../lib/sourceRows";
@@ -92,6 +95,7 @@ function TableFilterModal({
   const [sample, setSample] = useState<SourceRows | null>(null);
   const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
   useEffect(() => {
     listSourceSchemas()
       .then(setSchemas)
@@ -108,6 +112,10 @@ function TableFilterModal({
 
   const fileColumns: SchemaColumn[] = schema ? (schema.columns ?? schema.definition.columns) : [];
   const all = upstream ? columnsAfter(fileColumns, upstream.steps) : fileColumns;
+  // The search only hides columns; a hidden column keeps its tick.
+  const shownColumns = all.filter(
+    (c) => matchesSearch(query, [c.label, c.key]),
+  );
   // shortcut: the sample shows the file's lines; after a "Gom nhóm" step its values are not grouped here.
   const grouped = upstream?.steps.some((step) => step.type === GROUP_KIND) ?? false;
   const lines = all;
@@ -166,12 +174,16 @@ function TableFilterModal({
                 </Button>
                 <span className="finding-sub">Tệp mẫu chỉ để xem, không lưu.</span>
               </div>
+              <div className="table-tools">
+                <SearchBox value={query} onChange={setQuery} label="Tìm cột" placeholder="Tìm cột theo tên" />
+              </div>
+              {shownColumns.length === 0 && <p className="muted">Không có cột nào khớp “{query.trim()}”.</p>}
               <div className="table-frame">
                 <table aria-label="Cột của bảng vào">
                   <thead>
                     <tr>
                       <th scope="col">Dòng</th>
-                      {all.map((column) => (
+                      {shownColumns.map((column) => (
                         <th key={column.key} scope="col" className={kept.includes(column.key) ? "" : "opacity-50"}>
                           <label className="flex items-center gap-1.5 normal-case">
                             <input
@@ -190,7 +202,7 @@ function TableFilterModal({
                   <tbody>
                     {!sample ? (
                       <tr>
-                        <td colSpan={all.length + 1} className="muted">
+                        <td colSpan={shownColumns.length + 1} className="muted">
                           Chọn tệp mẫu để xem dữ liệu của từng cột.
                         </td>
                       </tr>
@@ -198,7 +210,7 @@ function TableFilterModal({
                       sample.rows.map((record) => (
                         <tr key={record.row}>
                           <td>{record.row}</td>
-                          {all.map((column) => (
+                          {shownColumns.map((column) => (
                             <td key={column.key} className={kept.includes(column.key) ? "" : "opacity-50"}>
                               {sourceCellText(record.cells[column.key])}
                             </td>

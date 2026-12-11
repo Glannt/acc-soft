@@ -104,6 +104,7 @@ fn comparison(id: &str, left: Vec<Term>, right: Vec<Term>) -> Comparison {
         blank_as: BlankAs::Unknown,
         text: None,
         report: None,
+        label: None,
     }
 }
 
@@ -120,6 +121,7 @@ fn set(left: Aggregation, right: Aggregation, comparisons: Vec<Comparison>) -> R
         right_aggregation: right,
         comparisons,
         missing: audit_core::reconcile_tables::MissingReport::default(),
+        groups: Vec::new(),
     }
 }
 
@@ -743,4 +745,167 @@ fn a_check_reads_the_reconciliation_table_columns() {
             ("CHHD9".into(), Outcome::NoMatch),
         ]
     );
+}
+
+/// CR-029: two groups share one comparison; each group has its own result.
+fn grouped_set() -> ReconcileSet {
+    let mut set = set(
+        Aggregation::None,
+        Aggregation::None,
+        vec![
+            comparison("gross", vec![plus("gross")], vec![plus("gross_amount")]),
+            comparison(
+                "disc",
+                vec![plus("line_total")],
+                vec![plus("discount_amount")],
+            ),
+        ],
+    );
+    set.comparisons[0].label = Some("Tiền hàng".into());
+    set.groups = vec![
+        audit_core::reconcile_tables::ComparisonGroup {
+            id: "tien".into(),
+            name: "Tiền hàng".into(),
+            comparisons: vec!["gross".into()],
+            report: None,
+        },
+        audit_core::reconcile_tables::ComparisonGroup {
+            id: "du".into(),
+            name: "Đủ hai phép so".into(),
+            comparisons: vec!["gross".into(), "disc".into()],
+            report: None,
+        },
+    ];
+    set
+}
+
+#[test]
+fn cr029_each_group_has_its_own_result_and_a_comparison_counts_in_both() {
+    let set = grouped_set();
+    let left = [
+        record(
+            2,
+            &[
+                ("invoice", code("HD1")),
+                ("gross", money(100)),
+                ("line_total", money(5)),
+            ],
+        ),
+        record(
+            3,
+            &[
+                ("invoice", code("HD2")),
+                ("gross", money(100)),
+                ("line_total", money(5)),
+            ],
+        ),
+        record(4, &[("invoice", code("HD3")), ("gross", money(100))]),
+    ];
+    let right = [
+        record(
+            2,
+            &[
+                ("document_code", code("HD1")),
+                ("gross_amount", money(100)),
+                ("discount_amount", money(5)),
+            ],
+        ),
+        record(
+            3,
+            &[
+                ("document_code", code("HD2")),
+                ("gross_amount", money(100)),
+                ("discount_amount", money(9)),
+            ],
+        ),
+    ];
+    let table = run(&set, &left, &right);
+    let groups = |i: usize| {
+        table.rows[i]
+            .groups
+            .iter()
+            .map(|g| (g.id.as_str(), g.outcome))
+            .collect::<Vec<_>>()
+    };
+    // HD1: both hold.
+    assert_eq!(
+        groups(0),
+        [("tien", Outcome::FullMatch), ("du", Outcome::FullMatch)]
+    );
+    // HD2: gross holds, discount does not; the overall result is unchanged (Q-29.1).
+    assert_eq!(
+        groups(1),
+        [("tien", Outcome::FullMatch), ("du", Outcome::PartialMatch)]
+    );
+    assert_eq!(table.rows[1].outcome, Outcome::PartialMatch);
+    // HD3: on one side only, every group lacks data.
+    assert_eq!(
+        groups(2),
+        [
+            ("tien", Outcome::InsufficientData),
+            ("du", Outcome::InsufficientData)
+        ]
+    );
+
+    // The table a check reads has a column per group, and names a comparison by its label.
+    let columns = set.table_columns(&hdct_columns());
+    let labels: Vec<_> = columns
+        .iter()
+        .map(|c| (c.key.as_str(), c.label.as_deref().unwrap_or("")))
+        .collect();
+    assert!(labels.contains(&("tien_outcome", "Kết quả · Tiền hàng")));
+    assert!(labels.contains(&("du_outcome", "Kết quả · Đủ hai phép so")));
+    assert!(labels.contains(&("gross_left", "Tiền hàng · trái")));
+    assert!(labels.contains(&("disc_left", "disc · trái")));
+    let records = table.as_records(&set);
+    let text = |i: usize, key: &str| match &records[i].cells[key].value {
+        CellValue::Text(t) => t.clone(),
+        other => format!("{other:?}"),
+    };
+    assert_eq!(text(1, "tien_outcome"), "FULL_MATCH");
+    assert_eq!(text(1, "du_outcome"), "PARTIAL_MATCH");
+}
+
+#[test]
+fn cr029_a_set_without_groups_is_saved_as_before() {
+    let plain = set(
+        Aggregation::None,
+        Aggregation::None,
+        vec![comparison(
+            "gross",
+            vec![plus("gross")],
+            vec![plus("gross_amount")],
+        )],
+    );
+    let json = serde_json::to_string(&plain).unwrap();
+    assert!(!json.contains("groups") && !json.contains("label"));
+    let table = run(&plain, &[], &[]);
+    assert_eq!(table.rows.len(), 0);
+}
+
+#[test]
+fn cr029_groups_are_checked_when_saved() {
+    let codes = |set: &ReconcileSet| -> Vec<&'static str> {
+        set.validate()
+            .err()
+            .unwrap_or_default()
+            .iter()
+            .map(|e| e.code)
+            .collect()
+    };
+    let mut set = grouped_set();
+    assert!(set.validate().is_ok());
+    set.groups[0].name = " ".into();
+    set.groups[1].id = "tien".into();
+    set.groups[1].comparisons = vec!["gross".into(), "gross".into(), "nope".into()];
+    let found = codes(&set);
+    for code in [
+        "GROUP_NAME_EMPTY",
+        "GROUP_ID_DUPLICATE",
+        "GROUP_UNKNOWN_COMPARISON",
+    ] {
+        assert!(found.contains(&code), "{code} in {found:?}");
+    }
+    set.groups[1].comparisons.clear();
+    assert!(codes(&set).contains(&"GROUP_EMPTY"));
 }

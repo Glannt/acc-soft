@@ -47,7 +47,7 @@ import type {
 import { scenarioTables } from '../lib/conditionalRules';
 import type { ScenarioResult } from '../lib/conditionalRules';
 import { columnName } from '../lib/reconcileSet';
-import { checkItemFromPreview } from '../lib/resultTable';
+import { checkItemFromPreview, codeChoices } from '../lib/resultTable';
 import { COLUMN_TYPES, keyFromLabel } from '../lib/sourceSchema';
 import type {
   CheckInput,
@@ -621,7 +621,11 @@ export function CriteriaModal({
                         >
                           <strong>{name}</strong>
                           <span className='muted text-sm'>
-                            {criterionSummary(c, cols, options)}
+                            {criterionSummary(c, cols, options, (key) =>
+                              schemas.left && schemas.right
+                                ? codeChoices(key, schemas.left.code, schemas.right.code)
+                                : null,
+                            )}
                           </span>
                         </button>
                       </li>
@@ -717,6 +721,11 @@ export function CriteriaModal({
           count={draft.criteria.length}
           columns={cols}
           options={options}
+          sides={
+            schemas.left && schemas.right
+              ? { left: schemas.left.code, right: schemas.right.code }
+              : null
+          }
           onChange={(item) => setCriterion({ ...criterion, item })}
           onClose={() => setCriterion(null)}
           onDone={() => {
@@ -791,17 +800,19 @@ function CriterionRow({
   criterion: c,
   columns,
   options,
+  sides,
   onChange,
-  onRemove,
 }: {
   index: number;
   criterion: CriterionItem;
   columns: SchemaColumn[];
   options: OpOption[];
+  /** The two files' codes when the input is a reconciliation table; null for a file. */
+  sides: { left: string; right: string } | null;
   onChange: (patch: Partial<CriterionItem>) => void;
-  onRemove: () => void;
 }) {
   const column = columns.find((col) => col.key === c.column);
+  const choicesOf = (key: string) => (sides ? codeChoices(key, sides.left, sides.right) : null);
   const name = c.label || `Tiêu chí ${index + 1}`;
   return (
     <div
@@ -839,12 +850,14 @@ function CriterionRow({
                 key={col.key}
                 value={col.key}
               >
-                {columnName(col)} · {typeLabel(col.type)}
+                {columnName(col)} ·{' '}
+                {choicesOf(col.key) ? 'chọn trong danh sách' : typeLabel(col.type)}
               </option>
             ))}
           </Select>
         }
         disabled={!column}
+        choices={choicesOf(c.column)}
         onChange={(cell) => onChange(cell)}
       />
       {c.op !== 'HAS_VALUE' && c.op !== 'IS_EMPTY' && (
@@ -863,14 +876,6 @@ function CriterionRow({
           </Select>
         </label>
       )}
-      <button
-        type='button'
-        className='link-button is-danger'
-        aria-label={`Xóa ${name}`}
-        onClick={onRemove}
-      >
-        Xóa
-      </button>
     </div>
   );
 }
@@ -881,14 +886,12 @@ function RuleCard({
   index,
   draft,
   onChange,
-  onRemove,
 }: {
   rule: RuleItem;
   compiled: { rules: ConditionalRule[] };
   index: number;
   draft: ConditionalDraft;
   onChange: (patch: Partial<RuleItem>) => void;
-  onRemove: () => void;
 }) {
   const title = rule.name || `Quy tắc ${index + 1}`;
   const byId = (id: string) => draft.criteria.find((c) => c.id === id);
@@ -1072,14 +1075,6 @@ function RuleCard({
             ))}
           </Select>
         </label>
-        <button
-          type='button'
-          className='link-button is-danger'
-          aria-label={`Bỏ ${title}`}
-          onClick={onRemove}
-        >
-          Bỏ quy tắc
-        </button>
       </div>
 
       <div className='flex flex-col gap-2'>
@@ -1087,13 +1082,31 @@ function RuleCard({
         {rule.when.length === 0 && (
           <span className='finding-sub'>Luôn luôn (không điều kiện)</span>
         )}
+        {rule.when.some((c, i) => i > 0 && c.or) &&
+          rule.when.some((c, i) => i > 0 && !c.or) && (
+            <span className='finding-sub'>
+              VÀ được xét trước HOẶC: “A VÀ B HOẶC C” nghĩa là (A và B), hoặc
+              C.
+            </span>
+          )}
         {rule.when.map((c, i) => (
           <div
             key={i}
             className='flex flex-wrap items-center gap-2'
             data-testid='condition'
           >
-            {i > 0 && <span className='finding-sub'>VÀ</span>}
+            {i > 0 && (
+              <Select
+                aria-label={`Nối điều kiện ${i + 1} của ${title}`}
+                value={c.or ? 'or' : 'and'}
+                onChange={(event) =>
+                  setCondition(i, { or: event.target.value === 'or' })
+                }
+              >
+                <option value='and'>VÀ</option>
+                <option value='or'>HOẶC</option>
+              </Select>
+            )}
             {criterionPicker(
               c.criterion,
               `Điều kiện ${i + 1} của ${title}`,
@@ -1346,6 +1359,7 @@ function CriterionDialog({
   count,
   columns,
   options,
+  sides,
   onChange,
   onClose,
   onDone,
@@ -1356,6 +1370,7 @@ function CriterionDialog({
   count: number;
   columns: SchemaColumn[];
   options: OpOption[];
+  sides: { left: string; right: string } | null;
   onChange: (item: CriterionItem) => void;
   onClose: () => void;
   onDone: () => void;
@@ -1387,11 +1402,20 @@ function CriterionDialog({
             criterion={criterion.item}
             columns={columns}
             options={options}
+            sides={sides}
             onChange={(patch) => onChange({ ...criterion.item, ...patch })}
-            onRemove={isNew ? onClose : onRemove}
           />
         </DialogBody>
         <DialogFooter>
+          {!isNew && (
+            <Button
+              variant='secondary'
+              className='mr-auto text-out-text'
+              onClick={onRemove}
+            >
+              Xóa tiêu chí
+            </Button>
+          )}
           <Button
             variant='secondary'
             onClick={onClose}
@@ -1402,7 +1426,7 @@ function CriterionDialog({
             variant='primary'
             onClick={onDone}
           >
-            {isNew ? 'Thêm' : 'Xong'}
+            {isNew ? 'Thêm' : 'Lưu'}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1453,10 +1477,18 @@ function RuleDialog({
             index={index}
             draft={whole}
             onChange={(patch) => onChange({ ...rule.item, ...patch })}
-            onRemove={isNew ? onClose : onRemove}
           />
         </DialogBody>
         <DialogFooter>
+          {!isNew && (
+            <Button
+              variant='secondary'
+              className='mr-auto text-out-text'
+              onClick={onRemove}
+            >
+              Xóa quy tắc
+            </Button>
+          )}
           <Button
             variant='secondary'
             onClick={onClose}
@@ -1467,7 +1499,7 @@ function RuleDialog({
             variant='primary'
             onClick={onDone}
           >
-            {isNew ? 'Thêm' : 'Xong'}
+            {isNew ? 'Thêm' : 'Lưu'}
           </Button>
         </DialogFooter>
       </DialogContent>

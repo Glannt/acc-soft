@@ -97,6 +97,35 @@ pub struct Comparison {
     /// before (old sets read and hash unchanged).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub report: Option<Severity>,
+    /// CR-029 AC-8: the name shown in the table's columns; absent = the id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+impl Comparison {
+    /// How the comparison is named in column labels: its label, else its id.
+    #[must_use]
+    pub fn display(&self) -> &str {
+        self.label
+            .as_deref()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .unwrap_or(&self.id)
+    }
+}
+
+/// CR-029: comparisons judged together for one purpose; a comparison may be
+/// in several groups. Each group has its own result per key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComparisonGroup {
+    pub id: String,
+    pub name: String,
+    /// Comparison ids, at least one.
+    pub comparisons: Vec<String>,
+    /// A key whose group result is not a full match is reported at this
+    /// severity (AC-6). Absent = not reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report: Option<Severity>,
 }
 
 /// A user-defined reconcile set.
@@ -112,6 +141,10 @@ pub struct ReconcileSet {
     /// as before (old sets read and hash unchanged).
     #[serde(default, skip_serializing_if = "MissingReport::is_off")]
     pub missing: MissingReport,
+    /// CR-029: groups of comparisons. Absent = none (old sets read and hash
+    /// unchanged).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<ComparisonGroup>,
 }
 
 /// WF-104: which one-sided keys a reconcile step reports, each side with the
@@ -130,7 +163,9 @@ impl ReconcileSet {
     /// The step's findings port carries something (WF-104, CR-022 §3.4).
     #[must_use]
     pub fn reports(&self) -> bool {
-        !self.missing.is_off() || self.comparisons.iter().any(|c| c.report.is_some())
+        !self.missing.is_off()
+            || self.comparisons.iter().any(|c| c.report.is_some())
+            || self.groups.iter().any(|g| g.report.is_some())
     }
 
     /// How a comparison reads: its column labels, `a + b = c` (CR-022).
@@ -140,6 +175,15 @@ impl ReconcileSet {
         left: &[ColumnSpec],
         right: &[ColumnSpec],
     ) -> String {
+        // CR-029 AC-8: a name the user gave wins.
+        if let Some(label) = comparison
+            .label
+            .as_deref()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+        {
+            return label.to_string();
+        }
         let side = |terms: &[Term], columns: &[ColumnSpec]| {
             terms
                 .iter()
@@ -210,6 +254,16 @@ pub struct ReconcileRow {
     pub right_duplicate: bool,
     pub comparisons: Vec<ComparisonResult>,
     pub outcome: Outcome,
+    /// CR-029: each group's result, in the set's group order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<GroupResult>,
+}
+
+/// CR-029: a group's result on one key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GroupResult {
+    pub id: String,
+    pub outcome: Outcome,
 }
 
 /// The reconciliation table. Rows follow the left table, then right-only
@@ -220,6 +274,13 @@ pub struct ReconcileTable {
     /// Rows with an empty key column: not matched, listed so none is lost.
     pub keyless_left: Vec<u32>,
     pub keyless_right: Vec<u32>,
+    /// CR-029: the set's groups in order, so a stored table names its
+    /// group columns and their comparisons. Empty for a set without groups.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<ComparisonGroup>,
+    /// CR-029 AC-8: comparison id → name the user gave; empty when none.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub labels: BTreeMap<String, String>,
 }
 
 /// The columns of one input table.
@@ -328,10 +389,63 @@ impl ReconcileSet {
                 ));
             }
         }
+        self.validate_groups(&ids, &mut errors);
         if errors.is_empty() {
             Ok(())
         } else {
             Err(errors)
+        }
+    }
+
+    /// CR-029 AC-7: each group is named, has a unique id, and lists at least
+    /// one comparison of the set, each once.
+    fn validate_groups(&self, comparisons: &HashSet<&str>, errors: &mut Vec<ProfileError>) {
+        if self.groups.len() > MAX_COMPARISONS {
+            errors.push(problem(
+                "GROUPS_TOO_MANY",
+                format!("Tối đa {MAX_COMPARISONS} nhóm phép so."),
+            ));
+        }
+        let mut ids = HashSet::new();
+        for group in &self.groups {
+            let name = group.name.trim();
+            if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
+                errors.push(problem(
+                    "GROUP_NAME_EMPTY",
+                    format!("Tên nhóm phép so cần 1–{MAX_NAME_CHARS} ký tự."),
+                ));
+            }
+            if !valid_id(&group.id) {
+                errors.push(problem(
+                    "GROUP_ID_INVALID",
+                    format!(
+                        "Mã nhóm “{}” chỉ gồm a–z, 0–9 và _, bắt đầu bằng chữ.",
+                        group.id
+                    ),
+                ));
+            } else if !ids.insert(group.id.as_str()) {
+                errors.push(problem(
+                    "GROUP_ID_DUPLICATE",
+                    format!("Mã nhóm “{}” bị trùng.", group.id),
+                ));
+            }
+            if group.comparisons.is_empty() {
+                errors.push(problem(
+                    "GROUP_EMPTY",
+                    format!("Nhóm “{name}” chưa có phép so nào."),
+                ));
+            }
+            let mut seen = HashSet::new();
+            for id in &group.comparisons {
+                if !comparisons.contains(id.as_str()) || !seen.insert(id.as_str()) {
+                    errors.push(problem(
+                        "GROUP_UNKNOWN_COMPARISON",
+                        format!(
+                            "Nhóm “{name}”: phép so “{id}” không có trong cấu hình hoặc bị lặp."
+                        ),
+                    ));
+                }
+            }
         }
     }
 
@@ -759,12 +873,14 @@ pub fn reconcile(
             let left_duplicate = set.left_aggregation == Aggregation::None && lefts.len() > 1;
             let right_duplicate = set.right_aggregation == Aggregation::None && rights.len() > 1;
             // A duplicate key is never collapsed into a match.
-            let outcome = if presence == Presence::Both && !left_duplicate && !right_duplicate {
+            let complete = presence == Presence::Both && !left_duplicate && !right_duplicate;
+            let outcome = if complete {
                 Outcome::classify(&truths)
             } else {
                 Outcome::InsufficientData
             };
             ReconcileRow {
+                groups: group_results(set, &comparisons, complete),
                 key,
                 presence,
                 left_rows: lefts.iter().flat_map(|r| r.source_rows()).collect(),
@@ -777,6 +893,13 @@ pub fn reconcile(
         })
         .collect();
     Ok(ReconcileTable {
+        groups: set.groups.clone(),
+        labels: set
+            .comparisons
+            .iter()
+            .filter(|c| c.display() != c.id)
+            .map(|c| (c.id.clone(), c.display().to_string()))
+            .collect(),
         rows,
         keyless_left,
         keyless_right,
@@ -826,6 +949,13 @@ impl ReconcileSet {
             .collect();
         columns.push(spec("presence".into(), "Có ở".into(), ColumnType::Code));
         columns.push(spec("outcome".into(), "Kết quả".into(), ColumnType::Code));
+        for group in &self.groups {
+            columns.push(spec(
+                group_column(group),
+                format!("Kết quả · {}", group.name.trim()),
+                ColumnType::Code,
+            ));
+        }
         for comparison in &self.comparisons {
             let quantity = comparison.left.iter().any(|term| {
                 left.iter()
@@ -839,23 +969,69 @@ impl ReconcileSet {
                 ColumnType::Money
             };
             let id = &comparison.id;
-            columns.push(spec(format!("{id}_left"), format!("{id} · trái"), amount));
-            columns.push(spec(format!("{id}_right"), format!("{id} · phải"), amount));
+            let name = comparison.display();
+            columns.push(spec(format!("{id}_left"), format!("{name} · trái"), amount));
+            columns.push(spec(
+                format!("{id}_right"),
+                format!("{name} · phải"),
+                amount,
+            ));
             // A text comparison has no difference column.
             if comparison.text.is_none() {
                 columns.push(spec(
                     format!("{id}_diff"),
-                    format!("{id} · chênh lệch"),
+                    format!("{name} · chênh lệch"),
                     amount,
                 ));
             }
             columns.push(spec(
                 format!("{id}_result"),
-                format!("{id} · kết quả"),
+                format!("{name} · kết quả"),
                 ColumnType::Code,
             ));
         }
         columns
+    }
+}
+
+/// CR-029: each group judged on its own comparisons; a key that is not on
+/// both sides once has no group result either.
+fn group_results(
+    set: &ReconcileSet,
+    comparisons: &[ComparisonResult],
+    complete: bool,
+) -> Vec<GroupResult> {
+    set.groups
+        .iter()
+        .map(|g| GroupResult {
+            id: g.id.clone(),
+            outcome: if complete {
+                let truths: Vec<Truth> = g
+                    .comparisons
+                    .iter()
+                    .filter_map(|id| comparisons.iter().find(|c| &c.id == id))
+                    .map(|c| c.truth)
+                    .collect();
+                Outcome::classify(&truths)
+            } else {
+                Outcome::InsufficientData
+            },
+        })
+        .collect()
+}
+
+/// CR-029: the table column of a group's result.
+#[must_use]
+pub fn group_column(group: &ComparisonGroup) -> String {
+    format!("{}_outcome", group.id)
+}
+
+const fn outcome_code(outcome: Outcome) -> &'static str {
+    match outcome {
+        Outcome::FullMatch => "FULL_MATCH",
+        Outcome::PartialMatch => "PARTIAL_MATCH",
+        Outcome::NoMatch => "NO_MATCH",
+        Outcome::InsufficientData => "INSUFFICIENT_DATA",
     }
 }
 
@@ -905,13 +1081,10 @@ impl ReconcileTable {
                     Presence::RightOnly => "RIGHT_ONLY",
                 };
                 cells.insert("presence".into(), code_cell(presence));
-                let outcome = match row.outcome {
-                    Outcome::FullMatch => "FULL_MATCH",
-                    Outcome::PartialMatch => "PARTIAL_MATCH",
-                    Outcome::NoMatch => "NO_MATCH",
-                    Outcome::InsufficientData => "INSUFFICIENT_DATA",
-                };
-                cells.insert("outcome".into(), code_cell(outcome));
+                cells.insert("outcome".into(), code_cell(outcome_code(row.outcome)));
+                for (result, group) in row.groups.iter().zip(&set.groups) {
+                    cells.insert(group_column(group), code_cell(outcome_code(result.outcome)));
+                }
                 for (c, definition) in row.comparisons.iter().zip(&set.comparisons) {
                     let id = &c.id;
                     cells.insert(format!("{id}_left"), value_cell(c.left.clone()));

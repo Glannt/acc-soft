@@ -67,10 +67,15 @@ test("Phiên bản lists the versions; Xem opens one on Sơ đồ", async ({ pag
 test("Lịch sử opens a run; coming back lands on Lịch sử again", async ({ page }) => {
   await page.getByRole("tab", { name: "Lịch sử" }).click();
   // WF-165: a filter by result, with its counts.
-  const filter = page.getByRole("group", { name: "Lọc theo kết quả" });
-  await filter.getByRole("button", { name: "Một phần (0)" }).click();
+  // Behind the funnel next to the search box.
+  await page.getByRole("button", { name: "Bộ lọc", exact: true }).click();
+  const filter = page.getByRole("combobox", { name: "Lọc theo kết quả" });
+  await filter.click();
+  await page.getByRole("listbox").getByRole("option", { name: "Một phần (0)" }).click();
   await expect(page.getByRole("row")).toHaveCount(1); // header only
-  await filter.getByRole("button", { name: "Tất cả (1)" }).click();
+  await filter.click();
+  await page.getByRole("listbox").getByRole("option", { name: "Tất cả (1)" }).click();
+  await page.keyboard.press("Escape");
   const row = page.getByRole("row", { name: /03\/12\/2026/ });
   await expect(row.getByText("Bấm chạy")).toBeVisible();
   await row.getByRole("button", { name: /^Mở lần chạy / }).click();
