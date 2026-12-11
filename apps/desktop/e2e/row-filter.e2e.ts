@@ -6,8 +6,10 @@ import { openWorkflowScreen, startNewWorkflow } from "./open";
 // lists sample positions only.
 
 const excel = (page: Page) => page.getByRole("dialog", { name: /Tệp Excel/ });
-const section = (page: Page) => excel(page).getByRole("region", { name: "Chỉ giữ dòng" });
-const toggle = (page: Page) => section(page).getByLabel("Bật “Chỉ giữ dòng”");
+const section = (page: Page) => excel(page).getByRole("region", { name: "Bộ lọc dòng" });
+// CR-025: the filter is a card with its state and an on / off button.
+const turnOn = (page: Page) => section(page).getByRole("button", { name: "Bật bộ lọc" }).click();
+const turnOff = (page: Page) => section(page).getByRole("button", { name: "Tắt bộ lọc" }).click();
 
 const columnRow = (page: Page, label: string) =>
   excel(page)
@@ -58,15 +60,19 @@ test("turns the filter on, sets a condition, saves it, then turns it off", async
     await columnRow(page, label).getByLabel(`Dùng cột ${label}`).check();
   }
 
-  await expect(toggle(page)).not.toBeChecked();
-  await toggle(page).check();
-  await expect(excel(page).getByText(/Chỉ giữ dòng: chọn cột\./)).toBeVisible();
-  await expect(excel(page).getByRole("button", { name: "Lưu phiên bản mới" })).toBeDisabled();
+  await expect(section(page)).toContainText("Đang tắt");
+  await turnOn(page);
+  await expect(section(page)).toContainText("Đang bật");
+  await expect(excel(page).getByText(/Bộ lọc dòng: chọn cột\./)).toBeVisible();
+  await expect(excel(page).getByRole("button", { name: "Lưu", exact: true })).toBeDisabled();
 
   await pick(page, section(page).getByLabel("Cột lọc dòng"), "Mã hóa đơn");
   await expect(section(page).getByLabel("Điều kiện lọc dòng")).toHaveAttribute("data-value", "PREFIX_IN");
   await expect(excel(page).getByText(/nhập 1–50 tiền tố/)).toBeVisible();
   await section(page).getByLabel("Tiền tố cần giữ").fill("HD, CHHD");
+  // Tried on the sample file picked above: rows left out, by position.
+  await section(page).getByRole("button", { name: "Thử trên tệp mẫu" }).click();
+  await expect(section(page).getByRole("status")).toHaveText(/bỏ 2 dòng \(dòng 6, 9\)/);
 
   // "có giá trị" needs no prefix; back to "bắt đầu bằng" keeps the typed ones.
   await pick(page, section(page).getByLabel("Điều kiện lọc dòng"), "có giá trị");
@@ -74,26 +80,26 @@ test("turns the filter on, sets a condition, saves it, then turns it off", async
   await pick(page, section(page).getByLabel("Điều kiện lọc dòng"), "bắt đầu bằng");
   await expect(section(page).getByLabel("Tiền tố cần giữ")).toHaveValue("HD, CHHD");
 
-  await excel(page).getByRole("button", { name: "Lưu phiên bản mới" }).click();
+  await excel(page).getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(page.getByText(/Đã lưu khai báo cột “Hóa đơn có dòng tổng” v1/)).toBeVisible();
 
   // Reopened: the filter is kept as saved; then turned off into v2.
   await page.getByRole("button", { name: "Khai báo cột…" }).click();
-  await expect(toggle(page)).toBeChecked();
+  await expect(section(page)).toContainText("Đang bật");
   await expect(section(page).getByLabel("Cột lọc dòng")).toHaveAttribute("data-value", "ma_hoa_don");
   await expect(section(page).getByLabel("Tiền tố cần giữ")).toHaveValue("HD, CHHD");
-  await toggle(page).uncheck();
+  await turnOff(page);
   await expect(section(page).getByLabel("Cột lọc dòng")).toHaveCount(0);
-  await excel(page).getByRole("button", { name: "Lưu phiên bản mới" }).click();
-  await expect(page.getByText(/Đã lưu khai báo cột “Hóa đơn có dòng tổng” v2/)).toBeVisible();
+  await excel(page).getByRole("button", { name: "Lưu", exact: true }).click();
+  await expect(page.getByText(/Đã lưu khai báo cột “Hóa đơn có dòng tổng” v1/)).toBeVisible();
   await page.getByRole("button", { name: "Khai báo cột…" }).click();
-  await expect(toggle(page)).not.toBeChecked();
+  await expect(section(page)).toContainText("Đang tắt");
 });
 
 test("the end-of-day preview lists the rows the filter leaves out, with positions", async ({ page }) => {
   await newFileStep(page, "Báo cáo lọc HD", "BCHD");
   await excel(page).getByRole("radio", { name: /Báo cáo cuối ngày KiotViet/ }).check();
-  await toggle(page).check();
+  await turnOn(page);
   await pick(page, section(page).getByLabel("Cột lọc dòng"), "Mã chứng từ");
   await section(page).getByLabel("Tiền tố cần giữ").fill("HD");
 
@@ -103,7 +109,7 @@ test("the end-of-day preview lists the rows the filter leaves out, with position
   ).toBeVisible();
 
   // Turned off, a new read lists no filtered rows.
-  await toggle(page).uncheck();
+  await turnOff(page);
   await chooseFile(page, "Chọn tệp khác…");
   await expect(excel(page).getByText(/Chỉ giữ dòng” nên không đưa vào đối soát/)).toHaveCount(0);
   await expect(excel(page).getByText(/dòng tổng của phần hóa đơn/)).toBeVisible();

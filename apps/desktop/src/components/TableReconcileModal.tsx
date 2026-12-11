@@ -23,7 +23,9 @@ import {
   toSetDefinition,
 } from "../lib/reconcileSet";
 import type { ComparisonDraft, KeyDraft, SetDraft, TermDraft } from "../lib/reconcileSet";
-import { defaultGrain, keyFromLabel, tableColumns } from "../lib/sourceSchema";
+import { keyFromLabel, tableColumns } from "../lib/sourceSchema";
+import { columnsAfter, previewGroup } from "../lib/tableFilter";
+import type { Definition } from "../lib/workflowEditor";
 import type {
   Aggregation,
   DefinitionVersion,
@@ -33,7 +35,6 @@ import type {
   ReconcileSetDefinition,
   SchemaColumn,
   SourceSchemaDefinition,
-  TableGrain,
 } from "../types";
 import { OUTCOME } from "../lib/resultTable";
 import { Badge } from "./Badge";
@@ -55,6 +56,9 @@ interface TableReconcileModalProps {
   /** Schema keys of the Excel files connected to the left and right inputs. */
   leftSchemaKey: string | null;
   rightSchemaKey: string | null;
+  /** CR-027: the "Lọc bảng" / "Gom nhóm" steps between each file and the step. */
+  leftSteps?: Definition["nodes"];
+  rightSteps?: Definition["nodes"];
   onSaved: (saved: Saved) => void;
   /** Opens the column declaration of an Excel file (WF-084); absent in the settings dialog. */
   onOpenSchema?: (schemaKey: string) => void;
@@ -73,6 +77,8 @@ export function TableReconcileModal({
   setKey,
   leftSchemaKey,
   rightSchemaKey,
+  leftSteps = [],
+  rightSteps = [],
   onSaved,
   onOpenSchema,
   onClose,
@@ -104,12 +110,10 @@ export function TableReconcileModal({
 
   const left = schemas?.find((s) => s.key === leftSchemaKey) ?? null;
   const right = schemas?.find((s) => s.key === rightSchemaKey) ?? null;
-  // WF-089: a file with a group column is read as its order table unless the set says otherwise.
-  const leftGrain: TableGrain = draft.leftTable ?? defaultGrain(left);
-  const rightGrain: TableGrain = draft.rightTable ?? defaultGrain(right);
-  const leftColumns: SchemaColumn[] = left ? tableColumns(left, leftGrain) : [];
-  const rightColumns: SchemaColumn[] = right ? tableColumns(right, rightGrain) : [];
-  const definition = () => toSetDefinition({ ...draft, leftTable: leftGrain, rightTable: rightGrain });
+  // CR-027: each side reads its file's table after the steps between them.
+  const leftColumns: SchemaColumn[] = left ? columnsAfter(tableColumns(left), leftSteps) : [];
+  const rightColumns: SchemaColumn[] = right ? columnsAfter(tableColumns(right), rightSteps) : [];
+  const definition = () => toSetDefinition(draft);
   const leftCode = left?.definition.code ?? "trái";
   const leftName = left?.definition.name ?? leftCode;
   const rightName = right?.definition.name ?? "phải";
@@ -157,8 +161,8 @@ export function TableReconcileModal({
     try {
       setPreview(
         await previewReconcile(
-          { path: paths.left, schema: left.definition },
-          { path: paths.right, schema: right.definition },
+          { path: paths.left, schema: left.definition, group: previewGroup(leftSteps) },
+          { path: paths.right, schema: right.definition, group: previewGroup(rightSteps) },
           definition(),
         ),
       );
@@ -189,8 +193,6 @@ export function TableReconcileModal({
     const value = side === "left" ? draft.leftAggregation : draft.rightAggregation;
     const set = (next: Aggregation) =>
       update(side === "left" ? { leftAggregation: next } : { rightAggregation: next });
-    const grain = side === "left" ? leftGrain : rightGrain;
-    const setGrain = (next: TableGrain) => update(side === "left" ? { leftTable: next } : { rightTable: next });
     const choice = (name: string, checked: boolean, onPick: () => void, label: string, hint: string) => (
       <label className="reconcile-choice">
         <input type="radio" name={name} checked={checked} onChange={onPick} />
@@ -205,17 +207,10 @@ export function TableReconcileModal({
         <legend>
           {schema.definition.name} <span className="finding-sub">({schema.definition.code})</span>
         </legend>
-        {schema.orderColumns && schema.orderColumns.length > 0 && (
-          <div className="reconcile-grain-question">
-            <span className="aside-label">Đem ra so</span>
-            {choice(`table-${side}`, grain === "ORDER", () => setGrain("ORDER"), "Mỗi đơn một dòng", "Các dòng hàng cùng mã gộp thành một đơn, kèm cột tính theo đơn.")}
-            {choice(`table-${side}`, grain === "LINE", () => setGrain("LINE"), "Từng dòng hàng", "Mỗi dòng trong tệp là một dòng đem so.")}
-          </div>
-        )}
         <div className="reconcile-grain-question">
           <span className="aside-label">Khi một mã có nhiều dòng</span>
           {choice(`aggregation-${side}`, value === "NONE", () => set("NONE"), "Báo mã lặp, không cộng", "Mỗi mã phải chỉ có một dòng; mã lặp lại được báo để kiểm tra.")}
-          {choice(`aggregation-${side}`, value === "SUM_BY_KEY", () => set("SUM_BY_KEY"), "Cộng các dòng cùng mã", "Cộng cột tiền / số lượng của các dòng cùng mã rồi mới so.")}
+          {choice(`aggregation-${side}`, value === "SUM_BY_KEY", () => set("SUM_BY_KEY"), "Cộng các dòng cùng mã", "Cộng cột tiền / số lượng của các dòng cùng mã rồi mới so. Cột đánh dấu “Giá trị của nhóm” (số của cả đơn, lặp lại trên mọi dòng) chỉ lấy một lần cho mỗi mã, không cộng dồn.")}
         </div>
       </fieldset>
     );
@@ -291,14 +286,14 @@ export function TableReconcileModal({
         Hủy
       </Button>
       <span className="finding-sub dialog-foot-note">
-        {problems.length > 0 ? problems.join(" ") : "Mỗi lần lưu là một phiên bản mới."}
+        {problems.length > 0 ? problems.join(" ") : "Lưu sẽ ghi đè cấu hình này, không tạo phiên bản."}
       </span>
       <Button
         variant="primary"
         disabled={!ready || problems.length > 0 || busy !== null || sets === null || !draft.key.trim()}
         onClick={save}
       >
-        {busy === "saving" ? "Đang lưu…" : "Lưu phiên bản mới"}
+        {busy === "saving" ? "Đang lưu…" : "Lưu"}
       </Button>
     </>
   );
@@ -402,13 +397,12 @@ export function TableReconcileModal({
           </div>
 
           {[
-            { schema: left, columns: leftColumns, grain: leftGrain },
-            { schema: right, columns: rightColumns, grain: rightGrain },
-          ].map(({ schema, columns, grain }, side) => {
+            { schema: left, columns: leftColumns },
+            { schema: right, columns: rightColumns },
+          ].map(({ schema, columns }, side) => {
             const hint = missingColumnsHint(
               schema.definition.code,
               columns,
-              grain === "ORDER" ? tableColumns(schema, "LINE") : undefined,
             );
             return (
               hint && (

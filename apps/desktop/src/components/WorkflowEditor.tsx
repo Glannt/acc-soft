@@ -8,7 +8,8 @@ import {
   discardVersionDraft,
   errorMessage,
   saveVersionDraft,
-  saveWorkflowDraft,
+  overwriteWorkflowVersion,
+  createWorkflowVersion,
 } from "../api";
 import { paramValueText, portLabel, problemText, stepName } from "../lib/plainWorkflow";
 import {
@@ -30,6 +31,10 @@ import type { CatalogNode, CatalogParam, WorkflowCatalog, WorkflowProblem } from
 import { SourceSchemaModal } from "./SourceSchemaModal";
 import { TableReconcileModal } from "./TableReconcileModal";
 import { CriteriaModal } from "./CriteriaModal";
+import { TableFilterPanel } from "./TableFilterPanel";
+import { TableGroupPanel } from "./TableGroupPanel";
+import { GROUP_KIND } from "../lib/tableGroup";
+import { FILTER_KIND, tableSource } from "../lib/tableFilter";
 import type { CheckSource } from "./CriteriaModal";
 import { TechnicalToggle } from "./TechnicalToggle";
 import { WorkflowCanvas } from "./WorkflowCanvas";
@@ -53,11 +58,9 @@ const SCHEMA_PARAMS = ["schema", "schema_version"];
 const TABLE_RECONCILE_KIND = "reconcile.tables";
 const SET_PARAMS = ["set", "set_version"];
 
-/** The schema key of the Excel file connected to an input port, if any. */
+/** The schema key of the Excel file connected to an input port, through any "Lọc bảng" steps (CR-023). */
 function inputSchema(definition: Definition, node: string, port: string): string | null {
-  const edge = definition.edges.find((e) => e.to.node === node && e.to.port === port);
-  const from = edge ? definition.nodes.find((n) => n.id === edge.from.node) : undefined;
-  const schema = from?.type === EXCEL_KIND ? from.params.schema : undefined;
+  const schema = tableSource(definition, node, port)?.source.params.schema;
   return typeof schema === "string" && schema ? schema : null;
 }
 
@@ -77,14 +80,22 @@ function checkSource(definition: Definition, node: string): CheckSource | null {
   const reconcile = fromPort("reconcile");
   if (file && !reconcile) {
     const schemaKey = inputSchema(definition, node, "table");
-    return schemaKey ? { kind: "FILE", schemaKey } : null;
+    const steps = tableSource(definition, node, "table")?.steps ?? [];
+    return schemaKey ? { kind: "FILE", schemaKey, steps } : null;
   }
   if (reconcile && !file && reconcile.type === TABLE_RECONCILE_KIND) {
     const setKey = textParam(reconcile.params.set);
     const leftSchemaKey = inputSchema(definition, reconcile.id, "left");
     const rightSchemaKey = inputSchema(definition, reconcile.id, "right");
     return setKey && leftSchemaKey && rightSchemaKey
-      ? { kind: "RECONCILE", setKey, leftSchemaKey, rightSchemaKey }
+      ? {
+          kind: "RECONCILE",
+          setKey,
+          leftSchemaKey,
+          rightSchemaKey,
+          leftSteps: tableSource(definition, reconcile.id, "left")?.steps ?? [],
+          rightSteps: tableSource(definition, reconcile.id, "right")?.steps ?? [],
+        }
       : null;
   }
   return null;
@@ -96,19 +107,17 @@ interface WorkflowEditorProps {
   catalog: WorkflowCatalog;
   /** What the editor opens with: the version, or its draft (CR-007). */
   initial: Definition;
-  /** The stored definition of `baseVersion`; "Lưu thành phiên bản" needs a change from it. */
+  /** The stored definition of `baseVersion`; "Lưu" needs a change from it. */
   saved: Definition;
   baseVersion: number;
   /** When `initial` is the draft of `baseVersion`: when it was last saved (CR-007). */
   draftSavedAt: string | null;
-  /** "Tạo phiên bản mới": a copy may be saved as it is (an older version made newest again). */
-  allowUnchanged?: boolean;
   /** The "Kỹ thuật" view (WF-FR-007). */
   technical: { allowed: boolean; on: boolean; setOn: (on: boolean) => void };
   /** The saved version and the workflow's key (new for a first save). */
   onSaved: (version: number, key: string) => void;
   onCancel: () => void;
-  /** CR-019: what is being edited, beside the workflow's name ("Sửa từ v5"). */
+  /** CR-019: what is being edited, beside the workflow's name ("Sửa v5"). */
   context: string;
 }
 
@@ -120,6 +129,7 @@ const familyLabels: Record<string, string> = {
   import: "Nhập tệp",
   reconcile: "Đối soát",
   check: "Kiểm tra",
+  table: "Bảng",
   rule: "Quy tắc",
   flow: "Luồng",
   output: "Kết quả",
@@ -139,7 +149,6 @@ export function WorkflowEditor({
   saved,
   baseVersion,
   draftSavedAt,
-  allowUnchanged = false,
   technical,
   onSaved,
   onCancel,
@@ -335,11 +344,12 @@ export function WorkflowEditor({
   }, [selection]);
 
   // A new workflow (WF-096) can be saved as it is: nothing is stored yet.
-  const unchanged = workflowKey !== null && !allowUnchanged && sameDefinition(definition, saved);
+  const unchanged = workflowKey !== null && sameDefinition(definition, saved);
   const canSave = !unchanged && problems !== null && problems.length === 0 && !checking && !saving;
+  const canCreateVersion = workflowKey !== null && problems !== null && problems.length === 0 && !checking && !saving;
   // A draft may still have problems: it is work in progress (CR-007).
   const draftDirty = !sameDefinition(definition, draftStored);
-  // CR-019: why "Lưu thành phiên bản" is off, in words.
+  // CR-019: why "Lưu" is off, in words.
   const saveBlocked = saving
     ? null
     : checking || problems === null
@@ -347,7 +357,7 @@ export function WorkflowEditor({
       : problems.length > 0
         ? `Còn ${problems.length} lỗi; xem ở nút trạng thái. Lưu nháp để làm tiếp sau.`
         : unchanged
-          ? `Sơ đồ chưa khác v${baseVersion}. Cột, cấu hình đối soát và bộ tiêu chí lưu trong hộp thoại của bước đã dùng ngay cho lần chạy sau, không cần lưu phiên bản.`
+          ? `Sơ đồ chưa khác v${baseVersion}. Cột, cấu hình đối soát và bộ tiêu chí lưu trong hộp thoại của bước đã ghi đè ngay.`
           : null;
   const canSaveDraft = workflowKey !== null && !saving && (draftDirty || (draftAt === null && !sameDefinition(definition, saved)));
 
@@ -434,10 +444,31 @@ export function WorkflowEditor({
     setError(null);
     try {
       if (workflowKey) {
-        onSaved(await saveWorkflowDraft(workflowKey, definition, noteRef.current?.value.trim() || null, baseVersion), workflowKey);
+        // CR-023 §3.5: "Lưu" rewrites the version being edited; no new version.
+        await overwriteWorkflowVersion(workflowKey, baseVersion, definition);
+        onSaved(baseVersion, workflowKey);
       } else {
         onSaved(1, await createWorkflow(definition.name, definition));
       }
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // CR-023 §3.5: the only way to make a version; v{base} keeps the configuration it uses now.
+  const createVersion = async () => {
+    if (!workflowKey || !canCreateVersion) {
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      onSaved(
+        await createWorkflowVersion(workflowKey, baseVersion, definition, noteRef.current?.value.trim() || null),
+        workflowKey,
+      );
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -506,7 +537,8 @@ export function WorkflowEditor({
 
   const families = useMemo(() => {
     const groups = new Map<string, CatalogNode[]>();
-    for (const spec of catalog.nodes) {
+    // CR-023: legacy steps (Gộp / Lưu) still open in old versions but are not offered.
+    for (const spec of catalog.nodes.filter((s) => s.status !== "LEGACY")) {
       const family = spec.kind.split(".")[0] ?? "";
       groups.set(family, [...(groups.get(family) ?? []), spec]);
     }
@@ -648,8 +680,8 @@ export function WorkflowEditor({
                 <strong>Chạy thử:</strong> chạy bản đang sửa trên tệp thật để xem kết quả; không lưu gì.
               </li>
               <li>
-                <strong>Lưu:</strong> “Lưu nháp” giữ bản đang sửa (còn lỗi vẫn lưu được), không tạo phiên bản.
-                “Lưu thành phiên bản” chỉ được khi sơ đồ hợp lệ và khác phiên bản gốc.
+                <strong>Lưu:</strong> “Lưu nháp” giữ bản đang sửa (còn lỗi vẫn lưu được). “Lưu” ghi đè phiên bản đang sửa,
+                không tạo phiên bản. Chỉ “Tạo phiên bản mới” mới tạo phiên bản (kèm bản riêng của cột, đối soát, tiêu chí).
               </li>
             </ul>
           </PopoverContent>
@@ -681,8 +713,18 @@ export function WorkflowEditor({
           </Button>
         )}
         <Button variant="primary" disabled={!canSave} title={saveBlocked ?? undefined} onClick={() => void save()}>
-          {saving ? "Đang lưu…" : workflowKey === null ? "Lưu" : "Lưu thành phiên bản"}
+          {saving ? "Đang lưu…" : "Lưu"}
         </Button>
+        {workflowKey !== null && (
+          <Button
+            variant="secondary"
+            disabled={!canCreateVersion}
+            title={`v${baseVersion} giữ nguyên cấu hình đang dùng; phiên bản mới có bản cấu hình riêng`}
+            onClick={() => void createVersion()}
+          >
+            Tạo phiên bản mới
+          </Button>
+        )}
         {draftAt !== null && (
           <Button variant="secondary" disabled={saving} onClick={() => void discardDraft()}>
             Bỏ bản nháp
@@ -849,6 +891,32 @@ export function WorkflowEditor({
                     </p>
                   </>
                 )}
+                {selectedNode.type === FILTER_KIND && !technical.on && (
+                  <TableFilterPanel
+                    definition={definition}
+                    nodeId={selectedNode.id}
+                    technical={technical.on}
+                    onChange={(params) =>
+                      apply({
+                        ...definition,
+                        nodes: definition.nodes.map((n) => (n.id === selectedNode.id ? { ...n, params } : n)),
+                      })
+                    }
+                  />
+                )}
+                {selectedNode.type === GROUP_KIND && !technical.on && (
+                  <TableGroupPanel
+                    definition={definition}
+                    nodeId={selectedNode.id}
+                    technical={technical.on}
+                    onChange={(params) =>
+                      apply({
+                        ...definition,
+                        nodes: definition.nodes.map((n) => (n.id === selectedNode.id ? { ...n, params } : n)),
+                      })
+                    }
+                  />
+                )}
                 {selectedNode.type === CHECK_KIND && (
                   <>
                     <Button variant="secondary" className="mt-1 mb-2.5" onClick={() => setCriteriaFor(selectedNode.id)}>
@@ -887,7 +955,9 @@ export function WorkflowEditor({
                       !(
                         (selectedNode.type === EXCEL_KIND && SCHEMA_PARAMS.includes(param.name)) ||
                         (selectedNode.type === TABLE_RECONCILE_KIND && SET_PARAMS.includes(param.name)) ||
-                        (selectedNode.type === CHECK_KIND && CRITERIA_PARAMS.includes(param.name))
+                        (selectedNode.type === CHECK_KIND && CRITERIA_PARAMS.includes(param.name)) ||
+                        selectedNode.type === FILTER_KIND ||
+                        selectedNode.type === GROUP_KIND
                       ),
                   )
                   .map((param) => (
@@ -1011,7 +1081,7 @@ export function WorkflowEditor({
                 <p className="muted">Bấm một bước hoặc một đường nối để xem và sửa.</p>
                 {saveBlocked && !checking && problems !== null && (
                   <p className="finding-sub">
-                    <strong>Chưa lưu thành phiên bản được:</strong> {saveBlocked}
+                    <strong>Chưa lưu được:</strong> {saveBlocked}
                   </p>
                 )}
               </section>
@@ -1020,7 +1090,7 @@ export function WorkflowEditor({
           <p className="muted wf-hint wf-save-hint">
             {workflowKey === null
               ? "Quy trình mới: bấm Lưu để tạo v1; bấm Hủy thì không lưu gì."
-              : `Sửa từ v${baseVersion}. Lưu nháp: giữ bản đang sửa của v${baseVersion}, chưa tạo phiên bản, chưa dùng khi chạy. Lưu thành phiên bản: tạo phiên bản mới; các lần chạy cũ giữ nguyên.`}
+              : `Sửa v${baseVersion}. Lưu nháp: giữ bản đang sửa, chưa dùng khi chạy. Lưu: ghi đè v${baseVersion}. Tạo phiên bản mới: v${baseVersion} giữ nguyên cấu hình đang dùng, bản mới có cấu hình riêng.`}
             {draftAt !== null && ` Bản nháp lưu lúc ${new Date(draftAt).toLocaleString("vi-VN")}${draftDirty ? " · có thay đổi chưa lưu" : ""}.`}
           </p>
           </aside>
@@ -1080,6 +1150,8 @@ export function WorkflowEditor({
             setKey={textParam(definition.nodes.find((node) => node.id === reconcileFor)?.params.set)}
             leftSchemaKey={inputSchema(definition, reconcileFor, "left")}
             rightSchemaKey={inputSchema(definition, reconcileFor, "right")}
+            leftSteps={tableSource(definition, reconcileFor, "left")?.steps ?? []}
+            rightSteps={tableSource(definition, reconcileFor, "right")?.steps ?? []}
             onSaved={(saved) => {
               apply(setParam(definition, reconcileFor, "set", saved.key));
               setReconcileFor(null);
@@ -1140,6 +1212,23 @@ function ParamField({
             </option>
           ))}
         </Select>
+      </label>
+    );
+  }
+  if (param.kind.kind === "list") {
+    // Technical view only ("Lọc bảng" has its own panel): one item per line.
+    const items = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+    return (
+      <label className="audit-field">
+        <span className="aside-label">{label}</span>
+        <textarea
+          rows={3}
+          defaultValue={items.join("\n")}
+          onBlur={(event) => {
+            const next = event.target.value.split("\n").map((v) => v.trim()).filter(Boolean);
+            onChange(next.length > 0 ? next : undefined);
+          }}
+        />
       </label>
     );
   }
@@ -1249,7 +1338,7 @@ function NameDialog({
           <Button variant="secondary" onClick={onClose}>
             Hủy
           </Button>
-          <span className="finding-sub dialog-foot-note">Lưu cùng sơ đồ khi bấm Lưu nháp hoặc Lưu thành phiên bản.</span>
+          <span className="finding-sub dialog-foot-note">Lưu cùng sơ đồ khi bấm Lưu nháp hoặc Lưu.</span>
           <Button variant="primary" disabled={!ready} onClick={() => onSave(nameDraft.trim(), descriptionDraft.trim())}>
             Xong
           </Button>

@@ -16,6 +16,7 @@ import {
   renameWorkflow,
   restoreWorkflow,
   saveWorkflowDraft,
+  createWorkflowVersion,
   loadAuditRun,
   rerunWorkflowRun,
   getVersionDraft,
@@ -132,7 +133,6 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
     version: number;
     isNew?: boolean;
     draftSavedAt: string | null;
-    newVersion?: boolean;
   } | null>(null);
   const [viewedDraft, setViewedDraft] = useState(false);
   // WF-078: the run dialog of the viewed version.
@@ -369,7 +369,8 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
   const currentVersion = shown?.version ?? null;
   const schemaVersion = catalog?.schemaVersion ?? 1;
   // Version actions apply to the version on screen, not to a run's version.
-  const viewed = !detail ? graph : null;
+  // CR-023 §3.5: only the graph of the chosen version; "Lưu" would overwrite whichever version is open.
+  const viewed = !detail && (version === null || graph?.version.version === version) ? graph : null;
   // CR-005: a version with a step no longer in the catalog stays viewable only (its old runs too).
   const removedStep =
     viewed && catalog ? viewed.nodes.some((node) => !catalog.nodes.some((spec) => spec.kind === node.kind)) : false;
@@ -426,14 +427,23 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
     }
   };
 
-  // CR-007: a copy of the version on screen, opened in the editor; nothing is stored until saved.
-  const startNewVersion = () => {
-    if (!viewed) {
+  // CR-023 §3.5: the only way to make a version. The version on screen keeps the configuration it
+  // uses now; the new one gets its own copy of each, which "Lưu" then rewrites.
+  const startNewVersion = async () => {
+    if (!viewed || acting) {
       return;
     }
-    const saved = definitionFromGraph(viewed, schemaVersion);
-    // A copy of the newest version needs a change; an older one may become newest again as it is.
-    openEditor({ definition: saved, saved, version: viewed.version.version, draftSavedAt: null, newVersion: true });
+    setActing(true);
+    try {
+      const made = await createWorkflowVersion(key, viewed.version.version, definitionFromGraph(viewed, schemaVersion), null);
+      setVersion(made);
+      reload();
+      setNotice({ title: "Đã tạo phiên bản", text: `Đã tạo v${made} từ v${viewed.version.version}. Bấm Sửa để sửa v${made}.` });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setActing(false);
+    }
   };
 
   // WF-164: which versions have a draft, for the Phiên bản tab.
@@ -652,14 +662,11 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
           saved={editing.saved}
           baseVersion={editing.version}
           draftSavedAt={editing.draftSavedAt}
-          allowUnchanged={editing.newVersion && editing.version !== versions[0]?.version}
           technical={technical}
           context={
             editing.isNew
               ? "Quy trình mới, chưa lưu"
-              : editing.newVersion
-                ? `Phiên bản mới, sao chép từ v${editing.version}`
-                : `Sửa từ v${editing.version}`
+              : `Sửa v${editing.version}`
           }
           onCancel={() => {
             // A new workflow left before its first save has nothing to show: back to the list.
@@ -832,7 +839,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
               <Button variant="secondary" onClick={() => void startEdit()} disabled={!viewed || !catalog || removedStep || acting}>
                 Sửa
               </Button>
-              <Button variant="secondary" onClick={startNewVersion} disabled={!viewed || !catalog || removedStep}>
+              <Button variant="secondary" onClick={() => void startNewVersion()} disabled={!viewed || !catalog || removedStep || acting}>
                 Tạo phiên bản mới
               </Button>
               {removedStep && (
@@ -1206,7 +1213,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
             onClone={() => startNaming("clone")}
             onNewVersion={() => {
               setTab("diagram");
-              startNewVersion();
+              void startNewVersion();
             }}
             onArchive={() => void setArchived(true)}
             onRestore={() => void setArchived(false)}

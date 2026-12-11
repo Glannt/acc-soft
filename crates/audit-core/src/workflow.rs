@@ -18,7 +18,7 @@ use serde_json::Value;
 use uuid::Uuid;
 use workflow_engine::catalog::NodeSpec;
 use workflow_engine::execute::{Inputs, NodeHandler, Outcome, RunReport, execute};
-use workflow_engine::{Node, ValidatedWorkflow, findings_reach_store};
+use workflow_engine::{Node, ValidatedWorkflow};
 
 use crate::criteria::{self, CriteriaSet};
 use crate::definition_store::{self, DefinitionKind, RunMode};
@@ -54,12 +54,10 @@ pub struct DayRequest {
     pub replay: BTreeMap<(String, String), i64>,
 }
 
-/// Findings with what produced them, so `output.store_run` can record it.
+/// Findings with what produced them, so the run can store them (CR-023).
 #[derive(Debug, Clone, Default)]
 pub struct FindingSet {
     pub findings: Vec<Finding>,
-    /// Set by `output.store_run`.
-    pub run_id: Option<String>,
     /// Per-record outcomes of user-defined steps (WF-078).
     pub outcomes: Vec<RecordOutcome>,
     /// A user-defined check produced this set (it needs no invoice batch).
@@ -93,6 +91,8 @@ pub enum Data {
 pub struct WorkflowRun {
     pub report: RunReport<Data>,
     pub audit_run_id: Option<String>,
+    /// The code when storing the gathered findings failed (CR-023).
+    pub store_error: Option<String>,
     /// What the user-defined steps read, for the run log (WF-078).
     pub used: Used,
 }
@@ -114,20 +114,22 @@ pub fn run_workflow(
     let started = std::time::Instant::now();
     let mut handler = AuditHandler {
         conn,
-        workflow,
         request,
         started_at: now_vietnam_iso(),
         used: Used::default(),
     };
-    let report = execute(workflow, &mut handler);
-    let audit_run_id = report
-        .nodes
-        .iter()
-        .filter(|run| run.node_kind == "output.store_run")
-        .find_map(|run| match report.output(&run.node_id, "findings") {
-            Some(Data::Findings(set)) => set.run_id.clone(),
-            _ => None,
-        });
+    let mut report = execute(workflow, &mut handler);
+    // CR-023: a stored run gathers every step's findings once, after the run.
+    let mut store_error = None;
+    let mut audit_run_id = None;
+    if let (RunMode::Production, Some(set)) = (request.mode, gather(&report, true)) {
+        if let Ok(id) = store_gathered(handler.conn, &request.date, &handler.started_at, &set) {
+            audit_run_id = Some(id);
+        } else {
+            report.status = workflow_engine::execute::RunStatus::Failed;
+            store_error = Some("DATABASE_ERROR".to_string());
+        }
+    }
     // Node ids, statuses and codes only (AGENTS.md §6.3).
     for run in &report.nodes {
         log::info!(
@@ -151,14 +153,13 @@ pub fn run_workflow(
     WorkflowRun {
         report,
         audit_run_id,
+        store_error,
         used: handler.used,
     }
 }
 
 struct AuditHandler<'a> {
     conn: &'a mut Connection,
-    /// The workflow version being run (WF-104: where a step's findings go).
-    workflow: &'a ValidatedWorkflow,
     request: &'a DayRequest,
     started_at: String,
     used: Used,
@@ -344,6 +345,7 @@ impl AuditHandler<'_> {
                     columns: schema.effective_columns(),
                     schema,
                     table,
+                    group_by: Vec::new(),
                 })),
             )],
             1,
@@ -360,24 +362,16 @@ impl AuditHandler<'_> {
         };
         let (set_ref, set): (DefRef, ReconcileSet) =
             self.definition(node, DefinitionKind::ReconcileSet, ("set", "set_version"))?;
-        // WF-104: the set used reports one-sided keys but this version does
-        // not store them (the set changed after the workflow was saved):
-        // fail rather than drop the findings silently (AGENTS.md §6.1).
-        if set.reports() && !findings_reach_store(&self.workflow.workflow, &node.id) {
-            return failed("FINDINGS_NOT_STORED");
-        }
-        // WF-089: the line or order table of each file, as the set says.
-        let (left_columns, left_table) = left.pick(set.left_table).or_else(|e| failed(e.code))?;
-        let (right_columns, right_table) =
-            right.pick(set.right_table).or_else(|e| failed(e.code))?;
+        let (left_columns, left_table) = (&left.columns, &left.table);
+        let (right_columns, right_table) = (&right.columns, &right.table);
         let table = reconcile_tables::reconcile(
             &set,
             Side {
-                columns: &left_columns,
+                columns: left_columns,
                 records: &left_table.records,
             },
             Side {
-                columns: &right_columns,
+                columns: right_columns,
                 records: &right_table.records,
             },
         )
@@ -390,13 +384,13 @@ impl AuditHandler<'_> {
             .map(|c| {
                 (
                     c.id.clone(),
-                    ReconcileSet::comparison_name(c, &left_columns, &right_columns),
+                    ReconcileSet::comparison_name(c, left_columns, right_columns),
                 )
             })
             .collect();
         let reconciled = UserReconciled {
             node: node.id.clone(),
-            columns: set.table_columns(&left_columns),
+            columns: set.table_columns(left_columns),
             set: set_ref,
             definition: set,
             table,
@@ -414,7 +408,6 @@ impl AuditHandler<'_> {
             outcomes,
             user_steps: true,
             tables: vec![reconciled.clone()],
-            ..FindingSet::default()
         });
         Ok(done(
             vec![
@@ -468,73 +461,181 @@ impl AuditHandler<'_> {
                 outcomes,
                 user_steps: true,
                 tables,
-                ..FindingSet::default()
             },
             records_in,
             count,
         ))
     }
 
-    fn store_run(&mut self, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
+    /// `output.store_run` in a version saved before CR-023: passes its
+    /// findings on. Storing is done once after the run ([`store_gathered`]),
+    /// so findings that also reach this step are not stored twice.
+    fn store_run(inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
         let Some(Data::Findings(set)) = inputs.one("findings") else {
             return failed("NODE_INPUT_INVALID");
         };
-        if !set.user_steps {
-            return failed("NODE_INPUT_INVALID");
+        let count = set.findings.len();
+        Ok(findings_out(set.clone(), count, count))
+    }
+}
+
+/// Steps whose `findings` port carries what the run found (CR-023).
+const PRODUCERS: &[&str] = &["check.criteria", "reconcile.tables"];
+
+/// CR-023: the findings of every check and reconcile step that succeeded,
+/// gathered by step (not by edge, so nothing counts twice). As the merge
+/// step did, one failed step does not hide independent findings: the run is
+/// then logged as PARTIAL with the steps it missed. With `to_store`, `None`
+/// when no such step succeeded (nothing to store).
+#[must_use]
+pub fn gather(report: &RunReport<Data>, to_store: bool) -> Option<FindingSet> {
+    let producers: Vec<_> = report
+        .nodes
+        .iter()
+        .filter(|node| PRODUCERS.contains(&node.node_kind.as_str()))
+        .filter(|node| node.status == workflow_engine::execute::NodeRunStatus::Succeeded)
+        .collect();
+    if to_store && producers.is_empty() {
+        return None;
+    }
+    let mut set = FindingSet::default();
+    for node in producers {
+        if let Some(Data::Findings(found)) = report.output(&node.node_id, "findings") {
+            set.absorb(found);
         }
-        if self.request.mode == RunMode::Trial {
-            // A trial run shows its findings but stores nothing (ADR-012 §5).
-            let count = set.findings.len();
-            return Ok(findings_out(set.clone(), count, count));
-        }
-        let findings = set.findings.clone();
-        // Two checks on one reconciliation table both carry its rows; the
-        // copy with a finding (WF-104: from the reconcile step) is kept.
-        let mut seen: std::collections::HashMap<_, usize> = std::collections::HashMap::new();
-        let mut outcomes: Vec<RecordOutcome> = Vec::new();
-        for o in &set.outcomes {
-            let key = (o.node.clone(), o.kind.as_str(), o.record_ref.to_string());
-            if let Some(&i) = seen.get(&key) {
-                if o.has_finding && !outcomes[i].has_finding {
-                    outcomes[i] = o.clone();
-                }
-            } else {
-                seen.insert(key, outcomes.len());
-                outcomes.push(o.clone());
+    }
+    sort_findings(&mut set.findings);
+    Some(set)
+}
+
+/// Stores a gathered set as one audit run; returns its id.
+fn store_gathered(
+    conn: &mut Connection,
+    date: &str,
+    started_at: &str,
+    set: &FindingSet,
+) -> rusqlite::Result<String> {
+    // Two checks on one reconciliation table both carry its rows; the
+    // copy with a finding (WF-104: from the reconcile step) is kept.
+    let mut seen: std::collections::HashMap<_, usize> = std::collections::HashMap::new();
+    let mut outcomes: Vec<RecordOutcome> = Vec::new();
+    for o in &set.outcomes {
+        let key = (o.node.clone(), o.kind.as_str(), o.record_ref.to_string());
+        if let Some(&i) = seen.get(&key) {
+            if o.has_finding && !outcomes[i].has_finding {
+                outcomes[i] = o.clone();
             }
+        } else {
+            seen.insert(key, outcomes.len());
+            outcomes.push(o.clone());
         }
-        // WF-093: one table per reconcile step, however many checks read it.
-        let mut tables: Vec<&UserReconciled> = Vec::new();
-        for table in &set.tables {
-            if !tables.iter().any(|t| t.node == table.node) {
-                tables.push(table);
-            }
+    }
+    // WF-093: one table per reconcile step, however many checks read it.
+    let mut tables: Vec<&UserReconciled> = Vec::new();
+    for table in &set.tables {
+        if !tables.iter().any(|t| t.node == table.node) {
+            tables.push(table);
         }
-        let run = AuditRun {
-            id: Uuid::new_v4().to_string(),
-            business_date: self.request.date.clone(),
-            started_at: self.started_at.clone(),
-            findings: findings
-                .into_iter()
-                .map(|finding| StoredFinding {
-                    id: Uuid::new_v4().to_string(),
-                    status: ReviewStatus::Open,
-                    finding,
-                })
-                .collect(),
-        };
-        db(repository::store(self.conn, &run, &outcomes, &tables))?;
-        let errors = run
+    }
+    let run = AuditRun {
+        id: Uuid::new_v4().to_string(),
+        business_date: date.to_string(),
+        started_at: started_at.to_string(),
+        findings: set
             .findings
             .iter()
-            .filter(|f| f.severity == Severity::Error)
-            .count();
-        repository::log_run(&run, errors);
-        let mut stored = set.clone();
-        stored.run_id = Some(run.id);
-        let count = stored.findings.len();
-        Ok(findings_out(stored, count, count))
-    }
+            .cloned()
+            .map(|finding| StoredFinding {
+                id: Uuid::new_v4().to_string(),
+                status: ReviewStatus::Open,
+                finding,
+            })
+            .collect(),
+    };
+    repository::store(conn, &run, &outcomes, &tables)?;
+    let errors = run
+        .findings
+        .iter()
+        .filter(|f| f.severity == Severity::Error)
+        .count();
+    repository::log_run(&run, errors);
+    Ok(run.id)
+}
+
+/// CR-023 `table.filter`: the input table with the kept columns and lines.
+fn filter_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
+    let Some(Data::Table(table)) = inputs.one("table") else {
+        return failed("NODE_INPUT_INVALID");
+    };
+    let texts = |name: &str| -> Option<Vec<String>> {
+        node.params.get(name)?.as_array().map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+    };
+    let Some(columns) = texts("columns") else {
+        return failed("NODE_PARAM_MISSING");
+    };
+    let rows = match (
+        node.params.get("row_column").and_then(Value::as_str),
+        texts("row_values"),
+    ) {
+        (Some(column), Some(values)) => Some((column.to_string(), values)),
+        (None, None) => None,
+        // One without the other cannot say which lines to keep.
+        _ => return failed("FILTER_ROWS_INCOMPLETE"),
+    };
+    let filtered = user_steps::filter_table(table, &user_steps::TableFilter { columns, rows })
+        .or_else(|e| failed(e.code))?;
+    let (records_in, records_out) = (table.table.records.len(), filtered.table.records.len());
+    Ok(done(
+        vec![("table", Data::Table(Box::new(filtered)))],
+        records_in,
+        records_out,
+    ))
+}
+
+/// CR-027 `table.group`: the input table grouped, one record per group.
+fn group_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
+    let Some(Data::Table(table)) = inputs.one("table") else {
+        return failed("NODE_INPUT_INVALID");
+    };
+    let texts = |name: &str| -> Vec<String> {
+        node.params
+            .get(name)
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let group = user_steps::TableGroup {
+        by: texts("group_by"),
+        once: texts("once"),
+        sum: texts("sum"),
+        join: texts("join"),
+    };
+    let (columns, grouped) = user_steps::group_table(&table.columns, &table.table, &group)
+        .or_else(|errors| failed(errors.first().map_or("NODE_PARAM_INVALID", |e| e.code)))?;
+    let grouped = UserTable {
+        columns,
+        table: grouped,
+        group_by: group.by,
+        ..(**table).clone()
+    };
+    let (records_in, records_out) = (table.table.records.len(), grouped.table.records.len());
+    Ok(done(
+        vec![("table", Data::Table(Box::new(grouped)))],
+        records_in,
+        records_out,
+    ))
 }
 
 fn findings_out(set: FindingSet, records_in: usize, records_out: usize) -> Outcome<Data> {
@@ -565,10 +666,12 @@ impl NodeHandler for AuditHandler<'_> {
         let outcome = match spec.kind {
             "trigger.manual" => Ok(done(vec![("start", Data::Signal)], 0, 0)),
             "flow.merge_findings" => merge(inputs),
-            "output.store_run" => self.store_run(inputs),
+            "output.store_run" => Self::store_run(inputs),
             "source.excel" => self.excel_source(node),
             "reconcile.tables" => self.reconcile_tables(node, inputs),
             "check.criteria" => self.check_criteria(node, inputs),
+            "table.filter" => filter_step(node, inputs),
+            "table.group" => group_step(node, inputs),
             // Steps outside the catalog (CR-005 removed 17) never pass validation.
             _ => failed("NODE_NOT_IMPLEMENTED"),
         };

@@ -37,10 +37,10 @@
   --shadow: 0 8px 24px -8px rgb(23 43 77 / 0.18);
 
   --font-ui:
-    'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Helvetica Neue', Arial,
+    'Be Vietnam Pro', 'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Helvetica Neue', Arial,
     sans-serif;
   --font-display:
-    'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Helvetica Neue', Arial,
+    'Be Vietnam Pro', 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Helvetica Neue', Arial,
     sans-serif;
   --font-mono:
     'Cascadia Mono', 'Consolas', 'SFMono-Regular', 'Liberation Mono', monospace;
@@ -1719,15 +1719,72 @@ tr.is-clickable:focus-visible {
   color: var(--navy-soft);
 }
 
+/* A grid of small fact cards: as many columns as fit (one in the narrow drawer). */
 .wf-facts {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 8px;
   margin: 0 0 10px;
 }
 
+.wf-facts > div {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
 .wf-facts dd {
   margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* The configured parts of a step (Ghép theo, So sánh…) side by side as cards. */
+.wf-summary-blocks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.wf-summary-block {
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+}
+
+.wf-summary-block h4 {
+  margin-top: 0;
+}
+
+/* Step detail of a run: what the step does on the left, how it ran on the right. */
+.step-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 12px;
+}
+
+.step-detail-run {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+}
+
+.step-detail-run .wf-facts {
+  grid-template-columns: 1fr;
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .step-detail {
+    grid-template-columns: 1fr;
+  }
 }
 
 .wf-facts code,
@@ -3453,3 +3510,36 @@ tr.is-clickable:focus-visible {
   align-items: center;
   gap: 6px;
 }
+
+/* Every result table has a full grid; each comparison's three columns are
+   boxed by a stronger line on the left (feedback 10/12/2026). */
+.table-frame th,
+.table-frame td {
+  border: 1px solid var(--line);
+}
+.table-frame th {
+  border-bottom-color: var(--line-strong);
+}
+.table-frame tbody tr:last-child td {
+  border-bottom: 1px solid var(--line);
+}
+.table-frame .group-start {
+  border-left: 2px solid var(--line-strong);
+}
+
+/* CR-023: delete / remove actions read as such. */
+.link-button.is-danger { color: #b42318; }
+.link-button.is-danger:hover { color: #912018; }
+
+/* CR-024: a criterion comparison laid out like a reconcile one; the sign between the boxes. */
+.criteria-equation { flex-basis: 100%; }
+.criteria-equation > .reconcile-terms { display: flex; flex-direction: column; gap: 6px; }
+
+/* CR-024: Phép sits in the middle column of the criterion equation. */
+.criteria-equation { grid-template-columns: minmax(0, 1fr) minmax(180px, 240px) minmax(0, 1fr); }
+.criteria-op { display: flex; flex-direction: column; gap: 6px; align-self: center; }
+
+/* CR-025: the row filter as a boxed card; its condition reads as one sentence. */
+.row-filter-card { padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface, #fff); }
+.row-filter-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row-filter-sentence > input { width: 12rem; }

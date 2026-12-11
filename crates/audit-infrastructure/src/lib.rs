@@ -89,6 +89,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0014_workflow_event",
         sql: include_str!("../migrations/0014_workflow_event.sql"),
     },
+    Migration {
+        version: 15,
+        name: "0015_overwrite_on_save",
+        sql: include_str!("../migrations/0015_overwrite_on_save.sql"),
+    },
 ];
 
 /// Failure while applying a migration.

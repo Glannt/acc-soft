@@ -205,7 +205,6 @@ pub fn user_workbooks(dir: &Path) -> (PathBuf, PathBuf) {
 pub fn criteria_check(name: &str, criteria: &Value) -> Value {
     json!({
         "name": name,
-        "grain": { "kind": "ROW" },
         "criteria": criteria,
         "combination": { "kind": "EXPRESSION", "expr": { "op": "CRITERION", "id": "c1" } },
         "severity": { "FULL_MATCH": "ERROR", "INSUFFICIENT_DATA": "INFO" },
@@ -226,9 +225,8 @@ pub fn save_user_definitions(conn: &mut Connection) {
                 "columns": [
                     { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
                     { "key": "item", "label": "Tên hàng", "type": "TEXT" },
-                    { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY", "group_value": true }
-                ],
-                "group_key": ["invoice"]
+                    { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY" }
+                ]
             }),
         ),
         (
@@ -241,8 +239,7 @@ pub fn save_user_definitions(conn: &mut Connection) {
                 "columns": [
                     { "key": "code", "letter": "B", "type": "CODE", "required": true },
                     { "key": "amount", "letter": "C", "type": "MONEY" }
-                ],
-                "group_key": []
+                ]
             }),
         ),
         (

@@ -6,7 +6,7 @@ import { optionTexts } from "./select";
 // its data in memory: every test starts from the sample workflow only.
 
 const versionSelect = (page: Page) => page.getByLabel("Phiên bản sơ đồ");
-const saveVersion = (page: Page) => page.getByRole("button", { name: "Lưu thành phiên bản" });
+const saveVersion = (page: Page) => page.getByRole("button", { name: "Lưu", exact: true });
 
 /** CR-019: name and description sit in a dialog behind the pencil on the bar. */
 async function setDescription(page: Page, text: string) {
@@ -112,40 +112,27 @@ test("Lưu nháp keeps a draft of the version without making a version", async (
   await expect(page.getByText("Có bản nháp")).toHaveCount(0);
 });
 
-test("Lưu thành phiên bản makes the next version and clears the draft", async ({ page }) => {
+test("CR-023: Lưu overwrites the version and clears the draft", async ({ page }) => {
   await createWorkflow(page, "Phiên bản");
   await page.getByRole("button", { name: "Sửa" }).click();
   await expect(saveVersion(page)).toBeDisabled(); // no change yet
   await setDescription(page, "đổi theo quy định mới");
   await page.getByRole("button", { name: "Lưu nháp" }).click();
-  await page.getByLabel("Ghi chú cho phiên bản").fill("quy định mới");
   await saveVersion(page).click();
 
-  await expect(versionSelect(page)).toHaveAttribute("data-value", "2");
-  expect(await versionsListed(page)).toEqual(["v2 · quy định mới", "v1"]);
+  await expect(versionSelect(page)).toHaveAttribute("data-value", "1");
+  expect(await versionsListed(page)).toEqual(["v1"]);
   await expect(page.getByText("Có bản nháp")).toHaveCount(0);
-  await pickVersion(page, 1);
-  await expect(page.getByText("Có bản nháp")).toHaveCount(0);
+  await page.getByRole("button", { name: "Sửa" }).click();
+  await expectDescription(page, "đổi theo quy định mới");
 });
 
-test("Tạo phiên bản mới copies the version on screen into the editor", async ({ page }) => {
+test("CR-023: Tạo phiên bản mới makes the next version at once", async ({ page }) => {
   await createWorkflow(page, "Sao chép");
-  // From the newest version a change is needed before saving.
   await page.getByRole("button", { name: "Tạo phiên bản mới" }).click();
-  await expect(page.getByText("Phiên bản mới, sao chép từ v1")).toBeVisible();
-  await expect(saveVersion(page)).toBeDisabled();
-  await setDescription(page, "bản 2");
-  await saveVersion(page).click();
   await expect(versionSelect(page)).toHaveAttribute("data-value", "2");
-
-  // From an older version the copy can be saved as it is.
-  await pickVersion(page, 1);
-  await expect(page.getByRole("button", { name: "Chạy v1…" })).toBeVisible();
-  await page.getByRole("button", { name: "Tạo phiên bản mới" }).click();
-  await expect(page.getByText("Phiên bản mới, sao chép từ v1")).toBeVisible();
-  await expect(saveVersion(page)).toBeEnabled();
-  await saveVersion(page).click();
-  await expect(versionSelect(page)).toHaveAttribute("data-value", "3");
+  await expect(page.getByText("Đã tạo v2 từ v1")).toBeVisible();
+  expect(await versionsListed(page)).toEqual(["v2", "v1"]);
 });
 
 test("So sánh với shows only in the technical view", async ({ page }) => {
@@ -226,7 +213,7 @@ test("CR-019: the step list folds from a tab on the canvas edge; the inspector f
 test("CR-019: the check state on the bar lists the problems", async ({ page }) => {
   await createWorkflow(page, "Trạng thái");
   await page.getByRole("button", { name: "Sửa" }).click();
-  await page.getByRole("button", { name: "Thêm bước Gộp kết quả" }).click();
+  await page.getByRole("button", { name: "Thêm bước Kiểm tra" }).click();
   const check = page.getByRole("button", { name: "Kiểm tra sơ đồ" });
   await expect(check).toContainText(/lỗi/);
   await check.click();
@@ -282,7 +269,11 @@ test("CR-019: Chạy thử runs the draft and says nothing is stored", async ({ 
   const onDiagram = dialog.getByRole("group", { name: "Kết quả trên sơ đồ" });
   await expect(onDiagram.locator(".wf-node").first()).toBeVisible();
   await onDiagram.locator(".wf-node").first().click();
-  await expect(onDiagram.getByRole("complementary", { name: "Kết quả của bước" })).toContainText("Thiếu dữ liệu");
+  // Feedback 10/12/2026: the details open in their own dialog, closed with Đóng.
+  const detail = page.getByRole("dialog").filter({ hasText: "Chi tiết bước" });
+  await expect(detail).toContainText("Thiếu dữ liệu");
+  await detail.getByRole("button", { name: "Đóng" }).click();
+  await expect(detail).toHaveCount(0);
 });
 
 test("CR-019: why Lưu thành phiên bản is off, in words", async ({ page }) => {
@@ -314,6 +305,9 @@ test("the canvas zooms in steps and fits its frame, viewing and editing", async 
 
 test("Phiên bản: Khôi phục v1 makes v3 the same as v1; nothing is overwritten", async ({ page }) => {
   await createWorkflow(page, "Khôi phục");
+  await page.getByRole("button", { name: "Tạo phiên bản mới" }).click();
+  await expect(versionSelect(page)).toHaveAttribute("data-value", "2");
+  await expect(page.getByRole("button", { name: "Chạy v2…" })).toBeVisible();
   await page.getByRole("button", { name: "Sửa" }).click();
   await setDescription(page, "bản 2");
   await saveVersion(page).click();
@@ -343,7 +337,7 @@ test("Phiên bản: Sửa on the newest row opens the editor on it", async ({ pa
   await page.getByRole("tab", { name: "Phiên bản" }).click();
   await page.getByRole("button", { name: "Sửa v1" }).click();
   await expect(page.getByRole("heading", { name: "Sửa từ bảng" })).toBeVisible();
-  await expect(page.getByText("Sửa từ v1", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sửa v1", { exact: true })).toBeVisible();
 });
 
 test("edges carry a flowing dash, also when Windows turns animation effects off", async ({ page }) => {
@@ -417,7 +411,7 @@ test("a step dialog: check state by the title, form left, preview right, Hủy l
   const key = (await dialog.getByRole("heading", { name: "Cột khóa để ghép" }).boundingBox())!;
   expect((await preview.boundingBox())!.x).toBeGreaterThan(key.x + key.width);
   const cancel = (await dialog.getByRole("button", { name: "Hủy" }).boundingBox())!;
-  const save = (await dialog.getByRole("button", { name: "Lưu phiên bản mới" }).boundingBox())!;
+  const save = (await dialog.getByRole("button", { name: "Lưu", exact: true }).boundingBox())!;
   expect(cancel.x).toBeLessThan(save.x);
 });
 

@@ -296,7 +296,6 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
             let columns = schema.effective_columns();
             report_cells(&mut table, &columns);
             report_unknown_groups(&mut table);
-            check_groups(&mut table, schema, &columns);
             return table;
         }
         Layout::Position { first_data_row } => (
@@ -378,7 +377,6 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
     }
     report_filtered(&mut table, schema.row_filter.as_ref(), filtered);
     report_cells(&mut table, &schema.columns);
-    check_groups(&mut table, schema, &schema.columns);
     table
 }
 
@@ -512,51 +510,4 @@ pub fn group_of(record: &TableRecord, group_key: &[String]) -> Option<Vec<String
                 .map(|raw| raw.trim().to_uppercase())
         })
         .collect()
-}
-
-/// `GROUP_VALUE` columns must hold the same value on every row of a group.
-fn check_groups(table: &mut SourceTable, schema: &SourceSchema, columns: &[ColumnSpec]) {
-    if schema.group_key.is_empty() {
-        return;
-    }
-    let mut groups: BTreeMap<Vec<String>, Vec<usize>> = BTreeMap::new();
-    let mut keyless = Vec::new();
-    for (index, record) in table.records.iter().enumerate() {
-        match group_of(record, &schema.group_key) {
-            Some(group) => groups.entry(group).or_default().push(index),
-            None => keyless.push(record.row),
-        }
-    }
-    if !keyless.is_empty() {
-        let mut found = issue(
-            "GROUP_KEY_MISSING",
-            false,
-            None,
-            "Dòng không có giá trị ở cột nhóm: không xếp được vào nhóm nào.".to_string(),
-        );
-        found.rows = keyless;
-        table.issues.push(found);
-    }
-    for column in columns.iter().filter(|c| c.group_value) {
-        for members in groups.values() {
-            let mut values = members
-                .iter()
-                .map(|&i| &table.records[i].cells[&column.key].value)
-                .filter(|value| !matches!(value, CellValue::Missing));
-            let Some(first) = values.next() else { continue };
-            if values.any(|value| value != first) {
-                let mut found = issue(
-                    "GROUP_VALUE_MISMATCH",
-                    false,
-                    Some(column.key.clone()),
-                    format!(
-                        "Cột “{}” khác nhau giữa các dòng cùng nhóm: nhóm này không đủ dữ liệu.",
-                        column.key
-                    ),
-                );
-                found.rows = members.iter().map(|&i| table.records[i].row).collect();
-                table.issues.push(found);
-            }
-        }
-    }
 }

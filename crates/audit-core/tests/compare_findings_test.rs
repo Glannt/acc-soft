@@ -19,7 +19,6 @@ fn column(key: &str, label: &str, data_type: ColumnType) -> ColumnSpec {
         letter: None,
         data_type,
         required: false,
-        group_value: false,
     }
 }
 
@@ -103,8 +102,6 @@ fn reconciled(report: Option<Severity>) -> UserReconciled {
             text: None,
             report,
         }],
-        left_table: None,
-        right_table: None,
         missing: MissingReport::default(),
     };
     let side = |records| Side {

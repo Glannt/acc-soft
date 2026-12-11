@@ -75,14 +75,14 @@ describe("row filter draft", () => {
       filter: { on: true, kind: "PREFIX_IN", column: "invoice_code", prefixes: "HD", ...patch },
     });
     expect(draftProblems(on({}))).toEqual([]);
-    expect(draftProblems(on({ column: "" }))).toContain("Chỉ giữ dòng: chọn cột.");
+    expect(draftProblems(on({ column: "" }))).toContain("Bộ lọc dòng: chọn cột.");
     expect(draftProblems(on({ prefixes: " , " }))).toContain(
-      "Chỉ giữ dòng: nhập 1–50 tiền tố, cách nhau bởi dấu phẩy.",
+      "Bộ lọc dòng: nhập 1–50 tiền tố, cách nhau bởi dấu phẩy.",
     );
     expect(draftProblems(on({ kind: "HAS_VALUE", prefixes: "" }))).toEqual([]);
     const unticked = on({});
     unticked.columns[0].include = false;
-    expect(draftProblems(unticked)).toContain("Chỉ giữ dòng: cột “invoice_code” không còn được dùng.");
+    expect(draftProblems(unticked)).toContain("Bộ lọc dòng: cột “invoice_code” không còn được dùng.");
     expect(draftProblems({ ...on({ column: "" }), filter: { ...offFilter(), column: "" } })).toEqual([]);
   });
 

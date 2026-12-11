@@ -23,7 +23,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use import_engine::profile::ProfileError;
-use import_engine::source_schema::{ColumnSpec, ColumnType, TableGrain};
+use import_engine::source_schema::{ColumnSpec, ColumnType};
 use import_engine::source_table::{CellValue, TableCell, TableRecord};
 use serde::{Deserialize, Serialize};
 
@@ -108,12 +108,6 @@ pub struct ReconcileSet {
     pub right_aggregation: Aggregation,
     #[serde(default)]
     pub comparisons: Vec<Comparison>,
-    /// WF-089: which table of each file is read; absent = the line table,
-    /// as before. The editor proposes `ORDER` for a file with a group column.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub left_table: Option<TableGrain>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub right_table: Option<TableGrain>,
     /// WF-104 (CR-008 §3): report keys found on one side only. Absent = off,
     /// as before (old sets read and hash unchanged).
     #[serde(default, skip_serializing_if = "MissingReport::is_off")]
@@ -493,8 +487,8 @@ impl Num {
     }
 }
 
-/// Sum of ±terms over the records of one key on one side (also the group
-/// sum of a computed column, WF-089).
+/// Sum of ±terms over the records of one key on one side (also a summed
+/// column of a "Gom nhóm" step, CR-027).
 pub(crate) fn side_value(
     records: &[&TableRecord],
     terms: &[Term],
@@ -505,7 +499,6 @@ pub(crate) fn side_value(
     if aggregation == Aggregation::None && records.len() > 1 {
         return CellValue::Invalid("KEY_DUPLICATE");
     }
-    let group_value = |key: &str| columns.iter().any(|c| c.key == key && c.group_value);
     let mut total: Option<Num> = None;
     for term in terms {
         let cells: Vec<&CellValue> = records
@@ -516,20 +509,6 @@ pub(crate) fn side_value(
                     .map_or(&CellValue::Missing, |c| &c.value)
             })
             .collect();
-        // A group value counts once per key; lines that disagree are unknown.
-        let cells = if group_value(&term.column) {
-            let present: Vec<&CellValue> = cells
-                .iter()
-                .copied()
-                .filter(|v| !matches!(v, CellValue::Missing))
-                .collect();
-            if present.windows(2).any(|w| w[0] != w[1]) {
-                return CellValue::Invalid("GROUP_VALUE_MISMATCH");
-            }
-            vec![present.first().copied().unwrap_or(&CellValue::Missing)]
-        } else {
-            cells
-        };
         for cell in cells {
             let num = match (cell, blank_as) {
                 (CellValue::Invalid(code), _) => return CellValue::Invalid(code),
@@ -813,7 +792,6 @@ fn spec(key: String, label: String, data_type: ColumnType) -> ColumnSpec {
         letter: None,
         data_type,
         required: false,
-        group_value: false,
     }
 }
 

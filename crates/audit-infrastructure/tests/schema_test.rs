@@ -361,7 +361,18 @@ fn workflow_runs_are_logged_append_only_and_linked_to_the_audit_run() {
         "workflow_run",
         "workflow_node_run",
     ] {
-        let update = conn.execute(&format!("UPDATE {table} SET rowid = rowid"), []);
+        // CR-023 §3.5: a version's content may be rewritten, its identity never.
+        let update = conn.execute(
+            &format!(
+                "UPDATE {table} SET {}",
+                if table == "workflow_version" {
+                    "created_at = 'x'"
+                } else {
+                    "rowid = rowid"
+                }
+            ),
+            [],
+        );
         assert!(
             update.unwrap_err().to_string().contains("append-only"),
             "{table} update"

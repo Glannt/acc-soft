@@ -19,9 +19,8 @@ use import_engine::source_schema::ColumnSpec;
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Combination, CriteriaSet, Criterion, Expr, Grain, MAX_NAME_CHARS, OnMissing, Outcome,
-    Quantifier, RecordResult, Rule, Test, Truth, UNMATCHED_RULE, Unmatched, check_message, problem,
-    valid_id,
+    Combination, CriteriaSet, Criterion, Expr, MAX_NAME_CHARS, OnMissing, Outcome, RecordResult,
+    Rule, Test, Truth, UNMATCHED_RULE, Unmatched, check_message, problem, valid_id,
 };
 use crate::compare::Operand;
 use crate::finding::Severity;
@@ -49,9 +48,6 @@ pub struct TableColumn {
     /// What a blank cell means; `None` = the test's default (CR-010 §5.3).
     #[serde(default)]
     pub on_missing: Option<OnMissing>,
-    /// `GROUP` grain, line column: any line / every line.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quantifier: Option<Quantifier>,
 }
 
 /// One row.
@@ -140,15 +136,6 @@ impl CriteriaSet {
                     ),
                 ));
             }
-            if matches!(self.grain, Grain::Row) && column.quantifier.is_some() {
-                errors.push(err(
-                    "CRITERION_QUANTIFIER_UNEXPECTED",
-                    format!(
-                        "Bảng: cột “{}”: “có dòng nào / mọi dòng” chỉ dùng khi xét theo nhóm.",
-                        column.id
-                    ),
-                ));
-            }
         }
         if rows.is_empty() || rows.len() > MAX_TABLE_ROWS {
             errors.push(err(
@@ -227,26 +214,14 @@ impl CriteriaSet {
         }
     }
 
-    /// The `RULES` set a decision table evaluates as. `columns` say which
-    /// columns are whole-group values (`GROUP` grain).
+    /// The `RULES` set a decision table evaluates as.
     pub(super) fn compile_table(
         &self,
         key_column: &str,
         table_columns: &[TableColumn],
         rows: &[TableRow],
         unmatched: Unmatched,
-        columns: &[ColumnSpec],
     ) -> Self {
-        // In GROUP grain the key is read once per group: a whole-group column
-        // as it is, a group-key column through any of its (equal) lines.
-        let key_quantifier = match &self.grain {
-            Grain::Group { .. }
-                if !columns.iter().any(|c| c.key == key_column && c.group_value) =>
-            {
-                Some(Quantifier::AnyLine)
-            }
-            _ => None,
-        };
         let leaf = |id: String| Expr::Criterion { id };
         let mut criteria = Vec::new();
         let mut rules = Vec::new();
@@ -255,9 +230,7 @@ impl CriteriaSet {
             criteria.push(Criterion {
                 id: key_id(row),
                 column: key_column.to_string(),
-                group: None,
                 test: row.key.clone(),
-                quantifier: key_quantifier,
                 on_missing: OnMissing::False,
                 label: None,
                 section: None,
@@ -276,9 +249,7 @@ impl CriteriaSet {
                 criteria.push(Criterion {
                     id: id.clone(),
                     column: column.column.clone(),
-                    group: None,
                     test,
-                    quantifier: column.quantifier,
                     on_missing,
                     label: None,
                     section: None,
@@ -405,7 +376,6 @@ impl CriteriaSet {
                 column: (*key).to_string(),
                 expr: None,
                 on_missing: None,
-                quantifier: None,
             })
             .collect();
         let table_rows = rows

@@ -3,8 +3,7 @@
 
 use calamine::{Data, Range};
 use import_engine::source_schema::{
-    ColumnGroup, ColumnSpec, ColumnType, Layout, MAX_COLUMN_GROUPS, MAX_GROUP_COLUMNS, RowFilter,
-    SheetSelector, SourceSchema, column_index,
+    ColumnSpec, ColumnType, Layout, RowFilter, SheetSelector, SourceSchema, column_index,
 };
 use import_engine::source_table::{CellValue, read_table};
 use import_engine::workbook::read_sheet;
@@ -17,7 +16,6 @@ fn by_label(key: &str, label: &str, data_type: ColumnType, required: bool) -> Co
         letter: None,
         data_type,
         required,
-        group_value: false,
     }
 }
 
@@ -28,7 +26,6 @@ fn by_letter(key: &str, letter: &str, data_type: ColumnType) -> ColumnSpec {
         letter: Some(letter.into()),
         data_type,
         required: false,
-        group_value: false,
     }
 }
 
@@ -40,9 +37,6 @@ fn schema(layout: Layout, columns: Vec<ColumnSpec>) -> SourceSchema {
         layout,
         row_filter: None,
         columns,
-        group_key: Vec::new(),
-        computed_columns: Vec::new(),
-        column_groups: Vec::new(),
     }
 }
 
@@ -106,97 +100,26 @@ fn a_schema_is_stored_as_plain_json() {
     assert_eq!(back, header);
 }
 
-fn column_group(name: &str, columns: &[&str]) -> ColumnGroup {
-    ColumnGroup {
-        name: name.into(),
-        columns: columns.iter().map(|c| (*c).to_string()).collect(),
-    }
-}
-
-/// WF-090 (CR-004 §4.5, D-5): named column groups.
+/// CR-027: a schema saved with the old grouping fields still reads; they
+/// are dropped (the database migration moves them into "Gom nhóm" steps).
 #[test]
-fn column_groups_are_checked_with_stable_codes() {
-    let with = |groups: Vec<ColumnGroup>| {
-        let mut s = schema(
-            Layout::Header { header_row: None },
-            vec![
-                by_label("discount", "Giảm giá", ColumnType::Money, false),
-                by_label("discount_pct", "Giảm giá %", ColumnType::Percent, false),
-            ],
-        );
-        s.column_groups = groups;
-        codes(&s)
-    };
-    assert_eq!(
-        with(vec![column_group(
-            "Giảm giá sản phẩm",
-            &["discount", "discount_pct"]
-        )]),
-        Vec::<&str>::new()
-    );
-    let cases: [(Vec<ColumnGroup>, &[&str]); 7] = [
-        (
-            vec![column_group("Nhóm", &["discount", "nope"])],
-            &["SCHEMA_COLUMN_GROUP_COLUMN_UNKNOWN"],
-        ),
-        (
-            vec![
-                column_group("Giảm giá", &["discount"]),
-                column_group(" giảm  GIÁ ", &["discount_pct"]),
-            ],
-            &["SCHEMA_COLUMN_GROUP_NAME_DUPLICATE"],
-        ),
-        (
-            vec![column_group("  ", &["discount"])],
-            &["SCHEMA_COLUMN_GROUP_NAME_INVALID"],
-        ),
-        (
-            vec![column_group("Discount", &["discount_pct"])],
-            &["SCHEMA_COLUMN_GROUP_NAME_CLASHES_KEY"],
-        ),
-        (
-            vec![column_group("Nhóm", &[])],
-            &["SCHEMA_COLUMN_GROUP_EMPTY"],
-        ),
-        (
-            vec![column_group("Nhóm", &["discount", "discount"])],
-            &["SCHEMA_COLUMN_GROUP_COLUMN_DUPLICATE"],
-        ),
-        (
-            (0..=MAX_COLUMN_GROUPS)
-                .map(|n| column_group(&format!("Nhóm {n}"), &["discount"]))
-                .collect(),
-            &["SCHEMA_COLUMN_GROUPS_TOO_MANY"],
-        ),
-    ];
-    for (groups, expected) in cases {
-        assert_eq!(with(groups), expected);
-    }
-    let big: Vec<String> = (0..=MAX_GROUP_COLUMNS).map(|n| format!("c{n}")).collect();
-    let big: Vec<&str> = big.iter().map(String::as_str).collect();
-    assert!(with(vec![column_group("Nhóm", &big)]).contains(&"SCHEMA_COLUMN_GROUP_TOO_LARGE"));
-    // A group over the preset's fixed columns.
-    let mut preset = schema(Layout::KiotvietDailyReport, vec![]);
-    preset.column_groups = vec![column_group("Thu", &["paid_amount", "debt_amount"])];
-    assert!(preset.validate().is_ok());
-}
-
-#[test]
-fn a_schema_saved_before_wf090_reads_and_saves_as_before() {
+fn old_grouping_fields_are_not_read() {
     let old = json!({
         "name": "Hóa đơn chi tiết",
         "code": "HDCT",
         "sheet": { "kind": "FIRST" },
         "layout": { "kind": "HEADER", "header_row": null },
         "columns": [
-            { "key": "discount", "label": "Giảm giá", "type": "MONEY", "required": false, "group_value": false }
+            { "key": "discount", "label": "Giảm giá", "type": "MONEY", "required": false, "group_value": true }
         ],
-        "group_key": []
+        "group_key": ["discount"],
+        "column_groups": [{ "name": "Nhóm", "columns": ["discount"] }]
     });
-    let parsed: SourceSchema = serde_json::from_value(old.clone()).unwrap();
-    assert_eq!(parsed.column_groups, []);
-    // Re-serialised without the new field: the stored SHA-256 does not change.
-    assert_eq!(serde_json::to_value(&parsed).unwrap(), old);
+    let parsed: SourceSchema = serde_json::from_value(old).unwrap();
+    assert!(parsed.validate().is_ok());
+    let saved = serde_json::to_value(&parsed).unwrap();
+    assert!(saved.get("group_key").is_none() && saved.get("column_groups").is_none());
+    assert!(saved["columns"][0].get("group_value").is_none());
 }
 
 #[test]
@@ -212,7 +135,6 @@ fn every_schema_problem_has_a_stable_code() {
         ],
     );
     bad.code = "hd ct".into();
-    bad.group_key = vec!["nope".into()];
     bad.row_filter = Some(RowFilter::PrefixIn {
         column: "missing".into(),
         prefixes: Vec::new(),
@@ -224,14 +146,13 @@ fn every_schema_problem_has_a_stable_code() {
         "SCHEMA_COLUMN_KEY_INVALID",
         "SCHEMA_COLUMN_KEY_DUPLICATE",
         "SCHEMA_COLUMN_LABEL_MISSING",
-        "SCHEMA_GROUP_KEY_UNKNOWN",
         "SCHEMA_FILTER_COLUMN_UNKNOWN",
         "SCHEMA_FILTER_PREFIXES_INVALID",
     ] {
         assert!(found.contains(&code), "{code} in {found:?}");
     }
 
-    let mut position = schema(
+    let position = schema(
         Layout::Position { first_data_row: 2 },
         vec![
             by_letter("code", "B", ColumnType::Code),
@@ -239,17 +160,12 @@ fn every_schema_problem_has_a_stable_code() {
             by_letter("bad", "b1", ColumnType::Text),
         ],
     );
-    position.columns[0].group_value = true;
     let found = codes(&position);
     assert!(
         found.contains(&"SCHEMA_COLUMN_PLACE_DUPLICATE"),
         "{found:?}"
     );
     assert!(found.contains(&"SCHEMA_COLUMN_LETTER_INVALID"), "{found:?}");
-    assert!(
-        found.contains(&"SCHEMA_GROUP_VALUE_WITHOUT_GROUP"),
-        "{found:?}"
-    );
 
     let mut preset = schema(Layout::KiotvietDailyReport, vec![]);
     assert!(preset.validate().is_ok());
@@ -485,46 +401,6 @@ fn a_schema_without_a_filter_is_unchanged() {
     assert_eq!(table.filtered_rows, 0);
     assert!(table.issues.iter().all(|i| i.code != "ROW_FILTERED"));
     assert_eq!(table, read_table(&range, "S", &back));
-}
-
-#[test]
-fn a_group_value_that_differs_inside_a_group_is_reported() {
-    let range = sheet(&[
-        &[s("Mã hóa đơn"), s("Giảm giá hóa đơn")],
-        &[s("HD1"), Data::Int(10_000)],
-        &[s("HD1"), Data::Int(10_000)],
-        &[s("HD2"), Data::Int(5_000)],
-        &[s("hd2"), Data::Int(0)],
-        &[Data::Empty, Data::Int(1)],
-    ]);
-    let mut grouped = schema(
-        Layout::Header { header_row: None },
-        vec![
-            by_label("invoice_code", "Mã hóa đơn", ColumnType::Code, false),
-            by_label(
-                "invoice_discount",
-                "Giảm giá hóa đơn",
-                ColumnType::Money,
-                false,
-            ),
-        ],
-    );
-    grouped.columns[1].group_value = true;
-    grouped.group_key = vec!["invoice_code".into()];
-    assert!(grouped.validate().is_ok());
-    let table = read_table(&range, "S", &grouped);
-    let issues: Vec<(&str, Vec<u32>)> = table
-        .issues
-        .iter()
-        .map(|i| (i.code, i.rows.clone()))
-        .collect();
-    assert_eq!(
-        issues,
-        [
-            ("GROUP_KEY_MISSING", vec![6]),
-            ("GROUP_VALUE_MISMATCH", vec![4, 5])
-        ]
-    );
 }
 
 #[test]

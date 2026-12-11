@@ -80,8 +80,8 @@ export function StepSummary({
   // Column names by key, from every saved file schema.
   const columnLabel = new Map<string, string>();
   for (const schema of saved?.schemas ?? []) {
-    // Preset and order-table columns too (WF-089), not only the declared ones.
-    for (const column of [...schema.definition.columns, ...(schema.columns ?? []), ...(schema.orderColumns ?? [])]) {
+    // Preset columns too, not only the declared ones.
+    for (const column of [...schema.definition.columns, ...(schema.columns ?? [])]) {
       columnLabel.set(column.key, column.label ?? column.key);
     }
   }
@@ -146,12 +146,6 @@ export function StepSummary({
                   : "Báo cáo cuối ngày KiotViet"}
             </dd>
           </div>
-          {schema.definition.group_key.length > 0 && (
-            <div>
-              <dt>Gom theo</dt>
-              <dd>{schema.definition.group_key.map(col).join(", ")}</dd>
-            </div>
-          )}
         </dl>
         <h4>Cột dùng ({schema.definition.columns.length})</h4>
         <Limited
@@ -159,6 +153,56 @@ export function StepSummary({
             (column) => `${column.label ?? column.key} · ${typeText(column.type)}${column.required ? " · bắt buộc" : ""}`,
           )}
         />
+      </>
+    );
+  } else if (node.kind === "table.filter") {
+    // CR-023: what the step keeps, from its own parameters.
+    const columns = Array.isArray(node.params.columns) ? node.params.columns.map(String) : [];
+    const values = Array.isArray(node.params.row_values) ? node.params.row_values.map(String) : [];
+    const rowColumn = typeof node.params.row_column === "string" ? node.params.row_column : "";
+    body = (
+      <>
+        <p>
+          {rowColumn && values.length > 0 ? (
+            <>
+              Chỉ giữ dòng có <strong>{col(rowColumn)}</strong> là {values.map((v) => `“${v}”`).join(", ")}
+              {" "}(không phân biệt hoa thường).
+            </>
+          ) : (
+            "Giữ mọi dòng."
+          )}{" "}
+          Không đổi giá trị nào.
+        </p>
+        <h4>Cột giữ lại ({columns.length})</h4>
+        <Limited items={columns.map(col)} />
+      </>
+    );
+  } else if (node.kind === "table.group") {
+    // CR-027: how the step groups, from its own parameters.
+    const list = (value: unknown) => (Array.isArray(value) ? value.map(String) : []);
+    const parts: [string, string[]][] = [
+      ["Lấy 1 lần", list(node.params.once)],
+      ["Cộng dồn", list(node.params.sum)],
+      ["Gộp chữ", list(node.params.join)],
+    ];
+    body = (
+      <>
+        <p>
+          Mỗi nhóm <strong>{list(node.params.group_by).map(col).join(" + ") || "(chưa chọn)"}</strong> thành một dòng;
+          mỗi dòng giữ các dòng nguồn của nó.
+        </p>
+        <div className="wf-summary-blocks">
+          {parts
+            .filter(([, keys]) => keys.length > 0)
+            .map(([label, keys]) => (
+              <section key={label} className="wf-summary-block">
+                <h4>
+                  {label} ({keys.length})
+                </h4>
+                <Limited items={keys.map(col)} />
+              </section>
+            ))}
+        </div>
       </>
     );
   } else if (node.kind === "reconcile.tables") {
@@ -172,14 +216,20 @@ export function StepSummary({
         <p>
           Ghép hai tệp theo cấu hình <strong>“{set.definition.name}”</strong> (v{set.version}).
         </p>
-        <h4>Ghép theo</h4>
-        <Limited items={set.definition.keys.map((key) => `${col(key.left)} ↔ ${col(key.right)}`)} />
-        <h4>So sánh ({set.definition.comparisons.length})</h4>
-        <Limited
+        <div className="wf-summary-blocks">
+          <section className="wf-summary-block">
+            <h4>Ghép theo</h4>
+            <Limited items={set.definition.keys.map((key) => `${col(key.left)} ↔ ${col(key.right)}`)} />
+          </section>
+          <section className="wf-summary-block">
+            <h4>So sánh ({set.definition.comparisons.length})</h4>
+            <Limited
           items={set.definition.comparisons.map(
             (c) => `${terms(c.left)} ${c.text ? "giống" : "="} ${terms(c.right)}${c.blank_as === "ZERO" ? " (ô trống tính là 0)" : ""}${c.report ? ` · không khớp thì báo: ${severityText(c.report)}` : ""}`,
           )}
-        />
+            />
+          </section>
+        </div>
         <dl className="wf-facts">
           <div>
             <dt>Chỉ có ở bên trái</dt>
@@ -202,7 +252,7 @@ export function StepSummary({
     ) : (
       <>
         <p>
-          Kiểm tra {set.definition.grain.kind === "GROUP" ? "từng nhóm" : "từng dòng"} theo bộ tiêu chí{" "}
+          Kiểm tra từng dòng của bảng vào theo bộ tiêu chí{" "}
           <strong>“{set.definition.name}”</strong> (v{set.version}).
         </p>
         {combination.kind === "CONDITIONAL" || combination.kind === "RULES" ? (
@@ -226,7 +276,7 @@ export function StepSummary({
         ) : (
           <>
             <h4>Tiêu chí ({set.definition.criteria.length})</h4>
-            <Limited items={set.definition.criteria.map((c) => c.label ?? (c.group ? c.group : col(c.column)))} />
+            <Limited items={set.definition.criteria.map((c) => c.label ?? col(c.column))} />
           </>
         )}
         {set.definition.message && (
@@ -242,7 +292,7 @@ export function StepSummary({
       <dl className="wf-facts">
         <div>
           <dt>Nhận từ</dt>
-          <dd>{from.length === 0 ? "Không" : from.map((edge) => `${labelOf(edge.fromNode)} (${edge.dataLabel})`).join(", ")}</dd>
+          <dd>{from.length === 0 ? "Không" : from.map((edge) => (edge.dataLabel ? `${labelOf(edge.fromNode)} (${edge.dataLabel})` : labelOf(edge.fromNode))).join(", ")}</dd>
         </div>
         <div>
           <dt>Gửi tới</dt>

@@ -368,27 +368,7 @@ pub fn save_draft(
     definition: &Value,
     reason: Option<&str>,
 ) -> Result<i64, DefinitionError> {
-    if !valid_key(key) {
-        return Err(DefinitionError::Invalid(vec![problem(
-            "DEFINITION_KEY_INVALID",
-            format!(
-                "Mã định nghĩa “{key}” chỉ gồm a–z, 0–9, _ và -, tối đa {MAX_KEY_CHARS} ký tự."
-            ),
-        )]));
-    }
-    let value = validate_definition(kind, definition)?;
-    let text = canonical(&value);
-    if text.len() > MAX_DEFINITION_BYTES {
-        return Err(DefinitionError::Invalid(vec![problem(
-            "DEFINITION_TOO_LARGE",
-            format!(
-                "Định nghĩa quá lớn (tối đa {} KB).",
-                MAX_DEFINITION_BYTES / 1024
-            ),
-        )]));
-    }
-    let reason = clean_reason(reason)?;
-    let hash = sha256(&text);
+    let (text, hash, reason) = prepared(kind, key, definition, reason)?;
     let tx = conn.transaction()?;
     let newest: Option<(i64, String)> = tx
         .query_row(
@@ -429,6 +409,128 @@ pub fn save_draft(
     )?;
     tx.commit()?;
     Ok(version)
+}
+
+/// A definition checked for saving: its canonical text, SHA-256 and reason.
+fn prepared(
+    kind: DefinitionKind,
+    key: &str,
+    definition: &Value,
+    reason: Option<&str>,
+) -> Result<(String, String, Option<String>), DefinitionError> {
+    if !valid_key(key) {
+        return Err(DefinitionError::Invalid(vec![problem(
+            "DEFINITION_KEY_INVALID",
+            format!(
+                "Mã định nghĩa “{key}” chỉ gồm a–z, 0–9, _ và -, tối đa {MAX_KEY_CHARS} ký tự."
+            ),
+        )]));
+    }
+    let value = validate_definition(kind, definition)?;
+    let text = canonical(&value);
+    if text.len() > MAX_DEFINITION_BYTES {
+        return Err(DefinitionError::Invalid(vec![problem(
+            "DEFINITION_TOO_LARGE",
+            format!(
+                "Định nghĩa quá lớn (tối đa {} KB).",
+                MAX_DEFINITION_BYTES / 1024
+            ),
+        )]));
+    }
+    let reason = clean_reason(reason)?;
+    let hash = sha256(&text);
+    Ok((text, hash, reason))
+}
+
+/// CR-023 §3.5 "Lưu" (owner decision, 10/12/2026): rewrites the content of
+/// the newest version of `key` in place and returns its number; v1 when the
+/// key has none. A new version is made only by [`copy_version`] ("Tạo phiên
+/// bản mới"). The rewrite is recorded as a `DRAFT` event, so an approval of
+/// the old content never carries over to the new one.
+///
+/// # Errors
+///
+/// As [`save_draft`], except that unchanged content is not an error.
+pub fn save_overwrite(
+    conn: &mut Connection,
+    kind: DefinitionKind,
+    key: &str,
+    definition: &Value,
+    reason: Option<&str>,
+) -> Result<i64, DefinitionError> {
+    let newest: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT version, sha256 FROM config_definition
+             WHERE kind = ?1 AND def_key = ?2 ORDER BY version DESC LIMIT 1",
+            params![kind.as_str(), key],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((version, _)) = newest else {
+        return save_draft(conn, kind, key, definition, reason);
+    };
+    let (text, hash, reason) = prepared(kind, key, definition, reason)?;
+    let tx = conn.transaction()?;
+    let changed = tx.execute(
+        "UPDATE config_definition SET definition_json = ?4, sha256 = ?5, change_reason = ?6
+         WHERE kind = ?1 AND def_key = ?2 AND version = ?3 AND sha256 <> ?5",
+        params![kind.as_str(), key, version, text, hash, reason],
+    )?;
+    if changed > 0 {
+        record(
+            &tx,
+            kind,
+            key,
+            version,
+            DefinitionStatus::Draft,
+            Some("Ghi đè khi Lưu"),
+        )?;
+    }
+    tx.commit()?;
+    Ok(version)
+}
+
+/// CR-023 §3.5 "Tạo phiên bản mới": a new version of `key` with the content
+/// of `version`, as `DRAFT`; returns its number. `version` itself stays as
+/// it is, and is no longer the newest, so "Lưu" no longer rewrites it.
+///
+/// # Errors
+///
+/// Unknown version, database errors.
+pub fn copy_version(
+    conn: &mut Connection,
+    kind: DefinitionKind,
+    key: &str,
+    version: i64,
+) -> Result<i64, DefinitionError> {
+    let source = load(conn, kind, key, version)?;
+    let text = canonical(&source.definition);
+    let hash = sha256(&text);
+    let tx = conn.transaction()?;
+    let next: i64 = tx.query_row(
+        "SELECT COALESCE(MAX(version), 0) + 1 FROM config_definition WHERE kind = ?1 AND def_key = ?2",
+        params![kind.as_str(), key],
+        |row| row.get(0),
+    )?;
+    let reason = format!("Tạo từ v{version}");
+    tx.execute(
+        "INSERT INTO config_definition
+             (kind, def_key, version, definition_json, sha256, author, change_reason, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            kind.as_str(),
+            key,
+            next,
+            text,
+            hash,
+            LOCAL_USER,
+            reason,
+            now_vietnam_iso()
+        ],
+    )?;
+    record(&tx, kind, key, next, DefinitionStatus::Draft, Some(&reason))?;
+    tx.commit()?;
+    Ok(next)
 }
 
 /// Moves a version to `to`. `VALIDATED` re-checks the stored definition;

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { errorMessage, readSourceRows } from "../api";
 import { formatNumber } from "../lib/format";
 import { PAGE_SIZE, pageLabel, sourceCellText } from "../lib/sourceRows";
-import type { SourceRows } from "../types";
+import type { SchemaColumn, SourceRecord, SourceRows } from "../types";
 import { TableIssues } from "./TableIssues";
 import { Pagination } from "./ui/pagination";
 import { Select } from "./Select";
@@ -75,31 +75,7 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
             {page.blankRows > 0 && ` · ${formatNumber(page.blankRows)} dòng trống`}
           </p>
           {issues.length > 0 && <TableIssues issues={issues.map((issue) => ({ ...issue, file: page.fileName }))} />}
-          <div className="table-frame">
-            <table>
-              <caption className="sr-only">Các dòng của tệp {page.fileName}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Dòng</th>
-                  {page.columns.map((column) => (
-                    <th key={column.key} scope="col">
-                      {column.label ?? column.key}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {page.rows.map((record) => (
-                  <tr key={record.row}>
-                    <td>{record.row}</td>
-                    {page.columns.map((column) => (
-                      <td key={column.key}>{sourceCellText(record.cells[column.key])}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <RowsTable columns={page.columns} rows={page.rows} caption={`Các dòng của tệp ${page.fileName}`} />
           <div className="table-pager">
             <span className="muted">{pageLabel(page.offset, page.rows.length, page.total)}</span>
             <label className="table-pager-size">
@@ -152,5 +128,44 @@ export function FileDetailModal({ path, schema, schemaVersion, stepLabel, onClos
         </DialogBody>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** A table of source rows by column, with the Excel row first (WF-097, CR-023). */
+/** The source rows of a grouped record, the first ten then "…". */
+const sourceRowsText = (record: SourceRecord) => {
+  const rows = record.group_rows?.length ? record.group_rows : [record.row];
+  return `${rows.slice(0, 10).join(", ")}${rows.length > 10 ? `… (${rows.length} dòng)` : ""}`;
+};
+
+export function RowsTable({ columns, rows, caption }: { columns: SchemaColumn[]; rows: SourceRecord[]; caption: string }) {
+  // CR-027: a grouped record names every source row of its group.
+  const grouped = rows.some((record) => (record.group_rows?.length ?? 0) > 0);
+  return (
+    <div className="table-frame">
+      <table>
+        <caption className="sr-only">{caption}</caption>
+        <thead>
+          <tr>
+            <th scope="col">{grouped ? "Dòng nguồn" : "Dòng"}</th>
+            {columns.map((column) => (
+              <th key={column.key} scope="col">
+                {column.label ?? column.key}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((record) => (
+            <tr key={record.row}>
+              <td>{grouped ? sourceRowsText(record) : record.row}</td>
+              {columns.map((column) => (
+                <td key={column.key}>{sourceCellText(record.cells[column.key])}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

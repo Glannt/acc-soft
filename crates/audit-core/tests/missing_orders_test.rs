@@ -15,7 +15,7 @@ use audit_core::reconcile_tables::{
 };
 use audit_core::repository::{load_reconcile_results, load_run};
 use audit_core::user_steps::{DefRef, FileRef, UserReconciled, missing_findings};
-use audit_core::workflow_store::{check_with_definitions, create_workflow, run_from_editor};
+use audit_core::workflow_store::{check, create_workflow, run_from_editor};
 use audit_core::{Finding, Severity};
 use import_engine::source_schema::{ColumnSpec, ColumnType};
 use import_engine::source_table::{CellValue, TableCell, TableRecord};
@@ -30,7 +30,6 @@ fn column(key: &str) -> ColumnSpec {
         letter: None,
         data_type: ColumnType::Code,
         required: false,
-        group_value: false,
     }
 }
 
@@ -79,8 +78,6 @@ fn set(missing: MissingReport, left: Aggregation) -> ReconcileSet {
         left_aggregation: left,
         right_aggregation: Aggregation::SumByKey,
         comparisons: Vec::new(),
-        left_table: None,
-        right_table: None,
         missing,
     }
 }
@@ -325,27 +322,14 @@ fn save_missing_set(conn: &mut rusqlite::Connection) {
     );
 }
 
+/// CR-023: findings are gathered from every step after the run, so a
+/// reporting set no longer needs its findings port wired to a store step.
 #[test]
-fn an_unconnected_findings_port_is_a_problem_when_the_set_reports() {
+fn an_unconnected_findings_port_is_no_problem_when_the_set_reports() {
     let mut conn = common::database();
     save_missing_set(&mut conn);
-    let problems = check_with_definitions(&conn, &missing_workflow(false).to_string());
-    let codes: Vec<(&str, Option<&str>)> = problems
-        .iter()
-        .map(|p| (p.code, p.node.as_deref()))
-        .collect();
-    assert_eq!(codes, vec![("FINDINGS_NOT_STORED", Some("pair"))]);
-    assert!(create_workflow(&conn, "x", &missing_workflow(false).to_string()).is_err());
-    assert_eq!(
-        check_with_definitions(&conn, &missing_workflow(true).to_string()).len(),
-        0
-    );
-
-    // The set's version 1 reports nothing: the old workflow is fine as is.
-    assert_eq!(
-        check_with_definitions(&conn, &common::user_workflow_definition().to_string()).len(),
-        0
-    );
+    assert_eq!(check(&missing_workflow(false).to_string()).len(), 0);
+    assert!(create_workflow(&conn, "x", &missing_workflow(false).to_string()).is_ok());
 }
 
 #[test]
@@ -357,7 +341,7 @@ fn reconcile_findings_are_stored_through_merge_and_store() {
     let key = create_workflow(&conn, "Đơn thiếu", &missing_workflow(true).to_string())
         .unwrap_or_else(|error| panic!("{error:?}"));
     let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
-    let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files).unwrap();
+    let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);
     // CR-022: the editor sees each reconcile step's table, as the stored run keeps it.
     assert_eq!(run.reconciles.len(), 1);
@@ -423,11 +407,10 @@ fn reconcile_findings_are_stored_through_merge_and_store() {
 }
 
 /// A workflow saved before its set turned reporting on (no pinned set
-/// version, findings port unconnected): the run fails the reconcile step
-/// with `FINDINGS_NOT_STORED` instead of dropping its findings; nothing
-/// that depends on it is stored.
+/// version, findings port unconnected): CR-023 gathers the reconcile step's
+/// findings anyway, so they are stored with the run instead of failing it.
 #[test]
-fn a_set_that_starts_reporting_after_the_save_fails_the_run_step() {
+fn a_set_that_starts_reporting_after_the_save_has_its_findings_stored() {
     let dir = tempfile::tempdir().unwrap();
     let (left, right) = common::user_workbooks(dir.path());
     let mut conn = common::database();
@@ -457,26 +440,13 @@ fn a_set_that_starts_reporting_after_the_save_fails_the_run_step() {
     );
 
     let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
-    let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files).unwrap();
-    // Logged as PARTIAL: the merge keeps the independent keyword check (by
-    // design, one failed step does not hide independent findings) and names
-    // the steps it missed.
-    assert_eq!(run.status, RunStatus::Partial, "{:?}", run.nodes);
-    let pair = run.nodes.iter().find(|n| n.node_id == "pair").unwrap();
-    assert_eq!(pair.error_code.as_deref(), Some("FINDINGS_NOT_STORED"));
-    let side = run.nodes.iter().find(|n| n.node_id == "side").unwrap();
-    assert!(side.skip.is_some(), "{side:?}");
-    let merge = run.nodes.iter().find(|n| n.node_id == "merge").unwrap();
-    assert_eq!(merge.missing_inputs, vec!["side".to_string()]);
-    // Nothing of the reconcile step or of the check on its table is stored.
+    let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
+    assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
     assert_eq!(
-        count("SELECT COUNT(*) FROM audit_finding WHERE rule_code IN ('hdct-bc', 'one-side')"),
-        0
-    );
-    assert_eq!(
-        count("SELECT COUNT(*) FROM record_outcome WHERE def_kind = 'RECONCILE_SET'"),
-        0
+        count("SELECT COUNT(*) FROM audit_finding WHERE rule_code = 'hdct-bc'"),
+        1,
+        "the right-only key"
     );
     assert_eq!(
         count("SELECT COUNT(*) FROM audit_finding WHERE rule_code = 'ao'"),
@@ -497,7 +467,7 @@ fn the_reconcile_table_is_stored_once_with_its_values_and_source_rows() {
     let key = create_workflow(&conn, "Đơn thiếu", &missing_workflow(true).to_string())
         .unwrap_or_else(|error| panic!("{error:?}"));
     let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
-    let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files).unwrap();
+    let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
     let run_id = run.audit_run_id.unwrap();
 
     let tables = load_reconcile_results(&conn, &run_id).unwrap();

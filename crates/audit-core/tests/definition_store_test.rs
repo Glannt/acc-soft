@@ -24,9 +24,8 @@ fn schema(name: &str) -> Value {
         "layout": { "kind": "HEADER", "header_row": null },
         "columns": [
             { "key": "invoice_code", "label": "Mã hóa đơn", "type": "CODE", "required": true },
-            { "key": "invoice_discount", "label": "Giảm giá hóa đơn", "type": "MONEY", "group_value": true }
-        ],
-        "group_key": ["invoice_code"]
+            { "key": "invoice_discount", "label": "Giảm giá hóa đơn", "type": "MONEY" }
+        ]
     })
 }
 
@@ -98,11 +97,9 @@ fn invalid_key_or_definition_is_refused_with_codes() {
 
     let mut broken = schema("A");
     broken["code"] = json!("hd ct");
-    broken["group_key"] = json!(["missing"]);
     let error = save_draft(&mut conn, KIND, "hdct", &broken, None).unwrap_err();
     let codes: Vec<&str> = error.details().iter().map(|d| d.code).collect();
     assert!(codes.contains(&"SCHEMA_CODE_INVALID"), "{codes:?}");
-    assert!(codes.contains(&"SCHEMA_GROUP_KEY_UNKNOWN"), "{codes:?}");
 
     let error = save_draft(&mut conn, KIND, "hdct", &json!({ "name": 1 }), None).unwrap_err();
     assert_eq!(error.details()[0].code, "DEFINITION_SHAPE_INVALID");

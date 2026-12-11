@@ -9,37 +9,36 @@ use audit_core::reconcile_tables::{Presence, ReconcileSet, ReconcileTable, Side,
 use import_engine::source_schema::{ColumnSpec, ColumnType};
 use import_engine::source_table::{CellValue, TableCell, TableRecord};
 
-fn column(key: &str, data_type: ColumnType, group_value: bool) -> ColumnSpec {
+fn column(key: &str, data_type: ColumnType) -> ColumnSpec {
     ColumnSpec {
         key: key.into(),
         label: Some(key.into()),
         letter: None,
         data_type,
         required: false,
-        group_value,
     }
 }
 
 fn left_columns() -> Vec<ColumnSpec> {
     vec![
-        column("invoice", ColumnType::Code, false),
-        column("gross", ColumnType::Money, true),
-        column("line_total", ColumnType::Money, false),
-        column("qty", ColumnType::Quantity, false),
-        column("cash", ColumnType::Money, false),
-        column("label", ColumnType::Text, false),
-        column("sold_at", ColumnType::DateTime, false),
+        column("invoice", ColumnType::Code),
+        column("gross", ColumnType::Money),
+        column("line_total", ColumnType::Money),
+        column("qty", ColumnType::Quantity),
+        column("cash", ColumnType::Money),
+        column("label", ColumnType::Text),
+        column("sold_at", ColumnType::DateTime),
     ]
 }
 
 fn right_columns() -> Vec<ColumnSpec> {
     vec![
-        column("document_code", ColumnType::Code, false),
-        column("gross_amount", ColumnType::Money, false),
-        column("discount_amount", ColumnType::Money, false),
-        column("quantity", ColumnType::Quantity, false),
-        column("cash_amount", ColumnType::Money, false),
-        column("payment_group", ColumnType::Text, false),
+        column("document_code", ColumnType::Code),
+        column("gross_amount", ColumnType::Money),
+        column("discount_amount", ColumnType::Money),
+        column("quantity", ColumnType::Quantity),
+        column("cash_amount", ColumnType::Money),
+        column("payment_group", ColumnType::Text),
     ]
 }
 
@@ -180,8 +179,16 @@ fn old_fixture() -> (Vec<TableRecord>, Vec<TableRecord>) {
 /// f74bd54 (before WF-092). Any change here is a behaviour change.
 const OLD_RESULT: &str = r#"{"rows":[{"key":["HD1"],"presence":"BOTH","left_rows":[2,3],"right_rows":[20,21],"left_duplicate":false,"right_duplicate":false,"comparisons":[{"id":"gross","left":{"kind":"MONEY","value":500000},"right":{"kind":"MONEY","value":500000},"difference":{"kind":"MONEY","value":0},"truth":"TRUE"},{"id":"net","left":{"kind":"MONEY","value":500000},"right":{"kind":"MONEY","value":500000},"difference":{"kind":"MONEY","value":0},"truth":"TRUE"}],"outcome":"FULL_MATCH"},{"key":["HD2"],"presence":"BOTH","left_rows":[4],"right_rows":[22],"left_duplicate":false,"right_duplicate":false,"comparisons":[{"id":"gross","left":{"kind":"MONEY","value":300000},"right":{"kind":"MONEY","value":280000},"difference":{"kind":"MONEY","value":20000},"truth":"FALSE"},{"id":"net","left":{"kind":"MONEY","value":0},"right":{"kind":"MONEY","value":270000},"difference":{"kind":"MONEY","value":-270000},"truth":"FALSE"}],"outcome":"NO_MATCH"},{"key":["HD3"],"presence":"LEFT_ONLY","left_rows":[5],"right_rows":[],"left_duplicate":false,"right_duplicate":false,"comparisons":[{"id":"gross","left":{"kind":"INVALID","value":"MONEY_NOT_A_NUMBER"},"right":{"kind":"MISSING"},"difference":null,"truth":"UNKNOWN"},{"id":"net","left":{"kind":"MONEY","value":1},"right":{"kind":"MISSING"},"difference":null,"truth":"UNKNOWN"}],"outcome":"INSUFFICIENT_DATA"},{"key":["CHHD9"],"presence":"RIGHT_ONLY","left_rows":[],"right_rows":[23],"left_duplicate":false,"right_duplicate":false,"comparisons":[{"id":"gross","left":{"kind":"MISSING"},"right":{"kind":"MONEY","value":-5},"difference":null,"truth":"UNKNOWN"},{"id":"net","left":{"kind":"MISSING"},"right":{"kind":"MONEY","value":-5},"difference":null,"truth":"UNKNOWN"}],"outcome":"INSUFFICIENT_DATA"}],"keyless_left":[6],"keyless_right":[]}"#;
 
+/// CR-027: `gross` used to be a "giá trị của nhóm" column, counted once per
+/// key. That now is a "Gom nhóm" step before the comparison (by invoice,
+/// `gross` once, `line_total` summed); the result is the one recorded
+/// before, except that the keyless line 6 is listed by the step
+/// (`GROUP_KEY_MISSING`) instead of by the comparison.
 #[test]
 fn an_old_definition_reads_hashes_and_reconciles_as_before() {
+    use audit_core::user_steps::{TableGroup, group_table};
+    use import_engine::source_table::SourceTable;
+
     let set = parse(OLD_SET);
     assert_eq!(
         serde_json::to_string(&set).unwrap(),
@@ -189,8 +196,50 @@ fn an_old_definition_reads_hashes_and_reconciles_as_before() {
         "stored JSON (and so its hash) unchanged"
     );
     let (left, right) = old_fixture();
-    let table = run(&set, &left, &right);
-    assert_eq!(serde_json::to_string(&table).unwrap(), OLD_RESULT);
+    let lines = SourceTable {
+        sheet: "Sheet1".into(),
+        header_row: Some(1),
+        records: left,
+        blank_rows: 0,
+        filtered_rows: 0,
+        issues: Vec::new(),
+    };
+    let step = TableGroup {
+        by: vec!["invoice".into()],
+        once: vec!["gross".into()],
+        sum: vec!["line_total".into()],
+        join: Vec::new(),
+    };
+    let (columns, grouped) = group_table(&left_columns(), &lines, &step).unwrap();
+    let issues: Vec<(&str, &[u32])> = grouped
+        .issues
+        .iter()
+        .map(|i| (i.code, i.rows.as_slice()))
+        .collect();
+    // Line 5 has an invalid gross: listed as a group value not known.
+    assert_eq!(
+        issues,
+        [
+            ("GROUP_KEY_MISSING", &[6][..]),
+            ("GROUP_VALUE_UNKNOWN", &[5][..])
+        ]
+    );
+    let table = reconcile(
+        &set,
+        Side {
+            columns: &columns,
+            records: &grouped.records,
+        },
+        Side {
+            columns: &right_columns(),
+            records: &right,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_string(&table).unwrap(),
+        OLD_RESULT.replace(r#""keyless_left":[6]"#, r#""keyless_left":[]"#)
+    );
 }
 
 // --- Keys of any type ------------------------------------------------------
@@ -508,21 +557,18 @@ fn a_text_comparison_gives_text_columns_and_no_difference_to_a_check() {
     );
 }
 
-/// HDCT (order table with a payment label) and the end-of-day preset.
+/// HDCT (invoice code and the payment columns) and the end-of-day preset.
 fn real_schemas() -> (
     import_engine::source_schema::SourceSchema,
     import_engine::source_schema::SourceSchema,
 ) {
-    use import_engine::source_schema::{
-        ComputedColumn, Formula, Layout, SheetSelector, SourceSchema,
-    };
-    let spec = |key: &str, label: &str, data_type, group_value| ColumnSpec {
+    use import_engine::source_schema::{Layout, SheetSelector, SourceSchema};
+    let spec = |key: &str, label: &str, data_type| ColumnSpec {
         key: key.into(),
         label: Some(label.into()),
         letter: None,
         data_type,
         required: false,
-        group_value,
     };
     let hdct = SourceSchema {
         name: "Hóa đơn chi tiết".into(),
@@ -531,27 +577,12 @@ fn real_schemas() -> (
         layout: Layout::Header { header_row: None },
         row_filter: None,
         columns: vec![
-            spec("invoice", "Mã hóa đơn", ColumnType::Code, false),
-            spec("cash", "Tiền mặt", ColumnType::Money, true),
-            spec("card", "Thẻ", ColumnType::Money, true),
-            spec("wallet", "Ví", ColumnType::Money, true),
-            spec("transfer", "Chuyển khoản", ColumnType::Money, true),
+            spec("invoice", "Mã hóa đơn", ColumnType::Code),
+            spec("cash", "Tiền mặt", ColumnType::Money),
+            spec("card", "Thẻ", ColumnType::Money),
+            spec("wallet", "Ví", ColumnType::Money),
+            spec("transfer", "Chuyển khoản", ColumnType::Money),
         ],
-        group_key: vec!["invoice".into()],
-        computed_columns: vec![ComputedColumn {
-            key: "method".into(),
-            name: "Phương thức".into(),
-            formula: Formula::PaymentLabel {
-                columns: vec![
-                    "cash".into(),
-                    "card".into(),
-                    "wallet".into(),
-                    "transfer".into(),
-                ],
-                labels: std::collections::BTreeMap::new(),
-            },
-        }],
-        column_groups: Vec::new(),
     };
     let bc = SourceSchema {
         name: "Báo cáo cuối ngày".into(),
@@ -560,94 +591,19 @@ fn real_schemas() -> (
         layout: Layout::KiotvietDailyReport,
         row_filter: None,
         columns: Vec::new(),
-        group_key: Vec::new(),
-        computed_columns: Vec::new(),
-        column_groups: Vec::new(),
     };
     (hdct, bc)
 }
 
 // --- Real 3.12 samples (gitignored): counts only, no cell values ------------
 
-#[test]
-#[ignore = "needs samples/local/HOA DON NGAY 3.12.26.xlsx and BAO CAO CUOI NGAY 3.12.26.xls"]
-fn the_real_3_12_files_reconcile_with_a_text_comparison_and_a_money_key() {
-    use audit_core::order_table::select;
-    use import_engine::source_schema::TableGrain;
-    use import_engine::source_table::read_table;
-    use import_engine::workbook::read_sheet;
-
-    let (hdct, bc) = real_schemas();
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/local");
-    let (sheet, range) = read_sheet(&root.join("HOA DON NGAY 3.12.26.xlsx"), &hdct.sheet).unwrap();
-    let lines = read_table(&range, &sheet, &hdct);
-    let (left_columns, orders) = select(&hdct, &lines, Some(TableGrain::Order)).unwrap();
-    let (sheet, range) =
-        read_sheet(&root.join("BAO CAO CUOI NGAY 3.12.26.xls"), &bc.sheet).unwrap();
-    let report = read_table(&range, &sheet, &bc);
-    let right_columns = bc.effective_columns();
-    let side = |columns, records| Side { columns, records };
-
-    let text = parse(
-        r#"{"name":"Nhóm thanh toán","keys":[{"left":"invoice","right":"document_code","trim":true,"ignore_case":false}],"left_aggregation":"NONE","right_aggregation":"SUM_BY_KEY","comparisons":[{"id":"pttt","left":[{"column":"method"}],"right":[{"column":"payment_group"}],"text":{"trim":true,"ignore_case":true}}]}"#,
-    );
-    let table = reconcile(
-        &text,
-        side(&left_columns, &orders.records),
-        side(&right_columns, &report.records),
-    )
-    .unwrap();
-    let count = |truth: Truth| {
-        table
-            .rows
-            .iter()
-            .filter(|r| r.comparisons[0].truth == truth)
-            .count()
-    };
-    let both = table
-        .rows
-        .iter()
-        .filter(|r| r.presence == Presence::Both)
-        .count();
-    eprintln!(
-        "text: orders={} report_records={} keys={} both={both} true={} false={} unknown={}",
-        orders.records.len(),
-        report.records.len(),
-        table.rows.len(),
-        count(Truth::True),
-        count(Truth::False),
-        count(Truth::Unknown),
-    );
-    assert_eq!(orders.records.len(), 301, "CR-004 §2: 301 invoices");
-
-    // Tiền mặt as a key (D-1): keyed by its number; blanks stay keyless.
-    let cash_key = key_set("cash", "paid_amount");
-    let table = reconcile(
-        &cash_key,
-        side(&left_columns, &orders.records),
-        side(&right_columns, &report.records),
-    )
-    .unwrap();
-    eprintln!(
-        "cash key: keys={} both={} keyless_left={} keyless_right={}",
-        table.rows.len(),
-        table
-            .rows
-            .iter()
-            .filter(|r| r.presence == Presence::Both)
-            .count(),
-        table.keyless_left.len(),
-        table.keyless_right.len(),
-    );
-}
-
 /// WF-104 (CR-008 §5): counts only, for the manual check; no expectation is
-/// set on them (no approved number).
+/// set on them (no approved number). CR-027: the invoices come from a
+/// "Gom nhóm" step on the invoice code (was the order table).
 #[test]
 #[ignore = "needs samples/local/HOA DON NGAY 3.12.26.xlsx and BAO CAO CUOI NGAY 3.12.26.xls"]
 fn the_real_3_12_files_count_keys_on_one_side_only() {
-    use audit_core::order_table::select;
-    use import_engine::source_schema::TableGrain;
+    use audit_core::user_steps::{TableGroup, group_table};
     use import_engine::source_table::read_table;
     use import_engine::workbook::read_sheet;
 
@@ -655,13 +611,19 @@ fn the_real_3_12_files_count_keys_on_one_side_only() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/local");
     let (sheet, range) = read_sheet(&root.join("HOA DON NGAY 3.12.26.xlsx"), &hdct.sheet).unwrap();
     let lines = read_table(&range, &sheet, &hdct);
-    let (left_columns, orders) = select(&hdct, &lines, Some(TableGrain::Order)).unwrap();
+    let by_invoice = TableGroup {
+        by: vec!["invoice".into()],
+        ..TableGroup::default()
+    };
+    let (left_columns, orders) =
+        group_table(&hdct.effective_columns(), &lines, &by_invoice).unwrap();
+    assert_eq!(orders.records.len(), 301, "CR-004 §2: 301 invoices");
     let (sheet, range) =
         read_sheet(&root.join("BAO CAO CUOI NGAY 3.12.26.xls"), &bc.sheet).unwrap();
     let report = read_table(&range, &sheet, &bc);
     let right_columns = bc.effective_columns();
     let set = parse(
-        r#"{"name":"HDCT theo đơn ↔ BC","keys":[{"left":"invoice","right":"document_code","trim":true,"ignore_case":false}],"left_aggregation":"NONE","right_aggregation":"SUM_BY_KEY","left_table":"ORDER","comparisons":[],"missing":{"left_only":"WARNING","right_only":"WARNING"}}"#,
+        r#"{"name":"HDCT theo đơn ↔ BC","keys":[{"left":"invoice","right":"document_code","trim":true,"ignore_case":false}],"left_aggregation":"NONE","right_aggregation":"SUM_BY_KEY","comparisons":[],"missing":{"left_only":"WARNING","right_only":"WARNING"}}"#,
     );
     let table = reconcile(
         &set,
@@ -685,78 +647,5 @@ fn the_real_3_12_files_count_keys_on_one_side_only() {
         count(Presence::RightOnly),
         table.keyless_left.len(),
         table.keyless_right.len(),
-    );
-}
-
-/// Owner decision 07/12/2026: the payment label with typed per-column labels
-/// (the BC short codes). Prints the BC group codes with their counts and the
-/// text comparison's counts; no expectation is set on them (no approved
-/// number).
-#[test]
-#[ignore = "needs samples/local/HOA DON NGAY 3.12.26.xlsx and BAO CAO CUOI NGAY 3.12.26.xls"]
-fn the_real_3_12_files_compare_typed_payment_labels_with_the_bc_group() {
-    use audit_core::order_table::select;
-    use import_engine::source_schema::{Formula, TableGrain};
-    use import_engine::source_table::read_table;
-    use import_engine::workbook::read_sheet;
-
-    let (mut hdct, bc) = real_schemas();
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../samples/local");
-    let (sheet, range) =
-        read_sheet(&root.join("BAO CAO CUOI NGAY 3.12.26.xls"), &bc.sheet).unwrap();
-    let report = read_table(&range, &sheet, &bc);
-    let mut groups = std::collections::BTreeMap::<String, usize>::new();
-    for record in &report.records {
-        let group = match record.cells.get("payment_group").map(|c| &c.value) {
-            Some(CellValue::Text(text)) => text.clone(),
-            other => format!("<{other:?}>"),
-        };
-        *groups.entry(group).or_default() += 1;
-    }
-    eprintln!("BC payment_group: {groups:?}");
-
-    if let Formula::PaymentLabel { labels, .. } = &mut hdct.computed_columns[0].formula {
-        for (key, label) in [
-            ("cash", "TM"),
-            ("transfer", "CK"),
-            ("wallet", "Ví"),
-            ("card", "Thẻ"),
-        ] {
-            labels.insert(key.into(), label.into());
-        }
-    }
-    assert!(hdct.validate().is_ok());
-    let (sheet, range) = read_sheet(&root.join("HOA DON NGAY 3.12.26.xlsx"), &hdct.sheet).unwrap();
-    let lines = read_table(&range, &sheet, &hdct);
-    let (left_columns, orders) = select(&hdct, &lines, Some(TableGrain::Order)).unwrap();
-    let right_columns = bc.effective_columns();
-    let text = parse(
-        r#"{"name":"Nhóm thanh toán","keys":[{"left":"invoice","right":"document_code","trim":true,"ignore_case":false}],"left_aggregation":"NONE","right_aggregation":"SUM_BY_KEY","comparisons":[{"id":"pttt","left":[{"column":"method"}],"right":[{"column":"payment_group"}],"text":{"trim":true,"ignore_case":true}}]}"#,
-    );
-    let table = reconcile(
-        &text,
-        Side {
-            columns: &left_columns,
-            records: &orders.records,
-        },
-        Side {
-            columns: &right_columns,
-            records: &report.records,
-        },
-    )
-    .unwrap();
-    let count = |truth: Truth| {
-        table
-            .rows
-            .iter()
-            .filter(|r| r.comparisons[0].truth == truth)
-            .count()
-    };
-    eprintln!(
-        "labelled text: keys={} true={} false={} unknown={}",
-        table.rows.len(),
-        count(Truth::True),
-        count(Truth::False),
-        count(Truth::Unknown),
     );
 }

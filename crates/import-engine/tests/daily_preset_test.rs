@@ -53,7 +53,7 @@ fn fixture() -> Range<Data> {
     .unwrap()
 }
 
-fn preset(row_filter: Option<RowFilter>, group_key: Vec<String>) -> SourceSchema {
+fn preset(row_filter: Option<RowFilter>) -> SourceSchema {
     SourceSchema {
         name: "Báo cáo cuối ngày".into(),
         code: "BC".into(),
@@ -61,9 +61,6 @@ fn preset(row_filter: Option<RowFilter>, group_key: Vec<String>) -> SourceSchema
         layout: Layout::KiotvietDailyReport,
         row_filter,
         columns: Vec::new(),
-        group_key,
-        computed_columns: Vec::new(),
-        column_groups: Vec::new(),
     }
 }
 
@@ -81,29 +78,28 @@ fn value(record: &TableRecord, key: &str) -> CellValue {
 
 #[test]
 fn the_preset_schema_validates_with_its_fixed_keys() {
-    assert!(preset(None, Vec::new()).validate().is_ok());
-    let filtered = preset(
-        Some(RowFilter::PrefixIn {
-            column: "document_code".into(),
-            prefixes: vec!["HD".into()],
-        }),
-        vec!["document_code".into()],
-    );
+    assert!(preset(None).validate().is_ok());
+    let filtered = preset(Some(RowFilter::PrefixIn {
+        column: "document_code".into(),
+        prefixes: vec!["HD".into()],
+    }));
     assert!(filtered.validate().is_ok());
-    let unknown = preset(None, vec!["invoice_code".into()]);
+    let unknown = preset(Some(RowFilter::HasValue {
+        column: "invoice_code".into(),
+    }));
     let codes: Vec<&str> = unknown
         .validate()
         .unwrap_err()
         .iter()
         .map(|p| p.code)
         .collect();
-    assert_eq!(codes, vec!["SCHEMA_GROUP_KEY_UNKNOWN"]);
-    assert_eq!(preset(None, Vec::new()).effective_columns().len(), 18);
+    assert_eq!(codes, vec!["SCHEMA_FILTER_COLUMN_UNKNOWN"]);
+    assert_eq!(preset(None).effective_columns().len(), 18);
 }
 
 #[test]
 fn only_document_rows_become_records_with_their_place_in_the_file() {
-    let table = read_table(&fixture(), "S", &preset(None, Vec::new()));
+    let table = read_table(&fixture(), "S", &preset(None));
     assert_eq!(table.header_row, Some(10));
     let codes: Vec<&str> = table
         .records
@@ -134,7 +130,7 @@ fn only_document_rows_become_records_with_their_place_in_the_file() {
 
 #[test]
 fn subtotal_and_group_rows_are_listed_apart_with_their_rows() {
-    let table = read_table(&fixture(), "S", &preset(None, Vec::new()));
+    let table = read_table(&fixture(), "S", &preset(None));
     let rows = |code: &str| -> Vec<u32> {
         table
             .issues
@@ -161,7 +157,7 @@ fn subtotal_and_group_rows_are_listed_apart_with_their_rows() {
 
 #[test]
 fn each_document_carries_the_payment_group_it_sits_under() {
-    let table = read_table(&fixture(), "S", &preset(None, Vec::new()));
+    let table = read_table(&fixture(), "S", &preset(None));
     let group = |code: &str| value(record(&table, code), "payment_group");
     assert_eq!(group("HD900101"), CellValue::Text("Khác".into()));
     assert_eq!(group("HD900201"), CellValue::Text("TM".into()));
@@ -182,7 +178,7 @@ fn each_document_carries_the_payment_group_it_sits_under() {
 
 #[test]
 fn an_amount_that_is_not_whole_vnd_is_invalid_not_zero() {
-    let table = read_table(&fixture(), "S", &preset(None, Vec::new()));
+    let table = read_table(&fixture(), "S", &preset(None));
     let row = record(&table, "HD900202");
     assert_eq!(
         value(row, "gross_amount"),
@@ -207,7 +203,7 @@ fn the_row_filter_applies_to_preset_records() {
         column: "document_code".into(),
         prefixes: vec!["HD".into()],
     };
-    let table = read_table(&fixture(), "S", &preset(Some(filter), Vec::new()));
+    let table = read_table(&fixture(), "S", &preset(Some(filter)));
     assert_eq!(table.records.len(), 3);
     assert_eq!(table.filtered_rows, 1);
     let filtered = table
@@ -227,7 +223,7 @@ fn the_row_filter_applies_to_preset_records() {
 #[test]
 fn a_sheet_that_is_not_an_end_of_day_report_is_refused() {
     let range = Range::from_sparse(vec![text(0, 0, "Mã hóa đơn"), text(1, 0, "HD1")]).unwrap();
-    let table = read_table(&range, "S", &preset(None, Vec::new()));
+    let table = read_table(&range, "S", &preset(None));
     assert_eq!(table.issues[0].code, "PRESET_NOT_RECOGNIZED");
     assert!(!table.is_usable());
     assert_eq!(table.records.len(), 0);
@@ -244,7 +240,7 @@ fn the_real_report_gives_one_record_per_document_row_without_invalid_amounts() {
     }
     let (sheet, range) = import_engine::workbook::read_sheet(&path, &SheetSelector::First).unwrap();
     let parsed = import_engine::daily_summary::parse_range(&range, &sheet).unwrap();
-    let table = read_table(&range, &sheet, &preset(None, Vec::new()));
+    let table = read_table(&range, &sheet, &preset(None));
     assert!(table.is_usable());
     let documents: Vec<_> = parsed
         .iter()

@@ -56,6 +56,7 @@ fn step_logs_and_the_run_inspector_carry_no_cell_values() {
         1,
         "2026-12-03",
         &user_files(&lines, &report),
+        true,
     )
     .unwrap();
     let first_id = first.workflow_run_id.clone().unwrap();

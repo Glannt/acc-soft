@@ -71,7 +71,7 @@ test("ticks a side, changes its severity, previews the counts and saves", async 
   await dialog.getByRole("button", { name: "Xem bảng đối soát" }).click();
   await expect(dialog.getByTestId("one-sided-counts")).toHaveText("Mã chỉ có ở HDCT: 1 · chỉ có ở BC: 1");
 
-  await dialog.getByRole("button", { name: "Lưu phiên bản mới" }).click();
+  await dialog.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(dialog.getByText(/Đã lưu cấu hình đối soát/)).toBeVisible();
 
   // Reopened from the saved list (a fresh dialog, not the Select after saving).

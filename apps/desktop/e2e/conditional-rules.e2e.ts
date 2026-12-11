@@ -29,19 +29,6 @@ async function pick(page: Page, select: Locator, option: string | RegExp) {
     .click();
 }
 
-async function addGroup(
-  page: Page,
-  n: number,
-  name: string,
-  columns: string[],
-) {
-  await excel(page).getByRole("button", { name: "Thêm nhóm cột" }).click();
-  const group = excel(page).getByTestId("column-group").nth(n);
-  await group.getByLabel("Tên nhóm cột").fill(name);
-  for (const c of columns)
-    await group.getByLabel(`Nhóm ${name}: cột ${c}`, { exact: true }).check();
-}
-
 async function openSettings(page: Page) {
   await page.getByRole("button", { name: /Người dùng cục bộ/ }).click();
   await page.getByRole("menuitem", { name: "Cài đặt" }).click();
@@ -86,9 +73,7 @@ test("builds SALE R1–R2 as “Nếu – thì” rules, checks the scenario tab
   ]) {
     await columnRow(page, label).getByLabel(`Dùng cột ${label}`).check();
   }
-  await addGroup(page, 0, "Giảm giá sản phẩm", ["Giảm giá %", "Giảm giá"]);
-  await addGroup(page, 1, "Giảm giá hóa đơn", ["Giảm giá hóa đơn"]);
-  await excel(page).getByRole("button", { name: "Lưu phiên bản mới" }).click();
+  await excel(page).getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(
     page.getByText(/Đã lưu khai báo cột “Hóa đơn SALE” v1/),
   ).toBeVisible();
@@ -102,152 +87,98 @@ test("builds SALE R1–R2 as “Nếu – thì” rules, checks the scenario tab
   );
   await s.getByLabel("Tên bộ tiêu chí").fill("SALE theo nhóm cột");
 
-  // 1. Criteria: SALE in Tên hàng; each discount group has a value.
-  for (let i = 0; i < 3; i += 1)
-    await s.getByRole("button", { name: "Thêm tiêu chí" }).click();
-  await s.getByLabel("Tên tiêu chí 1", { exact: true }).fill("Sản phẩm SALE");
-  await s
-    .getByLabel("Tên tiêu chí 2", { exact: true })
-    .fill("Có giảm giá sản phẩm");
-  await s
-    .getByLabel("Tên tiêu chí 3", { exact: true })
-    .fill("Có giảm giá hóa đơn");
-  await pick(
-    page,
-    s.getByRole("combobox", { name: "Cột của Sản phẩm SALE", exact: true }),
-    /^Tên hàng/,
-  );
-  await pick(
-    page,
-    s.getByRole("combobox", { name: "Phép Sản phẩm SALE", exact: true }),
-    "chứa từ khóa (nguyên từ)",
-  );
-  await s.getByLabel("Giá trị Sản phẩm SALE").fill("SALE");
-  await pick(
-    page,
-    s.getByRole("combobox", {
-      name: "Cột của Có giảm giá sản phẩm",
-      exact: true,
-    }),
-    "Nhóm cột: Giảm giá sản phẩm · 2 cột",
-  );
-  // A group offers “có giá trị” / “trống” only.
-  const groupTest = s.getByRole("combobox", {
-    name: "Phép Có giảm giá sản phẩm",
-    exact: true,
-  });
-  await groupTest.click();
-  await expect(page.getByRole("listbox").getByRole("option")).toHaveText([
-    "có giá trị",
-    "trống",
-  ]);
-  await page
-    .getByRole("listbox")
-    .getByRole("option", { name: "có giá trị", exact: true })
-    .click();
-  await pick(
-    page,
-    s.getByRole("combobox", {
-      name: "Cột của Có giảm giá hóa đơn",
-      exact: true,
-    }),
-    "Nhóm cột: Giảm giá hóa đơn · 1 cột",
-  );
-  await pick(
-    page,
-    s.getByRole("combobox", { name: "Phép Có giảm giá hóa đơn", exact: true }),
-    "có giá trị",
-  );
+  // 1. Criteria (CR-023 §3.4: each in its own dialog): SALE in Tên hàng; each discount group has a value.
+  const added = (name: string) => page.getByRole("dialog", { name });
+  await s.getByRole("button", { name: "Thêm tiêu chí" }).click();
+  let c = added("Thêm tiêu chí");
+  await c.getByLabel("Tên tiêu chí 1", { exact: true }).fill("Sản phẩm SALE");
+  await pick(page, c.getByRole("combobox", { name: "Cột của Sản phẩm SALE", exact: true }), /^Tên hàng/);
+  await pick(page, c.getByRole("combobox", { name: "Phép Sản phẩm SALE", exact: true }), "chứa từ khóa (nguyên từ)");
+  await c.getByLabel("Giá trị Sản phẩm SALE").fill("SALE");
+  await c.getByRole("button", { name: "Thêm", exact: true }).click();
+  await expect(c).toHaveCount(0);
 
-  // 2. R1: Nếu SALE thì Cấm có giảm giá sản phẩm.
+  await s.getByRole("button", { name: "Thêm tiêu chí" }).click();
+  c = added("Thêm tiêu chí");
+  await c.getByLabel("Tên tiêu chí 2", { exact: true }).fill("Có giảm giá sản phẩm");
+  await pick(
+    page,
+    c.getByRole("combobox", { name: "Cột của Có giảm giá sản phẩm", exact: true }),
+    /^Giảm giá · /,
+  );
+  await pick(page, c.getByRole("combobox", { name: "Phép Có giảm giá sản phẩm", exact: true }), "có giá trị");
+  await c.getByRole("button", { name: "Thêm", exact: true }).click();
+
+  await s.getByRole("button", { name: "Thêm tiêu chí" }).click();
+  c = added("Thêm tiêu chí");
+  await c.getByLabel("Tên tiêu chí 3", { exact: true }).fill("Có giảm giá hóa đơn");
+  await pick(
+    page,
+    c.getByRole("combobox", { name: "Cột của Có giảm giá hóa đơn", exact: true }),
+    /^Giảm giá hóa đơn · /,
+  );
+  await pick(page, c.getByRole("combobox", { name: "Phép Có giảm giá hóa đơn", exact: true }), "có giá trị");
+  await c.getByRole("button", { name: "Thêm", exact: true }).click();
+
+  // Criteria are plain cards, in no order of priority: no drag, no ↑ / ↓.
+  const criteria = s.getByRole("list", { name: "Tiêu chí" });
+  await expect(criteria.getByTestId("criterion-card")).toHaveCount(3);
+  await expect(criteria.getByTestId("criterion-card").first()).toContainText("Tên hàng · chứa từ khóa (nguyên từ) · SALE");
+  await expect(s.getByRole("button", { name: /^Kéo để đổi thứ tự Sản phẩm SALE/ })).toHaveCount(0);
+
+  // 2. Rules: their own list, apart from the criteria.
   await s.getByRole("button", { name: "Thêm quy tắc" }).click();
-  await s.getByLabel("Tên quy tắc 1", { exact: true }).fill("R1");
-  const r1 = s.getByRole("region", { name: "R1" });
+  let r1 = added("Thêm quy tắc");
+  await r1.getByLabel("Tên quy tắc 1", { exact: true }).fill("R1");
   await r1.getByRole("button", { name: "Thêm điều kiện" }).click();
-  await pick(
-    page,
-    r1.getByRole("combobox", { name: "Điều kiện 1 của R1", exact: true }),
-    /Sản phẩm SALE$/,
-  );
-  await pick(
-    page,
-    r1.getByRole("combobox", {
-      name: "Tiêu chí tiếp theo 1 của R1",
-      exact: true,
-    }),
-    /Có giảm giá sản phẩm$/,
-  );
-  await pick(
-    page,
-    r1.getByRole("combobox", { name: "Hành động 1 của R1", exact: true }),
-    /^Cấm có/,
-  );
-  await pick(
-    page,
-    r1.getByRole("combobox", { name: "Mức độ của R1", exact: true }),
-    "Cảnh báo",
-  );
+  await pick(page, r1.getByRole("combobox", { name: "Điều kiện 1 của R1", exact: true }), /Sản phẩm SALE$/);
+  await pick(page, r1.getByRole("combobox", { name: "Tiêu chí tiếp theo 1 của R1", exact: true }), /Có giảm giá sản phẩm$/);
+  await pick(page, r1.getByRole("combobox", { name: "Hành động 1 của R1", exact: true }), /^phải sai/);
+  await pick(page, r1.getByRole("combobox", { name: "Mức độ của R1", exact: true }), "Cảnh báo");
+  await r1.getByRole("button", { name: "Thêm", exact: true }).click();
+  const rules = s.getByRole("list", { name: "Quy tắc" });
+  await expect(rules).toContainText("Nếu Sản phẩm SALE đúng thì Có giảm giá sản phẩm phải sai");
+  // A rule dialog closed with Đóng adds nothing.
+  await s.getByRole("button", { name: "Thêm quy tắc" }).click();
+  await added("Thêm quy tắc").getByRole("button", { name: "Đóng" }).click();
+  await expect(rules.getByTestId("sortable-card")).toHaveCount(1);
   await expect(s.locator("footer")).toContainText("R1: chưa nhập câu báo.");
-  await r1
-    .getByLabel("Câu báo 1 của R1")
-    .fill("Sản phẩm SALE có giảm giá trên sản phẩm");
 
+  // Opened again, the rule is edited and kept with "Xong".
+  await s.getByRole("button", { name: "Mở R1" }).click();
+  r1 = added("Sửa quy tắc");
+  await r1.getByLabel("Câu báo 1 của R1").fill("Sản phẩm SALE có giảm giá trên sản phẩm");
   // The scenario table: SALE and a discount fails, everything else passes.
   await r1.getByText("Bảng tình huống").click();
-  const table = r1.getByRole("table", {
-    name: "Bảng tình huống: Có giảm giá sản phẩm",
-  });
+  const table = r1.getByRole("table", { name: "Bảng tình huống: Có giảm giá sản phẩm" });
   await expect(table.locator("tbody tr")).toHaveCount(4);
   await expect(table.locator("tbody tr").first()).toContainText("Không đạt");
+  // CR-024: one rule, two branches — "Ngược lại thì" has its own criterion.
+  await r1.getByRole("button", { name: "Thêm tiêu chí ngược lại thì" }).click();
+  await pick(page, r1.getByRole("combobox", { name: "Tiêu chí ngược lại thì 1 của R1", exact: true }), /Có giảm giá hóa đơn$/);
+  await pick(page, r1.getByRole("combobox", { name: "Hành động ngược lại thì 1 của R1", exact: true }), /^phải sai/);
+  await r1.getByLabel("Câu báo ngược lại thì 1 của R1").fill("Không SALE nhưng có giảm giá hóa đơn");
+  await expect(r1.getByRole("table", { name: "Bảng tình huống: ngược lại thì Có giảm giá hóa đơn" })).toBeVisible();
+  await r1.getByRole("button", { name: "Xong" }).click();
+  await expect(rules).toContainText("ngược lại thì Có giảm giá hóa đơn phải sai");
 
-  // R2 per order: any SALE line forbids an order discount; per-line discount is optional.
-  await s.getByLabel("Mã hóa đơn", { exact: true }).check();
+  // CR-027: per order is a "Gom nhóm" step before the check; this set reads lines.
+  await expect(s.getByText(/thêm bước Gom nhóm/)).toBeVisible();
   await s.getByRole("button", { name: "Thêm quy tắc" }).click();
-  await s.getByLabel("Tên quy tắc 2", { exact: true }).fill("R2");
-  const r2 = s.getByRole("region", { name: "R2" });
-  await pick(
-    page,
-    r2.getByRole("combobox", { name: "Xét theo của R2", exact: true }),
-    "Từng nhóm",
-  );
+  const r2 = added("Thêm quy tắc");
+  await r2.getByLabel("Tên quy tắc 2", { exact: true }).fill("R2");
   await r2.getByRole("button", { name: "Thêm điều kiện" }).click();
-  await pick(
-    page,
-    r2.getByRole("combobox", { name: "Điều kiện 1 của R2", exact: true }),
-    /Sản phẩm SALE$/,
-  );
-  await pick(
-    page,
-    r2.getByRole("combobox", {
-      name: "Dòng của điều kiện 1 · R2",
-      exact: true,
-    }),
-    "ở ít nhất 1 dòng",
-  );
-  await pick(
-    page,
-    r2.getByRole("combobox", {
-      name: "Tiêu chí tiếp theo 1 của R2",
-      exact: true,
-    }),
-    /Có giảm giá hóa đơn$/,
-  );
-  await pick(
-    page,
-    r2.getByRole("combobox", { name: "Hành động 1 của R2", exact: true }),
-    /^Cấm có/,
-  );
-  await r2
-    .getByLabel("Câu báo 1 của R2")
-    .fill("Đơn có sản phẩm SALE nhưng có giảm giá hóa đơn");
-  await pick(
-    page,
-    r2.getByRole("combobox", { name: "Mức độ của R2", exact: true }),
-    "Cảnh báo",
-  );
-  await expect(s.locator("footer")).toContainText(
-    "Mỗi lần lưu là một phiên bản mới.",
-  );
+  await pick(page, r2.getByRole("combobox", { name: "Điều kiện 1 của R2", exact: true }), /Sản phẩm SALE$/);
+  await pick(page, r2.getByRole("combobox", { name: "Tiêu chí tiếp theo 1 của R2", exact: true }), /Có giảm giá hóa đơn$/);
+  await pick(page, r2.getByRole("combobox", { name: "Hành động 1 của R2", exact: true }), /^phải sai/);
+  await r2.getByLabel("Câu báo 1 của R2").fill("Đơn có sản phẩm SALE nhưng có giảm giá hóa đơn");
+  await pick(page, r2.getByRole("combobox", { name: "Mức độ của R2", exact: true }), "Cảnh báo");
+  await r2.getByRole("button", { name: "Thêm", exact: true }).click();
+  // Rules run top to bottom: ↑ / ↓ change their priority.
+  await s.getByRole("button", { name: "Đưa R2 lên" }).click();
+  await expect(rules.getByTestId("sortable-card").first()).toContainText("R2");
+  await s.getByRole("button", { name: "Đưa R2 xuống" }).click();
+  await expect(s.locator("footer")).toContainText("Lưu sẽ ghi đè cấu hình này, không tạo phiên bản.");
 
   const sample = page.waitForEvent("filechooser");
   await s.getByRole("button", { name: /^Tệp mẫu HDS/ }).click();
@@ -261,7 +192,7 @@ test("builds SALE R1–R2 as “Nếu – thì” rules, checks the scenario tab
   await s.getByRole("button", { name: "Xem kết quả" }).click();
   await expect(s.getByRole("table").last()).toBeVisible();
 
-  await s.getByRole("button", { name: "Lưu phiên bản mới" }).click();
+  await s.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(
     s.getByText(/Đã lưu bộ tiêu chí “sale_theo_nhom_cot” v1/),
   ).toBeVisible();
@@ -272,13 +203,11 @@ test("builds SALE R1–R2 as “Nếu – thì” rules, checks the scenario tab
     s.getByRole("combobox", { name: "Bộ tiêu chí", exact: true }),
     /^SALE theo nhóm cột · v1/,
   );
-  await expect(s.getByTestId("rule")).toHaveCount(2);
-  await expect(
-    s.getByRole("combobox", { name: "Xét theo của R2", exact: true }),
-  ).toHaveAttribute("data-value", "GROUP");
-  await expect(
-    s.getByRole("combobox", { name: "Hành động 1 của R1", exact: true }),
-  ).toHaveAttribute("data-value", "FORBID");
+  await s.getByRole("button", { name: "Mở R2" }).click();
+  await expect(added("Sửa quy tắc").getByRole("combobox", { name: "Hành động 1 của R2", exact: true })).toHaveAttribute(
+    "data-value",
+    "FORBID",
+  );
 });
 
 test("an old criteria set opens read-only and can be rewritten the new way", async ({
@@ -299,9 +228,9 @@ test("an old criteria set opens read-only and can be rewritten the new way", asy
     /^Loại đơn theo mã nhân viên \(WF-105\) · v1/,
   );
   await expect(
-    s.getByRole("button", { name: "Lưu phiên bản mới" }),
+    s.getByRole("button", { name: "Lưu", exact: true }),
   ).toBeDisabled();
-  await expect(s.getByRole("button", { name: "Thêm quy tắc" })).toHaveCount(0);
+  await expect(s.getByRole("button", { name: "Thêm tiêu chí" })).toHaveCount(0);
   await s.getByRole("button", { name: "Tạo bản mới theo cách mới" }).click();
-  await expect(s.getByRole("button", { name: "Thêm quy tắc" })).toBeVisible();
+  await expect(s.getByRole("button", { name: "Thêm tiêu chí" })).toBeVisible();
 });

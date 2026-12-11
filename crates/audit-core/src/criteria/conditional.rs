@@ -6,48 +6,36 @@
 //! forbidden (`FORBID`) or left free (`OPTIONAL`). When the conditions do not
 //! hold the rule passes, unless `otherwise` is on: then each next criterion
 //! gets the opposite action (REQUIRE ↔ FORBID; OPTIONAL stays OPTIONAL).
-//! A rule is checked on each line (`ROW`) or on each group of the set's key
-//! (`GROUP`), where a line criterion says "at least one line" / "every line".
+//! A rule is checked on each record of the input table (CR-027: a "Gom
+//! nhóm" step makes one record per group).
 //!
-//! The set compiles into at most two ordinary `RULES` sets, one per scope,
-//! so the engine, the three-valued logic and the stored results are those of
+//! The set compiles into one ordinary `RULES` set, so the engine, the three-valued logic and the stored results are those of
 //! every other set. Per non-optional next criterion `t`:
 //! `when AND t` (FORBID) or `when AND NOT t` (REQUIRE), id `{rule}.{t}`;
 //! with `otherwise`, also `NOT(when) AND <opposite>`, id `{rule}.{t}.nguoc_lai`.
-//! In the `GROUP` part a criterion read "at least one line" is `{id}@any`,
-//! "every line" `{id}@all`.
 
 use std::collections::{HashMap, HashSet};
 
 use import_engine::profile::ProfileError;
-use import_engine::source_schema::{ColumnGroup, ColumnSpec};
+use import_engine::source_schema::ColumnSpec;
 use import_engine::source_table::{CellValue, TableRecord};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    Combination, CriteriaSet, Criterion, Expr, Grain, MAX_NAME_CHARS, Outcome, Quantifier,
-    RecordResult, Rule, Truth, cell_value, check_message, criterion_truth, problem, reads,
-    valid_id,
+    Combination, CriteriaSet, Criterion, Expr, MAX_NAME_CHARS, Outcome, RecordResult, Rule, Truth,
+    cell_value, check_message, criterion_truth, problem, reads, valid_id,
 };
 use crate::finding::Severity;
 
-pub const MAX_CONDITIONAL_RULES: usize = 20;
-pub const MAX_CONDITIONS: usize = 3;
-pub const MAX_TARGETS: usize = 5;
-pub const MAX_CONDITIONAL_CRITERIA: usize = 30;
+pub const MAX_CONDITIONAL_RULES: usize = 200;
+pub const MAX_CONDITIONS: usize = 50;
+pub const MAX_TARGETS: usize = 50;
+pub const MAX_CONDITIONAL_CRITERIA: usize = 200;
 /// Suffix of the rule a rule's "Ngược lại" compiles into.
 const OTHERWISE: &str = "nguoc_lai";
 
 const fn yes() -> bool {
     true
-}
-
-/// Where a rule is checked.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum RuleScope {
-    Row,
-    Group,
 }
 
 /// What a rule asks of a next criterion.
@@ -76,9 +64,6 @@ pub struct Condition {
     /// `false`: the condition is that the criterion does **not** hold.
     #[serde(default = "yes")]
     pub holds: bool,
-    /// `GROUP` scope, line column: at least one line / every line.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quantifier: Option<Quantifier>,
 }
 
 /// One next criterion of a rule.
@@ -86,8 +71,6 @@ pub struct Condition {
 pub struct Target {
     pub criterion: String,
     pub action: Action,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quantifier: Option<Quantifier>,
     /// Finding text when the action is not met; unused for `OPTIONAL`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub message: String,
@@ -104,11 +87,14 @@ pub struct ConditionalRule {
     pub name: String,
     #[serde(default = "yes")]
     pub enabled: bool,
-    pub scope: RuleScope,
     /// All must hold (AND); empty = "Luôn luôn".
     #[serde(default)]
     pub when: Vec<Condition>,
     pub then: Vec<Target>,
+    /// CR-024: the "Ngược lại thì" branch, checked when "Nếu" does not hold.
+    #[serde(default, rename = "else", skip_serializing_if = "Vec::is_empty")]
+    pub else_then: Vec<Target>,
+    /// CR-014: the old "Ngược lại" (same criteria, opposite action); kept for older sets.
     #[serde(default)]
     pub otherwise: bool,
     pub severity: Severity,
@@ -158,7 +144,7 @@ pub(super) fn validate(
                 format!("Mã quy tắc “{}” bị trùng.", rule.id),
             ));
         }
-        check_rule(set, rule, ids, errors);
+        check_rule(rule, ids, errors);
     }
 }
 
@@ -177,23 +163,9 @@ fn check_criterion(criterion: &Criterion, errors: &mut Vec<ProfileError>) {
             ),
         ));
     }
-    if criterion.quantifier.is_some() {
-        errors.push(problem(
-            "CRITERION_QUANTIFIER_UNEXPECTED",
-            format!(
-                "Tiêu chí “{}”: “ít nhất 1 dòng / mọi dòng” chọn trong quy tắc, không ở tiêu chí.",
-                criterion.id
-            ),
-        ));
-    }
 }
 
-fn check_rule(
-    set: &CriteriaSet,
-    rule: &ConditionalRule,
-    ids: &HashSet<&str>,
-    errors: &mut Vec<ProfileError>,
-) {
+fn check_rule(rule: &ConditionalRule, ids: &HashSet<&str>, errors: &mut Vec<ProfileError>) {
     let name = rule.name.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
         errors.push(problem(
@@ -216,6 +188,7 @@ fn check_rule(
             ),
         ));
     }
+    check_else(rule, errors);
     if rule.otherwise && rule.when.is_empty() {
         errors.push(problem(
             "RULE_OTHERWISE_NEEDS_CONDITION",
@@ -225,38 +198,17 @@ fn check_rule(
             ),
         ));
     }
-    if rule.scope == RuleScope::Group && matches!(set.grain, Grain::Row) {
-        errors.push(problem(
-            "RULE_SCOPE_NEEDS_GROUP",
-            format!(
-                "Quy tắc “{}”: xét theo nhóm cần chọn cột nhóm cho bộ tiêu chí.",
-                rule.id
-            ),
-        ));
-    }
-    let refs = rule
-        .when
-        .iter()
-        .map(|c| (c.criterion.as_str(), c.quantifier))
-        .chain(
-            rule.then
-                .iter()
-                .map(|t| (t.criterion.as_str(), t.quantifier)),
-        );
-    for (criterion, quantifier) in refs {
+    let refs = rule.when.iter().map(|c| c.criterion.as_str()).chain(
+        rule.then
+            .iter()
+            .chain(&rule.else_then)
+            .map(|t| t.criterion.as_str()),
+    );
+    for criterion in refs {
         if !ids.contains(criterion) {
             errors.push(problem(
                 "RULE_CRITERION_UNKNOWN",
                 format!("Quy tắc “{}”: không có tiêu chí “{criterion}”.", rule.id),
-            ));
-        }
-        if rule.scope == RuleScope::Row && quantifier.is_some() {
-            errors.push(problem(
-                "RULE_QUANTIFIER_UNEXPECTED",
-                format!(
-                    "Quy tắc “{}”: “ít nhất 1 dòng / mọi dòng” chỉ dùng khi xét theo nhóm.",
-                    rule.id
-                ),
             ));
         }
     }
@@ -292,53 +244,76 @@ fn check_rule(
     }
 }
 
-/// Column checks: every declared criterion as on a line; the `GROUP` rules
-/// for the group key and "at least one line / every line" only, so a wrong
-/// column is not reported twice.
+/// CR-024: checks of the "Ngược lại thì" branch.
+fn check_else(rule: &ConditionalRule, errors: &mut Vec<ProfileError>) {
+    if rule.else_then.len() > MAX_TARGETS {
+        errors.push(problem(
+            "RULE_ELSE_COUNT_INVALID",
+            format!(
+                "Quy tắc “{}”: tối đa {MAX_TARGETS} tiêu chí ở “Ngược lại thì”.",
+                rule.id
+            ),
+        ));
+    }
+    if !rule.else_then.is_empty() && rule.when.is_empty() {
+        errors.push(problem(
+            "RULE_ELSE_NEEDS_CONDITION",
+            format!(
+                "Quy tắc “{}”: “Ngược lại thì” cần ít nhất một điều kiện “Nếu”.",
+                rule.id
+            ),
+        ));
+    }
+    if !rule.else_then.is_empty() && rule.otherwise {
+        errors.push(problem(
+            "RULE_ELSE_AND_OTHERWISE",
+            format!(
+                "Quy tắc “{}”: dùng “Ngược lại thì”, bỏ ô “Ngược lại” kiểu cũ.",
+                rule.id
+            ),
+        ));
+    }
+    let mut targets = HashSet::new();
+    for target in &rule.else_then {
+        if !targets.insert(target.criterion.as_str()) {
+            errors.push(problem(
+                "RULE_TARGET_DUPLICATE",
+                format!(
+                    "Quy tắc “{}”: tiêu chí “{}” có hai lần ở phần “Ngược lại thì”.",
+                    rule.id, target.criterion
+                ),
+            ));
+        }
+        if target.action != Action::Optional {
+            check_message(
+                &target.message,
+                &format!("Quy tắc “{}”: câu báo ở “Ngược lại thì”", rule.id),
+                ["RULE_MESSAGE_INVALID", "RULE_MESSAGE_NOT_NEUTRAL"],
+                errors,
+            );
+        }
+    }
+}
+
+/// Column checks: every declared criterion.
 pub(super) fn check_columns(
     set: &CriteriaSet,
-    rules: &[ConditionalRule],
     columns: &[ColumnSpec],
-    groups: &[ColumnGroup],
 ) -> Result<(), Vec<ProfileError>> {
-    let lines = CriteriaSet {
-        grain: Grain::Row,
+    CriteriaSet {
         combination: Combination::Rules { rules: Vec::new() },
         ..set.clone()
-    };
-    let mut errors = lines
-        .check_columns(columns, groups)
-        .err()
-        .unwrap_or_default();
-    if matches!(set.grain, Grain::Group { .. }) {
-        let group = compile(set, rules, RuleScope::Group);
-        errors.extend(
-            group
-                .check_columns(columns, groups)
-                .err()
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|e| {
-                    e.code.starts_with("CRITERION_QUANTIFIER")
-                        || e.code.starts_with("CRITERIA_GROUP")
-                }),
-        );
     }
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors)
-    }
+    .check_columns(columns)
 }
 
 /// CR-014 §3.7: places listed when a run stops, then one line with the rest.
 pub const MAX_STOP_PLACES: usize = 100;
 /// CR-014 §3.7: the codes of a stopped run (data, not the set, is the cause).
-pub const STOP_CODES: [&str; 5] = [
+pub const STOP_CODES: [&str; 4] = [
     "CONDITIONAL_CELL_INVALID",
     "CONDITIONAL_CELL_BLANK",
     "CONDITIONAL_CELL_NOT_FOR_TEST",
-    "CONDITIONAL_GROUP_KEY_BLANK",
     "CONDITIONAL_UNDETERMINED_MORE",
 ];
 
@@ -348,7 +323,6 @@ pub const STOP_CODES: [&str; 5] = [
 pub(super) fn undetermined(
     part: &CriteriaSet,
     columns: &[ColumnSpec],
-    groups: &[ColumnGroup],
     records: &[TableRecord],
     results: &[RecordResult],
 ) -> Vec<(u32, ProfileError)> {
@@ -382,27 +356,6 @@ pub(super) fn undetermined(
                 continue;
             };
             let name = &rule.name;
-            if let (Grain::Group { key }, None) = (&part.grain, &result.group) {
-                if seen.insert((first, String::new())) {
-                    let keys: Vec<String> = key.iter().map(|k| format!("“{}”", label(k))).collect();
-                    out.push((
-                        first,
-                        problem(
-                            "CONDITIONAL_GROUP_KEY_BLANK",
-                            format!(
-                                "Dòng {first}: cột nhóm {} trống, không xét được quy tắc theo nhóm (quy tắc {name}).",
-                                keys.join(", ")
-                            ),
-                        ),
-                    ));
-                }
-                continue;
-            }
-            let group = result
-                .group
-                .as_ref()
-                .map(|g| format!(", nhóm {}", g.join(" · ")))
-                .unwrap_or_default();
             let mut ids = Vec::new();
             criterion_ids(&rule.expr, &mut ids);
             for criterion in ids
@@ -410,7 +363,7 @@ pub(super) fn undetermined(
                 .filter(|id| truth_of(id) == Some(Truth::Unknown))
                 .filter_map(|id| part.criteria.iter().find(|c| c.id == *id))
             {
-                let keys = reads(criterion, groups);
+                let keys = reads(criterion);
                 let shown = criterion.label.as_deref().unwrap_or(&criterion.id);
                 for record in result.rows.iter().filter_map(|row| by_row.get(row)) {
                     let values: Vec<&CellValue> =
@@ -440,7 +393,7 @@ pub(super) fn undetermined(
                         problem(
                             code,
                             format!(
-                                "Dòng {row}, cột {letter}“{}” — tiêu chí “{shown}” (quy tắc {name}{group}): {reason}.",
+                                "Dòng {row}, cột {letter}“{}” — tiêu chí “{shown}” (quy tắc {name}): {reason}.",
                                 label(key)
                             ),
                         ),
@@ -520,53 +473,25 @@ fn criterion_ids(expr: &Expr, out: &mut Vec<String>) {
     }
 }
 
-/// The `RULES` sets a `CONDITIONAL` set evaluates as: the `ROW` rules, then
-/// the `GROUP` rules; a scope without a rule to check is left out (both left
-/// out: one `ROW` set without rules, so every line passes).
-pub(super) fn parts(set: &CriteriaSet, rules: &[ConditionalRule]) -> Vec<CriteriaSet> {
-    let mut out: Vec<CriteriaSet> = [RuleScope::Row, RuleScope::Group]
-        .into_iter()
-        .map(|scope| compile(set, rules, scope))
-        .filter(|part| !part.rules().is_empty())
-        .collect();
-    if out.is_empty() {
-        out.push(CriteriaSet {
-            grain: Grain::Row,
-            criteria: Vec::new(),
-            combination: Combination::Rules { rules: Vec::new() },
-            ..set.clone()
-        });
-    }
-    out
-}
-
-fn compile(set: &CriteriaSet, rules: &[ConditionalRule], scope: RuleScope) -> CriteriaSet {
+/// The `RULES` set a `CONDITIONAL` set evaluates as.
+pub(super) fn compile(set: &CriteriaSet, rules: &[ConditionalRule]) -> CriteriaSet {
     let mut criteria: Vec<Criterion> = Vec::new();
-    let mut leaf = |id: &str, quantifier: Option<Quantifier>| -> Expr {
-        let key = match quantifier {
-            None => id.to_string(),
-            Some(Quantifier::AnyLine) => format!("{id}@any"),
-            Some(Quantifier::AllLines) => format!("{id}@all"),
-        };
-        if !criteria.iter().any(|c| c.id == key) {
+    let mut leaf = |id: &str| -> Expr {
+        if !criteria.iter().any(|c| c.id == id) {
             // Validated: every referenced id exists.
             if let Some(found) = set.criteria.iter().find(|c| c.id == id) {
-                criteria.push(Criterion {
-                    id: key.clone(),
-                    quantifier,
-                    ..found.clone()
-                });
+                criteria.push(found.clone());
             }
         }
-        Expr::Criterion { id: key }
+        Expr::Criterion { id: id.to_string() }
     };
     let mut compiled = Vec::new();
-    for rule in rules.iter().filter(|r| r.enabled && r.scope == scope) {
+    for rule in rules.iter().filter(|r| r.enabled) {
         let when: Vec<Expr> = rule
             .when
             .iter()
             .map(|c| {
-                let item = leaf(&c.criterion, c.quantifier);
+                let item = leaf(&c.criterion);
                 if c.holds {
                     item
                 } else {
@@ -576,8 +501,35 @@ fn compile(set: &CriteriaSet, rules: &[ConditionalRule], scope: RuleScope) -> Cr
                 }
             })
             .collect();
+        let not_when = Expr::Not {
+            item: Box::new(Expr::And {
+                items: when.clone(),
+            }),
+        };
+        for target in rule
+            .else_then
+            .iter()
+            .filter(|t| t.action != Action::Optional)
+        {
+            let item = leaf(&target.criterion);
+            let hit = match target.action {
+                Action::Forbid => item,
+                _ => Expr::Not {
+                    item: Box::new(item),
+                },
+            };
+            compiled.push(Rule {
+                id: format!("{}.{OTHERWISE}.{}", rule.id, target.criterion),
+                name: rule.name.clone(),
+                expr: Expr::And {
+                    items: vec![not_when.clone(), hit],
+                },
+                message: target.message.clone(),
+                severity: rule.severity,
+            });
+        }
         for target in rule.then.iter().filter(|t| t.action != Action::Optional) {
-            let item = leaf(&target.criterion, target.quantifier);
+            let item = leaf(&target.criterion);
             let hit = |action: Action| match action {
                 Action::Forbid => item.clone(),
                 _ => Expr::Not {
@@ -594,16 +546,11 @@ fn compile(set: &CriteriaSet, rules: &[ConditionalRule], scope: RuleScope) -> Cr
                 severity: rule.severity,
             });
             if rule.otherwise {
-                let not_when = Expr::Not {
-                    item: Box::new(Expr::And {
-                        items: when.clone(),
-                    }),
-                };
                 compiled.push(Rule {
                     id: format!("{}.{}.{OTHERWISE}", rule.id, target.criterion),
                     name: rule.name.clone(),
                     expr: Expr::And {
-                        items: vec![not_when, hit(target.action.opposite())],
+                        items: vec![not_when.clone(), hit(target.action.opposite())],
                     },
                     message: target.otherwise_message.clone(),
                     severity: rule.severity,
@@ -612,10 +559,6 @@ fn compile(set: &CriteriaSet, rules: &[ConditionalRule], scope: RuleScope) -> Cr
         }
     }
     CriteriaSet {
-        grain: match scope {
-            RuleScope::Row => Grain::Row,
-            RuleScope::Group => set.grain.clone(),
-        },
         criteria,
         combination: Combination::Rules { rules: compiled },
         ..set.clone()

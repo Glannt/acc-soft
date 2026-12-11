@@ -1,17 +1,14 @@
 {
-  "about": "WF-091 (CR-004 D-6, §4.5, P-4): luật R1–R3 dựng hoàn toàn bằng cấu hình (nhóm cột WF-090 + phép thử từ khóa SALE + bộ nhiều luật). Cấu hình của người dùng, không phải quy tắc kế toán đã duyệt. Khóa cột theo lược đồ hdct_theo_don (apps/desktop/src/seeds). R1, R3 xét từng dòng (Giảm giá hóa đơn lặp trên mọi dòng của mã); R2 xét theo nhóm Mã hóa đơn: có dòng nào có SALE VÀ Giảm giá hóa đơn có giá trị (không thêm phép thử mới).",
-  "column_groups": [
-    { "name": "Giảm giá sản phẩm", "columns": ["giam_gia_pct", "giam_gia"] },
-    { "name": "Giảm giá hóa đơn", "columns": ["giam_gia_hoa_don"] }
-  ],
+  "about": "WF-091 (CR-004 D-6, §4.5, P-4): luật R1–R3 dựng hoàn toàn bằng cấu hình (phép thử từ khóa SALE + bộ nhiều luật). Cấu hình của người dùng, không phải quy tắc kế toán đã duyệt. Khóa cột theo lược đồ hdct_theo_don (apps/desktop/src/seeds). R1, R3 xét từng dòng (Giảm giá hóa đơn lặp trên mọi dòng của mã); “có giảm giá sản phẩm” = Giảm giá % HOẶC Giảm giá có giá trị (trước CR-027 là nhóm cột “Giảm giá sản phẩm”). R2 xét trên bảng đã qua bước “Gom nhóm” (CR-027, group_step): nhóm theo Mã hóa đơn, gộp chữ Tên hàng, lấy một lần Giảm giá hóa đơn; đơn có SALE (trên tên hàng đã gộp) VÀ Giảm giá hóa đơn có giá trị.",
+  "group_step": { "group_by": ["ma_hoa_don"], "once": ["giam_gia_hoa_don"], "join": ["ten_hang"] },
   "criteria_sets": {
     "sale_theo_dong": {
       "name": "SALE và giảm giá theo dòng (R1, R3)",
-      "grain": { "kind": "ROW" },
       "criteria": [
         { "id": "sale", "column": "ten_hang", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["SALE"] }, "on_missing": "UNKNOWN" },
-        { "id": "giam_sp", "column": "", "group": "Giảm giá sản phẩm", "test": { "op": "HAS_VALUE" }, "on_missing": "UNKNOWN" },
-        { "id": "giam_hd", "column": "", "group": "Giảm giá hóa đơn", "test": { "op": "HAS_VALUE" }, "on_missing": "UNKNOWN" }
+        { "id": "giam_pct", "column": "giam_gia_pct", "test": { "op": "HAS_VALUE" }, "on_missing": "UNKNOWN" },
+        { "id": "giam_tien", "column": "giam_gia", "test": { "op": "HAS_VALUE" }, "on_missing": "UNKNOWN" },
+        { "id": "giam_hd", "column": "giam_gia_hoa_don", "test": { "op": "HAS_VALUE" }, "on_missing": "UNKNOWN" }
       ],
       "combination": {
         "kind": "RULES",
@@ -19,7 +16,13 @@
           {
             "id": "r1",
             "name": "R1 · SALE có giảm giá sản phẩm",
-            "expr": { "op": "AND", "items": [{ "op": "CRITERION", "id": "sale" }, { "op": "CRITERION", "id": "giam_sp" }] },
+            "expr": {
+              "op": "AND",
+              "items": [
+                { "op": "CRITERION", "id": "sale" },
+                { "op": "OR", "items": [{ "op": "CRITERION", "id": "giam_pct" }, { "op": "CRITERION", "id": "giam_tien" }] }
+              ]
+            },
             "message": "Sản phẩm SALE có giảm giá trên sản phẩm",
             "severity": "WARNING"
           },
@@ -30,7 +33,7 @@
               "op": "AND",
               "items": [
                 { "op": "NOT", "item": { "op": "CRITERION", "id": "sale" } },
-                { "op": "CRITERION", "id": "giam_sp" },
+                { "op": "OR", "items": [{ "op": "CRITERION", "id": "giam_pct" }, { "op": "CRITERION", "id": "giam_tien" }] },
                 { "op": "CRITERION", "id": "giam_hd" }
               ]
             },
@@ -44,10 +47,9 @@
     },
     "sale_theo_don": {
       "name": "Đơn có SALE và giảm giá hóa đơn (R2)",
-      "grain": { "kind": "GROUP", "key": ["ma_hoa_don"] },
       "criteria": [
-        { "id": "co_sale", "column": "ten_hang", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["SALE"] }, "quantifier": "ANY_LINE", "on_missing": "UNKNOWN" },
-        { "id": "giam_hd", "column": "", "group": "Giảm giá hóa đơn", "test": { "op": "HAS_VALUE" }, "on_missing": "UNKNOWN" }
+        { "id": "co_sale", "column": "ten_hang", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["SALE"] }, "on_missing": "UNKNOWN" },
+        { "id": "giam_hd", "column": "giam_gia_hoa_don", "test": { "op": "HAS_VALUE" }, "on_missing": "UNKNOWN" }
       ],
       "combination": {
         "kind": "RULES",

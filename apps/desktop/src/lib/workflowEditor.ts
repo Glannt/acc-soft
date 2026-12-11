@@ -309,27 +309,6 @@ export function sameDefinition(a: Definition, b: Definition): boolean {
 
 
 /**
- * WF-104: the `findings` port of `node` leads to a "Lưu lần đối soát" step.
- * Only for the browser preview's check; the Rust validator decides.
- */
-export function findingsReachStore(definition: Definition, node: string): boolean {
-  const seen = new Set<string>();
-  const queue = definition.edges.filter((e) => e.from.node === node && e.from.port === "findings").map((e) => e.to.node);
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    if (seen.has(id)) {
-      continue;
-    }
-    seen.add(id);
-    if (definition.nodes.some((n) => n.id === id && n.type === "output.store_run")) {
-      return true;
-    }
-    queue.push(...definition.edges.filter((e) => e.from.node === id).map((e) => e.to.node));
-  }
-  return false;
-}
-
-/**
  * CR-019: the input a wire dropped anywhere on a step connects to: the first
  * input of the right data type that is still free (or takes many), else the
  * first of the right type. `null` when the step takes nothing of that type.

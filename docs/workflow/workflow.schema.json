@@ -58,6 +58,8 @@
             "source.excel",
             "reconcile.tables",
             "check.criteria",
+            "table.filter",
+            "table.group",
             "flow.merge_findings",
             "output.store_run"
           ]

@@ -7,7 +7,6 @@ import type {
   ConditionalAction,
   ConditionalRule,
   ConditionalTarget,
-  Quantifier,
   Truth,
 } from "../types";
 
@@ -15,7 +14,6 @@ export type ScenarioResult = "PASS" | "FAIL" | "INSUFFICIENT_DATA";
 
 export interface ScenarioColumn {
   criterion: string;
-  quantifier?: Quantifier;
 }
 
 export interface ScenarioRow {
@@ -29,7 +27,9 @@ export interface ScenarioRow {
 }
 
 export interface ScenarioTable {
-  target: Pick<ConditionalTarget, "criterion" | "action" | "quantifier">;
+  target: Pick<ConditionalTarget, "criterion" | "action">;
+  /** CR-024: a criterion of "Ngược lại thì". */
+  otherwiseBranch?: boolean;
   /** The condition criteria, then the next criterion (shared when it is also a condition). */
   columns: ScenarioColumn[];
   rows: ScenarioRow[];
@@ -75,14 +75,24 @@ export function targetResult(
       : "PASS";
 }
 
+/** CR-024: a criterion of "Ngược lại thì" counts only when "Nếu" does not hold. */
+export function elseResult(when: Truth, target: Truth, action: ConditionalAction): ScenarioResult {
+  const failing = and(not(when), hit(action, target));
+  return failing === "TRUE" ? "FAIL" : failing === "UNKNOWN" ? "INSUFFICIENT_DATA" : "PASS";
+}
+
 /** One table per next criterion; rows are every Đúng / Sai combination (≤ 16). */
 export function scenarioTables(rule: ConditionalRule): ScenarioTable[] {
   const otherwise = rule.otherwise === true && rule.when.length > 0;
-  return rule.then.map((target) => {
+  const branches = [
+    ...rule.then.map((target) => ({ target, isElse: false })),
+    ...(rule.when.length > 0 ? (rule.else ?? []) : []).map((target) => ({ target, isElse: true })),
+  ];
+  return branches.map(({ target, isElse }) => {
     const columns: ScenarioColumn[] = [];
-    for (const { criterion, quantifier } of [...rule.when, target]) {
+    for (const { criterion } of [...rule.when, target]) {
       if (!columns.some((c) => c.criterion === criterion)) {
-        columns.push(quantifier ? { criterion, quantifier } : { criterion });
+        columns.push({ criterion });
       }
     }
     const rows: ScenarioRow[] = [];
@@ -97,26 +107,22 @@ export function scenarioTables(rule: ConditionalRule): ScenarioTable[] {
         const value = valueOf(c.criterion);
         return and(acc, c.holds ? value : not(value));
       }, "TRUE");
-      const result = targetResult(
-        when,
-        valueOf(target.criterion),
-        target.action,
-        otherwise,
-      );
+      const result = isElse
+        ? elseResult(when, valueOf(target.criterion), target.action)
+        : targetResult(when, valueOf(target.criterion), target.action, otherwise);
       const row: ScenarioRow = { values, when, result };
       if (result === "FAIL") {
         row.message =
-          when === "TRUE" ? target.message : target.otherwise_message;
+          isElse || when === "TRUE" ? target.message : target.otherwise_message;
       }
       rows.push(row);
     }
-    const { criterion, action, quantifier } = target;
+    const { criterion, action } = target;
     return {
-      target: quantifier
-        ? { criterion, action, quantifier }
-        : { criterion, action },
+      target: { criterion, action },
       columns,
       rows,
+      ...(isElse ? { otherwiseBranch: true } : {}),
     };
   });
 }

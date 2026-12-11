@@ -174,18 +174,18 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
               <th scope="col">Mã</th>
               <th scope="col">Có ở</th>
               {shownIds.map((id) => (
-                <th key={id} scope="colgroup" colSpan={3}>
+                <th key={id} scope="colgroup" colSpan={3} className="group-start text-center">
                   {id}
                 </th>
               ))}
-              <th scope="col">Kết quả</th>
+              <th scope="col" className="group-start">Kết quả</th>
             </tr>
             {shownIds.length > 0 && (
               <tr>
                 <th />
                 <th />
                 {shownIds.map((id) => [
-                  <th key={`${id}-l`} scope="col" className="numeric">
+                  <th key={`${id}-l`} scope="col" className="numeric group-start">
                     {left.code}
                   </th>,
                   <th key={`${id}-r`} scope="col" className="numeric">
@@ -195,7 +195,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
                     Chênh lệch
                   </th>,
                 ])}
-                <th />
+                <th className="group-start" />
               </tr>
             )}
           </thead>
@@ -227,7 +227,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
                     const mark = truthMark(c.truth);
                     const tone = `numeric result-cell result-${mark.tone}`;
                     return [
-                      <td key={`${c.id}-l`} className={tone}>
+                      <td key={`${c.id}-l`} className={`${tone} group-start`}>
                         {cellText(c.left)}
                       </td>,
                       <td key={`${c.id}-r`} className={tone}>
@@ -238,7 +238,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
                       </td>,
                     ];
                   })}
-                  <td>
+                  <td className="group-start">
                     <Badge tone={OUTCOME[row.outcome].tone}>{OUTCOME[row.outcome].label}</Badge>
                   </td>
                 </tr>

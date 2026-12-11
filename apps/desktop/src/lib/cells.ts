@@ -2,7 +2,7 @@
 // or a cell of "Theo bảng". Operators come from `list_operators` (the Rust
 // enums); pure helpers, the Rust validator is the authority.
 
-import type { ColumnType, CompareOp, CriteriaTest, OperatorInfo, SchemaColumn, TextMatchOp } from "../types";
+import type { ColumnType, CompareOp, CriteriaTest, OperatorInfo, Operand as Side, SchemaColumn, TextMatchOp } from "../types";
 
 export type Operand = "none" | "list" | "value" | "range";
 
@@ -22,7 +22,65 @@ export interface CellDraft {
   max: string;
   /** Comparisons: "" = the number in `text`; else the column compared with. */
   right: string;
+  /** CR-024: the first term of the right side is subtracted ("− cột"). */
+  negate: boolean;
+  /** CR-024: further terms of the right side, each + or −, like a reconcile comparison. */
+  more: CellTerm[];
   caseSensitive: boolean;
+}
+
+/** CR-024: one term of a right side: a column, or a number when `column` is "". */
+export interface CellTerm {
+  negate: boolean;
+  column: string;
+  text: string;
+}
+
+/** Terms of a right side; 3 at most (the core allows 3 levels of arithmetic). */
+export const MAX_CELL_TERMS = 3;
+
+export const termsOf = (cell: CellDraft): CellTerm[] => [
+  { negate: cell.negate, column: cell.right, text: cell.text },
+  ...cell.more,
+];
+
+const side = (t: CellTerm): Side => (t.column ? { column: t.column } : { const: t.text.trim() });
+
+/** "cột A", "− cột A + 500": the right side of a comparison, in words. */
+export function rightText(cell: CellDraft, name: (key: string) => string): string {
+  return termsOf(cell)
+    .map((t, i) => `${t.negate ? "− " : i > 0 ? "+ " : ""}${t.column ? `cột ${name(t.column)}` : t.text}`)
+    .join(" ");
+}
+
+/** The terms as one expression: −a + b − c = ((0 − a) + b) − c. */
+function rightOperand(cell: CellDraft): Side {
+  const [first, ...rest] = termsOf(cell);
+  const start: Side = first.negate ? { op: "SUB", left: { const: "0" }, right: side(first) } : side(first);
+  return rest.reduce<Side>((acc, t) => ({ op: t.negate ? "SUB" : "ADD", left: acc, right: side(t) }), start);
+}
+
+/** Terms back from an expression of + and − only; `null` for anything else. */
+function termsFrom(o: Side): CellTerm[] | null {
+  const leaf = (x: Side | undefined): CellTerm | null =>
+    x && "column" in x ? { negate: false, column: x.column, text: "" } : x && "const" in x ? { negate: false, column: "", text: x.const } : null;
+  const simple = leaf(o);
+  if (simple) {
+    return [simple];
+  }
+  if (!("op" in o) || (o.op !== "ADD" && o.op !== "SUB")) {
+    return null;
+  }
+  const right = leaf(o.right);
+  if (!right) {
+    return null;
+  }
+  // "0 − a" is a first term with a minus sign.
+  if (o.op === "SUB" && "const" in o.left && o.left.const === "0") {
+    return [{ ...right, negate: true }];
+  }
+  const left = termsFrom(o.left);
+  return left ? [...left, { ...right, negate: o.op === "SUB" }] : null;
 }
 
 export const emptyCell = (op: CellOp = ""): CellDraft => ({
@@ -31,6 +89,8 @@ export const emptyCell = (op: CellOp = ""): CellDraft => ({
   min: "",
   max: "",
   right: "",
+  negate: false,
+  more: [],
   caseSensitive: false,
 });
 
@@ -96,7 +156,7 @@ export function cellTest(cell: CellDraft): CriteriaTest {
     if (cmp === "BETWEEN") {
       return { op: "COMPARE", cmp, right: { const: cell.min.trim() }, high: { const: cell.max.trim() } };
     }
-    return { op: "COMPARE", cmp, right: cell.right ? { column: cell.right } : { const: cell.text.trim() } };
+    return { op: "COMPARE", cmp, right: rightOperand(cell) };
   }
   if (CASE_OPS.includes(op as TextMatchOp)) {
     return {
@@ -131,10 +191,12 @@ export function cellOf(test: CriteriaTest): CellDraft {
     case "COMPARE": {
       // shortcut: a side that is an expression opens as an empty number; the UI never writes one.
       const constOf = (o: unknown) => (o && typeof o === "object" && "const" in o ? String(o.const) : "");
-      const right = "column" in test.right ? test.right.column : "";
-      return test.cmp === "BETWEEN"
-        ? { ...emptyCell(CMP + test.cmp), min: constOf(test.right), max: constOf(test.high) }
-        : { ...emptyCell(CMP + test.cmp), text: constOf(test.right), right };
+      if (test.cmp === "BETWEEN") {
+        return { ...emptyCell(CMP + test.cmp), min: constOf(test.right), max: constOf(test.high) };
+      }
+      // shortcut: a side with × or ÷ (never written by this UI) opens as an empty number.
+      const [first, ...more] = termsFrom(test.right) ?? [{ negate: false, column: "", text: "" }];
+      return { ...emptyCell(CMP + test.cmp), right: first.column, text: first.text, negate: first.negate, more };
     }
     case "CONTAINS_KEYWORD":
       return { ...emptyCell(test.op), text: test.keywords.join(", ") };
@@ -175,17 +237,31 @@ export function cellProblem(
   switch (option.operand) {
     case "list":
       return splitList(cell.text).length === 0 ? "nhập ít nhất một giá trị." : null;
-    case "value":
-      if (cell.op.startsWith(CMP) && cell.right) {
-        return columns.some((c) => c.key === cell.right) ? null : "chọn cột so sánh.";
+    case "value": {
+      const sideProblem = (column: string, text: string) => {
+        if (cell.op.startsWith(CMP) && column) {
+          return columns.some((c) => c.key === column) ? null : "chọn cột so sánh.";
+        }
+        if (type === "DATE_TIME") {
+          return "ngày chỉ so với một cột ngày khác.";
+        }
+        if (!text.trim()) {
+          return "nhập giá trị so.";
+        }
+        return option.op === "EQUALS" || number.test(text.trim()) ? null : numberHint;
+      };
+      const terms = termsOf(cell);
+      if ((terms.length > 1 || cell.negate) && type === "DATE_TIME") {
+        return "ngày không cộng trừ được.";
       }
-      if (type === "DATE_TIME") {
-        return "ngày chỉ so với một cột ngày khác.";
+      for (const t of terms) {
+        const problem = sideProblem(t.column, t.text);
+        if (problem) {
+          return problem;
+        }
       }
-      if (!cell.text.trim()) {
-        return "nhập giá trị so.";
-      }
-      return option.op === "EQUALS" || number.test(cell.text.trim()) ? null : numberHint;
+      return null;
+    }
     case "range":
       if (type === "DATE_TIME") {
         return "ngày chỉ so với một cột ngày khác.";

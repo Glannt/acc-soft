@@ -110,8 +110,7 @@ fn create_file_check_workflow(webview: &WebviewWindow<MockRuntime>) -> String {
         "columns": [
             { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
             { "key": "item", "label": "Tên hàng", "type": "TEXT" }
-        ],
-        "group_key": []
+        ]
     });
     invoke(
         webview,
@@ -121,7 +120,6 @@ fn create_file_check_workflow(webview: &WebviewWindow<MockRuntime>) -> String {
     .unwrap();
     let criteria = json!({
         "name": "Có áo",
-        "grain": { "kind": "ROW" },
         "criteria": [{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["áo"] } }],
         "combination": { "kind": "EXPRESSION", "expr": { "op": "CRITERION", "id": "c1" } },
         "severity": { "FULL_MATCH": "WARNING" },
@@ -321,7 +319,7 @@ fn a_user_workflow_run_is_logged_read_and_rerun_through_ipc() {
     let run = invoke(
         &webview,
         "run_workflow_from_editor",
-        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": left_path } }),
+        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": left_path }, "store": true }),
     )
     .unwrap();
     assert_eq!(run["status"], "COMPLETED", "{run}");
@@ -413,7 +411,7 @@ fn a_user_workflow_run_is_loaded_and_its_finding_verified_through_ipc() {
     let run = invoke(
         &webview,
         "run_workflow_from_editor",
-        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": left_path } }),
+        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": left_path }, "store": true }),
     )
     .unwrap();
     let audit_run_id = run["auditRunId"]
@@ -693,7 +691,7 @@ fn workbook_columns_are_listed_with_suggested_types_through_ipc() {
 }
 
 #[test]
-fn an_excel_file_schema_is_saved_as_versioned_drafts_through_ipc() {
+fn an_excel_file_schema_is_saved_over_its_version_through_ipc() {
     let dir = tempfile::tempdir().unwrap();
     let (_app, webview) = app(dir.path());
 
@@ -716,8 +714,7 @@ fn an_excel_file_schema_is_saved_as_versioned_drafts_through_ipc() {
             "layout": { "kind": "HEADER", "header_row": null },
             "columns": [
                 { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true }
-            ],
-            "group_key": ["invoice"]
+            ]
         })
     };
     let first = invoke(
@@ -744,11 +741,12 @@ fn an_excel_file_schema_is_saved_as_versioned_drafts_through_ipc() {
         json!({ "key": "hdct", "definition": schema("Hóa đơn chi tiết (sửa)"), "reason": "Đổi tên" }),
     )
     .unwrap();
-    assert_eq!(second["version"], 2);
+    // CR-023 §3.5: "Lưu" overwrites; no new version.
+    assert_eq!(second["version"], 1);
 
     let list = invoke(&webview, "list_source_schemas", json!({})).unwrap();
     assert_eq!(list.as_array().map(Vec::len), Some(1));
-    assert_eq!(list[0]["version"], 2);
+    assert_eq!(list[0]["version"], 1);
     assert_eq!(list[0]["definition"]["name"], "Hóa đơn chi tiết (sửa)");
     assert_eq!(list[0]["columns"][0]["key"], "invoice");
 
@@ -840,9 +838,8 @@ fn a_reconcile_set_previews_the_cr002_table_through_ipc() {
         "layout": { "kind": "HEADER", "header_row": null },
         "columns": [
             { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
-            { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY", "group_value": true }
-        ],
-        "group_key": ["invoice"]
+            { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY" }
+        ]
     });
     let right_schema = json!({
         "name": "Báo cáo", "code": "BC",
@@ -851,9 +848,11 @@ fn a_reconcile_set_previews_the_cr002_table_through_ipc() {
         "columns": [
             { "key": "code", "letter": "B", "type": "CODE", "required": true },
             { "key": "amount", "letter": "C", "type": "MONEY" }
-        ],
-        "group_key": []
+        ]
     });
+    // CR-027: Tổng tiền hàng repeats on every line of an invoice; a "Gom
+    // nhóm" step by invoice takes it once before the comparison.
+    let left_group = json!({ "group_by": ["invoice"], "once": ["total"] });
     let set = json!({
         "name": "HDCT ↔ BC",
         "keys": [{ "left": "invoice", "right": "code", "trim": true, "ignore_case": false }],
@@ -875,7 +874,7 @@ fn a_reconcile_set_previews_the_cr002_table_through_ipc() {
         &webview,
         "preview_reconcile",
         json!({
-            "left": { "path": left_path, "schema": left_schema },
+            "left": { "path": left_path, "schema": left_schema, "group": left_group },
             "right": { "path": right_path, "schema": right_schema },
             "definition": set
         }),
@@ -925,7 +924,7 @@ fn a_reconcile_set_previews_the_cr002_table_through_ipc() {
         &webview,
         "preview_reconcile",
         json!({
-            "left": { "path": left_path, "schema": left_schema },
+            "left": { "path": left_path, "schema": left_schema, "group": left_group },
             "right": { "path": right_path, "schema": right_schema },
             "definition": wrong
         }),
@@ -957,9 +956,8 @@ fn a_criteria_set_previews_on_a_file_and_on_a_reconciliation_table_through_ipc()
         "columns": [
             { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
             { "key": "item", "label": "Tên hàng", "type": "TEXT" },
-            { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY", "group_value": true }
-        ],
-        "group_key": ["invoice"]
+            { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY" }
+        ]
     });
     let report_schema = json!({
         "name": "Báo cáo", "code": "BC",
@@ -968,9 +966,10 @@ fn a_criteria_set_previews_on_a_file_and_on_a_reconciliation_table_through_ipc()
         "columns": [
             { "key": "code", "letter": "B", "type": "CODE", "required": true },
             { "key": "amount", "letter": "C", "type": "MONEY" }
-        ],
-        "group_key": []
+        ]
     });
+    // CR-027: the invoice total is taken once per invoice by a "Gom nhóm" step.
+    let lines_group = json!({ "group_by": ["invoice"], "once": ["total"] });
     let reconcile_set = json!({
         "name": "HDCT ↔ BC",
         "keys": [{ "left": "invoice", "right": "code", "trim": true, "ignore_case": false }],
@@ -981,7 +980,6 @@ fn a_criteria_set_previews_on_a_file_and_on_a_reconciliation_table_through_ipc()
     let check = |criteria: Value, expr: Value| {
         json!({
             "name": "Kiểm tra",
-            "grain": { "kind": "ROW" },
             "criteria": criteria,
             "combination": { "kind": "EXPRESSION", "expr": expr },
             "severity": { "FULL_MATCH": "ERROR", "INSUFFICIENT_DATA": "INFO" },
@@ -1036,7 +1034,7 @@ fn a_criteria_set_previews_on_a_file_and_on_a_reconciliation_table_through_ipc()
     let columns = invoke(
         &webview,
         "reconcile_table_columns",
-        json!({ "definition": reconcile_set, "leftSchema": lines_schema }),
+        json!({ "definition": reconcile_set, "leftSchema": lines_schema, "leftGroup": lines_group }),
     )
     .unwrap();
     let keys: Vec<&str> = columns
@@ -1067,7 +1065,7 @@ fn a_criteria_set_previews_on_a_file_and_on_a_reconciliation_table_through_ipc()
         json!({
             "input": {
                 "kind": "RECONCILE",
-                "left": { "path": left_path, "schema": lines_schema },
+                "left": { "path": left_path, "schema": lines_schema, "group": lines_group },
                 "right": { "path": right_path, "schema": report_schema },
                 "set": reconcile_set
             },
@@ -1130,7 +1128,7 @@ fn a_workflow_with_excel_steps_runs_and_is_stored_from_a_draft_through_ipc() {
         "run_workflow_from_editor",
         json!({
             "key": key, "version": version, "date": "2026-12-03",
-            "files": { "lines": left_path }
+            "files": { "lines": left_path }, "store": true
         }),
     )
     .unwrap();
@@ -1170,8 +1168,7 @@ fn a_picked_file_reads_one_page_of_rows_through_its_schema() {
         "columns": [
             { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
             { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY" }
-        ],
-        "group_key": []
+        ]
     });
     invoke(
         &webview,
@@ -1269,7 +1266,7 @@ fn the_order_seed_installs_and_runs_on_the_real_samples_as_a_trial() {
         "run_workflow_from_editor",
         json!({
             "key": key, "version": 1, "date": "2026-12-03",
-            "files": { "hdct": lines, "bc": report }
+            "files": { "hdct": lines, "bc": report }, "store": true
         }),
     )
     .unwrap();
@@ -1291,11 +1288,19 @@ fn the_order_seed_installs_and_runs_on_the_real_samples_as_a_trial() {
     }
     // Optional full result for manual review; never set in CI.
     if let Ok(out) = std::env::var("ACC_TRIAL_OUT") {
+        // CR-027: the reconcile reads the seed's "Gom nhóm" step `gom_hdct`.
+        let group = seed["workflow"]["definition"]["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == "gom_hdct")
+            .unwrap()["params"]
+            .clone();
         let table = invoke(
             &webview,
             "preview_reconcile",
             json!({
-                "left": { "path": lines, "schema": seed["source_schemas"]["hdct_theo_don"] },
+                "left": { "path": lines, "schema": seed["source_schemas"]["hdct_theo_don"], "group": group },
                 "right": { "path": report, "schema": seed["source_schemas"]["bc_cuoi_ngay"] },
                 "definition": seed["reconcile_sets"]["hdct_bc_theo_don"]
             }),
@@ -1316,7 +1321,7 @@ fn the_order_seed_installs_and_runs_on_the_real_samples_as_a_trial() {
             &webview,
             "preview_reconcile",
             json!({
-                "left": { "path": lines, "schema": seed["source_schemas"]["hdct_theo_don"] },
+                "left": { "path": lines, "schema": seed["source_schemas"]["hdct_theo_don"], "group": group },
                 "right": { "path": report, "schema": seed["source_schemas"]["bc_cuoi_ngay"] },
                 "definition": variant
             }),
@@ -1419,9 +1424,8 @@ fn a_stored_run_gives_its_result_tables_through_ipc() {
                 "layout": { "kind": "HEADER", "header_row": null },
                 "columns": [
                     { "key": "invoice", "label": "Mã hóa đơn", "type": "CODE", "required": true },
-                    { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY", "group_value": true }
-                ],
-                "group_key": ["invoice"]
+                    { "key": "total", "label": "Tổng tiền hàng", "type": "MONEY" }
+                ]
             }),
         ),
         (
@@ -1434,8 +1438,7 @@ fn a_stored_run_gives_its_result_tables_through_ipc() {
                 "columns": [
                     { "key": "code", "letter": "B", "type": "CODE", "required": true },
                     { "key": "amount", "letter": "C", "type": "MONEY" }
-                ],
-                "group_key": []
+                ]
             }),
         ),
         (
@@ -1454,7 +1457,6 @@ fn a_stored_run_gives_its_result_tables_through_ipc() {
             "lech",
             json!({
                 "name": "Đơn lệch",
-                "grain": { "kind": "ROW" },
                 "criteria": [{ "id": "c1", "column": "total_diff", "test": { "op": "GT", "value": "0" } }],
                 "combination": { "kind": "RULES", "rules": [{
                     "id": "r1", "name": "Lệch tổng", "expr": { "op": "CRITERION", "id": "c1" },
@@ -1480,6 +1482,7 @@ fn a_stored_run_gives_its_result_tables_through_ipc() {
             { "id": "start", "type": "trigger.manual", "params": {}, "position": { "x": 0, "y": 0 } },
             { "id": "lines", "type": "source.excel", "params": { "schema": "hdct", "schema_version": 1 }, "position": { "x": 200, "y": 0 } },
             { "id": "report", "type": "source.excel", "params": { "schema": "bc", "schema_version": 1 }, "position": { "x": 200, "y": 200 } },
+            { "id": "group", "type": "table.group", "params": { "group_by": ["invoice"], "once": ["total"] }, "position": { "x": 300, "y": 0 } },
             { "id": "pair", "type": "reconcile.tables", "params": { "set": "hdct_bc", "set_version": 1 }, "position": { "x": 400, "y": 0 } },
             { "id": "check", "type": "check.criteria", "params": { "criteria": "lech", "criteria_version": 1 }, "position": { "x": 600, "y": 0 } },
             { "id": "save", "type": "output.store_run", "params": {}, "position": { "x": 800, "y": 0 } }
@@ -1487,7 +1490,8 @@ fn a_stored_run_gives_its_result_tables_through_ipc() {
         "edges": [
             { "from": { "node": "start", "port": "start" }, "to": { "node": "lines", "port": "start" } },
             { "from": { "node": "start", "port": "start" }, "to": { "node": "report", "port": "start" } },
-            { "from": { "node": "lines", "port": "table" }, "to": { "node": "pair", "port": "left" } },
+            { "from": { "node": "lines", "port": "table" }, "to": { "node": "group", "port": "table" } },
+            { "from": { "node": "group", "port": "table" }, "to": { "node": "pair", "port": "left" } },
             { "from": { "node": "report", "port": "table" }, "to": { "node": "pair", "port": "right" } },
             { "from": { "node": "pair", "port": "table" }, "to": { "node": "check", "port": "reconcile" } },
             { "from": { "node": "check", "port": "findings" }, "to": { "node": "save", "port": "findings" } }
@@ -1504,7 +1508,7 @@ fn a_stored_run_gives_its_result_tables_through_ipc() {
         "run_workflow_from_editor",
         json!({
             "key": key, "version": 1, "date": "2026-12-03",
-            "files": { "lines": left_path, "report": right_path }
+            "files": { "lines": left_path, "report": right_path }, "store": true
         }),
     )
     .unwrap();

@@ -86,7 +86,7 @@ test("adds a text comparison with its two options and saves it", async ({ page }
   await expect(settings(page).getByText("Full Match: 1")).toBeVisible();
   await expect(settings(page).getByText("No Match: 1")).toBeVisible();
 
-  await settings(page).getByRole("button", { name: "Lưu phiên bản mới" }).click();
+  await settings(page).getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(settings(page).getByText(/Đã lưu cấu hình đối soát/)).toBeVisible();
   // Reopened from the saved list: still a text comparison with both options.
   await page.getByRole("button", { name: "Đóng cài đặt" }).click();

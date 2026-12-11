@@ -1,16 +1,18 @@
 import { useState } from "react";
 
-import { chooseWorkbook, errorMessage, runWorkflowDraft, runWorkflowFromEditor } from "../api";
+import { chooseWorkbook, errorMessage, runWorkflowDraft, runWorkflowFromEditor, saveWorkflowRun } from "../api";
 import { Badge } from "./Badge";
-import { FileDetailModal, SourceRowsView } from "./FileDetailModal";
+import { FileDetailModal, RowsTable, SourceRowsView } from "./FileDetailModal";
+import { PAGE_SIZE, pageLabel } from "../lib/sourceRows";
+import { Pagination } from "./ui/pagination";
 import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../lib/audit";
 import { formatDate, formatNumber } from "../lib/format";
-import type { EditorRun, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
+import type { EditorRun, FilterTable, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
 import { WorkflowDiagram } from "./WorkflowDiagram";
 import { ResultTables } from "./ResultTable";
 import { StepSummary } from "./StepSummary";
+import { TableIssues } from "./TableIssues";
 import { ZoomControls } from "./ZoomControls";
-import { useSplit } from "./ui/split";
 import type { Zoom } from "../lib/zoom";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -23,6 +25,9 @@ const runStatusLabels: Record<EditorRun["status"], string> = {
   PARTIAL: "Có bước không chạy",
   FAILED: "Không chạy được",
 };
+
+/** CR-023 "Luôn lưu khi chạy", kept on this computer. */
+const ALWAYS_SAVE_KEY = "acc-soft.run.always-save";
 
 /** Today in Vietnam (UTC+7), `YYYY-MM-DD`. */
 function vietnamToday(): string {
@@ -45,9 +50,10 @@ interface RunWorkflowModalProps {
 }
 
 /**
- * Runs a saved version with one file per file step (WF-078). Rust decides
- * whether it is a real run (stored, reviewed under the diagram) or a trial
- * run (nothing stored) and says why; this dialog only shows the result.
+ * Runs a saved version with one file per file step (WF-078). CR-023: the
+ * result stays in memory only (closing the dialog drops it) until "Lưu lần
+ * đối soát", or at once with "Luôn lưu khi chạy". A draft's run is never
+ * stored: its version is not saved yet.
  */
 export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenRun, draft }: RunWorkflowModalProps) {
   const fileSteps = nodes.filter((node) => FILE_STEPS.has(node.kind));
@@ -58,6 +64,12 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
   const [error, setError] = useState<string | null>(null);
   // WF-097: the "Tệp Excel" step whose picked file is shown in detail.
   const [detailOf, setDetailOf] = useState<WorkflowNode | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [alwaysSave, setAlwaysSave] = useState(() => localStorage.getItem(ALWAYS_SAVE_KEY) === "1");
+  const toggleAlwaysSave = (on: boolean) => {
+    setAlwaysSave(on);
+    localStorage.setItem(ALWAYS_SAVE_KEY, on ? "1" : "0");
+  };
 
   const ready = /^\d{4}-\d{2}-\d{2}$/.test(date) && fileSteps.every((node) => files[node.id]);
 
@@ -75,12 +87,27 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
     setResult(null);
     try {
       setResult(
-        draft ? await runWorkflowDraft(draft, date, files) : await runWorkflowFromEditor(workflowKey, version, date, files),
+        draft ? await runWorkflowDraft(draft, date, files) : await runWorkflowFromEditor(workflowKey, version, date, files, alwaysSave),
       );
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
       setRunning(false);
+    }
+  };
+
+  const save = async () => {
+    if (!result?.inputs) {
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      setResult(await saveWorkflowRun(workflowKey, version, date, result.inputs));
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -141,12 +168,22 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
 
           {result && (
             <section aria-live="polite">
-              {result.trial ? (
+              {draft ? (
                 <div className="notice" role="status">
                   <span className="notice-kicker">Chạy thử — không lưu kết quả</span>
                   <span className="notice-body">
-                    {result.trialReasons.join(" ")}
+                    {result.trialReasons.join(" ")} Bấm Lưu rồi chạy từ phiên bản đó để lưu lần chạy.
                   </span>
+                </div>
+              ) : !result.workflowRunId ? (
+                <div className="notice" role="status">
+                  <span className="notice-kicker">Chưa lưu</span>
+                  <span className="notice-body">
+                    Kết quả chỉ nằm trong bộ nhớ; đóng hộp này là bỏ đi. Bấm “Lưu lần đối soát” để xem lại và xác minh sau.
+                  </span>
+                  <Button variant="secondary" disabled={!result.inputs || saving} onClick={() => void save()}>
+                    {saving ? "Đang lưu…" : "Lưu lần đối soát"}
+                  </Button>
                 </div>
               ) : (
                 <div className="notice" role="status">
@@ -251,8 +288,14 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
           <span className="finding-sub dialog-foot-note">
             {draft
               ? "Tệp chỉ được đọc, không bị sửa. Chạy thử không lưu kết quả và không ghi vào Lịch sử."
-              : "Tệp chỉ được đọc, không bị sửa. Lần chạy thật ghi lại mã SHA-256 của từng tệp để chạy lại đúng như cũ."}
+              : "Tệp chỉ được đọc, không bị sửa. Lần chạy được lưu ghi lại mã SHA-256 của từng tệp; lưu khi tệp đã đổi thì bị từ chối."}
           </span>
+          {!draft && (
+            <label className="flex items-center gap-1.5 text-sm">
+              <input type="checkbox" checked={alwaysSave} onChange={(event) => toggleAlwaysSave(event.target.checked)} />
+              Luôn lưu khi chạy
+            </label>
+          )}
           <Button variant="primary" disabled={!ready || running} onClick={() => void run()}>
             {running ? "Đang chạy…" : draft ? "Chạy thử" : "Chạy"}
           </Button>
@@ -291,7 +334,6 @@ function RunOnDiagram({
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [zoom, setZoom] = useState<Zoom>(1);
-  const split = useSplit("trial-split", 62, 30, 80);
   const graph: WorkflowGraph = {
     key: `trial:${workflowKey}`,
     name: draft.name,
@@ -330,36 +372,41 @@ function RunOnDiagram({
   const own = step ? result.findings.filter((finding) => step.ruleCodes.includes(finding.ruleCode)) : [];
   const picked = nodes.find((node) => node.id === selected) ?? null;
   const tables = { reconciles: result.reconciles, checks: result.checks };
+  // Feedback 10/12/2026: the canvas takes the width; a step's details open in a dialog.
   return (
-    <div
-      ref={split.frameRef}
-      className="run-diagram"
-      style={{ gridTemplateColumns: split.columns }}
-      aria-label="Kết quả trên sơ đồ"
-      role="group"
-    >
-      <div className="wf-canvas-frame wf-run-stage">
-        <WorkflowDiagram
-          graph={graph}
-          steps={steps}
-          selected={selected}
-          onSelect={(id) => setSelected(id === selected ? null : id)}
-          zoom={zoom}
-          onZoom={setZoom}
-        />
-        <ZoomControls zoom={zoom} onChange={setZoom} />
+    <>
+      <div className="run-diagram" aria-label="Kết quả trên sơ đồ" role="group">
+        <div className="wf-canvas-frame wf-run-stage">
+          <WorkflowDiagram
+            graph={graph}
+            steps={steps}
+            selected={selected}
+            onSelect={(id) => setSelected(id === selected ? null : id)}
+            zoom={zoom}
+            onZoom={setZoom}
+          />
+          <ZoomControls zoom={zoom} onChange={setZoom} />
+        </div>
       </div>
-      <div {...split.handleProps} />
-      <aside className="wf-run-side" aria-label="Kết quả của bước">
-        {!step || !picked ? (
-          <>
-            <p className="muted">Bấm một bước trên sơ đồ để xem kết quả của bước đó.</p>
-            <ResultTables results={tables} />
-          </>
-        ) : (
-          <>
-            <h4 className="run-diagram-title">{label}</h4>
+      <p className="muted">Bấm một bước trên sơ đồ để xem chi tiết của bước đó.</p>
+      <ResultTables results={tables} />
+      {step && picked && (
+        <Dialog open onOpenChange={(open) => !open && setSelected(null)}>
+          <DialogContent className="max-w-[1180px]" aria-label="Kết quả của bước">
+            <DialogHeader>
+              <div>
+                <p className="eyebrow">Chi tiết bước</p>
+                <DialogTitle asChild>
+                  <h3 className="mt-0.5 mb-0">{label}</h3>
+                </DialogTitle>
+              </div>
+              <DialogCloseButton label="Đóng" />
+            </DialogHeader>
+            <DialogBody>
+            <div className="step-detail">
             <StepSummary node={picked} nodes={nodes} edges={graph.edges} />
+            <section className="step-detail-run" aria-label="Lần chạy thử">
+            <h4 className="run-diagram-title">Lần chạy thử</h4>
             <dl className="wf-facts">
               <div>
                 <dt>Trạng thái</dt>
@@ -380,6 +427,8 @@ function RunOnDiagram({
                 </dd>
               </div>
             </dl>
+            </section>
+            </div>
             {step.ruleCodes.length > 0 && (
               <>
                 <h4 className="run-diagram-title">Kết quả của bước: {formatNumber(own.length)}</h4>
@@ -398,6 +447,11 @@ function RunOnDiagram({
               </>
             )}
             <ResultTables results={tables} step={{ nodeId: step.nodeId, ruleCodes: step.ruleCodes }} />
+            {(picked.kind === "table.filter" || picked.kind === "table.group") &&
+              (() => {
+                const kept = result.filters?.find((table) => table.nodeId === picked.id);
+                return kept ? <FilterRows table={kept} grouped={picked.kind === "table.group"} /> : null;
+              })()}
             {FILE_STEPS.has(picked.kind) && files[picked.id] && typeof picked.params.schema === "string" && (
               <section aria-label="Dữ liệu đã đọc">
                 <h4 className="run-diagram-title">Dữ liệu đã đọc</h4>
@@ -408,9 +462,51 @@ function RunOnDiagram({
                 />
               </section>
             )}
-          </>
-        )}
-      </aside>
-    </div>
+            </DialogBody>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+/**
+ * CR-023: the lines a "Lọc bảng" step kept; CR-027: the table a "Gom nhóm"
+ * step made, one line per group with its source rows and what it could not
+ * place. A page at a time (first 500 only).
+ */
+function FilterRows({ table, grouped = false }: { table: FilterTable; grouped?: boolean }) {
+  const [page, setPage] = useState(0);
+  const shown = table.rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const title = grouped ? "Bảng sau khi gom nhóm" : "Bảng sau khi lọc";
+  const lines = table.rows.reduce((sum, record) => sum + (record.group_rows?.length || 1), 0);
+  return (
+    <section aria-label={title}>
+      <h4 className="run-diagram-title">{title}</h4>
+      <p className="finding-sub">
+        Tệp {table.fileName} · trang “{table.sheet}” · {formatNumber(table.columns.length)} cột ·{" "}
+        {grouped ? `${formatNumber(table.total)} nhóm` : `${formatNumber(table.total)} dòng giữ lại`}
+        {grouped && table.total === table.rows.length && ` từ ${formatNumber(lines)} dòng của tệp`}
+        {table.filteredRows > 0 && ` · ${formatNumber(table.filteredRows)} dòng bị lọc`}
+        {table.total > table.rows.length && ` · hiện ${formatNumber(table.rows.length)} ${grouped ? "nhóm" : "dòng"} đầu`}
+      </p>
+      {(table.issues?.length ?? 0) > 0 && (
+        <TableIssues issues={(table.issues ?? []).map((issue) => ({ ...issue, file: table.fileName }))} />
+      )}
+      <RowsTable
+        columns={table.columns}
+        rows={shown}
+        caption={grouped ? "Các nhóm bước Gom nhóm tạo ra" : "Các dòng bước Lọc bảng giữ lại"}
+      />
+      <div className="table-pager">
+        <span className="muted">{pageLabel(page * PAGE_SIZE, shown.length, table.rows.length)}</span>
+        <Pagination
+          page={page}
+          pageCount={Math.ceil(table.rows.length / PAGE_SIZE)}
+          onChange={setPage}
+          label="Phân trang bảng sau khi lọc"
+        />
+      </div>
+    </section>
   );
 }

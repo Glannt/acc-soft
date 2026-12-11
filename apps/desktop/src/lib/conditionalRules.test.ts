@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { scenarioTables, targetResult } from "./conditionalRules";
+import { elseResult, scenarioTables, targetResult } from "./conditionalRules";
 import type { ScenarioTable } from "./conditionalRules";
 import type { ConditionalAction, ConditionalRule, Truth } from "../types";
 
@@ -98,7 +98,6 @@ describe("targetResult (CR-014 §3.4, ba giá trị như lõi WF-124)", () => {
 const R1: ConditionalRule = {
   id: "r1",
   name: "R1",
-  scope: "ROW",
   when: [{ criterion: "sale", holds: true }],
   then: [
     {
@@ -112,10 +111,9 @@ const R1: ConditionalRule = {
 const R2: ConditionalRule = {
   id: "r2",
   name: "R2",
-  scope: "GROUP",
-  when: [{ criterion: "sale", holds: true, quantifier: "ANY_LINE" }],
+  when: [{ criterion: "sale", holds: true }],
   then: [
-    { criterion: "giam_sp", action: "OPTIONAL", quantifier: "ANY_LINE" },
+    { criterion: "giam_sp", action: "OPTIONAL" },
     {
       criterion: "giam_hd",
       action: "FORBID",
@@ -127,7 +125,6 @@ const R2: ConditionalRule = {
 const R3: ConditionalRule = {
   id: "r3",
   name: "R3",
-  scope: "ROW",
   when: [
     { criterion: "sale", holds: false },
     { criterion: "giam_sp", holds: true },
@@ -165,11 +162,10 @@ describe("scenarioTables (WF-126)", () => {
     expect(optional.target).toEqual({
       criterion: "giam_sp",
       action: "OPTIONAL",
-      quantifier: "ANY_LINE",
     });
     expect(optional.columns).toEqual([
-      { criterion: "sale", quantifier: "ANY_LINE" },
-      { criterion: "giam_sp", quantifier: "ANY_LINE" },
+      { criterion: "sale" },
+      { criterion: "giam_sp" },
     ]);
     expect(optional.rows.map((r) => r.result)).toEqual([
       pass,
@@ -208,7 +204,6 @@ describe("scenarioTables (WF-126)", () => {
     const rule: ConditionalRule = {
       id: "x",
       name: "X",
-      scope: "ROW",
       when: [{ criterion: "w", holds: true }],
       then: [
         {
@@ -233,7 +228,6 @@ describe("scenarioTables (WF-126)", () => {
     const rule: ConditionalRule = {
       id: "y",
       name: "Y",
-      scope: "ROW",
       when: [],
       then: [{ criterion: "b", action: "FORBID", message: "Có b" }],
       severity: "INFO",
@@ -247,7 +241,6 @@ describe("scenarioTables (WF-126)", () => {
     const rule: ConditionalRule = {
       id: "z",
       name: "Z",
-      scope: "ROW",
       when: [
         { criterion: "a", holds: true },
         { criterion: "b", holds: true },
@@ -263,5 +256,15 @@ describe("scenarioTables (WF-126)", () => {
     expect(d.rows).toHaveLength(16);
     expect(a.columns.map((c) => c.criterion)).toEqual(["a", "b", "c"]);
     expect(a.rows.map((r) => r.result)).toEqual(Array(8).fill(pass));
+  });
+});
+
+describe("CR-024: the else branch", () => {
+  it("fails only when Nếu is false and the criterion breaks its action", () => {
+    expect(elseResult("TRUE", "FALSE", "REQUIRE")).toBe("PASS");
+    expect(elseResult("FALSE", "FALSE", "REQUIRE")).toBe("FAIL");
+    expect(elseResult("FALSE", "TRUE", "REQUIRE")).toBe("PASS");
+    expect(elseResult("FALSE", "TRUE", "FORBID")).toBe("FAIL");
+    expect(elseResult("UNKNOWN", "FALSE", "REQUIRE")).toBe("INSUFFICIENT_DATA");
   });
 });

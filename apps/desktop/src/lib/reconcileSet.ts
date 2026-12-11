@@ -10,7 +10,6 @@ import type {
   ReconcileSetDefinition,
   ReconcileTableData,
   SchemaColumn,
-  TableGrain,
 } from "../types";
 
 export interface KeyDraft {
@@ -46,9 +45,6 @@ export interface SetDraft {
   leftAggregation: Aggregation | null;
   rightAggregation: Aggregation | null;
   comparisons: ComparisonDraft[];
-  /** WF-089: `null` = not chosen; the editor uses the order table when the file has one. */
-  leftTable: TableGrain | null;
-  rightTable: TableGrain | null;
   /** WF-104: report keys only on the left / right file; `null` = not reported. */
   missingLeft: FindingSeverity | null;
   missingRight: FindingSeverity | null;
@@ -68,8 +64,6 @@ export const emptySetDraft = (): SetDraft => ({
   leftAggregation: null,
   rightAggregation: null,
   comparisons: [],
-  leftTable: null,
-  rightTable: null,
   missingLeft: null,
   missingRight: null,
 });
@@ -89,15 +83,11 @@ export const amountColumns = (columns: SchemaColumn[]) =>
  * Why a file offers nothing to pick (WF-084, CR-003), or `null` when it has
  * both a key column (any type, WF-092) and a comparable column (Tiền / Số lượng).
  */
-export function missingColumnsHint(code: string, columns: SchemaColumn[], lineColumns?: SchemaColumn[]): string | null {
+export function missingColumnsHint(code: string, columns: SchemaColumn[]): string | null {
   const noKey = keyColumns(columns).length === 0;
   const noAmount = amountColumns(columns).length === 0;
   if (!noKey && !noAmount) {
     return null;
-  }
-  // The order table holds only the group column, “Giá trị của nhóm” columns and computed columns (WF-089).
-  if (noAmount && !noKey && lineColumns && amountColumns(lineColumns).length > 0) {
-    return `Bảng theo đơn của tệp ${code} chưa có cột Tiền hoặc Số lượng: bảng này chỉ lấy cột “Nhóm theo”, cột đánh dấu “Giá trị của nhóm” và cột tính theo đơn. Đánh dấu “Giá trị của nhóm” cho cột tiền chung của cả đơn, thêm cột tính (ví dụ tổng theo đơn), hoặc chọn “Từng dòng hàng” ở mục bên dưới.`;
   }
   const missing = [noKey && "cột để ghép", noAmount && "cột Tiền hoặc Số lượng để so"].filter(Boolean);
   return `Tệp ${code} chưa có ${missing.join(" và ")}. Mở khai báo cột của tệp để chọn đúng kiểu.`;
@@ -153,9 +143,6 @@ export function toSetDefinition(draft: SetDraft): ReconcileSetDefinition {
       // CR-022: written only when on, so older sets keep their content.
       ...(c.report ? { report: c.report } : {}),
     })),
-    // The line table is the default: only ORDER is written, so older sets keep their content.
-    ...(draft.leftTable === "ORDER" ? { left_table: "ORDER" as const } : {}),
-    ...(draft.rightTable === "ORDER" ? { right_table: "ORDER" as const } : {}),
     // WF-104: written only when a side is on, so older sets keep their content.
     ...(draft.missingLeft || draft.missingRight
       ? {
@@ -184,8 +171,6 @@ export function fromSetDefinition(key: string, definition: ReconcileSetDefinitio
       text: c.text ? { trim: c.text.trim, ignoreCase: c.text.ignore_case } : null,
       report: c.report ?? null,
     })),
-    leftTable: definition.left_table ?? "LINE",
-    rightTable: definition.right_table ?? "LINE",
     missingLeft: definition.missing?.left_only ?? null,
     missingRight: definition.missing?.right_only ?? null,
   };
