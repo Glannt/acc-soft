@@ -1,0 +1,226 @@
+import type { ReactNode } from "react";
+import { MAX_CELL_TERMS, optionOf, optionsFor, splitList, termsOf } from "../lib/cells";
+import type { CellDraft, CellTerm, OpOption } from "../lib/cells";
+import { columnName } from "../lib/reconcileSet";
+import type { CodeChoice } from "../lib/resultTable";
+import type { ColumnType, SchemaColumn } from "../types";
+import { Select } from "./Select";
+
+const NUMERIC: ColumnType[] = ["MONEY", "QUANTITY", "PERCENT"];
+
+const PLACEHOLDER: Record<string, string> = {
+  STARTS_WITH: "DT-",
+  ENDS_WITH: "-HN",
+  MATCHES: "DT-??-*",
+  CONTAINS_KEYWORD: "SALE",
+  PREFIX_IN: "HD, CHHD",
+};
+
+const HINT: Record<string, string> = {
+  MATCHES: "* = mọi chuỗi, ? = đúng một ký tự; gõ \\* \\? \\\\ để được ký tự thật.",
+  CONTAINS_KEYWORD: "Cả từ, không phân biệt hoa thường.",
+};
+
+/**
+ * WF-111 (CR-010 §5, §6.1): one test on one column — the operator (from
+ * `list_operators`) and what it needs. Shared by "Theo luật" and "Theo bảng".
+ * `label` ends every control's accessible name ("Phép Ghi nợ dòng 1").
+ */
+export function CellEditor({
+  cell,
+  type,
+  columns,
+  options,
+  label,
+  left,
+  allowNone = false,
+  disabled = false,
+  choices = null,
+  onChange,
+}: {
+  cell: CellDraft;
+  type: ColumnType | undefined;
+  columns: SchemaColumn[];
+  options: OpOption[];
+  label: string;
+  /** CR-024: the left side: the criterion's column picker. */
+  left: ReactNode;
+  /** Table condition cells: "— không xét —". */
+  allowNone?: boolean;
+  disabled?: boolean;
+  /** The column's known codes in words: picked, never typed (owner 11/12/2026). */
+  choices?: CodeChoice[] | null;
+  onChange: (cell: CellDraft) => void;
+}) {
+  const picked = splitList(cell.text);
+  const option = optionOf(cell.op, options);
+  const set = (patch: Partial<CellDraft>) => onChange({ ...cell, ...patch });
+  const compare = cell.op.startsWith("CMP_");
+  // A number is compared with a number column, a date with a date column.
+  const comparable = columns.filter((c) =>
+    type === "DATE_TIME" ? c.type === "DATE_TIME" : NUMERIC.includes(c.type),
+  );
+  const numeric = type !== undefined && NUMERIC.includes(type);
+  const terms = termsOf(cell);
+  const setTerm = (i: number, patch: Partial<CellTerm>) => {
+    const t = { ...terms[i], ...patch };
+    set(i === 0 ? { negate: t.negate, right: t.column, text: t.text } : { more: cell.more.map((m, j) => (j === i - 1 ? t : m)) });
+  };
+  // CR-024: laid out like a reconcile comparison — Vế trái (the column), Phép in the middle, Vế phải.
+  return (
+    <div className="reconcile-equation criteria-equation">
+      <div className="reconcile-terms">
+        <span className="aside-label">Vế trái</span>
+        {left}
+      </div>
+      <label className="criteria-op">
+        <span className="aside-label">Phép</span>
+        <Select
+          aria-label={`Phép ${label}`}
+          value={cell.op}
+          disabled={disabled}
+          onChange={(event) => set({ op: event.target.value, right: "", negate: false, more: [] })}
+        >
+          {allowNone && <option value="">— không xét —</option>}
+          {optionsFor(type, options, cell.op).map((o) => (
+            <option key={o.op} value={o.op}>
+              {o.label}
+            </option>
+          ))}
+        </Select>
+      </label>
+      <div className="reconcile-terms">
+        <span className="aside-label">Vế phải</span>
+        {(!option || option.operand === "none") && <span className="finding-sub">Không cần giá trị.</span>}
+        {option?.operand === "list" && choices && cell.op === "IN_LIST" && (
+          <span className="flex flex-col gap-1">
+            {choices.map((choice) => (
+              <label key={choice.value} className="reconcile-check">
+                <input
+                  type="checkbox"
+                  checked={picked.includes(choice.value)}
+                  onChange={(event) =>
+                    set({
+                      text: choices
+                        .map((c) => c.value)
+                        .filter((v) => (v === choice.value ? event.target.checked : picked.includes(v)))
+                        .join(", "),
+                    })
+                  }
+                />
+                {choice.label}
+              </label>
+            ))}
+          </span>
+        )}
+        {option?.operand === "list" && !(choices && cell.op === "IN_LIST") && (
+          <input
+            type="text"
+            aria-label={`Giá trị ${label}`}
+            title={HINT[cell.op] ?? "Cách nhau bằng dấu phẩy."}
+            value={cell.text}
+            maxLength={2000}
+            placeholder={PLACEHOLDER[cell.op] ?? "Các giá trị, cách nhau bằng dấu phẩy"}
+            onChange={(event) => set({ text: event.target.value })}
+          />
+        )}
+        {option?.operand === "value" &&
+          compare &&
+          terms.map((t, i) => (
+            <span key={i} className="reconcile-term">
+              {numeric && (
+                <Select
+                  aria-label={`Dấu ${i + 1} ${label}`}
+                  value={t.negate ? "-" : "+"}
+                  onChange={(event) => setTerm(i, { negate: event.target.value === "-" })}
+                >
+                  <option value="+">+</option>
+                  <option value="-">−</option>
+                </Select>
+              )}
+              <Select
+                className="reconcile-term-column"
+                aria-label={i === 0 ? `So với ${label}` : `Vế phải ${i + 1} ${label}`}
+                value={t.column}
+                onChange={(event) => setTerm(i, { column: event.target.value })}
+              >
+                <option value="">Số nhập tay</option>
+                {comparable.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    Cột {columnName(c)}
+                  </option>
+                ))}
+              </Select>
+              {!t.column && (
+                <input
+                  type="text"
+                  className="w-28"
+                  aria-label={i === 0 ? `Giá trị ${label}` : `Giá trị ${i + 1} ${label}`}
+                  value={t.text}
+                  maxLength={40}
+                  placeholder="0"
+                  onChange={(event) => setTerm(i, { text: event.target.value })}
+                />
+              )}
+              {i > 0 && (
+                <button
+                  type="button"
+                  className="link-button is-danger"
+                  aria-label={`Bỏ vế phải ${i + 1} ${label}`}
+                  onClick={() => set({ more: cell.more.filter((_, j) => j !== i - 1) })}
+                >
+                  Bỏ
+                </button>
+              )}
+            </span>
+          ))}
+        {option?.operand === "value" && compare && numeric && terms.length < MAX_CELL_TERMS && (
+          <button
+            type="button"
+            className="link-button self-start"
+            onClick={() => set({ more: [...cell.more, { negate: false, column: "", text: "" }] })}
+          >
+            + cột hoặc số
+          </button>
+        )}
+        {option?.operand === "value" && !compare && choices && cell.op === "EQUALS" && (
+          <Select aria-label={`Giá trị ${label}`} value={cell.text} onChange={(event) => set({ text: event.target.value })}>
+            <option value="">Chọn</option>
+            {choices.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+        )}
+        {option?.operand === "value" && !compare && !(choices && cell.op === "EQUALS") && (
+          <input
+            type="text"
+            aria-label={`Giá trị ${label}`}
+            value={cell.text}
+            maxLength={40}
+            onChange={(event) => set({ text: event.target.value })}
+          />
+        )}
+        {option?.operand === "range" && (
+          <span className="reconcile-term">
+            <input type="text" className="w-28" aria-label={`Từ ${label}`} placeholder="Từ" value={cell.min} onChange={(event) => set({ min: event.target.value })} />
+            <span aria-hidden="true">–</span>
+            <input type="text" className="w-28" aria-label={`Đến ${label}`} placeholder="Đến" value={cell.max} onChange={(event) => set({ max: event.target.value })} />
+          </span>
+        )}
+        {option?.caseOption && (
+          <label className="reconcile-check">
+            <input
+              type="checkbox"
+              aria-label={`Phân biệt hoa thường ${label}`}
+              checked={cell.caseSensitive}
+              onChange={(event) => set({ caseSensitive: event.target.checked })}
+            />
+            Phân biệt hoa thường
+          </label>
+        )}
+      </div>
+    </div>
+  );
+}

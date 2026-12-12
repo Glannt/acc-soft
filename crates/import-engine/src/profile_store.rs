@@ -9,7 +9,10 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::profile::{DailyLayout, DailyProfile, InvoiceLayout, InvoiceProfile, ProfileError};
+use crate::profile::{
+    DailyLayout, DailyProfile, InvoiceLayout, InvoiceProfile, ProfileError, ReturnProfile,
+    SourceCodes,
+};
 use crate::time::now_vietnam_iso;
 
 const MAX_NOTE_CHARS: usize = 200;
@@ -21,6 +24,10 @@ pub enum ProfileKind {
     DailySummary,
     InvoiceDetail,
     Reconcile,
+    /// Returns export (WF-060).
+    ReturnDetail,
+    /// Short codes of the source files (BC, HDCT, HDTH), migration 0008.
+    SourceCodes,
 }
 
 impl ProfileKind {
@@ -30,6 +37,8 @@ impl ProfileKind {
             Self::DailySummary => "DAILY_SUMMARY",
             Self::InvoiceDetail => "INVOICE_DETAIL",
             Self::Reconcile => "RECONCILE",
+            Self::ReturnDetail => "RETURN_DETAIL",
+            Self::SourceCodes => "SOURCE_CODES",
         }
     }
 }
@@ -296,4 +305,52 @@ pub fn save_invoice(
 ) -> Result<StoredProfile, ProfileStoreError> {
     profile.validate().map_err(ProfileStoreError::Invalid)?;
     append(conn, ProfileKind::InvoiceDetail, profile, note)
+}
+
+/// Active returns-export profile and its version.
+///
+/// # Errors
+///
+/// See [`active_typed`].
+pub fn active_return(conn: &Connection) -> Result<(i64, ReturnProfile), ProfileStoreError> {
+    active_typed(conn, ProfileKind::ReturnDetail)
+}
+
+/// Validates and saves a returns-export profile.
+///
+/// # Errors
+///
+/// [`ProfileStoreError::Invalid`], [`ProfileStoreError::Unchanged`] or a
+/// database error.
+pub fn save_return(
+    conn: &Connection,
+    profile: &ReturnProfile,
+    note: Option<&str>,
+) -> Result<StoredProfile, ProfileStoreError> {
+    profile.validate().map_err(ProfileStoreError::Invalid)?;
+    append(conn, ProfileKind::ReturnDetail, profile, note)
+}
+
+/// Active short codes of the source files and their version.
+///
+/// # Errors
+///
+/// See [`active_typed`].
+pub fn active_source_codes(conn: &Connection) -> Result<(i64, SourceCodes), ProfileStoreError> {
+    active_typed(conn, ProfileKind::SourceCodes)
+}
+
+/// Validates and saves the short codes of the source files.
+///
+/// # Errors
+///
+/// [`ProfileStoreError::Invalid`], [`ProfileStoreError::Unchanged`] or a
+/// database error.
+pub fn save_source_codes(
+    conn: &Connection,
+    codes: &SourceCodes,
+    note: Option<&str>,
+) -> Result<StoredProfile, ProfileStoreError> {
+    codes.validate().map_err(ProfileStoreError::Invalid)?;
+    append(conn, ProfileKind::SourceCodes, codes, note)
 }

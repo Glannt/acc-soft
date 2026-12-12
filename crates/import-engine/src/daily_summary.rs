@@ -42,6 +42,11 @@ pub struct DailySummaryRow {
     pub return_fee_amount: Option<i64>,
     pub paid_amount: Option<i64>,
     pub debt_amount: Option<i64>,
+    /// Document rows only (`HD…`, `CHHD…`, `TH…`).
+    pub customer_name: Option<String>,
+    pub staff_name: Option<String>,
+    /// `YYYY-MM-DDTHH:MM:SS+07:00`, document rows only.
+    pub document_time: Option<String>,
     pub source_sheet: String,
     pub source_row: i64,
 }
@@ -120,6 +125,18 @@ pub fn parse_range_with(
                 .column(field)
                 .and_then(|col| amount_at(range, row, col))
         };
+        let detail_text = |field| {
+            layout
+                .column(field)
+                .filter(|_| is_detail)
+                .and_then(|col| text_at(range, row, col))
+        };
+        let document_time = layout
+            .column(DailyField::DocumentTime)
+            .filter(|_| is_detail)
+            .and_then(|col| range.get_value((row, col)))
+            .and_then(cell::datetime)
+            .map(to_vietnam_iso);
 
         rows.push(DailySummaryRow {
             report_date: metadata.report_date.clone(),
@@ -140,6 +157,9 @@ pub fn parse_range_with(
             return_fee_amount: amount(DailyField::ReturnFee),
             paid_amount: amount(DailyField::Paid),
             debt_amount: amount(DailyField::Debt),
+            customer_name: detail_text(DailyField::Customer),
+            staff_name: detail_text(DailyField::Staff),
+            document_time,
             source_sheet: sheet_name.to_string(),
             source_row: i64::from(row) + 1,
         });
@@ -278,7 +298,11 @@ fn merge_amounts(
             DailyField::ReturnFee => &mut row.return_fee_amount,
             DailyField::Paid => &mut row.paid_amount,
             DailyField::Debt => &mut row.debt_amount,
-            DailyField::QuantityDetail | DailyField::QuantityAggregate => continue,
+            DailyField::QuantityDetail
+            | DailyField::QuantityAggregate
+            | DailyField::Customer
+            | DailyField::Staff
+            | DailyField::DocumentTime => continue,
         };
         if slot.is_none() {
             *slot = layout

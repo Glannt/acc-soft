@@ -117,22 +117,25 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "audit-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "audit-infrastructure",
+ "chrono",
  "import-engine",
  "log",
  "rusqlite",
  "rust_xlsxwriter",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "uuid",
+ "workflow-engine",
 ]
 
 [[package]]
 name = "audit-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "audit-core",
  "audit-infrastructure",
@@ -147,11 +150,12 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-log",
  "tempfile",
+ "workflow-engine",
 ]
 
 [[package]]
 name = "audit-infrastructure"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rusqlite",
  "tempfile",
@@ -1691,7 +1695,7 @@ dependencies = [
 
 [[package]]
 name = "import-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "audit-infrastructure",
  "calamine",
@@ -4620,6 +4624,14 @@ name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
+
+[[package]]
+name = "workflow-engine"
+version = "0.2.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "writeable"

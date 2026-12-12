@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::input::{DailyRow, InvoiceInput};
 
 /// Codes of rules that are not comparison pairs; a pair cannot take them.
-pub const RESERVED_CODES: [&str; 3] = ["BC01", "DG01", "DG06"];
+pub const RESERVED_CODES: [&str; 4] = ["BC01", "DG01", "DG06", "RT01"];
 pub const MAX_PAIRS: usize = 20;
 const MAX_TERMS: usize = 5;
 const MAX_LABEL_CHARS: usize = 80;
@@ -72,6 +72,26 @@ impl ReportField {
             Self::ReturnFee => "Phí trả hàng",
             Self::Paid => "Thực thu",
             Self::Debt => "Ghi nợ",
+        }
+    }
+
+    /// Plain-language meaning for the settings screen.
+    #[must_use]
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Gross => {
+                "Tiền hàng của chứng từ trước khi trừ giảm giá. Đơn bán là số dương, đơn trả là số âm."
+            }
+            Self::Discount => {
+                "Giảm giá trên tổng hóa đơn. Báo cáo ghi số âm (vd. −30.600); muốn so với số dương thì chọn “đổi dấu”."
+            }
+            Self::NetRevenue => "Tiền hàng sau giảm giá (= Tổng tiền hàng + Giảm giá).",
+            Self::OtherIncome => "Phụ thu ngoài tiền hàng, thường là phí ship.",
+            Self::Vat => "Thuế VAT của chứng từ.",
+            Self::Rounding => "Số tiền làm tròn.",
+            Self::ReturnFee => "Phí khách chịu khi trả hàng.",
+            Self::Paid => "Tiền khách đã thực trả trong ngày (tiền mặt, chuyển khoản, ví…).",
+            Self::Debt => "Phần khách còn nợ / cửa hàng còn nợ khách (số âm ở đơn trả).",
         }
     }
 
@@ -139,6 +159,19 @@ impl DetailField {
         }
     }
 
+    /// Plain-language meaning for the settings screen.
+    #[must_use]
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Gross => "Cột “Tổng tiền hàng”: tiền hàng của hóa đơn trước giảm giá.",
+            Self::Discount => "Cột “Giảm giá hóa đơn”: giảm trên tổng hóa đơn, ghi số dương.",
+            Self::OtherIncome => "Cột “Thu khác”: phụ thu, thường là phí ship.",
+            Self::Payable => "Cột “Khách cần trả”: tiền hàng − giảm giá + thu khác.",
+            Self::Paid => "Cột “Khách đã trả”: tiền khách đã trả.",
+            Self::Debt => "Khách cần trả − Khách đã trả: phần khách còn nợ.",
+        }
+    }
+
     #[must_use]
     pub fn pick(self, invoice: &InvoiceInput) -> Option<i64> {
         match self {
@@ -172,10 +205,103 @@ pub struct ComparisonPair {
     pub detail: DetailField,
 }
 
+/// RT01: how the end-of-day report pairs each return with a sale.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReturnPairing {
+    pub enabled: bool,
+    /// The sale must have the same `Khách hàng`.
+    pub match_customer: bool,
+    /// The sale must have the same `Nhân viên`.
+    pub match_staff: bool,
+    /// Amount of the sale (positive): built-in `Tổng tiền hàng` only, shipping
+    /// (`Thu khác`) left out; the user may add fields.
+    pub sale: Vec<ReportTerm>,
+    /// Amount of the return (negative in the report).
+    #[serde(rename = "return")]
+    pub return_terms: Vec<ReportTerm>,
+}
+
+impl Default for ReturnPairing {
+    fn default() -> Self {
+        let gross = ReportTerm {
+            field: ReportField::Gross,
+            negate: false,
+        };
+        Self {
+            enabled: true,
+            match_customer: true,
+            match_staff: true,
+            sale: vec![gross],
+            return_terms: vec![gross],
+        }
+    }
+}
+
+fn check_terms(terms: &[ReportTerm], what: &str, errors: &mut Vec<ProfileError>) {
+    if terms.is_empty() {
+        errors.push(ProfileError::new(
+            "PAIRING_TERMS_EMPTY",
+            format!("Đối chiếu đơn bán – đơn trả: chưa chọn cột nào cho {what}."),
+        ));
+    }
+    let mut fields = HashSet::new();
+    if terms.iter().any(|term| !fields.insert(term.field)) {
+        errors.push(ProfileError::new(
+            "PAIRING_TERM_DUPLICATE",
+            format!("Đối chiếu đơn bán – đơn trả: một cột của {what} được chọn hai lần."),
+        ));
+    }
+}
+
+impl ReturnPairing {
+    /// Checks the pairing settings (only when it is switched on).
+    ///
+    /// # Errors
+    ///
+    /// Every problem found, each with a stable code.
+    pub fn validate(&self) -> Result<(), Vec<ProfileError>> {
+        let mut errors = Vec::new();
+        if self.enabled {
+            if !self.match_customer && !self.match_staff {
+                errors.push(ProfileError::new(
+                    "PAIRING_NO_MATCH_KEY",
+                    "Đối chiếu đơn bán – đơn trả: cần ghép theo khách hàng, nhân viên hoặc cả hai."
+                        .to_string(),
+                ));
+            }
+            check_terms(&self.sale, "đơn bán", &mut errors);
+            check_terms(&self.return_terms, "đơn trả", &mut errors);
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+}
+
 /// Stored in `mapping_profile` with kind `RECONCILE`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReconcileProfile {
     pub pairs: Vec<ComparisonPair>,
+    /// Added after version 1 was seeded; a stored profile without it uses
+    /// the built-in pairing.
+    #[serde(default)]
+    pub return_pairing: ReturnPairing,
+}
+
+/// Σ of `terms` over `rows`, or `None` when a term has no value on any row.
+#[must_use]
+pub fn terms_total(terms: &[ReportTerm], rows: &[DailyRow]) -> Option<i64> {
+    terms.iter().try_fold(0_i64, |total, term| {
+        let amount = rows
+            .iter()
+            .filter_map(|row| term.field.pick(row))
+            .fold(None, |sum: Option<i64>, value| {
+                Some(sum.unwrap_or(0) + value)
+            })?;
+        Some(total + if term.negate { -amount } else { amount })
+    })
 }
 
 fn pair(
@@ -197,7 +323,7 @@ fn pair(
 }
 
 impl Default for ReconcileProfile {
-    /// CR-001 BC02–BC05.
+    /// CR-001 BC02–BC05 and RT01 with `Tổng tiền hàng` only.
     fn default() -> Self {
         Self {
             pairs: vec![
@@ -229,6 +355,7 @@ impl Default for ReconcileProfile {
                     DetailField::Paid,
                 ),
             ],
+            return_pairing: ReturnPairing::default(),
         }
     }
 }
@@ -323,6 +450,9 @@ impl ReconcileProfile {
                     format!("{at}: một trường của báo cáo được chọn hai lần."),
                 ));
             }
+        }
+        if let Err(pairing) = self.return_pairing.validate() {
+            errors.extend(pairing);
         }
         if errors.is_empty() {
             Ok(())

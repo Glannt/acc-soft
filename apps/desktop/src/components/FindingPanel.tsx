@@ -10,16 +10,61 @@ import {
   severityLabels,
   severityTone,
   statusNeedsNote,
+  USER_DEFINED,
+  USER_RULE_LABEL,
 } from "../lib/audit";
-import { formatDate, formatDateTime, formatMoney } from "../lib/format";
+import { formatDate, formatDateTime, formatMoney, formatSignedMoney } from "../lib/format";
 import type { Finding, FindingDetail, ReviewStatus } from "../types";
 import { Badge } from "./Badge";
+import { Select } from "./Select";
+import { Button } from "./ui/button";
+import { Dialog, DialogClose, DialogTitle, SheetContent } from "./ui/dialog";
 
 interface FindingPanelProps {
   findingId: string;
   onClose: () => void;
   /** Called after the status changed, so the list can refresh. */
   onChanged: (finding: Finding) => void;
+}
+
+interface UserSource {
+  file_name?: string;
+  sheet?: string;
+  rows?: number[];
+}
+
+interface DefinitionRef {
+  key?: string;
+  version?: number;
+}
+
+/** Where a user check's finding comes from (WF-078): files, sheets, rows and versions. */
+function UserRuleSource({ evidence }: { evidence: Record<string, unknown> }) {
+  const sources = Array.isArray(evidence.sources) ? (evidence.sources as UserSource[]) : [];
+  const criteria = evidence.criteria_set as DefinitionRef | undefined;
+  const reconcile = evidence.reconcile_set as DefinitionRef | null | undefined;
+  return (
+    <>
+      <div>
+        <dt>Quy tắc</dt>
+        <dd>
+          {USER_RULE_LABEL}: bộ tiêu chí “{criteria?.key}” bản {criteria?.version}
+          {reconcile ? ` · đối soát “${reconcile.key}” bản ${reconcile.version}` : ""}
+        </dd>
+      </div>
+      <div>
+        <dt>Nguồn</dt>
+        <dd>
+          {sources.map((source, index) => (
+            <span key={index} className="finding-source">
+              {source.file_name} · trang {source.sheet} ·{" "}
+              {source.rows && source.rows.length > 0 ? `dòng ${source.rows.join(", ")}` : "không có dòng"}
+            </span>
+          ))}
+        </dd>
+      </div>
+    </>
+  );
 }
 
 function evidenceText(evidence: Record<string, unknown>, key: string): string | null {
@@ -76,30 +121,23 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
   };
 
   const finding = detail?.finding;
-  const flagged = new Set(finding?.detailRows ?? []);
   const keyword = detail ? evidenceText(detail.evidence, "keyword") : null;
   const matched = detail ? evidenceText(detail.evidence, "matched_text") : null;
   const noteMissing = next !== "" && statusNeedsNote(next) && note.trim() === "";
 
   return (
-    <div className="finding-overlay" role="presentation" onClick={onClose}>
-      <aside
-        className="finding-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="finding-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <header className="finding-panel-head">
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent>
+        <header className="mb-3.5 flex items-start justify-between gap-4">
           <div>
             <p className="eyebrow">
               {finding ? `${finding.ruleCode} · ${detail?.run.policyVersion ?? ""}` : "Đang mở…"}
             </p>
-            <h2 id="finding-title">{finding ? ruleLabel(finding.ruleCode, finding.title) : "Kết quả đối soát"}</h2>
+            <DialogTitle asChild>
+              <h2>{finding ? ruleLabel(finding.ruleCode, finding.title) : "Kết quả đối soát"}</h2>
+            </DialogTitle>
           </div>
-          <button type="button" className="link-button" onClick={onClose}>
-            Đóng ✕
-          </button>
+          <DialogClose className="link-button">Đóng ✕</DialogClose>
         </header>
 
         {error && (
@@ -138,7 +176,7 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
                     </div>
                     <div>
                       <dt>Chênh lệch</dt>
-                      <dd>{formatMoney(finding.difference)}</dd>
+                      <dd className={`amount-${formatSignedMoney(finding.difference).direction}`}>{formatSignedMoney(finding.difference).text}</dd>
                     </div>
                   </>
                 )}
@@ -151,103 +189,23 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
                     </dd>
                   </div>
                 )}
-                <div>
-                  <dt>Nguồn</dt>
-                  <dd>
-                    {detail.run.invoiceFile}
-                    {detail.run.dailyFile ? ` · ${detail.run.dailyFile}` : ""}
-                  </dd>
-                </div>
+                {detail.evidence.origin === USER_DEFINED && <UserRuleSource evidence={detail.evidence} />}
               </dl>
             </section>
-
-            {detail.bill && (
-              <section className="finding-block">
-                <h3>
-                  Bill {detail.bill.code} · tệp chi tiết, từ dòng {detail.bill.sourceRow}
-                </h3>
-                <p className="finding-sub">
-                  Tổng tiền hàng {formatMoney(detail.bill.gross)} · Giảm giá hóa đơn{" "}
-                  {formatMoney(detail.bill.discount)} · Khách cần trả {formatMoney(detail.bill.payable)} ·
-                  Khách đã trả {formatMoney(detail.bill.paid)}
-                  {detail.bill.status ? ` · ${detail.bill.status}` : ""}
-                </p>
-                <div className="table-frame">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th scope="col">Dòng</th>
-                        <th scope="col">Sản phẩm</th>
-                        <th scope="col" className="numeric">SL</th>
-                        <th scope="col" className="numeric">Đơn giá</th>
-                        <th scope="col" className="numeric">Giảm %</th>
-                        <th scope="col" className="numeric">Giảm giá</th>
-                        <th scope="col" className="numeric">Thành tiền</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {detail.bill.lines.map((line) => (
-                        <tr key={line.sourceRow} className={flagged.has(line.sourceRow) ? "is-flagged" : undefined}>
-                          <td className="numeric">{line.sourceRow}</td>
-                          <td>{line.productName}</td>
-                          <td className="numeric">{line.quantity}</td>
-                          <td className="numeric">{formatMoney(line.unitPrice)}</td>
-                          <td className="numeric">{line.discountPercent ?? "—"}</td>
-                          <td className="numeric">{formatMoney(line.unitDiscount)}</td>
-                          <td className="numeric">{formatMoney(line.lineTotal)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            )}
-
-            {detail.dailyRows.length > 0 && (
-              <section className="finding-block">
-                <h3>Báo cáo cuối ngày</h3>
-                <div className="table-frame">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th scope="col">Dòng</th>
-                        <th scope="col" className="numeric">Tổng tiền hàng</th>
-                        <th scope="col" className="numeric">Giảm giá</th>
-                        <th scope="col" className="numeric">Doanh thu</th>
-                        <th scope="col" className="numeric">Thu khác</th>
-                        <th scope="col" className="numeric">Thực thu</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {detail.dailyRows.map((row) => (
-                        <tr key={row.sourceRow}>
-                          <td className="numeric">{row.sourceRow}</td>
-                          <td className="numeric">{formatMoney(row.gross)}</td>
-                          <td className="numeric">{formatMoney(row.discount)}</td>
-                          <td className="numeric">{formatMoney(row.netRevenue)}</td>
-                          <td className="numeric">{formatMoney(row.otherIncome)}</td>
-                          <td className="numeric">{formatMoney(row.paid)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            )}
 
             <section className="finding-block">
               <h3>Xác minh</h3>
               <div className="review-form">
                 <label>
                   <span className="aside-label">Chuyển trạng thái</span>
-                  <select value={next} onChange={(event) => setNext(event.target.value as ReviewStatus | "")}>
+                  <Select value={next} onChange={(event) => setNext(event.target.value as ReviewStatus | "")}>
                     <option value="">— Giữ “{reviewStatusLabels[finding.status]}” —</option>
                     {nextStatuses(finding.status).map((status) => (
                       <option key={status} value={status}>
                         {reviewStatusLabels[status]}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 <label>
                   <span className="aside-label">
@@ -260,14 +218,13 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
                     placeholder="Lý do xác minh, kết quả xử lý trên KiotViet…"
                   />
                 </label>
-                <button
-                  type="button"
-                  className="button button-primary"
+                <Button
+                  variant="primary"
                   onClick={save}
                   disabled={next === "" || noteMissing || saving}
                 >
                   {saving ? "Đang lưu…" : "Lưu xác minh"}
-                </button>
+                </Button>
               </div>
 
               {detail.events.length > 0 ? (
@@ -288,7 +245,7 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
             </section>
           </div>
         )}
-      </aside>
-    </div>
+      </SheetContent>
+    </Dialog>
   );
 }

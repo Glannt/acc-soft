@@ -1,0 +1,56 @@
+/*
+ * CR-012: Tailwind 4 beside the hand-written stylesheet.
+ * The old CSS sits in its own layer, below utilities, so a migrated component's
+ * utilities always win. Preflight (WF-122) sits below the old CSS, so the old
+ * rules still beat the reset where they set something.
+ */
+@layer theme, base, legacy, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "./styles.css" layer(legacy);
+@import "tailwindcss/utilities.css" layer(utilities);
+/* CR-015 palette by role, plus the shadcn/ui names. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-navy: var(--navy);
+  --color-navy-soft: var(--navy-soft);
+  --color-blue: var(--blue);
+  --color-blue-deep: var(--blue-deep);
+  --color-blue-wash: var(--blue-wash);
+  --color-blue-line: var(--blue-line);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-neutral: var(--neutral);
+  --color-in: var(--in);
+  --color-in-text: var(--in-text);
+  --color-in-wash: var(--in-wash);
+  --color-in-line: var(--in-line);
+  --color-out: var(--out);
+  --color-out-text: var(--out-text);
+  --color-out-wash: var(--out-wash);
+  --color-out-line: var(--out-line);
+  --color-warn: var(--warn);
+  --color-warn-text: var(--warn-text);
+  --color-warn-wash: var(--warn-wash);
+  --color-warn-line: var(--warn-line);
+
+  /* shadcn/ui names; its "accent" (hover wash) is not mapped: here accent is the action blue. */
+  --color-background: var(--bg);
+  --color-foreground: var(--navy);
+  --color-card: var(--surface);
+  --color-muted: var(--surface-sunken);
+  --color-muted-foreground: var(--navy-soft);
+  --color-border: var(--line);
+  --color-input: var(--line-strong);
+  --color-ring: var(--blue);
+  --color-primary: var(--blue);
+  --color-primary-foreground: var(--surface);
+  --color-destructive: var(--out-text);
+
+  --font-ui: var(--font-ui);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
+  --shadow-paper: var(--shadow);
+}

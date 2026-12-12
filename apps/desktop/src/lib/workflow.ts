@@ -1,0 +1,210 @@
+// Presentation helpers for the Workflow tab (WF-030, WF-031). Layout and
+// wording only: what each step does and its results come from the Rust core.
+
+import type {
+  Finding,
+  NodeRunStatus,
+  WorkflowGraph,
+  WorkflowNodeRun,
+  WorkflowRunStatus,
+  WorkflowVersion,
+} from "../types";
+import type { Tone } from "./format";
+
+export const NODE_WIDTH = 196;
+export const NODE_HEIGHT = 66;
+const PADDING = 28;
+/** Spacing used for steps saved without a position. */
+const GRID_X = 240;
+const GRID_Y = 110;
+
+export interface Box {
+  id: string;
+  x: number;
+  y: number;
+}
+
+export interface Layout {
+  boxes: Map<string, Box>;
+  viewBox: { x: number; y: number; width: number; height: number };
+}
+
+/**
+ * Places each step at its saved position. Steps without one go on a row
+ * below the others, in definition order, so nothing overlaps silently.
+ */
+export function layout(graph: Pick<WorkflowGraph, "nodes">): Layout {
+  const boxes = new Map<string, Box>();
+  const placed = graph.nodes.filter((node) => node.x !== null && node.y !== null);
+  const maxY = placed.reduce((max, node) => Math.max(max, node.y ?? 0), 0);
+  let loose = 0;
+  for (const node of graph.nodes) {
+    if (node.x !== null && node.y !== null) {
+      boxes.set(node.id, { id: node.id, x: node.x, y: node.y });
+    } else {
+      const row = placed.length > 0 ? maxY + GRID_Y : 0;
+      boxes.set(node.id, { id: node.id, x: loose * GRID_X, y: row });
+      loose += 1;
+    }
+  }
+
+  const all = [...boxes.values()];
+  if (all.length === 0) {
+    return { boxes, viewBox: { x: 0, y: 0, width: NODE_WIDTH, height: NODE_HEIGHT } };
+  }
+  const minX = Math.min(...all.map((box) => box.x));
+  const minY = Math.min(...all.map((box) => box.y));
+  const maxX = Math.max(...all.map((box) => box.x + NODE_WIDTH));
+  const maxBottom = Math.max(...all.map((box) => box.y + NODE_HEIGHT));
+  return {
+    boxes,
+    viewBox: {
+      x: minX - PADDING,
+      y: minY - PADDING,
+      width: maxX - minX + PADDING * 2,
+      height: maxBottom - minY + PADDING * 2,
+    },
+  };
+}
+
+/** A curve from the right side of `from` to the left side of `to`. */
+export function edgePath(from: Box, to: Box): string {
+  const x1 = from.x + NODE_WIDTH;
+  const y1 = from.y + NODE_HEIGHT / 2;
+  const x2 = to.x;
+  const y2 = to.y + NODE_HEIGHT / 2;
+  const bend = Math.max(40, Math.abs(x2 - x1) / 2);
+  return `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`;
+}
+
+export const runStatusLabels: Record<WorkflowRunStatus, string> = {
+  COMPLETED: "Hoàn tất",
+  PARTIAL: "Một phần",
+  FAILED: "Không lưu được",
+};
+
+export const runStatusTone: Record<WorkflowRunStatus, Tone> = {
+  COMPLETED: "ok",
+  PARTIAL: "warn",
+  FAILED: "error",
+};
+
+export const nodeStatusLabels: Record<NodeRunStatus, string> = {
+  SUCCEEDED: "Chạy xong",
+  FAILED: "Lỗi",
+  SKIPPED: "Bỏ qua",
+  INSUFFICIENT_DATA: "Thiếu dữ liệu",
+};
+
+export const nodeStatusTone: Record<NodeRunStatus, Tone> = {
+  SUCCEEDED: "ok",
+  FAILED: "error",
+  SKIPPED: "muted",
+  INSUFFICIENT_DATA: "warn",
+};
+
+export const versionStatusLabels: Record<WorkflowVersion["status"], string> = {
+  ACTIVE: "Đang dùng",
+  DRAFT: "Nháp",
+  RETIRED: "Ngừng dùng",
+};
+
+export const versionStatusTone: Record<WorkflowVersion["status"], Tone> = {
+  ACTIVE: "ok",
+  DRAFT: "warn",
+  RETIRED: "muted",
+};
+
+export function triggerLabel(trigger: string): string {
+  if (trigger === "manual") {
+    return "Bấm chạy";
+  }
+  if (trigger === "rerun") {
+    return "Chạy lại";
+  }
+  return trigger;
+}
+
+/** Plain words for the step error codes the user is likely to meet. */
+const stepCodes: Record<string, string> = {
+  LEDGER_DAY_NOT_IMPORTED: "Chưa nhập tệp này cho ngày bán",
+  AUDIT_INVOICE_DETAIL_MISSING: "Chưa có chi tiết hóa đơn để lưu lần đối soát",
+  SOURCE_FILE_NOT_GIVEN: "Chưa chọn tệp",
+  NODE_NOT_IMPLEMENTED: "Bước này chưa chạy được trong bản hiện tại",
+  KEYWORD_VERSION_NOT_FOUND: "Không tìm thấy phiên bản từ khóa đã ghim",
+  PROFILE_VERSION_NOT_FOUND: "Không tìm thấy phiên bản cấu hình đã ghim",
+  PROFILE_CORRUPT: "Cấu hình đã lưu bị hỏng",
+  FILE_UNREADABLE: "Không đọc được tệp",
+  DATABASE_ERROR: "Lỗi đọc/ghi sổ cục bộ",
+  // CR-014 §3.7: the run stopped; the preview lists each row and column.
+  CRITERIA_UNDETERMINED:
+    "Dữ liệu có ô không xác định được (sai định dạng, trống, thiếu mã nhóm) nên bước dừng. Mở “Xem trước” của bộ tiêu chí với tệp này để thấy từng dòng, cột cần sửa",
+  // CR-023 §3.3: "Lọc bảng".
+  FILTER_COLUMN_UNKNOWN: "Bước Lọc bảng chọn một cột bảng vào không có (hoặc một bước Lọc bảng trước đã bỏ cột đó)",
+  FILTER_ROWS_INCOMPLETE: "Bước Lọc bảng có cột lọc dòng nhưng chưa có giá trị cần giữ (hoặc ngược lại)",
+  // WF-104 (versions before CR-023): the set reported one-sided keys, but the version did not store them.
+  FINDINGS_NOT_STORED:
+    "Cấu hình đối soát đang bật báo kết quả (đơn chỉ có ở một tệp hoặc phép so không khớp), nhưng cổng “Kết quả” của bước chưa nối tới “Lưu lần đối soát” trong phiên bản quy trình này",
+};
+
+export function stepCodeText(code: string | null): string | null {
+  if (!code) {
+    return null;
+  }
+  return stepCodes[code] ?? null;
+}
+
+/** Why a step did not run, naming the step it started from. */
+export function skipText(step: WorkflowNodeRun, labelOf: (id: string) => string): string | null {
+  if (step.status !== "SKIPPED" || !step.skipKind) {
+    return null;
+  }
+  const origin = step.skipNode ? `“${labelOf(step.skipNode)}”` : "phía trước";
+  switch (step.skipKind) {
+    case "UPSTREAM_FAILED":
+      return `Bước ${origin} bị lỗi hoặc thiếu dữ liệu nên bước này không chạy.`;
+    case "BLOCKED":
+      return `Bước ${origin} chạy xong nhưng không cho dữ liệu đi tiếp (ví dụ tệp có lỗi kiểm tra).`;
+    case "BRANCH_NOT_TAKEN":
+      return `Nhánh này không được chọn ở bước ${origin}; không phải lỗi.`;
+    default:
+      return null;
+  }
+}
+
+export function formatDuration(ms: number): string {
+  if (ms < 1000) {
+    return `${ms} ms`;
+  }
+  return `${(ms / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} s`;
+}
+
+/** Findings a rule step produced, by the codes the core says it produces. */
+export function findingsOfStep(findings: Finding[], step: WorkflowNodeRun): Finding[] {
+  if (step.ruleCodes.length === 0) {
+    return [];
+  }
+  const codes = new Set(step.ruleCodes);
+  return findings.filter((finding) => codes.has(finding.ruleCode));
+}
+
+export function shortHash(sha256: string): string {
+  return sha256.slice(0, 12);
+}
+
+/** WF-133 (CR-015 §3.4): the colour band of a step, by what it does. */
+export type StepFamily = "file" | "reconcile" | "check" | "output" | "flow";
+
+export function stepFamily(kind: string): StepFamily {
+  const head = kind.split(".")[0];
+  if (head === "source" || head === "import") {
+    return "file";
+  }
+  if (head === "reconcile") {
+    return "reconcile";
+  }
+  if (head === "check" || head === "rule") {
+    return "check";
+  }
+  return head === "output" ? "output" : "flow";
+}

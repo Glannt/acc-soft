@@ -16,6 +16,21 @@ export function formatMoney(value: number | null): string {
   return value === null ? "—" : `${decimal.format(value)} ₫`;
 }
 
+/** CR-015 §2.1: which way a signed amount points; drives colour only, never a sum. */
+export type Direction = "in" | "out" | "zero" | "none";
+
+/** CR-015 §3.2 (WF-136): a difference always shows its sign; −, not "-", so it lines up. */
+export function formatSignedMoney(value: number | null): { text: string; direction: Direction } {
+  if (value === null) {
+    return { text: "—", direction: "none" };
+  }
+  if (value === 0) {
+    return { text: formatMoney(0), direction: "zero" };
+  }
+  const text = formatMoney(Math.abs(value));
+  return value > 0 ? { text: `+${text}`, direction: "in" } : { text: `−${text}`, direction: "out" };
+}
+
 export function formatNumber(value: number): string {
   return decimal.format(value);
 }
@@ -119,16 +134,16 @@ export const batchStatusLabels: Record<string, string> = {
   FAILED: "Thất bại",
 };
 
-export type Tone = "neutral" | "accent" | "teal" | "amber" | "danger" | "muted";
+export type Tone = "neutral" | "info" | "ok" | "warn" | "error" | "muted";
 
 export function recordTypeTone(recordType: string): Tone {
   switch (recordType) {
     case "INVOICE":
-      return "accent";
+      return "info";
     case "RETURN":
-      return "amber";
+      return "warn";
     case "PAYMENT_METHOD":
-      return "teal";
+      return "ok";
     default:
       return "muted";
   }
@@ -137,11 +152,11 @@ export function recordTypeTone(recordType: string): Tone {
 export function batchStatusTone(status: string): Tone {
   switch (status) {
     case "COMPLETED":
-      return "teal";
+      return "ok";
     case "FAILED":
-      return "danger";
+      return "error";
     default:
-      return "amber";
+      return "warn";
   }
 }
 
@@ -150,10 +165,10 @@ export function invoiceStatusTone(status: string | null): Tone {
     return "muted";
   }
   if (status.toLocaleLowerCase("vi").includes("hủy")) {
-    return "danger";
+    return "error";
   }
   if (status.toLocaleLowerCase("vi").includes("hoàn")) {
-    return "teal";
+    return "ok";
   }
   return "neutral";
 }

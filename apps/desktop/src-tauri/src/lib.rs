@@ -5,9 +5,10 @@
 
 mod commands;
 mod db;
-mod mapping;
+mod definitions;
 mod views;
 mod window;
+mod workflows;
 
 #[cfg(test)]
 mod smoke_tests;
@@ -37,24 +38,45 @@ impl AppState {
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         commands::app_status,
-        commands::validate_daily_summary,
-        commands::validate_invoice_detail,
-        commands::import_daily_summary,
-        commands::import_invoice_detail,
-        commands::list_daily_summary,
-        commands::list_invoices,
-        commands::list_import_batches,
-        commands::list_business_days,
-        commands::run_audit,
-        commands::list_audit_runs,
         commands::load_audit_run,
         commands::get_finding_detail,
         commands::set_finding_status,
-        commands::get_sale_keywords,
-        commands::save_sale_keywords,
-        mapping::get_mapping,
-        mapping::save_mapping,
-        mapping::check_with_mapping,
+        commands::rerun_workflow_run,
+        workflows::run_workflow_from_editor,
+        workflows::save_workflow_run,
+        workflows::run_workflow_draft,
+        commands::list_workflow_versions,
+        workflows::list_workflows,
+        workflows::get_workflow_graph,
+        workflows::list_workflow_runs,
+        workflows::get_workflow_stats,
+        workflows::get_workflow_run,
+        workflows::load_run_results,
+        workflows::get_workflow_catalog,
+        workflows::check_workflow,
+        workflows::save_workflow_draft,
+        workflows::overwrite_workflow_version,
+        workflows::create_workflow_version,
+        workflows::get_version_draft,
+        workflows::save_version_draft,
+        workflows::discard_version_draft,
+        workflows::create_workflow,
+        workflows::rename_workflow,
+        workflows::archive_workflow,
+        workflows::restore_workflow,
+        definitions::inspect_workbook_columns,
+        definitions::list_source_schemas,
+        definitions::save_source_schema,
+        definitions::list_reconcile_sets,
+        definitions::save_reconcile_set,
+        definitions::preview_reconcile,
+        definitions::preview_source_table,
+        definitions::read_source_rows,
+        definitions::list_criteria_sets,
+        definitions::list_operators,
+        definitions::save_criteria_set,
+        definitions::reconcile_table_columns,
+        definitions::preview_criteria,
     ])
 }
 

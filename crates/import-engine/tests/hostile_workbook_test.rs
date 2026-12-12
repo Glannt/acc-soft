@@ -2,37 +2,22 @@
 //! malformed workbooks and malicious cell content; plan.md §10: "File Excel
 //! được xem là dữ liệu không tin cậy").
 //!
-//! A hostile file must produce a report or an error, never a panic, and cell
-//! text is stored verbatim: nothing in a cell is evaluated.
+//! A hostile file must produce an error, never a panic, and cell text is read
+//! verbatim: nothing in a cell is evaluated. Since CR-011 the workflow's
+//! "Tệp Excel" step is the only reader, through `workbook::read_sheet`.
 
 mod common;
 
 use std::path::Path;
 
-use common::{Line, count, database, invoice_workbook};
-use import_engine::persist::{
-    import_invoice_detail, preflight_daily_summary, preflight_invoice_detail,
-};
-use import_engine::validation::IssueCode;
-use rust_xlsxwriter::{ExcelDateTime, Format, Workbook};
+use calamine::Data;
+use common::{Line, invoice_workbook};
+use import_engine::source_schema::SheetSelector;
+use import_engine::workbook::read_sheet;
+use rust_xlsxwriter::Workbook;
 
 fn assert_unreadable(path: &Path) {
-    let conn = database();
-    for report in [
-        preflight_invoice_detail(&conn, path).unwrap(),
-        preflight_daily_summary(&conn, path).unwrap(),
-    ] {
-        assert!(!report.is_importable());
-        assert_eq!(
-            report.issues[0].code,
-            IssueCode::FileUnreadable,
-            "{:#?}",
-            report.issues
-        );
-    }
-    let mut conn = conn;
-    assert!(import_invoice_detail(&mut conn, path).is_err());
-    assert_eq!(count(&conn, "import_batch"), 0);
+    assert!(read_sheet(path, &SheetSelector::First).is_err());
 }
 
 #[test]
@@ -81,7 +66,7 @@ fn a_missing_file_is_refused_without_panicking() {
 }
 
 #[test]
-fn formula_looking_text_is_stored_verbatim_and_never_evaluated() {
+fn formula_looking_text_is_read_verbatim_and_never_evaluated() {
     // Classic spreadsheet-injection payloads typed into ordinary text cells.
     let payloads = [
         "=HYPERLINK(\"http://example.invalid\",\"bấm vào đây\")",
@@ -95,51 +80,19 @@ fn formula_looking_text_is_stored_verbatim_and_never_evaluated() {
     let path = dir.path().join("HOA DON NGAY 3.12.26.xlsx");
     let mut workbook = Workbook::new();
     let sheet = workbook.add_worksheet();
-    let headers = [
-        "Mã hóa đơn",
-        "Thời gian",
-        "Tên khách hàng",
-        "Ghi chú",
-        "Tên hàng",
-        "Số lượng",
-    ];
-    for (col, header) in headers.iter().enumerate() {
-        sheet
-            .write_string(0, u16::try_from(col).unwrap(), *header)
-            .unwrap();
-    }
-    let time = ExcelDateTime::parse_from_str("2026-12-03 09:15:00").unwrap();
-    let date_format = Format::new().set_num_format("dd/mm/yyyy hh:mm:ss");
+    sheet.write_string(0, 0, "Ghi chú").unwrap();
     for (index, payload) in payloads.iter().enumerate() {
         let row = u32::try_from(index).unwrap() + 1;
-        sheet.write_string(row, 0, format!("HD{row}")).unwrap();
-        sheet
-            .write_datetime_with_format(row, 1, &time, &date_format)
-            .unwrap();
-        sheet.write_string(row, 2, *payload).unwrap();
-        sheet.write_string(row, 3, *payload).unwrap();
-        sheet.write_string(row, 4, *payload).unwrap();
-        sheet.write_number(row, 5, 1.0).unwrap();
+        sheet.write_string(row, 0, *payload).unwrap();
     }
     workbook.save(&path).unwrap();
 
-    let mut conn = database();
-    let result = import_invoice_detail(&mut conn, &path).unwrap();
-    assert_eq!(result.row_count, payloads.len());
-
+    let (_, range) = read_sheet(&path, &SheetSelector::First).unwrap();
     for (index, payload) in payloads.iter().enumerate() {
-        let code = format!("HD{}", index + 1);
-        let (customer, note, product): (String, String, String) = conn
-            .query_row(
-                "SELECT i.customer_name, i.note, l.product_name
-                 FROM invoice i JOIN invoice_line l ON l.invoice_id = i.id
-                 WHERE i.invoice_code = ?1",
-                [&code],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .unwrap();
-        assert_eq!(customer, *payload);
-        assert_eq!(note, *payload);
-        assert_eq!(product, *payload);
+        let row = u32::try_from(index).unwrap() + 1;
+        assert_eq!(
+            range.get_value((row, 0)),
+            Some(&Data::String((*payload).to_string()))
+        );
     }
 }

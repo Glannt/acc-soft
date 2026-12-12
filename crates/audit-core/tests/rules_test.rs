@@ -63,6 +63,9 @@ fn daily(code: &str, rows: Vec<DailyRow>) -> DailyDocument {
     DailyDocument {
         code: code.to_string(),
         kind: DocumentKind::Invoice,
+        customer: None,
+        staff: None,
+        time: None,
         rows,
     }
 }
@@ -176,7 +179,10 @@ fn a_sale_product_without_discount_and_a_normal_discounted_product_pass() {
             line(3, "Kem thường", 5_000, "5"),
         ],
     );
-    assert!(by_rule(&check_discounts(&[inv]), "DG06").is_empty());
+    assert_eq!(
+        by_rule(&check_discounts(&[inv]), "DG06"),
+        [] as [&audit_core::Finding; 0]
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -217,7 +223,10 @@ fn only_one_kind_of_discount_or_none_is_allowed() {
     let line_only = invoice("HD1", 2, 100_000, 0, vec![line(2, "A", 5_000, "5")]);
     let invoice_only = invoice("HD2", 3, 100_000, 10_000, vec![line(3, "A", 0, "0")]);
     let none = plain("HD3", 4);
-    assert!(check_discounts(&[line_only, invoice_only, none]).is_empty());
+    assert_eq!(
+        check_discounts(&[line_only, invoice_only, none]),
+        [] as [audit_core::Finding; 0]
+    );
 }
 
 #[test]
@@ -263,7 +272,7 @@ fn an_invoice_missing_from_the_end_of_day_report_is_flagged() {
     assert_eq!(bc01[0].severity, Severity::Error);
     assert_eq!(bc01[0].invoice_code.as_deref(), Some("HD9"));
     assert_eq!(bc01[0].detail_rows, vec![7]);
-    assert!(bc01[0].daily_rows.is_empty());
+    assert_eq!(bc01[0].daily_rows, [] as [i64; 0]);
 }
 
 #[test]
@@ -277,7 +286,7 @@ fn an_invoice_missing_from_the_invoice_detail_is_flagged() {
     assert_eq!(bc01.len(), 1, "{findings:#?}");
     assert_eq!(bc01[0].invoice_code.as_deref(), Some("HD8"));
     assert_eq!(bc01[0].daily_rows, vec![40]);
-    assert!(bc01[0].detail_rows.is_empty());
+    assert_eq!(bc01[0].detail_rows, [] as [i64; 0]);
 }
 
 #[test]
@@ -285,6 +294,9 @@ fn returns_in_the_report_are_listed_as_information_not_as_missing_invoices() {
     let ret = DailyDocument {
         code: "CHHD300181".to_string(),
         kind: DocumentKind::Return,
+        customer: None,
+        staff: None,
+        time: None,
         rows: vec![daily_row(300, -240_000, 0, -240_000)],
     };
     let findings = reconcile(&[ret], &[]);

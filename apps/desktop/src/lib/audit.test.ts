@@ -7,6 +7,7 @@ import {
   reviewStatusLabels,
   reviewStatusTone,
   ruleLabel,
+  ruleStep,
   ruleSummary,
   severityTone,
   statusNeedsNote,
@@ -48,8 +49,8 @@ describe("audit labels", () => {
   });
 
   it("uses danger for errors and muted for information", () => {
-    expect(severityTone("ERROR")).toBe("danger");
-    expect(severityTone("WARNING")).toBe("amber");
+    expect(severityTone("ERROR")).toBe("error");
+    expect(severityTone("WARNING")).toBe("warn");
     expect(severityTone("INFO")).toBe("muted");
   });
 
@@ -88,8 +89,8 @@ describe("review status", () => {
   });
 
   it("colours open findings as attention and closed ones as calm", () => {
-    expect(reviewStatusTone("OPEN")).toBe("accent");
-    expect(reviewStatusTone("RESOLVED")).toBe("teal");
+    expect(reviewStatusTone("OPEN")).toBe("info");
+    expect(reviewStatusTone("RESOLVED")).toBe("ok");
     expect(reviewStatusTone("IGNORED")).toBe("muted");
   });
 });
@@ -106,5 +107,17 @@ describe("ruleLabel for pairs the user added", () => {
       "Ghi nợ lệch giữa báo cáo cuối ngày và chi tiết hóa đơn",
     );
     expect(ruleLabel("BC05", "bất kỳ")).toBe("Lệch thực thu");
+  });
+});
+
+describe("ruleStep", () => {
+  it("places each rule in its workflow step", () => {
+    expect(ruleStep("DG06")).toBe(1);
+    expect(ruleStep("DG01")).toBe(1);
+    expect(ruleStep("BC01")).toBe(2);
+    expect(ruleStep("NO01")).toBe(2);
+    expect(ruleStep("RT01")).toBe(4);
+    expect(ruleStep("SOURCE_MISSING")).toBe(0);
+    expect(ruleLabel("RT01")).toBe("Đơn trả chưa khớp đơn bán");
   });
 });

@@ -39,6 +39,61 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0004_mapping_profiles",
         sql: include_str!("../migrations/0004_mapping_profiles.sql"),
     },
+    Migration {
+        version: 5,
+        name: "0005_daily_customer_staff_time",
+        sql: include_str!("../migrations/0005_daily_customer_staff_time.sql"),
+    },
+    Migration {
+        version: 6,
+        name: "0006_workflow_runs",
+        sql: include_str!("../migrations/0006_workflow_runs.sql"),
+    },
+    Migration {
+        version: 7,
+        name: "0007_workflow_lifecycle",
+        sql: include_str!("../migrations/0007_workflow_lifecycle.sql"),
+    },
+    Migration {
+        version: 8,
+        name: "0008_return_standard_and_source_codes",
+        sql: include_str!("../migrations/0008_return_standard_and_source_codes.sql"),
+    },
+    Migration {
+        version: 9,
+        name: "0009_config_definition",
+        sql: include_str!("../migrations/0009_config_definition.sql"),
+    },
+    Migration {
+        version: 10,
+        name: "0010_user_rule_results",
+        sql: include_str!("../migrations/0010_user_rule_results.sql"),
+    },
+    Migration {
+        version: 11,
+        name: "0011_workflow_draft",
+        sql: include_str!("../migrations/0011_workflow_draft.sql"),
+    },
+    Migration {
+        version: 12,
+        name: "0012_reconcile_result",
+        sql: include_str!("../migrations/0012_reconcile_result.sql"),
+    },
+    Migration {
+        version: 13,
+        name: "0013_drop_legacy_import",
+        sql: include_str!("../migrations/0013_drop_legacy_import.sql"),
+    },
+    Migration {
+        version: 14,
+        name: "0014_workflow_event",
+        sql: include_str!("../migrations/0014_workflow_event.sql"),
+    },
+    Migration {
+        version: 15,
+        name: "0015_overwrite_on_save",
+        sql: include_str!("../migrations/0015_overwrite_on_save.sql"),
+    },
 ];
 
 /// Failure while applying a migration.
@@ -94,7 +149,9 @@ pub fn open_in_memory() -> rusqlite::Result<Connection> {
 
 /// Opens the application's on-disk database with the same safety pragmas used
 /// by the in-memory connection, plus write-ahead logging for a single desktop
-/// process and a bounded busy timeout.
+/// process and a bounded busy timeout. Temporary data (statement journals of
+/// a large run's inserts) stays in memory: on disk it doubled the time to
+/// store a run of 100 000 rows (WF-146).
 ///
 /// # Errors
 ///
@@ -104,7 +161,8 @@ pub fn open_at(path: &Path) -> rusqlite::Result<Connection> {
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
          PRAGMA journal_mode = WAL;
-         PRAGMA busy_timeout = 5000;",
+         PRAGMA busy_timeout = 5000;
+         PRAGMA temp_store = MEMORY;",
     )?;
     Ok(conn)
 }
@@ -140,15 +198,43 @@ pub fn apply_migrations(conn: &mut Connection) -> Result<(), MigrationError> {
             continue;
         }
 
-        let transaction = conn.transaction()?;
-        transaction.execute_batch(migration.sql)?;
-        transaction.execute(
-            "INSERT INTO schema_migrations (version, name, applied_at)
-             VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%f+07:00', 'now', '+7 hours'))",
-            params![migration.version, migration.name],
-        )?;
-        transaction.commit()?;
+        // A table rebuild (0010) must not cascade or fail half-way on foreign
+        // keys; they are checked as a whole before commit instead (SQLite
+        // "making other kinds of table schema changes"). The pragma is a
+        // no-op inside a transaction, so it is set around it.
+        let enforced: i64 = conn.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
+        conn.pragma_update(None, "foreign_keys", "OFF")?;
+        let applied = apply_one(conn, migration);
+        if enforced != 0 {
+            conn.pragma_update(None, "foreign_keys", "ON")?;
+        }
+        applied?;
     }
 
+    Ok(())
+}
+
+fn apply_one(conn: &mut Connection, migration: &Migration) -> Result<(), MigrationError> {
+    let transaction = conn.transaction()?;
+    transaction.execute_batch(migration.sql)?;
+    let broken: i64 =
+        transaction.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
+            row.get(0)
+        })?;
+    if broken > 0 {
+        return Err(MigrationError::Sqlite(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY),
+            Some(format!(
+                "{}: {broken} foreign key violations",
+                migration.name
+            )),
+        )));
+    }
+    transaction.execute(
+        "INSERT INTO schema_migrations (version, name, applied_at)
+         VALUES (?1, ?2, strftime('%Y-%m-%dT%H:%M:%f+07:00', 'now', '+7 hours'))",
+        params![migration.version, migration.name],
+    )?;
+    transaction.commit()?;
     Ok(())
 }

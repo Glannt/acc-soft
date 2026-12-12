@@ -7,10 +7,14 @@
 
 name: CI
 
+# Owner 09/12/2026: CI only for main (push and pull requests into main) to save
+# runner minutes; dev and feature branches are checked locally. Run it by hand
+# from the Actions tab (workflow_dispatch) when a dev branch needs it.
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

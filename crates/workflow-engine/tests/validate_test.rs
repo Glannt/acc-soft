@@ -1,0 +1,500 @@
+//! WF-002 / WF-010: a workflow is data in a closed node catalog. Anything the
+//! engine could not run safely is refused when it is loaded, with the node
+//! or edge at fault (WF-FR-001). CR-005: the catalog holds only the dynamic
+//! kinds; the fixture is built from them.
+
+use serde_json::{Value, json};
+use workflow_engine::catalog::{CATALOG, DataType, NodeStatus};
+use workflow_engine::{WorkflowError, validate_json};
+
+/// start → f1, f2 (`source.excel`) → rec → `chk_rec`; f1 → `chk_file`;
+/// both checks → merge → save.
+const FIXTURE: &str = include_str!("fixtures/reconcile_and_check.json");
+
+fn base() -> Value {
+    serde_json::from_str(FIXTURE).unwrap()
+}
+
+fn errors(workflow: &Value) -> Vec<WorkflowError> {
+    validate_json(&workflow.to_string()).unwrap_err()
+}
+
+fn codes(workflow: &Value) -> Vec<&'static str> {
+    errors(workflow).iter().map(|error| error.code).collect()
+}
+
+fn node_index(workflow: &Value, id: &str) -> usize {
+    workflow["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|node| node["id"] == id)
+        .unwrap()
+}
+
+fn edge(from: (&str, &str), to: (&str, &str)) -> Value {
+    json!({ "from": { "node": from.0, "port": from.1 }, "to": { "node": to.0, "port": to.1 } })
+}
+
+fn push_edge(workflow: &mut Value, from: (&str, &str), to: (&str, &str)) {
+    workflow["edges"]
+        .as_array_mut()
+        .unwrap()
+        .push(edge(from, to));
+}
+
+fn remove_edges_to(workflow: &mut Value, node: &str, port: &str) {
+    workflow["edges"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|edge| !(edge["to"]["node"] == node && edge["to"]["port"] == port));
+}
+
+// ---------------------------------------------------------------------------
+// A valid definition
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_definition_of_the_kept_kinds_is_valid_and_runs_in_a_fixed_order() {
+    let validated = validate_json(FIXTURE).unwrap();
+    assert_eq!(validated.workflow.name, "Đối soát hai tệp");
+    let order: Vec<&str> = validated.order.iter().map(String::as_str).collect();
+    assert_eq!(
+        order,
+        [
+            "start", "f1", "f2", "rec", "chk_rec", "chk_file", "merge", "save"
+        ]
+    );
+    assert_eq!(
+        validated.output_type("f1", "table"),
+        Some(DataType::SourceTable)
+    );
+    assert_eq!(
+        validated.output_type("rec", "table"),
+        Some(DataType::ReconcileTable)
+    );
+    assert_eq!(
+        validated.output_type("save", "findings"),
+        Some(DataType::Findings)
+    );
+    // Same input, same order (AGENTS.md §4.14).
+    assert_eq!(validate_json(FIXTURE).unwrap().order, validated.order);
+}
+
+// ---------------------------------------------------------------------------
+// Shape
+// ---------------------------------------------------------------------------
+
+#[test]
+fn json_that_is_not_a_workflow_is_refused() {
+    let error = validate_json("{ \"nodes\": 3 }").unwrap_err();
+    assert_eq!(error[0].code, "WORKFLOW_SCHEMA_INVALID");
+    let error = validate_json("not json").unwrap_err();
+    assert_eq!(error[0].code, "WORKFLOW_SCHEMA_INVALID");
+}
+
+#[test]
+fn an_unknown_schema_version_is_refused() {
+    let mut workflow = base();
+    workflow["schema_version"] = json!(2);
+    assert_eq!(codes(&workflow), ["WORKFLOW_SCHEMA_VERSION"]);
+}
+
+#[test]
+fn node_ids_must_be_unique_and_simple() {
+    let mut workflow = base();
+    let i = node_index(&workflow, "merge");
+    workflow["nodes"][i]["id"] = json!("save");
+    let found = codes(&workflow);
+    assert!(found.contains(&"NODE_ID_DUPLICATE"), "{found:?}");
+
+    let mut workflow = base();
+    let i = node_index(&workflow, "merge");
+    workflow["nodes"][i]["id"] = json!("Gộp kết quả");
+    assert!(codes(&workflow).contains(&"NODE_ID_INVALID"));
+}
+
+#[test]
+fn a_blank_name_is_refused() {
+    let mut workflow = base();
+    workflow["name"] = json!("  ");
+    assert_eq!(codes(&workflow), ["WORKFLOW_NAME_BLANK"]);
+}
+
+// ---------------------------------------------------------------------------
+// Closed catalog and parameters
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_node_type_outside_the_catalog_is_refused_with_its_node() {
+    let mut workflow = base();
+    let i = node_index(&workflow, "merge");
+    workflow["nodes"][i]["type"] = json!("code.javascript");
+    let found = errors(&workflow);
+    let unknown = found
+        .iter()
+        .find(|e| e.code == "NODE_TYPE_UNKNOWN")
+        .unwrap_or_else(|| panic!("{found:?}"));
+    assert_eq!(unknown.node.as_deref(), Some("merge"));
+    assert!(unknown.message.contains("code.javascript"));
+}
+
+/// CR-005: the fixed built-in steps are gone; a stored definition still
+/// using one is refused, not run.
+#[test]
+fn a_removed_built_in_kind_is_refused_with_its_node() {
+    let mut workflow = base();
+    let i = node_index(&workflow, "chk_rec");
+    workflow["nodes"][i]["type"] = json!("rule.bc_reconcile");
+    workflow["nodes"][i]["params"] = json!({});
+    let found = errors(&workflow);
+    let unknown = found
+        .iter()
+        .find(|e| e.code == "NODE_TYPE_UNKNOWN")
+        .unwrap_or_else(|| panic!("{found:?}"));
+    assert_eq!(unknown.node.as_deref(), Some("chk_rec"));
+    assert!(unknown.message.contains("rule.bc_reconcile"));
+}
+
+#[test]
+fn parameters_are_checked_against_the_node_spec() {
+    let mut workflow = base();
+    let i = node_index(&workflow, "f1");
+    workflow["nodes"][i]["params"] = json!({});
+    let found = errors(&workflow);
+    let missing = found.iter().find(|e| e.code == "PARAM_MISSING").unwrap();
+    assert_eq!(missing.node.as_deref(), Some("f1"));
+    assert!(missing.message.contains("schema"));
+
+    for bad in [json!("  "), json!(7), json!("x".repeat(65))] {
+        let mut workflow = base();
+        let i = node_index(&workflow, "f1");
+        workflow["nodes"][i]["params"] = json!({ "schema": bad });
+        assert!(codes(&workflow).contains(&"PARAM_INVALID"), "{bad}");
+    }
+
+    let mut workflow = base();
+    let i = node_index(&workflow, "f1");
+    workflow["nodes"][i]["params"] = json!({ "schema": "hdct", "script": "rm -rf" });
+    assert!(codes(&workflow).contains(&"PARAM_UNKNOWN"));
+
+    let mut workflow = base();
+    let i = node_index(&workflow, "f1");
+    workflow["nodes"][i]["params"] = json!({ "schema": "hdct", "schema_version": 0 });
+    assert!(codes(&workflow).contains(&"PARAM_INVALID"));
+
+    let mut workflow = base();
+    let i = node_index(&workflow, "f1");
+    workflow["nodes"][i]["params"] = json!({ "schema": "hdct", "schema_version": 3 });
+    assert!(validate_json(&workflow.to_string()).is_ok());
+}
+
+// ---------------------------------------------------------------------------
+// Edges
+// ---------------------------------------------------------------------------
+
+#[test]
+fn connecting_ports_of_different_types_is_refused() {
+    let mut workflow = base();
+    remove_edges_to(&mut workflow, "chk_file", "table");
+    push_edge(&mut workflow, ("f1", "table"), ("chk_file", "reconcile"));
+    let found = errors(&workflow);
+    let mismatch = found
+        .iter()
+        .find(|e| e.code == "EDGE_TYPE_MISMATCH")
+        .unwrap_or_else(|| panic!("{found:?}"));
+    assert!(mismatch.edge.is_some());
+    assert!(
+        mismatch.message.contains("Bảng từ tệp Excel"),
+        "{}",
+        mismatch.message
+    );
+    assert!(
+        mismatch.message.contains("Bảng đối soát"),
+        "{}",
+        mismatch.message
+    );
+}
+
+#[test]
+fn edges_must_point_at_existing_nodes_and_ports() {
+    let mut workflow = base();
+    push_edge(&mut workflow, ("ghost", "findings"), ("merge", "findings"));
+    assert!(codes(&workflow).contains(&"EDGE_NODE_UNKNOWN"));
+
+    let mut workflow = base();
+    push_edge(&mut workflow, ("chk_rec", "nope"), ("merge", "findings"));
+    assert!(codes(&workflow).contains(&"EDGE_PORT_UNKNOWN"));
+}
+
+#[test]
+fn an_input_takes_one_edge_unless_it_collects_findings() {
+    // The fixture already sends two checks into the merge, and is valid.
+    let workflow = base();
+    let into_merge = workflow["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|edge| edge["to"]["node"] == "merge")
+        .count();
+    assert_eq!(into_merge, 2);
+    assert!(validate_json(&workflow.to_string()).is_ok());
+
+    let mut workflow = base();
+    push_edge(&mut workflow, ("f2", "table"), ("rec", "left"));
+    let found = errors(&workflow);
+    let twice = found
+        .iter()
+        .find(|e| e.code == "INPUT_ALREADY_CONNECTED")
+        .unwrap_or_else(|| panic!("{found:?}"));
+    assert_eq!(twice.node.as_deref(), Some("rec"));
+}
+
+#[test]
+fn a_required_input_left_open_is_refused() {
+    let mut workflow = base();
+    remove_edges_to(&mut workflow, "rec", "right");
+    let found = errors(&workflow);
+    let open = found
+        .iter()
+        .find(|e| e.code == "INPUT_UNCONNECTED")
+        .unwrap_or_else(|| panic!("{found:?}"));
+    assert_eq!(open.node.as_deref(), Some("rec"));
+    assert!(open.message.contains("right"));
+}
+
+#[test]
+fn a_cycle_is_refused_and_named() {
+    let mut workflow = base();
+    workflow["nodes"].as_array_mut().unwrap().push(json!({
+        "id": "merge2", "type": "flow.merge_findings", "params": {}
+    }));
+    push_edge(&mut workflow, ("merge", "findings"), ("merge2", "findings"));
+    push_edge(&mut workflow, ("merge2", "findings"), ("merge", "findings"));
+    let found = errors(&workflow);
+    let cycle = found
+        .iter()
+        .find(|e| e.code == "WORKFLOW_CYCLE")
+        .unwrap_or_else(|| panic!("{found:?}"));
+    assert!(cycle.message.contains("merge"), "{}", cycle.message);
+    assert!(cycle.message.contains("merge2"), "{}", cycle.message);
+}
+
+// ---------------------------------------------------------------------------
+// Whole-graph rules
+// ---------------------------------------------------------------------------
+
+#[test]
+fn exactly_one_trigger_starts_a_workflow() {
+    let mut workflow = base();
+    workflow["nodes"].as_array_mut().unwrap().push(json!({
+        "id": "start2", "type": "trigger.manual", "params": {}
+    }));
+    assert!(codes(&workflow).contains(&"TRIGGER_MULTIPLE"));
+
+    let mut workflow = base();
+    workflow["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|node| node["id"] != "start");
+    workflow["edges"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|edge| edge["from"]["node"] != "start");
+    assert!(codes(&workflow).contains(&"TRIGGER_MISSING"));
+}
+
+#[test]
+fn a_node_the_trigger_cannot_reach_is_refused() {
+    let mut workflow = base();
+    workflow["nodes"].as_array_mut().unwrap().push(json!({
+        "id": "orphan", "type": "source.excel", "params": { "schema": "hdct" }
+    }));
+    let found = errors(&workflow);
+    assert!(
+        found
+            .iter()
+            .any(|e| e.code == "INPUT_UNCONNECTED" && e.node.as_deref() == Some("orphan"))
+    );
+    assert!(
+        found
+            .iter()
+            .any(|e| e.code == "NODE_UNREACHABLE" && e.node.as_deref() == Some("orphan"))
+    );
+}
+
+#[test]
+fn every_problem_is_reported_at_once() {
+    let mut workflow = base();
+    workflow["name"] = json!("");
+    let i = node_index(&workflow, "merge");
+    workflow["nodes"][i]["type"] = json!("http.request");
+    push_edge(&mut workflow, ("f2", "table"), ("rec", "left"));
+    let found = codes(&workflow);
+    for expected in [
+        "WORKFLOW_NAME_BLANK",
+        "NODE_TYPE_UNKNOWN",
+        "INPUT_ALREADY_CONNECTED",
+    ] {
+        assert!(found.contains(&expected), "{expected} in {found:?}");
+    }
+}
+
+/// WF-075: a check reads a file table or a reconciliation table, exactly one.
+#[test]
+fn a_check_step_takes_exactly_one_input() {
+    let base = || {
+        let mut workflow = base();
+        remove_edges_to(&mut workflow, "chk_rec", "reconcile");
+        workflow
+    };
+    let at_check = |workflow: &Value| -> Vec<&'static str> {
+        validate_json(&workflow.to_string())
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.node.as_deref() == Some("chk_rec") && e.code.starts_with("INPUT_"))
+            .map(|e| e.code)
+            .collect()
+    };
+
+    assert_eq!(at_check(&base()), vec!["INPUT_UNCONNECTED"]);
+    let mut one = base();
+    push_edge(&mut one, ("f1", "table"), ("chk_rec", "table"));
+    assert_eq!(at_check(&one), Vec::<&str>::new());
+    let mut on_table = base();
+    push_edge(&mut on_table, ("rec", "table"), ("chk_rec", "reconcile"));
+    assert_eq!(at_check(&on_table), Vec::<&str>::new());
+    let mut both = one.clone();
+    push_edge(&mut both, ("rec", "table"), ("chk_rec", "reconcile"));
+    assert_eq!(at_check(&both), vec!["INPUT_CHOICE_AMBIGUOUS"]);
+}
+
+/// CR-023: findings are gathered after the run, so a workflow needs no
+/// “Gộp kết quả” / “Lưu lần đối soát” step and a check may leave its
+/// findings port unconnected; versions saved with those steps still validate.
+#[test]
+fn a_workflow_without_merge_or_store_steps_is_valid_and_old_ones_still_are() {
+    assert!(validate_json(&base().to_string()).is_ok());
+    let mut bare = base();
+    let legacy = |kind: &Value| kind == "flow.merge_findings" || kind == "output.store_run";
+    let gone: Vec<Value> = bare["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| legacy(&n["type"]))
+        .map(|n| n["id"].clone())
+        .collect();
+    assert_ne!(gone.len(), 0);
+    bare["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|n| !legacy(&n["type"]));
+    bare["edges"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|e| !gone.contains(&e["from"]["node"]) && !gone.contains(&e["to"]["node"]));
+    assert!(validate_json(&bare.to_string()).is_ok());
+}
+
+// ---------------------------------------------------------------------------
+// Catalog
+// ---------------------------------------------------------------------------
+
+/// CR-005: only the dynamic kinds remain; CR-023 adds "Lọc bảng".
+#[test]
+fn the_catalog_lists_exactly_the_dynamic_kinds() {
+    let kinds: Vec<&str> = CATALOG.iter().map(|spec| spec.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            "trigger.manual",
+            "source.excel",
+            "reconcile.tables",
+            "check.criteria",
+            "table.filter",
+            "table.group",
+            "flow.merge_findings",
+            "output.store_run",
+        ]
+    );
+}
+
+#[test]
+fn the_catalog_is_closed_and_has_no_code_or_network_nodes() {
+    for spec in CATALOG {
+        let kind = spec.kind;
+        let group = kind.split('.').next().unwrap();
+        assert!(
+            [
+                "trigger",
+                "source",
+                "reconcile",
+                "check",
+                "table",
+                "flow",
+                "output"
+            ]
+            .contains(&group),
+            "{kind}"
+        );
+        for forbidden in ["code", "script", "http", "shell", "email", "webhook"] {
+            assert!(!kind.contains(forbidden), "{kind}");
+        }
+        assert!(
+            !spec.label.is_empty() && !spec.description.is_empty(),
+            "{kind}"
+        );
+        let legacy = ["flow.merge_findings", "output.store_run"].contains(&kind);
+        let expected = if legacy {
+            NodeStatus::Legacy
+        } else {
+            NodeStatus::Available
+        };
+        assert_eq!(spec.status, expected, "{kind}");
+    }
+    // WF-Q3: no schedule trigger.
+    assert!(!CATALOG.iter().any(|spec| spec.kind == "trigger.schedule"));
+}
+
+#[test]
+fn the_json_schema_lists_exactly_the_catalog() {
+    let schema: Value =
+        serde_json::from_str(include_str!("../../../docs/workflow/workflow.schema.json")).unwrap();
+    let listed: Vec<&str> = schema["$defs"]["node"]["properties"]["type"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_str().unwrap())
+        .collect();
+    let catalog: Vec<&str> = CATALOG.iter().map(|spec| spec.kind).collect();
+    assert_eq!(listed, catalog);
+    assert_eq!(schema["properties"]["schema_version"]["const"], 1);
+}
+
+/// CR-023: "Lọc bảng" takes a list of columns; an empty list or a blank
+/// item is refused, as is a list longer than its limit.
+#[test]
+fn a_filter_step_needs_a_list_of_columns() {
+    let filter = |columns: Value| {
+        let mut workflow = base();
+        workflow["nodes"].as_array_mut().unwrap().push(json!({
+            "id": "keep", "type": "table.filter", "params": { "columns": columns },
+            "position": { "x": 0, "y": 0 }
+        }));
+        push_edge(&mut workflow, ("f1", "table"), ("keep", "table"));
+        validate_json(&workflow.to_string())
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.node.as_deref() == Some("keep"))
+            .map(|e| e.code)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(filter(json!(["ma_hd", "tong"])), Vec::<&str>::new());
+    assert_eq!(filter(json!([])), vec!["PARAM_INVALID"]);
+    assert_eq!(filter(json!(["ma_hd", "  "])), vec!["PARAM_INVALID"]);
+    assert_eq!(filter(json!("ma_hd")), vec!["PARAM_INVALID"]);
+    let too_many: Vec<String> = (0..201).map(|i| format!("c{i}")).collect();
+    assert_eq!(filter(json!(too_many)), vec!["PARAM_INVALID"]);
+}

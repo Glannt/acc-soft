@@ -2,37 +2,42 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import * as mock from "./mock";
+import { catalogWithCodes, graphWithCodes } from "./lib/sourceCodes";
 import type {
+  TableGroupParams,
   AppStatus,
   AuditRun,
-  BusinessDay,
+  DefinitionVersion,
+  EditorRun,
+  SourceSchemaDefinition,
+  CheckInput,
+  CheckPreview,
+  CriteriaSetDefinition,
+  ReconcilePreview,
+  ReconcilePreviewSide,
+  SourceRows,
+  ReconcileSetDefinition,
+  SchemaColumn,
   Finding,
   FindingDetail,
-  KeywordSet,
   ReviewStatus,
-  RunSummary,
-  DailySummaryRow,
-  ImportBatch,
-  ImportKind,
-  ImportOutcome,
-  InvoiceRow,
-  Mapping,
-  ProfileKind,
-  ValidationReport,
+  RunResults,
+  WorkbookColumns,
+  WorkflowCatalog,
+  WorkflowDefinition,
+  WorkflowGraph,
+  WorkflowProblem,
+  WorkflowRun,
+  WorkflowStats,
+  WorkflowRunDetail,
+  WorkflowSummary,
+  WorkflowVersion,
+  VersionDraft,
+  OperatorInfo,
 } from "./types";
 
 export const isDesktop =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-
-const validateCommandFor: Record<ImportKind, string> = {
-  daily: "validate_daily_summary",
-  invoices: "validate_invoice_detail",
-};
-
-const commandFor: Record<ImportKind, string> = {
-  daily: "import_daily_summary",
-  invoices: "import_invoice_detail",
-};
 
 export { errorCode, errorMessage } from "./lib/errors";
 
@@ -40,33 +45,42 @@ export function getStatus(): Promise<AppStatus> {
   return isDesktop ? invoke<AppStatus>("app_status") : mock.getStatus();
 }
 
-export function listDailySummary(query = ""): Promise<DailySummaryRow[]> {
-  return isDesktop
-    ? invoke<DailySummaryRow[]>("list_daily_summary", { query, limit: 200, offset: 0 })
-    : mock.listDailySummary(query);
+/** Which file a picker asks for: a sample for a definition, or a file to run. */
+export type WorkbookKind = "excel" | "file";
+
+const dialogTitles: Record<WorkbookKind, string> = {
+  excel: "Chọn tệp Excel",
+  file: "Chọn tệp Excel",
+};
+
+/**
+ * Browser preview: the user picks a real file with the browser's own dialog.
+ * The browser gives only its name, so the preview keeps using sample data,
+ * which mock readers use to recognise the kind of file.
+ */
+function pickInBrowser(): Promise<string | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".xls,.xlsx,.xlsm";
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      resolve(file ? file.name : null);
+    });
+    input.addEventListener("cancel", () => resolve(null));
+    input.click();
+  });
 }
 
-export function listInvoices(query = ""): Promise<InvoiceRow[]> {
-  return isDesktop
-    ? invoke<InvoiceRow[]>("list_invoices", { query, limit: 200, offset: 0 })
-    : mock.listInvoices(query);
-}
-
-export function listImportBatches(): Promise<ImportBatch[]> {
-  return isDesktop ? invoke<ImportBatch[]>("list_import_batches") : mock.listImportBatches();
-}
-
-export async function chooseWorkbook(kind: ImportKind): Promise<string | null> {
+export async function chooseWorkbook(kind: WorkbookKind): Promise<string | null> {
   if (!isDesktop) {
-    return kind === "daily"
-      ? "C:\\KiotViet\\BAO CAO CUOI NGAY 4.12.26.xls"
-      : "C:\\KiotViet\\HOA DON NGAY 4.12.26.xlsx";
+    return pickInBrowser();
   }
 
   const selected = await open({
     multiple: false,
     directory: false,
-    title: kind === "daily" ? "Chọn báo cáo cuối ngày" : "Chọn chi tiết hóa đơn",
+    title: dialogTitles[kind],
     filters: [
       {
         name: "Bảng tính Excel",
@@ -81,37 +95,14 @@ export async function chooseWorkbook(kind: ImportKind): Promise<string | null> {
   return selected;
 }
 
-export function importWorkbook(kind: ImportKind, path: string): Promise<ImportOutcome> {
-  return isDesktop
-    ? invoke<ImportOutcome>(commandFor[kind], { path })
-    : mock.importWorkbook(kind, path);
-}
-
-/** Checks a workbook without writing anything (DATA-010). */
-export function validateWorkbook(kind: ImportKind, path: string): Promise<ValidationReport> {
-  return isDesktop
-    ? invoke<ValidationReport>(validateCommandFor[kind], { path })
-    : mock.validateWorkbook(kind, path);
-}
-
-/** Business days that have imported data, newest first. */
-export function listBusinessDays(): Promise<BusinessDay[]> {
-  return isDesktop ? invoke<BusinessDay[]>("list_business_days") : mock.listBusinessDays();
-}
-
-/** Runs the CR-001 audit for one business day (YYYY-MM-DD) and stores it. */
-export function runAudit(date: string): Promise<AuditRun> {
-  return isDesktop ? invoke<AuditRun>("run_audit", { date }) : mock.runAudit(date);
-}
-
-/** Stored runs of one business day, newest first (APP-014). */
-export function listAuditRuns(date: string): Promise<RunSummary[]> {
-  return isDesktop ? invoke<RunSummary[]>("list_audit_runs", { date }) : mock.listAuditRuns(date);
-}
-
 /** Re-opens a stored run without running the rules again. */
 export function loadAuditRun(runId: string): Promise<AuditRun> {
   return isDesktop ? invoke<AuditRun>("load_audit_run", { runId }) : mock.loadAuditRun(runId);
+}
+
+/** WF-093: a stored run's reconciliation tables and its checks by record. */
+export function loadRunResults(runId: string): Promise<RunResults> {
+  return isDesktop ? invoke<RunResults>("load_run_results", { runId }) : mock.loadRunResults(runId);
 }
 
 /** One finding with its bill, report rows and review history (APP-010). */
@@ -132,40 +123,308 @@ export function setFindingStatus(
     : mock.setFindingStatus(findingId, status, note);
 }
 
-/** Active SALE keywords and every earlier version (AC-DG-001). */
-export function getSaleKeywords(): Promise<KeywordSet> {
-  return isDesktop ? invoke<KeywordSet>("get_sale_keywords") : mock.getSaleKeywords();
-}
-
-export function saveSaleKeywords(keywords: string[], note: string | null): Promise<KeywordSet> {
+/** Runs a logged workflow run again with exactly what it used (WF-021). */
+export function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun> {
   return isDesktop
-    ? invoke<KeywordSet>("save_sale_keywords", { keywords, note })
-    : mock.saveSaleKeywords(keywords, note);
+    ? invoke<AuditRun>("rerun_workflow_run", { workflowRunId })
+    : mock.rerunWorkflowRun(workflowRunId);
 }
 
-/** Every mapping profile with history, plus the field catalog (WF-003). */
-export function getMapping(): Promise<Mapping> {
-  return isDesktop ? invoke<Mapping>("get_mapping") : mock.getMapping();
+/** Versions of a workflow with their status (WF-020). */
+export function listWorkflowVersions(key: string): Promise<WorkflowVersion[]> {
+  return isDesktop
+    ? invoke<WorkflowVersion[]>("list_workflow_versions", { key })
+    : mock.listWorkflowVersions(key);
 }
 
-/** Saves a new version of one profile; earlier imports and runs keep theirs. */
-export function saveMapping(
-  kind: ProfileKind,
-  definition: unknown,
+/** Stored workflows (WF-030). */
+export function listWorkflows(): Promise<WorkflowSummary[]> {
+  return isDesktop ? invoke<WorkflowSummary[]>("list_workflows") : mock.listWorkflows();
+}
+
+/** One version as a diagram; the active one when `version` is null (WF-030). */
+export async function getWorkflowGraph(key: string, version: number | null): Promise<WorkflowGraph> {
+  const [graph, catalog] = await Promise.all([
+    isDesktop ? invoke<WorkflowGraph>("get_workflow_graph", { key, version }) : mock.getWorkflowGraph(key, version),
+    rawCatalog(),
+  ]);
+  return graphWithCodes(graph, catalog.sourceCodes);
+}
+
+/** Latest runs of a workflow, newest first (WF-031). */
+export function listWorkflowRuns(key: string): Promise<WorkflowRun[]> {
+  return isDesktop
+    ? invoke<WorkflowRun[]>("list_workflow_runs", { key, limit: 50 })
+    : mock.listWorkflowRuns(key);
+}
+
+/** Runs by status, average duration and latest run of a workflow (WF-160). */
+export function getWorkflowStats(key: string): Promise<WorkflowStats> {
+  return isDesktop ? invoke<WorkflowStats>("get_workflow_stats", { key }) : mock.getWorkflowStats(key);
+}
+
+/** One run with each step's status, counts and duration (WF-031). */
+export function getWorkflowRun(workflowRunId: string): Promise<WorkflowRunDetail> {
+  return isDesktop
+    ? invoke<WorkflowRunDetail>("get_workflow_run", { workflowRunId })
+    : mock.getWorkflowRun(workflowRunId);
+}
+
+function rawCatalog(): Promise<WorkflowCatalog> {
+  return isDesktop ? invoke<WorkflowCatalog>("get_workflow_catalog") : mock.getWorkflowCatalog();
+}
+
+/**
+ * The node catalog with port types and parameters (WF-040); labels and
+ * descriptions carry the user's short codes of the source files.
+ */
+export async function getWorkflowCatalog(): Promise<WorkflowCatalog> {
+  return catalogWithCodes(await rawCatalog());
+}
+
+/** The columns of a chosen workbook with suggested types (WF-082, CR-003). */
+export function inspectWorkbookColumns(path: string): Promise<WorkbookColumns> {
+  return isDesktop
+    ? invoke<WorkbookColumns>("inspect_workbook_columns", { path })
+    : mock.inspectWorkbookColumns(path);
+}
+
+/** Checks a definition being edited without saving it; empty = can be saved. */
+export function checkWorkflow(definition: WorkflowDefinition): Promise<WorkflowProblem[]> {
+  return isDesktop
+    ? invoke<WorkflowProblem[]>("check_workflow", { definition })
+    : mock.checkWorkflow(definition);
+}
+
+/**
+ * Saves a checked definition as a new version (restoring an old one) and
+ * returns its number; the draft of `baseVersion`, when given, is removed (CR-007).
+ */
+export function saveWorkflowDraft(
+  key: string,
+  definition: WorkflowDefinition,
   note: string | null,
-): Promise<Mapping> {
+  baseVersion: number | null = null,
+): Promise<number> {
   return isDesktop
-    ? invoke<Mapping>("save_mapping", { kind, definition, note })
-    : mock.saveMapping(kind, definition, note);
+    ? invoke<number>("save_workflow_draft", { key, definition, note, baseVersion })
+    : mock.saveWorkflowDraft(key, definition, note, baseVersion);
 }
 
-/** Checks a workbook with a draft source profile, before saving it. */
-export function checkWithMapping(
-  kind: ProfileKind,
-  path: string,
-  definition: unknown,
-): Promise<ValidationReport> {
+/** CR-023 §3.5 "Lưu": rewrites `version` in place; makes no version. */
+export function overwriteWorkflowVersion(key: string, version: number, definition: WorkflowDefinition): Promise<void> {
   return isDesktop
-    ? invoke<ValidationReport>("check_with_mapping", { kind, path, definition })
-    : mock.checkWithMapping(kind, path, definition);
+    ? invoke<void>("overwrite_workflow_version", { key, version, definition })
+    : mock.overwriteWorkflowVersion(key, version, definition);
 }
+
+/** CR-023 §3.5 "Tạo phiên bản mới": a new version with its own configuration versions. */
+export function createWorkflowVersion(
+  key: string,
+  version: number,
+  definition: WorkflowDefinition,
+  note: string | null,
+): Promise<number> {
+  return isDesktop
+    ? invoke<number>("create_workflow_version", { key, version, definition, note })
+    : mock.createWorkflowVersion(key, version, definition, note);
+}
+
+/** The working draft of one version, if any (CR-007, WF-101). */
+export function getVersionDraft(key: string, version: number): Promise<VersionDraft | null> {
+  return isDesktop
+    ? invoke<VersionDraft | null>("get_version_draft", { key, version })
+    : mock.getVersionDraft(key, version);
+}
+
+/** "Lưu nháp": overwrites the draft of `version`; makes no version (CR-007). */
+export function saveVersionDraft(key: string, version: number, definition: WorkflowDefinition): Promise<void> {
+  return isDesktop
+    ? invoke<void>("save_version_draft", { key, version, definition })
+    : mock.saveVersionDraft(key, version, definition);
+}
+
+/** "Bỏ bản nháp": removes the draft of `version` (CR-007). */
+export function discardVersionDraft(key: string, version: number): Promise<void> {
+  return isDesktop
+    ? invoke<void>("discard_version_draft", { key, version })
+    : mock.discardVersionDraft(key, version);
+}
+
+/** Creates a workflow whose v1 draft is `definition`; returns its key (WF-086). */
+export function createWorkflow(
+  name: string,
+  definition: WorkflowDefinition,
+  source?: { key: string; version: number },
+): Promise<string> {
+  return isDesktop
+    ? invoke<string>("create_workflow", { name, definition, sourceKey: source?.key, sourceVersion: source?.version })
+    : mock.createWorkflow(name, definition);
+}
+
+/** "Đổi tên": only the display name changes (WF-086). */
+export function renameWorkflow(key: string, name: string): Promise<void> {
+  return isDesktop ? invoke<void>("rename_workflow", { key, name }) : mock.renameWorkflow(key, name);
+}
+
+/** "Lưu trữ": hidden from the default list, never deleted (WF-086). */
+export function archiveWorkflow(key: string): Promise<void> {
+  return isDesktop ? invoke<void>("archive_workflow", { key }) : mock.archiveWorkflow(key);
+}
+
+/** "Hiện lại" an archived workflow (WF-086). */
+export function restoreWorkflow(key: string): Promise<void> {
+  return isDesktop ? invoke<void>("restore_workflow", { key }) : mock.restoreWorkflow(key);
+}
+
+/** The newest version of every Excel file schema (WF-073). */
+export function listSourceSchemas(): Promise<DefinitionVersion<SourceSchemaDefinition>[]> {
+  return isDesktop
+    ? invoke<DefinitionVersion<SourceSchemaDefinition>[]>("list_source_schemas")
+    : mock.listSourceSchemas();
+}
+
+/** Saves an Excel file schema as a new draft version (same content keeps the newest). */
+export function saveSourceSchema(
+  key: string,
+  definition: SourceSchemaDefinition,
+  reason: string | null,
+): Promise<DefinitionVersion<SourceSchemaDefinition>> {
+  return isDesktop
+    ? invoke<DefinitionVersion<SourceSchemaDefinition>>("save_source_schema", { key, definition, reason })
+    : mock.saveSourceSchema(key, definition, reason);
+}
+
+/** The newest version of every reconcile set (WF-077). */
+export function listReconcileSets(): Promise<DefinitionVersion<ReconcileSetDefinition>[]> {
+  return isDesktop
+    ? invoke<DefinitionVersion<ReconcileSetDefinition>[]>("list_reconcile_sets")
+    : mock.listReconcileSets();
+}
+
+/** Saves a reconcile set as a new draft version (same content keeps the newest). */
+export function saveReconcileSet(
+  key: string,
+  definition: ReconcileSetDefinition,
+  reason: string | null,
+): Promise<DefinitionVersion<ReconcileSetDefinition>> {
+  return isDesktop
+    ? invoke<DefinitionVersion<ReconcileSetDefinition>>("save_reconcile_set", { key, definition, reason })
+    : mock.saveReconcileSet(key, definition, reason);
+}
+
+/** One side of a preview: a sample file and the schema to read it with. */
+export interface PreviewSource {
+  path: string;
+  schema: SourceSchemaDefinition;
+  /** CR-027: the "Gom nhóm" step between the file and the step previewed. */
+  group?: TableGroupParams;
+}
+
+/** Builds the reconciliation table of a set from two sample files; nothing is stored. */
+/** Reads one chosen file through a schema, not stored (WF-087). */
+export function previewSourceTable(source: PreviewSource): Promise<ReconcilePreviewSide> {
+  return isDesktop
+    ? invoke<ReconcilePreviewSide>("preview_source_table", { source })
+    : mock.previewSourceTable(source);
+}
+
+/** One page of a picked file as a run step will read it (WF-097). */
+export function readSourceRows(
+  path: string,
+  schema: string,
+  schemaVersion: number | null,
+  offset: number,
+  limit: number,
+  query: string | null = null,
+): Promise<SourceRows> {
+  return isDesktop
+    ? invoke<SourceRows>("read_source_rows", { path, schema, schemaVersion, offset, limit, query })
+    : mock.readSourceRows(path, schema, schemaVersion, offset, limit);
+}
+
+export function previewReconcile(
+  left: PreviewSource,
+  right: PreviewSource,
+  definition: ReconcileSetDefinition,
+): Promise<ReconcilePreview> {
+  return isDesktop
+    ? invoke<ReconcilePreview>("preview_reconcile", { left, right, definition })
+    : mock.previewReconcile(left, right, definition);
+}
+
+/** The newest version of every criteria set (WF-075). */
+export function listCriteriaSets(): Promise<DefinitionVersion<CriteriaSetDefinition>[]> {
+  return isDesktop
+    ? invoke<DefinitionVersion<CriteriaSetDefinition>[]>("list_criteria_sets")
+    : mock.listCriteriaSets();
+}
+
+/** WF-113 (CR-010 §6.4): the operators a criteria set may use. */
+export function listOperators(): Promise<OperatorInfo[]> {
+  return isDesktop ? invoke<OperatorInfo[]>("list_operators") : mock.listOperators();
+}
+
+/** Saves a criteria set as a new draft version (same content keeps the newest). */
+export function saveCriteriaSet(
+  key: string,
+  definition: CriteriaSetDefinition,
+  reason: string | null,
+): Promise<DefinitionVersion<CriteriaSetDefinition>> {
+  return isDesktop
+    ? invoke<DefinitionVersion<CriteriaSetDefinition>>("save_criteria_set", { key, definition, reason })
+    : mock.saveCriteriaSet(key, definition, reason);
+}
+
+/** The columns a check can read on a reconcile set's table (Q-3). */
+export function reconcileTableColumns(
+  definition: ReconcileSetDefinition,
+  leftSchema: SourceSchemaDefinition,
+  leftGroup?: TableGroupParams,
+): Promise<SchemaColumn[]> {
+  return isDesktop
+    ? invoke<SchemaColumn[]>("reconcile_table_columns", { definition, leftSchema, leftGroup: leftGroup ?? null })
+    : mock.reconcileTableColumns(definition, leftSchema, leftGroup);
+}
+
+/** Runs a criteria set on sample files; nothing is stored. */
+export function previewCriteria(input: CheckInput, definition: CriteriaSetDefinition): Promise<CheckPreview> {
+  return isDesktop
+    ? invoke<CheckPreview>("preview_criteria", { input, definition })
+    : mock.previewCriteria(input, definition);
+}
+
+/** CR-019: "Chạy thử" runs the editor's unsaved definition; nothing is stored. */
+export function runWorkflowDraft(
+  definition: WorkflowDefinition,
+  date: string,
+  files: Record<string, string>,
+): Promise<EditorRun> {
+  return isDesktop
+    ? invoke<EditorRun>("run_workflow_draft", { definition, date, files })
+    : mock.runWorkflowDraft(definition, date, files);
+}
+
+/**
+ * Runs a saved workflow version with one file per file step (WF-078).
+ * CR-023: kept in memory only unless `store` ("Luôn lưu khi chạy").
+ */
+export function runWorkflowFromEditor(
+  key: string,
+  version: number,
+  date: string,
+  files: Record<string, string>,
+  store = false,
+): Promise<EditorRun> {
+  return isDesktop
+    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, store })
+    : mock.runWorkflowFromEditor(key, version, date, files);
+}
+
+/** CR-023 "Lưu lần đối soát": stores the run shown, with the same files and definition versions. */
+export function saveWorkflowRun(key: string, version: number, date: string, inputs: unknown): Promise<EditorRun> {
+  return isDesktop
+    ? invoke<EditorRun>("save_workflow_run", { key, version, date, inputs })
+    : mock.saveWorkflowRun(key, version, date, inputs);
+}
+

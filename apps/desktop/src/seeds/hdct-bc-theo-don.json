@@ -1,0 +1,699 @@
+{
+  "about": "Quy trình đối soát theo đơn (CR-004 D-2, D-3, D-6), dựng bằng thành phần hiện có. Chủ dự án yêu cầu 06/12/2026. Cấu hình của người dùng, không phải quy tắc kế toán đã duyệt. CR-027: nhóm theo đơn bằng bước Gom nhóm.",
+  "source_schemas": {
+    "hdct_theo_don": {
+      "name": "Hóa đơn chi tiết (theo đơn)",
+      "code": "HDCT",
+      "sheet": {
+        "kind": "FIRST"
+      },
+      "layout": {
+        "kind": "HEADER",
+        "header_row": null
+      },
+      "columns": [
+        {
+          "key": "ma_hoa_don",
+          "label": "Mã hóa đơn",
+          "type": "CODE",
+          "required": true
+        },
+        {
+          "key": "ten_hang",
+          "label": "Tên hàng",
+          "type": "TEXT",
+          "required": true
+        },
+        {
+          "key": "thanh_tien",
+          "label": "Thành tiền",
+          "type": "MONEY"
+        },
+        {
+          "key": "giam_gia_pct",
+          "label": "Giảm giá %",
+          "type": "PERCENT"
+        },
+        {
+          "key": "giam_gia",
+          "label": "Giảm giá",
+          "type": "MONEY"
+        },
+        {
+          "key": "tong_tien_hang",
+          "label": "Tổng tiền hàng",
+          "type": "MONEY"
+        },
+        {
+          "key": "giam_gia_hoa_don",
+          "label": "Giảm giá hóa đơn",
+          "type": "MONEY"
+        },
+        {
+          "key": "thu_khac",
+          "label": "Thu khác",
+          "type": "MONEY"
+        },
+        {
+          "key": "khach_da_tra",
+          "label": "Khách đã trả",
+          "type": "MONEY"
+        },
+        {
+          "key": "tien_mat",
+          "label": "Tiền mặt",
+          "type": "MONEY"
+        },
+        {
+          "key": "the",
+          "label": "Thẻ",
+          "type": "MONEY"
+        },
+        {
+          "key": "vi",
+          "label": "Ví",
+          "type": "MONEY"
+        },
+        {
+          "key": "chuyen_khoan",
+          "label": "Chuyển khoản",
+          "type": "MONEY"
+        }
+      ]
+    },
+    "bc_cuoi_ngay": {
+      "name": "Báo cáo cuối ngày (hóa đơn)",
+      "code": "BC",
+      "sheet": {
+        "kind": "FIRST"
+      },
+      "layout": {
+        "kind": "KIOTVIET_DAILY_REPORT"
+      },
+      "row_filter": {
+        "kind": "PREFIX_IN",
+        "column": "document_code",
+        "prefixes": [
+          "HD"
+        ]
+      },
+      "columns": []
+    }
+  },
+  "reconcile_sets": {
+    "hdct_bc_theo_don": {
+      "name": "HDCT ↔ BC theo đơn",
+      "keys": [
+        {
+          "left": "ma_hoa_don",
+          "right": "document_code",
+          "trim": true,
+          "ignore_case": false
+        }
+      ],
+      "left_aggregation": "SUM_BY_KEY",
+      "right_aggregation": "SUM_BY_KEY",
+      "comparisons": [
+        {
+          "id": "tong_don",
+          "left": [
+            {
+              "column": "thanh_tien"
+            }
+          ],
+          "right": [
+            {
+              "column": "paid_amount"
+            },
+            {
+              "column": "debt_amount"
+            }
+          ]
+        },
+        {
+          "id": "sau_giam_gia",
+          "left": [
+            {
+              "column": "tong_tien_hang"
+            },
+            {
+              "column": "giam_gia_hoa_don",
+              "negate": true
+            },
+            {
+              "column": "thu_khac"
+            }
+          ],
+          "right": [
+            {
+              "column": "paid_amount"
+            },
+            {
+              "column": "debt_amount"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "criteria_sets": {
+    "lech_hdct_bc": {
+      "name": "Đơn lệch giữa HDCT và BC",
+      "criteria": [
+        {
+          "id": "tong_sai",
+          "column": "sau_giam_gia_result",
+          "test": {
+            "op": "EQUALS",
+            "value": "FALSE"
+          }
+        },
+        {
+          "id": "mot_ben",
+          "column": "presence",
+          "test": {
+            "op": "IN_LIST",
+            "values": [
+              "LEFT_ONLY",
+              "RIGHT_ONLY"
+            ]
+          }
+        }
+      ],
+      "combination": {
+        "kind": "EXPRESSION",
+        "expr": {
+          "op": "OR",
+          "items": [
+            {
+              "op": "CRITERION",
+              "id": "tong_sai"
+            },
+            {
+              "op": "CRITERION",
+              "id": "mot_ben"
+            }
+          ]
+        }
+      },
+      "severity": {
+        "FULL_MATCH": "WARNING",
+        "INSUFFICIENT_DATA": "INFO"
+      },
+      "message": "Chênh lệch cần kiểm tra: Tổng tiền hàng − Giảm giá hóa đơn + Thu khác của đơn khác Thực thu + Ghi nợ, hoặc đơn chỉ có ở một tệp"
+    },
+    "sale_r1": {
+      "name": "R1 · SALE không giảm giá sản phẩm",
+      "criteria": [
+        {
+          "id": "sale",
+          "column": "ten_hang",
+          "test": {
+            "op": "CONTAINS_KEYWORD",
+            "keywords": [
+              "SALE"
+            ]
+          }
+        },
+        {
+          "id": "giam_pct",
+          "column": "giam_gia_pct",
+          "test": {
+            "op": "HAS_VALUE"
+          },
+          "on_missing": "FALSE"
+        },
+        {
+          "id": "giam_tien",
+          "column": "giam_gia",
+          "test": {
+            "op": "HAS_VALUE"
+          },
+          "on_missing": "FALSE"
+        }
+      ],
+      "combination": {
+        "kind": "EXPRESSION",
+        "expr": {
+          "op": "AND",
+          "items": [
+            {
+              "op": "CRITERION",
+              "id": "sale"
+            },
+            {
+              "op": "OR",
+              "items": [
+                {
+                  "op": "CRITERION",
+                  "id": "giam_pct"
+                },
+                {
+                  "op": "CRITERION",
+                  "id": "giam_tien"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "severity": {
+        "FULL_MATCH": "WARNING",
+        "INSUFFICIENT_DATA": "INFO"
+      },
+      "message": "Không khớp theo quy tắc đã cấu hình: sản phẩm SALE có giảm giá trên sản phẩm"
+    },
+    "sale_r2": {
+      "name": "R2 · Đơn có SALE không giảm giá hóa đơn",
+      "criteria": [
+        {
+          "id": "co_sale",
+          "column": "ten_hang",
+          "test": {
+            "op": "CONTAINS_KEYWORD",
+            "keywords": [
+              "SALE"
+            ]
+          }
+        },
+        {
+          "id": "giam_hd",
+          "column": "giam_gia_hoa_don",
+          "test": {
+            "op": "HAS_VALUE"
+          },
+          "on_missing": "FALSE"
+        }
+      ],
+      "combination": {
+        "kind": "EXPRESSION",
+        "expr": {
+          "op": "AND",
+          "items": [
+            {
+              "op": "CRITERION",
+              "id": "co_sale"
+            },
+            {
+              "op": "CRITERION",
+              "id": "giam_hd"
+            }
+          ]
+        }
+      },
+      "severity": {
+        "FULL_MATCH": "WARNING",
+        "INSUFFICIENT_DATA": "INFO"
+      },
+      "message": "Không khớp theo quy tắc đã cấu hình: đơn có sản phẩm SALE nhưng có giảm giá hóa đơn"
+    },
+    "sale_r3": {
+      "name": "R3 · Không giảm giá hai lần",
+      "criteria": [
+        {
+          "id": "sale",
+          "column": "ten_hang",
+          "test": {
+            "op": "CONTAINS_KEYWORD",
+            "keywords": [
+              "SALE"
+            ]
+          }
+        },
+        {
+          "id": "giam_pct",
+          "column": "giam_gia_pct",
+          "test": {
+            "op": "HAS_VALUE"
+          },
+          "on_missing": "FALSE"
+        },
+        {
+          "id": "giam_tien",
+          "column": "giam_gia",
+          "test": {
+            "op": "HAS_VALUE"
+          },
+          "on_missing": "FALSE"
+        },
+        {
+          "id": "giam_hd",
+          "column": "giam_gia_hoa_don",
+          "test": {
+            "op": "HAS_VALUE"
+          },
+          "on_missing": "FALSE"
+        }
+      ],
+      "combination": {
+        "kind": "EXPRESSION",
+        "expr": {
+          "op": "AND",
+          "items": [
+            {
+              "op": "NOT",
+              "item": {
+                "op": "CRITERION",
+                "id": "sale"
+              }
+            },
+            {
+              "op": "OR",
+              "items": [
+                {
+                  "op": "CRITERION",
+                  "id": "giam_pct"
+                },
+                {
+                  "op": "CRITERION",
+                  "id": "giam_tien"
+                }
+              ]
+            },
+            {
+              "op": "CRITERION",
+              "id": "giam_hd"
+            }
+          ]
+        }
+      },
+      "severity": {
+        "FULL_MATCH": "WARNING",
+        "INSUFFICIENT_DATA": "INFO"
+      },
+      "message": "Không khớp theo quy tắc đã cấu hình: giảm giá hai lần (sản phẩm và hóa đơn)"
+    }
+  },
+  "workflow": {
+    "name": "Đối soát theo đơn (HDCT ↔ BC)",
+    "definition": {
+      "schema_version": 1,
+      "name": "Đối soát theo đơn (HDCT ↔ BC)",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "trigger.manual",
+          "params": {},
+          "position": {
+            "x": 40,
+            "y": 260
+          }
+        },
+        {
+          "id": "hdct",
+          "type": "source.excel",
+          "params": {
+            "schema": "hdct_theo_don",
+            "schema_version": 1
+          },
+          "position": {
+            "x": 300,
+            "y": 120
+          }
+        },
+        {
+          "id": "bc",
+          "type": "source.excel",
+          "params": {
+            "schema": "bc_cuoi_ngay",
+            "schema_version": 1
+          },
+          "position": {
+            "x": 300,
+            "y": 400
+          }
+        },
+        {
+          "id": "doi_soat",
+          "type": "reconcile.tables",
+          "params": {
+            "set": "hdct_bc_theo_don",
+            "set_version": 1
+          },
+          "position": {
+            "x": 580,
+            "y": 400
+          }
+        },
+        {
+          "id": "lech",
+          "type": "check.criteria",
+          "params": {
+            "criteria": "lech_hdct_bc",
+            "criteria_version": 1
+          },
+          "position": {
+            "x": 860,
+            "y": 400
+          }
+        },
+        {
+          "id": "sale_r1",
+          "type": "check.criteria",
+          "params": {
+            "criteria": "sale_r1",
+            "criteria_version": 1
+          },
+          "position": {
+            "x": 580,
+            "y": 20
+          }
+        },
+        {
+          "id": "sale_r2",
+          "type": "check.criteria",
+          "params": {
+            "criteria": "sale_r2",
+            "criteria_version": 1
+          },
+          "position": {
+            "x": 580,
+            "y": 140
+          }
+        },
+        {
+          "id": "sale_r3",
+          "type": "check.criteria",
+          "params": {
+            "criteria": "sale_r3",
+            "criteria_version": 1
+          },
+          "position": {
+            "x": 580,
+            "y": 260
+          }
+        },
+        {
+          "id": "gop",
+          "type": "flow.merge_findings",
+          "params": {},
+          "position": {
+            "x": 860,
+            "y": 140
+          }
+        },
+        {
+          "id": "save",
+          "type": "output.store_run",
+          "params": {},
+          "position": {
+            "x": 1140,
+            "y": 140
+          }
+        },
+        {
+          "id": "gom_hdct",
+          "type": "table.group",
+          "params": {
+            "group_by": [
+              "ma_hoa_don"
+            ],
+            "once": [
+              "tong_tien_hang",
+              "giam_gia_hoa_don",
+              "thu_khac"
+            ],
+            "sum": [
+              "thanh_tien"
+            ]
+          },
+          "position": {
+            "x": 440,
+            "y": 260
+          }
+        },
+        {
+          "id": "gom_hdct_2",
+          "type": "table.group",
+          "params": {
+            "group_by": [
+              "ma_hoa_don"
+            ],
+            "once": [
+              "giam_gia_hoa_don"
+            ],
+            "join": [
+              "ten_hang"
+            ]
+          },
+          "position": {
+            "x": 440,
+            "y": 130
+          }
+        }
+      ],
+      "edges": [
+        {
+          "from": {
+            "node": "start",
+            "port": "start"
+          },
+          "to": {
+            "node": "hdct",
+            "port": "start"
+          }
+        },
+        {
+          "from": {
+            "node": "start",
+            "port": "start"
+          },
+          "to": {
+            "node": "bc",
+            "port": "start"
+          }
+        },
+        {
+          "from": {
+            "node": "gom_hdct",
+            "port": "table"
+          },
+          "to": {
+            "node": "doi_soat",
+            "port": "left"
+          }
+        },
+        {
+          "from": {
+            "node": "bc",
+            "port": "table"
+          },
+          "to": {
+            "node": "doi_soat",
+            "port": "right"
+          }
+        },
+        {
+          "from": {
+            "node": "doi_soat",
+            "port": "table"
+          },
+          "to": {
+            "node": "lech",
+            "port": "reconcile"
+          }
+        },
+        {
+          "from": {
+            "node": "hdct",
+            "port": "table"
+          },
+          "to": {
+            "node": "sale_r1",
+            "port": "table"
+          }
+        },
+        {
+          "from": {
+            "node": "gom_hdct_2",
+            "port": "table"
+          },
+          "to": {
+            "node": "sale_r2",
+            "port": "table"
+          }
+        },
+        {
+          "from": {
+            "node": "hdct",
+            "port": "table"
+          },
+          "to": {
+            "node": "sale_r3",
+            "port": "table"
+          }
+        },
+        {
+          "from": {
+            "node": "lech",
+            "port": "findings"
+          },
+          "to": {
+            "node": "gop",
+            "port": "findings"
+          }
+        },
+        {
+          "from": {
+            "node": "sale_r1",
+            "port": "findings"
+          },
+          "to": {
+            "node": "gop",
+            "port": "findings"
+          }
+        },
+        {
+          "from": {
+            "node": "sale_r2",
+            "port": "findings"
+          },
+          "to": {
+            "node": "gop",
+            "port": "findings"
+          }
+        },
+        {
+          "from": {
+            "node": "sale_r3",
+            "port": "findings"
+          },
+          "to": {
+            "node": "gop",
+            "port": "findings"
+          }
+        },
+        {
+          "from": {
+            "node": "gop",
+            "port": "findings"
+          },
+          "to": {
+            "node": "save",
+            "port": "findings"
+          }
+        },
+        {
+          "from": {
+            "node": "hdct",
+            "port": "table"
+          },
+          "to": {
+            "node": "gom_hdct",
+            "port": "table"
+          }
+        },
+        {
+          "from": {
+            "node": "hdct",
+            "port": "table"
+          },
+          "to": {
+            "node": "gom_hdct_2",
+            "port": "table"
+          }
+        }
+      ]
+    }
+  }
+}

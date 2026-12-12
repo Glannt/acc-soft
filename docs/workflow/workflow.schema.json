@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:acc-soft:workflow:1",
+  "title": "Workflow đối soát KiotViet",
+  "description": "Định dạng lưu một phiên bản workflow (WF-SPEC-001, ADR-006, ADR-011). Schema này chỉ mô tả cấu trúc; kiểu cổng, tham số theo từng loại bước, chu trình và các quy tắc toàn đồ thị do workflow-engine kiểm tra.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "name",
+    "nodes",
+    "edges"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "description": {
+      "type": "string"
+    },
+    "nodes": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
+    "edges": {
+      "type": "array",
+      "maxItems": 400,
+      "items": {
+        "$ref": "#/$defs/edge"
+      }
+    }
+  },
+  "$defs": {
+    "node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9_-]{1,40}$"
+        },
+        "type": {
+          "description": "Loại bước trong danh mục đóng (crates/workflow-engine/src/catalog.rs).",
+          "enum": [
+            "trigger.manual",
+            "source.excel",
+            "reconcile.tables",
+            "check.criteria",
+            "table.filter",
+            "table.group",
+            "flow.merge_findings",
+            "output.store_run"
+          ]
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "integer"
+            ]
+          },
+          "description": "Chỉ là giá trị khai báo; không có biểu thức."
+        },
+        "position": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "x",
+            "y"
+          ],
+          "properties": {
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "port_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node",
+        "port"
+      ],
+      "properties": {
+        "node": {
+          "type": "string"
+        },
+        "port": {
+          "type": "string"
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/port_ref"
+        },
+        "to": {
+          "$ref": "#/$defs/port_ref"
+        }
+      }
+    }
+  }
+}

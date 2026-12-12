@@ -1,0 +1,90 @@
+{
+  "about": "WF-124 (CR-014 §3.5): luật SALE R1 và R3 viết bằng quy tắc Nếu – thì, đọc từng dòng. CR-027: bỏ nhóm cột và R2 (xét theo đơn); R2 nay là bộ đọc bảng sau bước Gom nhóm. “Có giảm giá sản phẩm” chỉ đọc cột Giảm giá. Bộ mẫu cho giao diện, không phải quy tắc kế toán đã duyệt.",
+  "criteria_set": {
+    "name": "SALE và giảm giá",
+    "criteria": [
+      {
+        "id": "sale",
+        "label": "Sản phẩm SALE",
+        "section": "Tên hàng",
+        "column": "ten_hang",
+        "test": {
+          "op": "CONTAINS_KEYWORD",
+          "keywords": [
+            "SALE"
+          ]
+        },
+        "on_missing": "UNKNOWN"
+      },
+      {
+        "id": "giam_sp",
+        "label": "Có giảm giá sản phẩm",
+        "section": "Giảm giá",
+        "column": "giam_gia",
+        "test": {
+          "op": "HAS_VALUE"
+        },
+        "on_missing": "UNKNOWN"
+      },
+      {
+        "id": "giam_hd",
+        "label": "Có giảm giá hóa đơn",
+        "section": "Giảm giá",
+        "column": "giam_gia_hoa_don",
+        "test": {
+          "op": "HAS_VALUE"
+        },
+        "on_missing": "UNKNOWN"
+      }
+    ],
+    "combination": {
+      "kind": "CONDITIONAL",
+      "rules": [
+        {
+          "id": "r1",
+          "name": "R1 · SALE có giảm giá sản phẩm",
+          "when": [
+            {
+              "criterion": "sale",
+              "holds": true
+            }
+          ],
+          "then": [
+            {
+              "criterion": "giam_sp",
+              "action": "FORBID",
+              "message": "Sản phẩm SALE có giảm giá trên sản phẩm"
+            }
+          ],
+          "severity": "WARNING"
+        },
+        {
+          "id": "r3",
+          "name": "R3 · Giảm giá hai lần",
+          "when": [
+            {
+              "criterion": "sale",
+              "holds": false
+            },
+            {
+              "criterion": "giam_sp",
+              "holds": true
+            }
+          ],
+          "then": [
+            {
+              "criterion": "giam_hd",
+              "action": "FORBID",
+              "message": "Giảm giá hai lần (sản phẩm và hóa đơn)"
+            }
+          ],
+          "severity": "WARNING"
+        }
+      ]
+    },
+    "severity": {
+      "INSUFFICIENT_DATA": "INFO"
+    },
+    "message": "Dữ liệu chưa đủ để kết luận"
+  }
+}

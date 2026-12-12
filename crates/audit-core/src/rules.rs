@@ -2,13 +2,13 @@
 //!
 //! Definitions and approval: `docs/change-requests/CR-001-owner-directed-audit-rules.md`.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::json;
 
 use crate::finding::{Finding, Severity};
 use crate::input::{DailyDocument, DocumentKind, InvoiceInput, LineInput};
-use crate::reconcile_profile::{ComparisonPair, ReconcileProfile};
+use crate::reconcile_profile::{ComparisonPair, ReconcileProfile, ReturnPairing, terms_total};
 
 /// Version of the rule definitions in CR-001.
 pub const POLICY_VERSION: &str = "CR-001/1";
@@ -479,6 +479,227 @@ fn money(amount: Option<i64>) -> String {
     }
     let sign = if amount < 0 { "-" } else { "" };
     format!("{sign}{grouped} ₫")
+}
+
+// ---------------------------------------------------------------------------
+// RT01 — the end-of-day report pairs each return with a sale
+// ---------------------------------------------------------------------------
+
+/// Names compared without case and extra spaces (`  loan   h ` = `Loan H`).
+fn same_name(a: Option<&str>, b: Option<&str>) -> bool {
+    let norm = |value: &str| {
+        value
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    matches!((a, b), (Some(a), Some(b)) if norm(a) == norm(b))
+}
+
+/// Seconds between two document times, `None` when either is unknown.
+fn seconds_apart(a: Option<&str>, b: Option<&str>) -> Option<i64> {
+    let parse = |value: &str| chrono::DateTime::parse_from_rfc3339(value).ok();
+    let (a, b) = (parse(a?)?, parse(b?)?);
+    Some((a - b).num_seconds().abs())
+}
+
+struct Sale<'a> {
+    document: &'a DailyDocument,
+    amount: Option<i64>,
+}
+
+/// RT01 (owner directive 04/12/2026): every return (`CHHD…`, `TH…`) of the
+/// end-of-day report needs a sale (`HD…`) of the same customer and staff
+/// whose amount cancels it, sale + return = 0. Which columns make up each
+/// amount is configurable; built-in is `Tổng tiền hàng` only (shipping in
+/// `Thu khác` left out).
+///
+/// Pairing: among unused sales with the same customer/staff, a sale whose
+/// amount cancels the return; several → the closest in time. A sale pairs
+/// with one return only. Returns are handled in time order.
+///
+/// - ERROR: same customer/staff sales exist but none cancels the return
+///   (compared with the closest one).
+/// - WARNING: no unused sale of the same customer/staff (a return without
+///   an exchange, or the sale is on another day): needs review.
+/// - INFO: a name or amount is missing, nothing is guessed.
+#[must_use]
+pub fn check_returns(daily: &[DailyDocument], pairing: &ReturnPairing) -> Vec<Finding> {
+    if !pairing.enabled {
+        return Vec::new();
+    }
+    let sales: Vec<Sale<'_>> = daily
+        .iter()
+        .filter(|document| document.kind == DocumentKind::Invoice)
+        .map(|document| Sale {
+            document,
+            amount: terms_total(&pairing.sale, &document.rows),
+        })
+        .collect();
+    let mut returns: Vec<&DailyDocument> = daily
+        .iter()
+        .filter(|document| document.kind == DocumentKind::Return)
+        .collect();
+    returns.sort_by(|a, b| (&a.time, &a.code).cmp(&(&b.time, &b.code)));
+
+    let mut used: HashSet<&str> = HashSet::new();
+    let mut findings = Vec::new();
+    for ret in returns {
+        let missing_name = (pairing.match_customer && ret.customer.is_none())
+            || (pairing.match_staff && ret.staff.is_none());
+        let amount = terms_total(&pairing.return_terms, &ret.rows);
+        let Some(amount) = amount.filter(|_| !missing_name) else {
+            findings.push(return_finding(
+                ret,
+                None,
+                Severity::Info,
+                "Đơn trả: không đủ dữ liệu để ghép đơn bán",
+                format!(
+                    "{} (dòng {}): thiếu tên khách hàng, nhân viên hoặc số tiền nên không ghép với đơn bán. \
+                     Ô trống không được coi là 0.",
+                    ret.code,
+                    join(&daily_rows(ret))
+                ),
+                (None, None),
+                pairing,
+            ));
+            continue;
+        };
+
+        let candidates: Vec<&Sale<'_>> = sales
+            .iter()
+            .filter(|sale| !used.contains(sale.document.code.as_str()))
+            .filter(|sale| same_keys(sale.document, ret, pairing))
+            .collect();
+        if let Some(sale) = closest(
+            candidates
+                .iter()
+                .copied()
+                .filter(|sale| sale.amount.is_some_and(|value| value + amount == 0)),
+            ret,
+        ) {
+            used.insert(sale.document.code.as_str());
+            continue;
+        }
+
+        let who = describe_keys(ret, pairing);
+        match closest(candidates.iter().copied(), ret) {
+            None => findings.push(return_finding(
+                ret,
+                None,
+                Severity::Warning,
+                "Đơn trả không có đơn bán đi kèm",
+                format!(
+                    "{} (dòng {}) trả {}, nhưng trong báo cáo không còn đơn bán nào {who}. \
+                     Cần xem lại: trả hàng không đổi, hay đơn bán ở ngày khác?",
+                    ret.code,
+                    join(&daily_rows(ret)),
+                    money(Some(amount)),
+                ),
+                (Some(-amount), None),
+                pairing,
+            )),
+            Some(sale) => {
+                let difference = sale.amount.map(|value| value + amount);
+                findings.push(return_finding(
+                    ret,
+                    Some(sale.document),
+                    Severity::Error,
+                    "Đơn trả lệch tiền với đơn bán cùng khách",
+                    format!(
+                        "{} (dòng {}) trả {}; đơn bán gần nhất {who} là {} (dòng {}) ghi {}. \
+                         Cộng lại còn {}, phải bằng 0.",
+                        ret.code,
+                        join(&daily_rows(ret)),
+                        money(Some(amount)),
+                        sale.document.code,
+                        join(&daily_rows(sale.document)),
+                        money(sale.amount),
+                        money(difference),
+                    ),
+                    (Some(-amount), sale.amount),
+                    pairing,
+                ));
+            }
+        }
+    }
+    sort(&mut findings);
+    findings
+}
+
+/// Same customer and/or staff, as the pairing asks.
+fn same_keys(sale: &DailyDocument, ret: &DailyDocument, pairing: &ReturnPairing) -> bool {
+    (!pairing.match_customer || same_name(sale.customer.as_deref(), ret.customer.as_deref()))
+        && (!pairing.match_staff || same_name(sale.staff.as_deref(), ret.staff.as_deref()))
+}
+
+/// The sale closest in time to the return (unknown times last), then by code.
+fn closest<'s, 'a>(
+    sales: impl Iterator<Item = &'s Sale<'a>>,
+    ret: &DailyDocument,
+) -> Option<&'s Sale<'a>> {
+    sales.min_by_key(|sale| {
+        (
+            seconds_apart(sale.document.time.as_deref(), ret.time.as_deref()).unwrap_or(i64::MAX),
+            sale.document.code.clone(),
+        )
+    })
+}
+
+fn describe_keys(ret: &DailyDocument, pairing: &ReturnPairing) -> String {
+    let mut keys = Vec::new();
+    if pairing.match_customer {
+        keys.push(format!("khách “{}”", ret.customer.as_deref().unwrap_or("")));
+    }
+    if pairing.match_staff {
+        keys.push(format!(
+            "nhân viên “{}”",
+            ret.staff.as_deref().unwrap_or("")
+        ));
+    }
+    format!("cùng {}", keys.join(", "))
+}
+
+fn return_finding(
+    ret: &DailyDocument,
+    sale: Option<&DailyDocument>,
+    severity: Severity,
+    title: &str,
+    message: String,
+    (expected, actual): (Option<i64>, Option<i64>),
+    pairing: &ReturnPairing,
+) -> Finding {
+    let mut rows: Vec<i64> = sale.map(daily_rows).unwrap_or_default();
+    rows.extend(daily_rows(ret));
+    rows.sort_unstable();
+    rows.dedup();
+    Finding {
+        rule_code: "RT01".to_string(),
+        severity,
+        title: title.to_string(),
+        message,
+        invoice_code: Some(ret.code.clone()),
+        daily_rows: rows,
+        detail_rows: Vec::new(),
+        product_name: None,
+        expected,
+        actual,
+        difference: expected
+            .zip(actual)
+            .map(|(expected, actual)| actual - expected),
+        evidence: json!({
+            "policy_version": POLICY_VERSION,
+            "return_code": ret.code,
+            "sale_code": sale.map(|document| document.code.clone()),
+            "pairing": pairing,
+        }),
+    }
+}
+
+/// Findings in a stable order: rule, invoice code, rows.
+pub fn sort_findings(findings: &mut [Finding]) {
+    sort(findings);
 }
 
 fn sort(findings: &mut [Finding]) {

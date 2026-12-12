@@ -101,3 +101,7 @@ blob-report/
 .claude/cache/
 graphify-out/
 .superpowers/
+
+# --- Playwright (apps/desktop/e2e) ---
+test-results/
+playwright-report/

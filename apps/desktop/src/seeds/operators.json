@@ -1,0 +1,305 @@
+[
+  {
+    "blank": "UNKNOWN",
+    "code": "EQ",
+    "family": "COMPARISON",
+    "name": "bằng",
+    "operands": 1,
+    "symbol": "=",
+    "types": [
+      "MONEY",
+      "QUANTITY",
+      "PERCENT",
+      "DATE_TIME"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "NE",
+    "family": "COMPARISON",
+    "name": "khác",
+    "operands": 1,
+    "symbol": "≠",
+    "types": [
+      "MONEY",
+      "QUANTITY",
+      "PERCENT",
+      "DATE_TIME"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "GT",
+    "family": "COMPARISON",
+    "name": "lớn hơn",
+    "operands": 1,
+    "symbol": ">",
+    "types": [
+      "MONEY",
+      "QUANTITY",
+      "PERCENT",
+      "DATE_TIME"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "GTE",
+    "family": "COMPARISON",
+    "name": "lớn hơn hoặc bằng",
+    "operands": 1,
+    "symbol": "≥",
+    "types": [
+      "MONEY",
+      "QUANTITY",
+      "PERCENT",
+      "DATE_TIME"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "LT",
+    "family": "COMPARISON",
+    "name": "nhỏ hơn",
+    "operands": 1,
+    "symbol": "<",
+    "types": [
+      "MONEY",
+      "QUANTITY",
+      "PERCENT",
+      "DATE_TIME"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "LTE",
+    "family": "COMPARISON",
+    "name": "nhỏ hơn hoặc bằng",
+    "operands": 1,
+    "symbol": "≤",
+    "types": [
+      "MONEY",
+      "QUANTITY",
+      "PERCENT",
+      "DATE_TIME"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "BETWEEN",
+    "family": "COMPARISON",
+    "name": "trong khoảng (gồm hai đầu)",
+    "operands": 2,
+    "symbol": "[a, b]",
+    "types": [
+      "MONEY",
+      "QUANTITY",
+      "PERCENT",
+      "DATE_TIME"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "ADD",
+    "family": "ARITHMETIC",
+    "name": "cộng",
+    "operands": 1,
+    "symbol": "+",
+    "types": [
+      "MONEY",
+      "QUANTITY",
+      "PERCENT"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "SUB",
+    "family": "ARITHMETIC",
+    "name": "trừ",
+    "operands": 1,
+    "symbol": "−",
+    "types": [
+      "MONEY",
+      "QUANTITY",
+      "PERCENT"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "MUL",
+    "family": "ARITHMETIC",
+    "name": "nhân",
+    "operands": 1,
+    "symbol": "×",
+    "types": [
+      "MONEY",
+      "QUANTITY",
+      "PERCENT"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "DIV",
+    "family": "ARITHMETIC",
+    "name": "chia",
+    "operands": 1,
+    "symbol": "÷",
+    "types": [
+      "MONEY",
+      "QUANTITY",
+      "PERCENT"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "ABS",
+    "family": "ARITHMETIC",
+    "name": "giá trị tuyệt đối",
+    "operands": 0,
+    "symbol": "|x|",
+    "types": [
+      "MONEY",
+      "QUANTITY",
+      "PERCENT"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "TEXT_EQ",
+    "family": "TEXT_MATCH",
+    "name": "bằng",
+    "operands": 1,
+    "symbol": "=",
+    "types": [
+      "TEXT",
+      "CODE"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "TEXT_NE",
+    "family": "TEXT_MATCH",
+    "name": "khác",
+    "operands": 1,
+    "symbol": "≠",
+    "types": [
+      "TEXT",
+      "CODE"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "STARTS_WITH",
+    "family": "TEXT_MATCH",
+    "name": "bắt đầu bằng",
+    "operands": 1,
+    "symbol": "bắt đầu",
+    "types": [
+      "TEXT",
+      "CODE"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "ENDS_WITH",
+    "family": "TEXT_MATCH",
+    "name": "kết thúc bằng",
+    "operands": 1,
+    "symbol": "kết thúc",
+    "types": [
+      "TEXT",
+      "CODE"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "CONTAINS",
+    "family": "TEXT_MATCH",
+    "name": "có chứa",
+    "operands": 1,
+    "symbol": "chứa",
+    "types": [
+      "TEXT",
+      "CODE"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "NOT_CONTAINS",
+    "family": "TEXT_MATCH",
+    "name": "không chứa",
+    "operands": 1,
+    "symbol": "không chứa",
+    "types": [
+      "TEXT",
+      "CODE"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "IN_LIST",
+    "family": "TEXT_MATCH",
+    "name": "là một trong",
+    "operands": 1,
+    "symbol": "∈",
+    "types": [
+      "TEXT",
+      "CODE"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "CONTAINS_KEYWORD",
+    "family": "TEXT_MATCH",
+    "name": "chứa từ khóa (nguyên từ)",
+    "operands": 1,
+    "symbol": "từ khóa",
+    "types": [
+      "TEXT",
+      "CODE"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "MATCHES",
+    "family": "TEXT_MATCH",
+    "name": "khớp mẫu (* và ?)",
+    "operands": 1,
+    "symbol": "mẫu",
+    "types": [
+      "TEXT",
+      "CODE"
+    ]
+  },
+  {
+    "blank": "FALSE",
+    "code": "HAS_VALUE",
+    "family": "PRESENCE",
+    "name": "có giá trị",
+    "operands": 0,
+    "symbol": "có",
+    "types": [
+      "TEXT",
+      "CODE",
+      "MONEY",
+      "QUANTITY",
+      "PERCENT",
+      "DATE_TIME"
+    ]
+  },
+  {
+    "blank": "TRUE",
+    "code": "IS_EMPTY",
+    "family": "PRESENCE",
+    "name": "trống",
+    "operands": 0,
+    "symbol": "trống",
+    "types": [
+      "TEXT",
+      "CODE",
+      "MONEY",
+      "QUANTITY",
+      "PERCENT",
+      "DATE_TIME"
+    ]
+  }
+]
