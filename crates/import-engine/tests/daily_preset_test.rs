@@ -94,7 +94,7 @@ fn the_preset_schema_validates_with_its_fixed_keys() {
         .map(|p| p.code)
         .collect();
     assert_eq!(codes, vec!["SCHEMA_FILTER_COLUMN_UNKNOWN"]);
-    assert_eq!(preset(None).effective_columns().len(), 18);
+    assert_eq!(preset(None).effective_columns().len(), 19);
 }
 
 #[test]
@@ -165,6 +165,20 @@ fn each_document_carries_the_payment_group_it_sits_under() {
     // The group cell points at the group heading row (1-based) in column B.
     let cell = &record(&table, "HD900201").cells["payment_group"];
     assert_eq!((cell.column.as_str(), cell.row), ("B", Some(77)));
+    // CR-028: the payment method is that heading, not "ALL", and the heading's
+    // Excel row is a column of its own.
+    let method = |code: &str| value(record(&table, code), "payment_method");
+    assert_eq!(method("HD900101"), CellValue::Text("Khác".into()));
+    assert_eq!(method("HD900201"), CellValue::Text("TM".into()));
+    assert_eq!(
+        value(record(&table, "HD900201"), "payment_group_row"),
+        CellValue::Text("77".into())
+    );
+    assert_eq!(method("TH900301"), CellValue::Missing);
+    assert_eq!(
+        value(record(&table, "TH900301"), "payment_group_row"),
+        CellValue::Missing
+    );
     // The return total reset the group and no group heading followed.
     assert_eq!(group("TH900301"), CellValue::Missing);
     let unknown = table

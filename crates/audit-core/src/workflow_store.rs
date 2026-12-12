@@ -1116,6 +1116,8 @@ pub struct EditorRun {
     /// CR-023: each "Lọc bảng" step's table (first rows only), so a run
     /// shows what the step kept.
     pub filters: Vec<FilterTable>,
+    /// Each "Kiểm tra" step's input and the result of every record.
+    pub check_tables: Vec<CheckTable>,
     /// CR-023: the files (with SHA-256) and definition versions a run of a
     /// saved version used, to store it later; `None` for a draft.
     pub inputs: Option<Value>,
@@ -1155,26 +1157,77 @@ pub struct FilterTable {
     pub issues: Vec<import_engine::source_table::TableIssue>,
 }
 
+fn filter_table(node_id: &str, table: &crate::user_steps::UserTable) -> FilterTable {
+    let (columns, lines) = (table.columns.clone(), table.table.clone());
+    FilterTable {
+        node_id: node_id.to_string(),
+        file_name: table.file.file_name.clone(),
+        sheet: table.file.sheet.clone(),
+        columns,
+        total: lines.records.len(),
+        filtered_rows: lines.filtered_rows,
+        issues: lines.issues,
+        rows: lines.records.into_iter().take(FILTER_ROWS_SHOWN).collect(),
+    }
+}
+
 fn filters_of(run: &WorkflowRun) -> Vec<FilterTable> {
     run.report
         .nodes
         .iter()
         .filter(|node| matches!(node.node_kind.as_str(), "table.filter" | "table.group"))
         .filter_map(|node| match run.report.output(&node.node_id, "table") {
-            Some(Data::Table(table)) => {
-                let (columns, lines) = (table.columns.clone(), table.table.clone());
-                Some(FilterTable {
-                    node_id: node.node_id.clone(),
-                    file_name: table.file.file_name.clone(),
-                    sheet: table.file.sheet.clone(),
-                    columns,
-                    total: lines.records.len(),
-                    filtered_rows: lines.filtered_rows,
-                    issues: lines.issues,
-                    rows: lines.records.into_iter().take(FILTER_ROWS_SHOWN).collect(),
-                })
-            }
+            Some(Data::Table(table)) => Some(filter_table(&node.node_id, table)),
             _ => None,
+        })
+        .collect()
+}
+
+/// What a "Kiểm tra" step read and the result of each record, passed ones
+/// too, for display after a run (owner, 11/12/2026). First rows only.
+#[derive(Debug, Clone)]
+pub struct CheckTable {
+    pub node_id: String,
+    /// The file lines the step checked; `None` when it read a
+    /// reconciliation table (shown with its "Đối soát" step).
+    pub input: Option<FilterTable>,
+    /// How many records the step checked.
+    pub total: usize,
+    /// One per record, in the order of the input lines.
+    pub results: Vec<crate::user_steps::RecordOutcome>,
+}
+
+fn checks_of(run: &WorkflowRun, workflow: &workflow_engine::model::Workflow) -> Vec<CheckTable> {
+    workflow
+        .nodes
+        .iter()
+        .filter(|node| node.kind == "check.criteria")
+        .filter_map(|node| {
+            let Some(Data::Findings(set)) = run.report.output(&node.id, "findings") else {
+                return None;
+            };
+            let results: Vec<_> = set
+                .outcomes
+                .iter()
+                .filter(|outcome| outcome.node == node.id)
+                .cloned()
+                .collect();
+            let input = workflow
+                .edges
+                .iter()
+                .find(|edge| edge.to.node == node.id && edge.to.port == "table")
+                .and_then(
+                    |edge| match run.report.output(&edge.from.node, &edge.from.port) {
+                        Some(Data::Table(table)) => Some(filter_table(&node.id, table)),
+                        _ => None,
+                    },
+                );
+            Some(CheckTable {
+                node_id: node.id.clone(),
+                input,
+                total: results.len(),
+                results: results.into_iter().take(FILTER_ROWS_SHOWN).collect(),
+            })
         })
         .collect()
 }
@@ -1423,6 +1476,7 @@ fn run_version(
         findings: findings_of(&run),
         reconciles: reconciles_of(&run),
         filters: filters_of(&run),
+        check_tables: checks_of(&run, &workflow.validated.workflow),
         nodes: run.report.nodes,
         workflow_run_id,
         audit_run_id: run.audit_run_id,
@@ -1475,6 +1529,7 @@ pub fn run_draft(
         findings: findings_of(&run),
         reconciles: reconciles_of(&run),
         filters: filters_of(&run),
+        check_tables: checks_of(&run, &validated.workflow),
         nodes: run.report.nodes,
         workflow_run_id: None,
         audit_run_id: None,

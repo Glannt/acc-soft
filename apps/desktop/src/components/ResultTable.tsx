@@ -24,6 +24,9 @@ import type { ReconcileTableData, RunResults } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
 import { Pagination } from "./ui/pagination";
+import { SearchBox } from "./SearchBox";
+import { FilterField, FilterMenu, FilterSwitch } from "./FilterMenu";
+import { matchesSearch } from "../lib/search";
 
 const PAGE_SIZES = [5, 10, 20, 50, 100];
 
@@ -87,14 +90,6 @@ const onActivate = (action: () => void) => (event: KeyboardEvent) => {
   }
 };
 
-function Toggle({ on, label, onClick }: { on: boolean; label: string; onClick: () => void }) {
-  return (
-    <button type="button" className={on ? "is-active" : undefined} aria-pressed={on} onClick={onClick}>
-      {label}
-    </button>
-  );
-}
-
 interface ReconcileResultTableProps {
   table: ReconcileTableData;
   left: TableSide;
@@ -110,21 +105,41 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
   const [filter, setFilter] = useState<ReconcileFilter>(NO_FILTER);
   const [open, setOpen] = useState<string | null>(null);
   const ids = table.rows[0]?.comparisons.map((c) => c.id) ?? [];
-  const shownIds = filter.comparison === null ? ids : [filter.comparison];
-  const rows = useMemo(() => filterRows(table.rows, filter), [table, filter]);
+  const groups = table.groups ?? [];
+  const nameOf = (id: string) => table.labels?.[id] ?? id;
+  const shownIds = ids.filter(
+    (id) =>
+      (filter.comparison === null || id === filter.comparison) &&
+      (!filter.group || filter.group.comparisons.includes(id)),
+  );
+  const shownGroups = filter.group ? groups.filter((g) => g.id === filter.group!.id) : groups;
+  const [query, setQuery] = useState("");
+  const rows = useMemo(
+    () =>
+      filterRows(table.rows, filter).filter((row) =>
+        matchesSearch(query, [...row.key, ...row.comparisons.flatMap((c) => [cellText(c.left), cellText(c.right)])]),
+      ),
+    [table, filter, query],
+  );
   const counts = {
-    mismatch: table.rows.filter((row) => isMismatch(row, filter.comparison)).length,
+    mismatch: table.rows.filter((row) => isMismatch(row, filter.comparison, filter.group)).length,
     oneSided: table.rows.filter((row) => row.presence !== "BOTH").length,
     duplicates: table.rows.filter(isDuplicate).length,
   };
   const set = (change: Partial<ReconcileFilter>) => setFilter((current) => ({ ...current, ...change }));
-  const width = 3 + shownIds.length * 3;
+  const width = 3 + shownIds.length * 3 + shownGroups.length;
   const view = usePagedRows(rows.length);
 
   return (
     <div className="result-table">
       <p className="finding-sub" data-testid="mismatch-count">
-        Đơn lệch (có ít nhất một ✗{filter.comparison ? ` ở “${filter.comparison}”` : ""}):{" "}
+        Đơn lệch (có ít nhất một ✗
+        {filter.comparison
+          ? ` ở “${nameOf(filter.comparison)}”`
+          : filter.group
+            ? ` ở nhóm “${groups.find((g) => g.id === filter.group!.id)?.name ?? filter.group.id}”`
+            : ""}
+        ):{" "}
         {formatNumber(counts.mismatch)} / {formatNumber(table.rows.length)} mã
       </p>
       {(table.keyless_left.length > 0 || table.keyless_right.length > 0) && (
@@ -133,38 +148,74 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
           {right.code} {formatNumber(table.keyless_right.length)}.
         </p>
       )}
-      <div className="data-toolbar">
-        <div className="segmented" role="group" aria-label="Lọc bảng kết quả">
-          <Toggle
-            on={filter.mismatchOnly}
+      <div className="table-tools">
+        <SearchBox
+          value={query}
+          onChange={(next) => {
+            setQuery(next);
+            setOpen(null);
+          }}
+          label="Tìm trong bảng kết quả"
+          placeholder="Tìm mã, giá trị…"
+        />
+        <FilterMenu
+          active={
+            [filter.mismatchOnly, filter.oneSided, filter.duplicates, filter.comparison !== null, Boolean(filter.group)].filter(
+              Boolean,
+            ).length
+          }
+        >
+          <FilterSwitch
             label={`Chỉ đơn lệch (${formatNumber(counts.mismatch)})`}
-            onClick={() => set({ mismatchOnly: !filter.mismatchOnly })}
+            checked={filter.mismatchOnly}
+            onChange={(on) => set({ mismatchOnly: on })}
           />
-          <Toggle
-            on={filter.oneSided}
+          <FilterSwitch
             label={`Chỉ có ở một tệp (${formatNumber(counts.oneSided)})`}
-            onClick={() => set({ oneSided: !filter.oneSided })}
+            checked={filter.oneSided}
+            onChange={(on) => set({ oneSided: on })}
           />
-          <Toggle
-            on={filter.duplicates}
+          <FilterSwitch
             label={`Mã trùng (${formatNumber(counts.duplicates)})`}
-            onClick={() => set({ duplicates: !filter.duplicates })}
+            checked={filter.duplicates}
+            onChange={(on) => set({ duplicates: on })}
           />
-        </div>
-        {ids.length > 1 && (
-          <Select
-            aria-label="Phép so"
-            value={filter.comparison ?? ""}
-            onChange={(event) => set({ comparison: event.target.value || null })}
-          >
-            <option value="">Mọi phép so</option>
-            {ids.map((id) => (
-              <option key={id} value={id}>
-                {id}
-              </option>
-            ))}
-          </Select>
-        )}
+          {ids.length > 1 && (
+            <FilterField label="Phép so">
+              <Select
+                aria-label="Phép so"
+                value={filter.comparison ?? ""}
+                onChange={(event) => set({ comparison: event.target.value || null })}
+              >
+                <option value="">Mọi phép so</option>
+                {ids.map((id) => (
+                  <option key={id} value={id}>
+                    {nameOf(id)}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+          )}
+          {groups.length > 0 && (
+            <FilterField label="Nhóm phép so">
+              <Select
+                aria-label="Nhóm phép so"
+                value={filter.group?.id ?? ""}
+                onChange={(event) => {
+                  const chosen = groups.find((g) => g.id === event.target.value);
+                  set({ group: chosen ? { id: chosen.id, comparisons: chosen.comparisons } : null, comparison: null });
+                }}
+              >
+                <option value="">Mọi nhóm</option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </Select>
+            </FilterField>
+          )}
+        </FilterMenu>
       </div>
       <div className="table-frame">
         <table>
@@ -175,10 +226,15 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
               <th scope="col">Có ở</th>
               {shownIds.map((id) => (
                 <th key={id} scope="colgroup" colSpan={3} className="group-start text-center">
-                  {id}
+                  {nameOf(id)}
                 </th>
               ))}
               <th scope="col" className="group-start">Kết quả</th>
+              {shownGroups.map((g) => (
+                <th key={`g-${g.id}`} scope="col">
+                  Kết quả · {g.name}
+                </th>
+              ))}
             </tr>
             {shownIds.length > 0 && (
               <tr>
@@ -196,6 +252,9 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
                   </th>,
                 ])}
                 <th className="group-start" />
+                {shownGroups.map((g) => (
+                  <th key={`g2-${g.id}`} />
+                ))}
               </tr>
             )}
           </thead>
@@ -241,6 +300,14 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
                   <td className="group-start">
                     <Badge tone={OUTCOME[row.outcome].tone}>{OUTCOME[row.outcome].label}</Badge>
                   </td>
+                  {shownGroups.map((g) => {
+                    const outcome = row.groups?.find((r) => r.id === g.id)?.outcome;
+                    return (
+                      <td key={`g-${g.id}`} data-testid="group-outcome">
+                        {outcome ? <Badge tone={OUTCOME[outcome].tone}>{OUTCOME[outcome].label}</Badge> : "—"}
+                      </td>
+                    );
+                  })}
                 </tr>
                 {open === id && (
                   <tr className="result-sources">
@@ -276,19 +343,31 @@ export function CheckResultTable({ items }: { items: CheckItem[] }) {
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
   const flagged = items.filter((item) => item.severity !== null).length;
-  const rows = flaggedOnly ? items.filter((item) => item.severity !== null) : items;
+  const [query, setQuery] = useState("");
+  const rows = (flaggedOnly ? items.filter((item) => item.severity !== null) : items).filter((item) =>
+    matchesSearch(query, [item.label, ...item.failed.flatMap((f) => [f.name, f.message])]),
+  );
   const truthNames = items[0]?.truths?.map((t) => t.name) ?? [];
   const view = usePagedRows(rows.length);
   return (
     <div className="result-table">
-      <div className="data-toolbar">
-        <div className="segmented" role="group" aria-label="Lọc kết quả kiểm tra">
-          <Toggle
-            on={flaggedOnly}
+      <div className="table-tools">
+        <SearchBox
+          value={query}
+          onChange={(next) => {
+            setQuery(next);
+            setOpen(null);
+          }}
+          label="Tìm trong bảng kết quả"
+          placeholder="Tìm mã đơn, luật…"
+        />
+        <FilterMenu active={flaggedOnly ? 1 : 0}>
+          <FilterSwitch
             label={`Chỉ đơn cần kiểm tra (${formatNumber(flagged)})`}
-            onClick={() => setFlaggedOnly(!flaggedOnly)}
+            checked={flaggedOnly}
+            onChange={setFlaggedOnly}
           />
-        </div>
+        </FilterMenu>
       </div>
       <div className="table-frame">
         <table>

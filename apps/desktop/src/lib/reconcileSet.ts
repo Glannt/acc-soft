@@ -34,6 +34,17 @@ export interface ComparisonDraft {
   text: { trim: boolean; ignoreCase: boolean } | null;
   /** CR-022 §3.4: report a key on both sides whose comparison fails or lacks data; `null` = not reported. */
   report: FindingSeverity | null;
+  /** CR-029: name shown in the table's columns; "" = the id. */
+  label: string;
+}
+
+/** CR-029: a group of comparisons with its own result per key. */
+export interface GroupDraft {
+  id: string;
+  name: string;
+  /** Comparison ids. */
+  comparisons: string[];
+  report: FindingSeverity | null;
 }
 
 export interface SetDraft {
@@ -48,6 +59,7 @@ export interface SetDraft {
   /** WF-104: report keys only on the left / right file; `null` = not reported. */
   missingLeft: FindingSeverity | null;
   missingRight: FindingSeverity | null;
+  groups: GroupDraft[];
 }
 
 /** WF-104 (CR-008 §3): the severity a newly ticked side starts with; the user may change it. */
@@ -66,6 +78,7 @@ export const emptySetDraft = (): SetDraft => ({
   comparisons: [],
   missingLeft: null,
   missingRight: null,
+  groups: [],
 });
 
 /** Columns that can be a match key: every column (WF-092); Tiền / Số lượng match by their number. */
@@ -108,6 +121,7 @@ export function newComparison(draft: SetDraft, left: SchemaColumn[], right: Sche
     blankAsZero: false,
     report: null,
     text: null,
+    label: "",
   };
 }
 
@@ -123,8 +137,43 @@ export function newTextComparison(draft: SetDraft, left: SchemaColumn[], right: 
     blankAsZero: false,
     report: null,
     text: { trim: true, ignoreCase: false },
+    label: "",
   };
 }
+
+/**
+ * CR-029: a new group, named, with no comparison yet; its id is never typed.
+ * It reports by default (owner 11/12/2026): a group's result goes straight out
+ * of the step to "Gộp kết quả", no "Kiểm tra" step needed.
+ */
+export function newGroup(draft: SetDraft): GroupDraft {
+  const ids = new Set(draft.groups.map((g) => g.id));
+  let n = draft.groups.length + 1;
+  while (ids.has(`nhom_${n}`)) n += 1;
+  return { id: `nhom_${n}`, name: `Nhóm ${n}`, comparisons: [], report: DEFAULT_MISSING_SEVERITY };
+}
+
+/** CR-029 AC-7: a removed comparison leaves every group (a group left empty is reported, not removed). */
+export function withoutComparison(draft: SetDraft, index: number): Pick<SetDraft, "comparisons" | "groups"> {
+  const id = draft.comparisons[index]?.id;
+  return {
+    comparisons: draft.comparisons.filter((_, i) => i !== index),
+    groups: draft.groups.map((g) => ({ ...g, comparisons: g.comparisons.filter((c) => c !== id) })),
+  };
+}
+
+/** A comparison renamed (its id) stays in its groups. */
+export function withComparisonId(draft: SetDraft, index: number, id: string): Pick<SetDraft, "comparisons" | "groups"> {
+  const old = draft.comparisons[index]?.id;
+  return {
+    comparisons: draft.comparisons.map((c, i) => (i === index ? { ...c, id } : c)),
+    groups: draft.groups.map((g) => ({ ...g, comparisons: g.comparisons.map((c) => (c === old ? id : c)) })),
+  };
+}
+
+/** How a comparison is named to the user: its label, else its id. */
+export const comparisonName = (c: { id: string; label?: string }) => c.label?.trim() || c.id;
+
 
 /** The stored definition of a draft whose problems are all fixed. */
 export function toSetDefinition(draft: SetDraft): ReconcileSetDefinition {
@@ -142,7 +191,19 @@ export function toSetDefinition(draft: SetDraft): ReconcileSetDefinition {
       ...(c.text ? { text: { trim: c.text.trim, ignore_case: c.text.ignoreCase } } : {}),
       // CR-022: written only when on, so older sets keep their content.
       ...(c.report ? { report: c.report } : {}),
+      // CR-029: written only when given, so older sets keep their content.
+      ...(c.label.trim() ? { label: c.label.trim() } : {}),
     })),
+    ...(draft.groups.length
+      ? {
+          groups: draft.groups.map((g) => ({
+            id: g.id,
+            name: g.name.trim(),
+            comparisons: g.comparisons,
+            ...(g.report ? { report: g.report } : {}),
+          })),
+        }
+      : {}),
     // WF-104: written only when a side is on, so older sets keep their content.
     ...(draft.missingLeft || draft.missingRight
       ? {
@@ -170,9 +231,16 @@ export function fromSetDefinition(key: string, definition: ReconcileSetDefinitio
       blankAsZero: c.blank_as === "ZERO",
       text: c.text ? { trim: c.text.trim, ignoreCase: c.text.ignore_case } : null,
       report: c.report ?? null,
+      label: c.label ?? "",
     })),
     missingLeft: definition.missing?.left_only ?? null,
     missingRight: definition.missing?.right_only ?? null,
+    groups: (definition.groups ?? []).map((g) => ({
+      id: g.id,
+      name: g.name,
+      comparisons: [...g.comparisons],
+      report: g.report ?? null,
+    })),
   };
 }
 
@@ -213,6 +281,14 @@ export function setProblems(draft: SetDraft, left: SchemaColumn[], right: Schema
     }
     if (used.has("MONEY") && used.has("QUANTITY")) {
       problems.push(`Phép so “${c.id}”: không trộn cột tiền với cột số lượng.`);
+    }
+  }
+  for (const g of draft.groups) {
+    if (!g.name.trim()) {
+      problems.push("Có nhóm phép so chưa đặt tên.");
+    }
+    if (g.comparisons.length === 0) {
+      problems.push(`Nhóm “${g.name.trim() || g.id}” chưa có phép so nào.`);
     }
   }
   return problems;

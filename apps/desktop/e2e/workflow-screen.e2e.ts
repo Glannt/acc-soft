@@ -449,8 +449,10 @@ test("CR-019: the line between a dialog's form and its preview drags, and moves 
   await handle.focus();
   await page.keyboard.press("ArrowLeft");
   await expect(handle).toHaveAttribute("aria-valuenow", String(value - 5));
-  // The plain words for how each file is taken.
-  await expect(dialog.getByText("Khi một mã có nhiều dòng").first()).toBeVisible();
+  // The plain words for how each file is taken: BC is asked, HDCT was grouped
+  // by its key in a Gom nhóm step, so nothing is asked for it.
+  await expect(dialog.getByText("Khi một mã có nhiều dòng")).toHaveCount(1);
+  await expect(dialog.getByText(/^Đã gom theo/)).toContainText("ở bước Gom nhóm trước");
 });
 
 test("CR-019: a wire dropped anywhere on a step connects to it; the step lights up first", async ({ page }) => {
@@ -494,4 +496,12 @@ test("CR-019: a step drags from the list onto the canvas with the pointer", asyn
   // The new step has no wires yet: its panel says why it is marked.
   await diagram.getByRole("button", { name: /^Kiểm tra, có lỗi/ }).click();
   await expect(page.locator(".wf-node-problems")).toContainText("Bước này còn lỗi");
+});
+
+test("the run dialog names each file by its declaration, not by its step id", async ({ page }) => {
+  await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
+  await page.getByRole("button", { name: "Chạy v1…" }).click();
+  const files = page.getByRole("dialog").locator(".run-files li");
+  await expect(files.first()).toContainText(/Hóa đơn chi tiết \(theo đơn\)|Báo cáo cuối ngày \(hóa đơn\)/);
+  await expect(files.filter({ hasText: "Báo cáo cuối ngày (hóa đơn)" })).toContainText("· Tệp Excel");
 });

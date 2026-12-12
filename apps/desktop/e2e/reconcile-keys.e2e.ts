@@ -80,11 +80,11 @@ test("adds a text comparison with its two options and saves it", async ({ page }
   await sampleFile(page, settings(page).getByRole("button", { name: "Tệp mẫu HDCT…" }), "HOA DON NGAY.xlsx");
   await sampleFile(page, settings(page).getByRole("button", { name: "Tệp mẫu BC…" }), "BAO CAO CUOI NGAY.xls");
   await settings(page).getByRole("button", { name: "Xem bảng đối soát" }).click();
-  await expect(settings(page).getByText("No Match: 2")).toBeVisible();
+  await expect(settings(page).getByText("Không khớp: 2")).toBeVisible();
   await ignoreCase.check();
   await settings(page).getByRole("button", { name: "Xem bảng đối soát" }).click();
-  await expect(settings(page).getByText("Full Match: 1")).toBeVisible();
-  await expect(settings(page).getByText("No Match: 1")).toBeVisible();
+  await expect(settings(page).getByText("Khớp hết: 1")).toBeVisible();
+  await expect(settings(page).getByText("Không khớp: 1")).toBeVisible();
 
   await settings(page).getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(settings(page).getByText(/Đã lưu cấu hình đối soát/)).toBeVisible();
@@ -94,4 +94,63 @@ test("adds a text comparison with its two options and saves it", async ({ page }
   await pick(page, settings(page).getByRole("combobox", { name: "Cấu hình", exact: true }), /^HDCT ↔ BC nhóm thanh toán/);
   await expect(comparisons(page).first().getByText("Phép so chữ")).toBeVisible();
   await expect(comparisons(page).first().getByLabel("Không phân biệt hoa thường")).toBeChecked();
+});
+
+test("CR-029: comparisons grouped by purpose, each group with its own result column", async ({ page }) => {
+  await pick(page, settings(page).getByLabel("Cột khóa HDCT"), "Mã hóa đơn");
+  await pick(page, settings(page).getByLabel("Cột khóa BC"), "Mã chứng từ");
+  await settings(page).locator('input[name="aggregation-left"]').first().check();
+  await settings(page).locator('input[name="aggregation-right"]').last().check();
+  await settings(page).getByLabel("Tên cấu hình").fill("HDCT ↔ BC theo nhóm");
+  await expect(settings(page).getByRole("button", { name: "Thêm nhóm" })).toBeDisabled();
+  await settings(page).getByRole("button", { name: "Thêm phép so", exact: true }).click();
+  await settings(page).getByRole("button", { name: "Thêm phép so chữ" }).click();
+  await comparisons(page).first().getByLabel("Mã phép so").fill("tien");
+  await comparisons(page).first().getByLabel("Tên phép so").fill("Tiền đơn");
+  await comparisons(page).last().getByLabel("Mã phép so").fill("pttt");
+
+  // Two groups; the money comparison is in both.
+  const addGroup = async (name: string, members: string[]) => {
+    await settings(page).getByRole("button", { name: "Thêm nhóm" }).click();
+    const dialog = page.getByRole("dialog", { name: "Thêm nhóm phép so" });
+    await dialog.getByLabel("Tên nhóm").fill(name);
+    for (const member of members) await dialog.getByLabel(member).check();
+    await dialog.getByRole("button", { name: "Thêm", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+  };
+  await addGroup("Tiền", ["Tiền đơn"]);
+  await addGroup("Tiền và thanh toán", ["Tiền đơn", "pttt"]);
+  await expect(settings(page).getByRole("button", { name: "Sửa nhóm Tiền và thanh toán" })).toContainText("Tiền đơn · pttt");
+
+  await sampleFile(page, settings(page).getByRole("button", { name: "Tệp mẫu HDCT…" }), "HOA DON NGAY.xlsx");
+  await sampleFile(page, settings(page).getByRole("button", { name: "Tệp mẫu BC…" }), "BAO CAO CUOI NGAY.xls");
+  await settings(page).getByRole("button", { name: "Xem bảng đối soát" }).click();
+  const table = settings(page).locator(".result-table table");
+  await expect(table.getByRole("columnheader", { name: "Kết quả · Tiền", exact: true })).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "Kết quả · Tiền và thanh toán" })).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "Tiền đơn" })).toBeVisible();
+  // HD1: money holds, text differs: "Tiền" matches, the other only partly.
+  const hd1 = settings(page).getByTestId("result-row").first();
+  await expect(hd1.getByTestId("group-outcome")).toHaveText(["Khớp hết", "Khớp một phần"]);
+
+  // Filtering one group shows its result and its comparisons only.
+  await settings(page).getByRole("button", { name: /^Bộ lọc/ }).click();
+  await pick(page, page.getByRole("combobox", { name: "Nhóm phép so" }), "Tiền");
+  await page.keyboard.press("Escape");
+  await expect(hd1.getByTestId("group-outcome")).toHaveText(["Khớp hết"]);
+  await expect(table.getByRole("columnheader", { name: "pttt" })).toHaveCount(0);
+
+  // A renamed comparison stays in its groups; saved and reopened, the groups are kept.
+  await comparisons(page).last().getByLabel("Mã phép so").fill("thanh_toan");
+  await expect(settings(page).getByRole("button", { name: "Sửa nhóm Tiền và thanh toán" })).toContainText("thanh_toan");
+  await settings(page).getByRole("button", { name: "Lưu", exact: true }).click();
+  await expect(settings(page).getByText(/Đã lưu cấu hình đối soát/)).toBeVisible();
+  await page.getByRole("button", { name: "Đóng cài đặt" }).click();
+  await openSettings(page);
+  await pick(page, settings(page).getByRole("combobox", { name: "Cấu hình", exact: true }), /^HDCT ↔ BC theo nhóm/);
+  await settings(page).getByRole("button", { name: "Sửa nhóm Tiền", exact: true }).click();
+  const edit = page.getByRole("dialog", { name: "Sửa nhóm phép so" });
+  await expect(edit.getByLabel("Tiền đơn")).toBeChecked();
+  await edit.getByRole("button", { name: "Xóa nhóm" }).click();
+  await expect(settings(page).getByRole("button", { name: /^Sửa nhóm/ })).toHaveCount(1);
 });

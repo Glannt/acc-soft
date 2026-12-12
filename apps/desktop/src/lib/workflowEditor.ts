@@ -165,6 +165,10 @@ export function connect(
   if (definition.edges.some((edge) => samePort(edge.from, from) && samePort(edge.to, to))) {
     return definition;
   }
+  // A wire that cannot carry the data is never drawn (11/12/2026).
+  if (!compatibleTargets(definition, catalog, from).some((target) => samePort(target, to))) {
+    return definition;
+  }
   const target = definition.nodes.find((node) => node.id === to.node);
   const port = target ? specOf(catalog, target.type)?.inputs.find((p) => p.name === to.port) : undefined;
   const edges = port?.many
@@ -313,6 +317,56 @@ export function sameDefinition(a: Definition, b: Definition): boolean {
  * input of the right data type that is still free (or takes many), else the
  * first of the right type. `null` when the step takes nothing of that type.
  */
+/**
+ * A wire dropped on a step (or on one of its inputs, `port`): the output it
+ * was dragged from when that fits, else another output of the same step that
+ * does. Owner 11/12/2026: "Đối soát" must connect to "Gộp kết quả" whichever
+ * of its two dots the wire starts from. Null when nothing fits.
+ */
+export function dropWire(
+  definition: Definition,
+  catalog: WorkflowCatalog,
+  from: PortRef,
+  nodeId: string,
+  port?: string,
+): { from: PortRef; to: PortRef } | null {
+  const source = definition.nodes.find((node) => node.id === from.node);
+  const outputs = (source && specOf(catalog, source.type)?.outputs.map((p) => p.name)) ?? [];
+  for (const out of [from.port, ...outputs.filter((name) => name !== from.port)]) {
+    const start = { node: from.node, port: out };
+    const to = port
+      ? compatibleTargets(definition, catalog, start).some((t) => t.node === nodeId && t.port === port)
+        ? { node: nodeId, port }
+        : null
+      : dropTarget(definition, catalog, start, nodeId);
+    if (to) {
+      return { from: start, to };
+    }
+  }
+  return null;
+}
+
+/**
+ * A draft drawn before wires were type-checked may hold a wire from the wrong
+ * output (Đối soát's table into Gộp kết quả): it moves to the step's output
+ * that fits. A wire no output fits stays, for the checker to report.
+ */
+export function repairWires(definition: Definition, catalog: WorkflowCatalog): Definition {
+  let changed = false;
+  const edges = definition.edges.map((edge) => {
+    if (compatibleTargets(definition, catalog, edge.from).some((t) => samePort(t, edge.to))) {
+      return edge;
+    }
+    const fixed = dropWire(definition, catalog, edge.from, edge.to.node, edge.to.port);
+    if (!fixed || definition.edges.some((e) => samePort(e.from, fixed.from) && samePort(e.to, fixed.to))) {
+      return edge;
+    }
+    changed = true;
+    return fixed;
+  });
+  return changed ? { ...definition, edges } : definition;
+}
+
 export function dropTarget(definition: Definition, catalog: WorkflowCatalog, from: PortRef, nodeId: string): PortRef | null {
   const fits = compatibleTargets(definition, catalog, from).filter((target) => target.node === nodeId);
   if (fits.length === 0) {

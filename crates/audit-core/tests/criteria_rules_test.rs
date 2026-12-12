@@ -1082,3 +1082,70 @@ fn an_else_branch_checks_its_own_criteria() {
     always["combination"]["rules"][0]["when"] = json!([]);
     assert_eq!(codes(&always), ["RULE_ELSE_NEEDS_CONDITION"]);
 }
+
+/// CR-030: "Nếu A VÀ B HOẶC C thì T phải đúng" reads (A và B) hoặc C; a set
+/// saved before CR-030 has no `or` and is all VÀ, as before.
+#[test]
+fn conditions_join_by_or_with_and_first() {
+    let keys = ["a", "b", "c", "t"];
+    let cols: Vec<ColumnSpec> = keys
+        .iter()
+        .map(|k| column(k, k, ColumnType::Text))
+        .collect();
+    let record = |values: [&str; 4]| {
+        let mut record = line(2, "X", None, None, None, None);
+        record.cells.clear();
+        for (key, value) in keys.into_iter().zip(values) {
+            record.cells.insert(
+                key.into(),
+                TableCell {
+                    raw: Some(value.into()),
+                    value: text(value),
+                    column: "A".into(),
+                    row: None,
+                },
+            );
+        }
+        record
+    };
+    let criterion = |id: &str| json!({ "id": id, "label": id, "column": id, "test": { "op": "EQUALS", "value": "x" } });
+    let mut definition = json!({
+        "name": "CR-030",
+        "criteria": [criterion("a"), criterion("b"), criterion("c"), criterion("t")],
+        "combination": { "kind": "CONDITIONAL", "rules": [{
+            "id": "r", "name": "R",
+            "when": [
+                { "criterion": "a", "holds": true },
+                { "criterion": "b", "holds": true },
+                { "criterion": "c", "holds": true, "or": true }
+            ],
+            "then": [{ "criterion": "t", "action": "REQUIRE", "message": "Cần kiểm tra T" }],
+            "severity": "WARNING"
+        }]},
+        "severity": { "INSUFFICIENT_DATA": "INFO" },
+        "message": "Dữ liệu chưa đủ để kết luận"
+    });
+    let flagged = |definition: &Value, values: [&str; 4]| {
+        let set: CriteriaSet = serde_json::from_value(definition.clone()).unwrap();
+        set.validate().unwrap();
+        evaluate(&set, &cols, &[record(values)]).unwrap()[0].outcome == Outcome::FullMatch
+    };
+    // T is wrong ("y") in every case: flagged exactly when the condition holds.
+    assert!(flagged(&definition, ["x", "x", "y", "y"]), "A VÀ B");
+    assert!(flagged(&definition, ["y", "y", "x", "y"]), "C alone");
+    assert!(
+        !flagged(&definition, ["x", "y", "y", "y"]),
+        "A without B, no C"
+    );
+    assert!(!flagged(&definition, ["x", "x", "x", "x"]), "T right");
+
+    // Without "or" (a set saved before CR-030): A VÀ B VÀ C.
+    definition["combination"]["rules"][0]["when"][2]
+        .as_object_mut()
+        .unwrap()
+        .remove("or");
+    assert!(!flagged(&definition, ["y", "y", "x", "y"]));
+    assert!(flagged(&definition, ["x", "x", "x", "y"]));
+    let set: CriteriaSet = serde_json::from_value(definition).unwrap();
+    assert!(!serde_json::to_string(&set).unwrap().contains("\"or\""));
+}

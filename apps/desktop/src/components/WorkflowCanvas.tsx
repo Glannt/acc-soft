@@ -7,7 +7,7 @@ import type { Zoom } from "../lib/zoom";
 import { fileLabels, portLabel, stepName } from "../lib/plainWorkflow";
 import { useCanvasZoom } from "./ZoomControls";
 import { BADGE_HEIGHT, StepBadge, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
-import { dropTarget, specOf } from "../lib/workflowEditor";
+import { dropWire, specOf } from "../lib/workflowEditor";
 import type { Definition, PortRef } from "../lib/workflowEditor";
 import type { WorkflowCatalog } from "../types";
 
@@ -49,7 +49,7 @@ interface WorkflowCanvasProps {
 type Drag =
   | { kind: "move"; id: string; dx: number; dy: number; moved: boolean }
   | { kind: "pan"; x: number; y: number; left: number; top: number; moved: boolean }
-  | { kind: "connect"; from: PortRef; x1: number; y1: number; x: number; y: number; over: PortRef | null };
+  | { kind: "connect"; from: PortRef; x1: number; y1: number; x: number; y: number; over: { from: PortRef; to: PortRef } | null };
 
 const height = (inputs: number, outputs: number, head: number) =>
   head + Math.max(inputs, outputs, 1) * PORT_GAP + 4;
@@ -310,7 +310,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
         ?.closest("[data-node-id]")
         ?.getAttribute("data-node-id");
       const over =
-        nodeId && nodeId !== drag.from.node ? dropTarget(definition, catalog, drag.from, nodeId) : null;
+        nodeId && nodeId !== drag.from.node ? dropWire(definition, catalog, drag.from, nodeId) : null;
       setDrag({ ...drag, x: point.x, y: point.y, over });
     }
   };
@@ -323,10 +323,10 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
         ?.closest("[data-in-port]") as SVGElement | null;
       const node = target?.getAttribute("data-node");
       const port = target?.getAttribute("data-in-port");
-      if (node && port && node !== drag.from.node) {
-        props.onConnect(drag.from, { node, port });
-      } else if (drag.over) {
-        props.onConnect(drag.from, drag.over);
+      const onPort = node && port && node !== drag.from.node ? dropWire(definition, catalog, drag.from, node, port) : null;
+      const wire = onPort ?? drag.over;
+      if (wire) {
+        props.onConnect(wire.from, wire.to);
       }
     }
     if (drag?.kind === "pan" && !drag.moved) {
@@ -465,7 +465,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
             node.type.startsWith("rule.") ? "is-rule" : "",
             selected ? "is-selected" : "",
             problemNodes.has(node.id) ? "is-problem" : "",
-            drag?.kind === "connect" && drag.over?.node === node.id ? "is-drop-target" : "",
+            drag?.kind === "connect" && drag.over?.to.node === node.id ? "is-drop-target" : "",
           ]
             .filter(Boolean)
             .join(" ");
@@ -517,6 +517,12 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
                   {technical && (
                     <text x={NODE_WIDTH - 10} y={portY(index, box.head) + 3} className="wf-port-label" textAnchor="end">
                       {port}
+                    </text>
+                  )}
+                  {!technical && box.outputs.length > 1 && (
+                    // Two dots out: say which is which, outside the box (owner 11/12/2026).
+                    <text x={NODE_WIDTH + 12} y={portY(index, box.head) + 3} className="wf-port-label">
+                      {portLabel(node, port, catalog)}
                     </text>
                   )}
                   <circle

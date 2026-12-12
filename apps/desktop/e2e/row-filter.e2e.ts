@@ -7,9 +7,22 @@ import { openWorkflowScreen, startNewWorkflow } from "./open";
 
 const excel = (page: Page) => page.getByRole("dialog", { name: /Tệp Excel/ });
 const section = (page: Page) => excel(page).getByRole("region", { name: "Bộ lọc dòng" });
-// CR-025: the filter is a card with its state and an on / off button.
-const turnOn = (page: Page) => section(page).getByRole("button", { name: "Bật bộ lọc" }).click();
-const turnOff = (page: Page) => section(page).getByRole("button", { name: "Tắt bộ lọc" }).click();
+// Owner 11/12/2026: the row filter sits in the funnel of the column table, a switch turns it on.
+const onOff = (page: Page) => section(page).getByRole("switch", { name: "Chỉ giữ một loại dòng" });
+async function openFilter(page: Page) {
+  if (!(await section(page).isVisible())) {
+    await excel(page).getByRole("button", { name: /^Bộ lọc/ }).click();
+  }
+  await expect(section(page)).toBeVisible();
+}
+async function turnOn(page: Page) {
+  await openFilter(page);
+  await onOff(page).click();
+}
+async function turnOff(page: Page) {
+  await openFilter(page);
+  await onOff(page).click();
+}
 
 const columnRow = (page: Page, label: string) =>
   excel(page)
@@ -60,9 +73,11 @@ test("turns the filter on, sets a condition, saves it, then turns it off", async
     await columnRow(page, label).getByLabel(`Dùng cột ${label}`).check();
   }
 
-  await expect(section(page)).toContainText("Đang tắt");
+  await openFilter(page);
+  await expect(onOff(page)).not.toBeChecked();
   await turnOn(page);
-  await expect(section(page)).toContainText("Đang bật");
+  await expect(onOff(page)).toBeChecked();
+  await expect(excel(page).getByRole("button", { name: "Bộ lọc (1 đang bật)" })).toBeVisible();
   await expect(excel(page).getByText(/Bộ lọc dòng: chọn cột\./)).toBeVisible();
   await expect(excel(page).getByRole("button", { name: "Lưu", exact: true })).toBeDisabled();
 
@@ -85,7 +100,8 @@ test("turns the filter on, sets a condition, saves it, then turns it off", async
 
   // Reopened: the filter is kept as saved; then turned off into v2.
   await page.getByRole("button", { name: "Khai báo cột…" }).click();
-  await expect(section(page)).toContainText("Đang bật");
+  await openFilter(page);
+  await expect(onOff(page)).toBeChecked();
   await expect(section(page).getByLabel("Cột lọc dòng")).toHaveAttribute("data-value", "ma_hoa_don");
   await expect(section(page).getByLabel("Tiền tố cần giữ")).toHaveValue("HD, CHHD");
   await turnOff(page);
@@ -93,7 +109,8 @@ test("turns the filter on, sets a condition, saves it, then turns it off", async
   await excel(page).getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(page.getByText(/Đã lưu khai báo cột “Hóa đơn có dòng tổng” v1/)).toBeVisible();
   await page.getByRole("button", { name: "Khai báo cột…" }).click();
-  await expect(section(page)).toContainText("Đang tắt");
+  await openFilter(page);
+  await expect(onOff(page)).not.toBeChecked();
 });
 
 test("the end-of-day preview lists the rows the filter leaves out, with positions", async ({ page }) => {
@@ -102,6 +119,8 @@ test("the end-of-day preview lists the rows the filter leaves out, with position
   await turnOn(page);
   await pick(page, section(page).getByLabel("Cột lọc dòng"), "Mã chứng từ");
   await section(page).getByLabel("Tiền tố cần giữ").fill("HD");
+  // The open funnel covers the file bar; Esc closes it, the filter is kept.
+  await page.keyboard.press("Escape");
 
   await chooseFile(page, "Chọn tệp Excel…");
   await expect(
@@ -110,6 +129,7 @@ test("the end-of-day preview lists the rows the filter leaves out, with position
 
   // Turned off, a new read lists no filtered rows.
   await turnOff(page);
+  await page.keyboard.press("Escape");
   await chooseFile(page, "Chọn tệp khác…");
   await expect(excel(page).getByText(/Chỉ giữ dòng” nên không đưa vào đối soát/)).toHaveCount(0);
   await expect(excel(page).getByText(/dòng tổng của phần hóa đơn/)).toBeVisible();

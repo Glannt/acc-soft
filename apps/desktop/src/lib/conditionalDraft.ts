@@ -42,6 +42,8 @@ export interface CriterionItem extends CellDraft {
 export interface ConditionItem {
   criterion: string;
   holds: boolean;
+  /** CR-030: joined to the previous one by HOẶC (VÀ binds first). */
+  or?: boolean;
 }
 
 export interface TargetItem {
@@ -120,6 +122,7 @@ export const newRuleItem = (draft: ConditionalDraft): RuleItem => ({
 export const newConditionItem = (draft: ConditionalDraft): ConditionItem => ({
   criterion: draft.criteria[0]?.id ?? "",
   holds: true,
+  or: false,
 });
 
 export function newTargetItem(draft: ConditionalDraft): TargetItem {
@@ -138,7 +141,7 @@ export function toConditionalDefinition(draft: ConditionalDraft): CriteriaSetDef
   const rules: ConditionalRule[] = draft.rules.map((rule) => ({
     id: rule.id,
     name: rule.name.trim(),
-    when: rule.when.map((c) => ({ criterion: c.criterion, holds: c.holds })),
+    when: rule.when.map((c, i) => ({ criterion: c.criterion, holds: c.holds, ...(c.or && i > 0 ? { or: true } : {}) })),
     then: rule.then.map((t) => ({
       criterion: t.criterion,
       action: t.action,
@@ -197,7 +200,7 @@ export function fromConditionalDefinition(key: string, definition: CriteriaSetDe
     rules: rules.map((r) => ({
       id: r.id,
       name: r.name,
-      when: r.when.map((c) => ({ criterion: c.criterion, holds: c.holds })),
+      when: r.when.map((c) => ({ criterion: c.criterion, holds: c.holds, or: c.or ?? false })),
       then: r.then.map(targetItem),
       elseThen: (r.else ?? []).map(targetItem),
       otherwise: r.otherwise === true,
@@ -323,7 +326,23 @@ const missingText: Record<OnMissing, string> = {
  * CR-023 §3.4: a criterion on its card, in words: "Tên hàng · chứa từ khóa ·
  * SALE". Display only; the core evaluates the saved definition.
  */
-export function criterionSummary(c: CriterionItem, columns: SchemaColumn[], options: OpOption[]): string {
+export function criterionSummary(
+  c: CriterionItem,
+  columns: SchemaColumn[],
+  options: OpOption[],
+  /** Known codes of a column in words, e.g. LEFT_ONLY → "Chỉ có ở HDCT". */
+  choicesOf: (key: string) => { value: string; label: string }[] | null = () => null,
+): string {
+  const choices = choicesOf(c.column);
+  const words = (text: string) =>
+    choices
+      ? text
+          .split(",")
+          .map((v) => v.trim())
+          .filter(Boolean)
+          .map((v) => choices.find((x) => x.value === v)?.label ?? v)
+          .join(", ")
+      : text;
   const name = (key: string) => {
     const col = columns.find((x) => x.key === key);
     return col ? col.label || col.letter || col.key : key;
@@ -335,9 +354,11 @@ export function criterionSummary(c: CriterionItem, columns: SchemaColumn[], opti
     : option.operand === "range"
       ? `${c.min || "…"} – ${c.max || "…"}`
       : option.operand === "value"
-        ? rightText(c, name)
+        ? choices && !c.right
+          ? words(c.text)
+          : rightText(c, name)
         : option.operand === "list"
-          ? c.text
+          ? words(c.text)
           : "";
   return [target, option?.label ?? (c.op ? c.op : "chưa chọn phép"), operand, missingText[c.onMissing]]
     .filter(Boolean)
@@ -353,7 +374,9 @@ export function ruleSummary(rule: RuleItem, criteria: CriterionItem[]): string {
   const when =
     rule.when.length === 0
       ? "Luôn luôn"
-      : `Nếu ${rule.when.map((c) => `${label(c.criterion)} ${c.holds ? "đúng" : "không đúng"}`).join(" VÀ ")}`;
+      : `Nếu ${rule.when
+          .map((c, i) => `${i === 0 ? "" : c.or ? " HOẶC " : " VÀ "}${label(c.criterion)} ${c.holds ? "đúng" : "không đúng"}`)
+          .join("")}`;
   const list = (targets: TargetItem[]) =>
     targets
       .map((t) => `${label(t.criterion)} ${ACTIONS.find((a) => a.value === t.action)?.label ?? t.action}`)

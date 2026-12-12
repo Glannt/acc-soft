@@ -75,6 +75,12 @@ fn a_filter_keeps_lines_by_value_and_the_check_sees_only_those() {
             .all(|k| k == "invoice" || k == "item")
     );
 
+    // The check step shows its input lines and every record's result, passed ones too.
+    let check = run.check_tables.iter().find(|t| t.node_id == "ao").unwrap();
+    assert_eq!(check.input.as_ref().map(|t| t.total), Some(2));
+    assert_eq!(check.total, 2);
+    assert_eq!(check.results.iter().filter(|r| r.has_finding).count(), 1);
+
     // Only HD2: no "Áo", nothing found.
     let hd2 =
         filtered(&json!({ "columns": ["item"], "row_column": "invoice", "row_values": ["HD2"] }));

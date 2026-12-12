@@ -144,7 +144,7 @@ test("builds SALE R1–R2 as “Nếu – thì” rules, checks the scenario tab
   await expect(rules.getByTestId("sortable-card")).toHaveCount(1);
   await expect(s.locator("footer")).toContainText("R1: chưa nhập câu báo.");
 
-  // Opened again, the rule is edited and kept with "Xong".
+  // Opened again, the rule is edited and kept with "Lưu".
   await s.getByRole("button", { name: "Mở R1" }).click();
   r1 = added("Sửa quy tắc");
   await r1.getByLabel("Câu báo 1 của R1").fill("Sản phẩm SALE có giảm giá trên sản phẩm");
@@ -159,7 +159,7 @@ test("builds SALE R1–R2 as “Nếu – thì” rules, checks the scenario tab
   await pick(page, r1.getByRole("combobox", { name: "Hành động ngược lại thì 1 của R1", exact: true }), /^phải sai/);
   await r1.getByLabel("Câu báo ngược lại thì 1 của R1").fill("Không SALE nhưng có giảm giá hóa đơn");
   await expect(r1.getByRole("table", { name: "Bảng tình huống: ngược lại thì Có giảm giá hóa đơn" })).toBeVisible();
-  await r1.getByRole("button", { name: "Xong" }).click();
+  await r1.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(rules).toContainText("ngược lại thì Có giảm giá hóa đơn phải sai");
 
   // CR-027: per order is a "Gom nhóm" step before the check; this set reads lines.

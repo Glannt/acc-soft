@@ -340,6 +340,7 @@ const PRESET_COLUMNS: SchemaColumn[] = [
   { key: "debt_amount", label: "Ghi nợ", type: "MONEY", required: false },
   { key: "staff_name", label: "Nhân viên", type: "TEXT", required: false },
   { key: "payment_group", label: "Nhóm thanh toán", type: "TEXT", required: false },
+  { key: "payment_group_row", label: "Dòng nhóm thanh toán (Excel)", type: "CODE", required: false },
 ];
 
 function withColumns(
@@ -508,15 +509,23 @@ export async function previewReconcile(
             truth: (l === null || r === null ? "UNKNOWN" : l === r ? "TRUE" : "FALSE") as "TRUE" | "FALSE" | "UNKNOWN",
           };
         });
-        const truths = comparisons.map((c) => c.truth);
-        const outcome =
+        const classify = (truths: string[]) =>
           truths.includes("UNKNOWN") || truths.length === 0
-            ? "INSUFFICIENT_DATA"
+            ? ("INSUFFICIENT_DATA" as const)
             : truths.every((t) => t === "TRUE")
-              ? "FULL_MATCH"
+              ? ("FULL_MATCH" as const)
               : truths.every((t) => t === "FALSE")
-                ? "NO_MATCH"
-                : "PARTIAL_MATCH";
+                ? ("NO_MATCH" as const)
+                : ("PARTIAL_MATCH" as const);
+        const outcome = classify(comparisons.map((c) => c.truth));
+        // CR-029: each group judged on its own comparisons, as Rust.
+        const groups = (definition.groups ?? []).map((g) => ({
+          id: g.id,
+          outcome:
+            presence === "BOTH"
+              ? classify(comparisons.filter((c) => g.comparisons.includes(c.id)).map((c) => c.truth))
+              : ("INSUFFICIENT_DATA" as const),
+        }));
         return {
           key: [key],
           presence,
@@ -527,10 +536,13 @@ export async function previewReconcile(
           right_duplicate: key === "HD4" && definition.right_aggregation === "NONE",
           comparisons,
           outcome,
+          ...(groups.length ? { groups } : {}),
         };
       }),
       keyless_left: [],
       keyless_right: [],
+      ...(definition.groups?.length ? { groups: definition.groups } : {}),
+      labels: Object.fromEntries(definition.comparisons.filter((c) => c.label).map((c) => [c.id, c.label!])),
     },
   };
 }
@@ -654,18 +666,19 @@ export async function reconcileTableColumns(
     ),
     col("presence", "Có ở", "CODE"),
     col("outcome", "Kết quả", "CODE"),
+    ...(definition.groups ?? []).map((g) => col(`${g.id}_outcome`, `Kết quả · ${g.name}`, "CODE")),
     ...definition.comparisons.flatMap((c) =>
       c.text
         ? [
-            col(`${c.id}_left`, `${c.id} · trái`, "TEXT"),
-            col(`${c.id}_right`, `${c.id} · phải`, "TEXT"),
-            col(`${c.id}_result`, `${c.id} · kết quả`, "CODE"),
+            col(`${c.id}_left`, `${c.label || c.id} · trái`, "TEXT"),
+            col(`${c.id}_right`, `${c.label || c.id} · phải`, "TEXT"),
+            col(`${c.id}_result`, `${c.label || c.id} · kết quả`, "CODE"),
           ]
         : [
-            col(`${c.id}_left`, `${c.id} · trái`, "MONEY"),
-            col(`${c.id}_right`, `${c.id} · phải`, "MONEY"),
-            col(`${c.id}_diff`, `${c.id} · chênh lệch`, "MONEY"),
-            col(`${c.id}_result`, `${c.id} · kết quả`, "CODE"),
+            col(`${c.id}_left`, `${c.label || c.id} · trái`, "MONEY"),
+            col(`${c.id}_right`, `${c.label || c.id} · phải`, "MONEY"),
+            col(`${c.id}_diff`, `${c.label || c.id} · chênh lệch`, "MONEY"),
+            col(`${c.id}_result`, `${c.label || c.id} · kết quả`, "CODE"),
           ],
     ),
   ];

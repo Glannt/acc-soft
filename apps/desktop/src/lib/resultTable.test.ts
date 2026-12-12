@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { cellText } from "./reconcileSet";
 import {
+  codeChoices,
   NO_FILTER,
   checkItemFromPreview,
   checkMark,
@@ -206,5 +207,18 @@ describe("check results by order", () => {
     const flagged = checkItemFromPreview({ ...previewRow, rules: undefined, severity: "ERROR" }, plain);
     expect(flagged.failed).toEqual([{ name: "", message: "Cần xác minh với chứng từ nguồn" }]);
     expect(checkItemFromPreview({ ...previewRow, rules: undefined, severity: null }, plain).failed).toEqual([]);
+  });
+});
+
+describe("codeChoices (owner 11/12/2026)", () => {
+  it("names a reconciliation table's codes in Vietnamese; other columns have none", () => {
+    expect(codeChoices("presence", "HDCT", "BC")?.map((c) => c.label)).toEqual([
+      "Có ở cả hai tệp",
+      "Chỉ có ở HDCT",
+      "Chỉ có ở BC",
+    ]);
+    expect(codeChoices("nhom_1_outcome", "HDCT", "BC")?.[0]).toEqual({ value: "FULL_MATCH", label: "Khớp hết" });
+    expect(codeChoices("tong_result", "HDCT", "BC")?.map((c) => c.value)).toEqual(["TRUE", "FALSE", "UNKNOWN"]);
+    expect(codeChoices("tong_left", "HDCT", "BC")).toBeNull();
   });
 });

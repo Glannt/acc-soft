@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { columnsAfter, filterParams, parseValues, previewGroup, tableSource, textList } from "./tableFilter";
-import { groupParams, groupProblems, groupedColumns, hows } from "./tableGroup";
+import { groupParams, groupProblems, groupedColumns, groupedOnKeys, hows } from "./tableGroup";
 import type { SchemaColumn } from "../types";
 import type { Definition } from "./workflowEditor";
 
@@ -54,6 +54,19 @@ describe("filter parameters", () => {
   it("reads only strings from a list parameter", () => {
     expect(textList(["a", 1, null, "b"])).toEqual(["a", "b"]);
     expect(textList("a")).toEqual([]);
+  });
+});
+
+describe("groupedOnKeys", () => {
+  const group = (by: string[]) => node("g", "table.group", { group_by: by, once: ["tong"] });
+  it("is the grouping columns when they are among the keys", () => {
+    expect(groupedOnKeys([group(["ma"])], ["ma"])).toEqual(["ma"]);
+    expect(groupedOnKeys([group(["ma"]), node("f", "table.filter")], ["ma", "ngay"])).toEqual(["ma"]);
+  });
+  it("is undefined with no group step or when grouped on another column", () => {
+    expect(groupedOnKeys([], ["ma"])).toBeUndefined();
+    expect(groupedOnKeys([group(["khach"])], ["ma"])).toBeUndefined();
+    expect(groupedOnKeys([group(["ma", "khach"])], ["ma"])).toBeUndefined();
   });
 });
 
