@@ -5,9 +5,9 @@
 | Mã                  | CR-020                                                                                                                                                                                                                                              |
 | Ngày                | 2026-12-09                                                                                                                                                                                                                                          |
 | Người yêu cầu       | Chủ dự án (09/12/2026)                                                                                                                                                                                                                              |
-| Người phê duyệt     | Chủ dự án — **chưa duyệt**                                                                                                                                                                                                                          |
-| Trạng thái          | `PROPOSED` — owner đã trả lời Q-20.1…Q-20.16 (09–12/12/2026); bản 2 (12/12/2026) mở rộng thành **cổng nhiều sản phẩm** (§3.8); chờ duyệt để bắt đầu LIC-001                                                                                                                                                                                                            |
-| Sửa đổi (khi duyệt) | `spec.md` §11.4 "Có phân quyền theo vai trò" → "phân quyền theo permission; vai trò chỉ là mẫu gán sẵn"; trả lời Q-017; ADR-013 mới (khóa, định dạng giấy phép, thu hồi, danh mục sản phẩm); repo mới **`Glannt/portal-kit`** (crate định dạng giấy phép dùng chung); repo PortableSoftwareHub (PSH) thêm mô-đun phát hành, danh mục sản phẩm và quản lý giấy phép |
+| Người phê duyệt     | Chủ dự án — **đã duyệt 12/12/2026** (bản 2)                                                                                                                                                                                                         |
+| Trạng thái          | `APPROVED` 12/12/2026 — owner đã trả lời Q-20.1…Q-20.16; bản 2 mở rộng thành **cổng nhiều sản phẩm** (§3.8); bước tiếp: LIC-001 (ADR-015)                                                                                                                                                                                                            |
+| Sửa đổi (khi duyệt) | `spec.md` §11.4 "Có phân quyền theo vai trò" → "phân quyền theo permission; vai trò chỉ là mẫu gán sẵn"; trả lời Q-017; ADR-015 mới (khóa, định dạng giấy phép, thu hồi, danh mục sản phẩm); repo mới **`Glannt/portal-kit`** (crate định dạng giấy phép dùng chung); repo PortableSoftwareHub (PSH) thêm mô-đun phát hành, danh mục sản phẩm và quản lý giấy phép |
 | Không thay đổi      | Ngữ nghĩa đối soát, tiền, tiêu chí, golden fixtures; dữ liệu workbook không rời máy                                                                                                                                                                 |
 
 ## 1. Yêu cầu (tóm tắt)
@@ -45,7 +45,7 @@ Giấy phép (.lic)  ── tài khoản + danh sách permission + hạn + (tùy
 acc-soft  ── chỉ chứa KHÓA CÔNG KHAI GỐC, nhúng lúc build
 ```
 
-- Thuật toán: **Ed25519** (chữ ký ngắn, nhanh, không cần tham số). Rust: crate `ed25519-dalek` (MIT/Apache-2.0, bảo trì tích cực, đã audit) — cần ghi lý do vào ADR-013 theo AGENTS.md §2.
+- Thuật toán: **Ed25519** (chữ ký ngắn, nhanh, không cần tham số). Rust: crate `ed25519-dalek` (MIT/Apache-2.0, bảo trì tích cực, đã audit) — cần ghi lý do vào ADR-015 theo AGENTS.md §2.
 - **Khóa bí mật gốc không bao giờ nằm trên máy người dùng** và không nằm trong repo. Lưu trong PSH của owner dưới dạng tệp mã hóa (mật khẩu → Argon2id → XChaCha20-Poly1305); owner giữ một bản sao trên USB/giấy.
 - Admin không cầm khóa gốc: owner **cấp sẵn tài khoản admin** kèm một **chứng chỉ người cấp** (khóa công khai của admin + phạm vi permission được phép cấp). Khóa bí mật của admin nằm trong **kho khóa mã hóa** trên máy admin (mật khẩu admin → Argon2id → XChaCha20-Poly1305), cùng token tải lên Cloudflare (§3.6); mô-đun quản lý **ẩn hẳn** khi kho chưa mở (Q-20.11). Không khóa bí mật nào nằm trong bản cài, repo, sổ đăng ký công khai hay log. Mất máy admin → owner thu hồi chứng chỉ đó trong sổ đăng ký, không phải đổi khóa gốc.
 - acc-soft (và mỗi app sau này) chỉ cần khóa công khai gốc; chuỗi "gốc → admin → giấy phép" đi kèm trong tệp giấy phép nên **"đống khóa công khai" không phải phân phát riêng**.
@@ -228,7 +228,7 @@ Chỉ một crate lúc đầu; không tách thêm khi chưa có app thứ hai c�
 7. Mẫu vai trò của app sau này do owner soạn khi thêm app vào `catalog.json`.
 8. Sao lưu/khôi phục dữ liệu acc-soft **không** khôi phục `registry_state` và `clock_watermark`: khôi phục giữ nguyên giá trị hiện tại, để không thể dùng bản sao lưu cũ mở lại tài khoản đã bị chặn.
 9. Thời điểm trong key/sổ đăng ký: UTC, RFC 3339; hiển thị theo múi giờ nghiệp vụ trong cài đặt.
-10. ADR-013 ghi đủ giấy phép, tình trạng bảo trì, tác động bảo mật cho mọi crate mới (`ed25519-dalek`, `argon2`, `chacha20poly1305`, `keyring`, …) trước khi code.
+10. ADR-015 ghi đủ giấy phép, tình trạng bảo trì, tác động bảo mật cho mọi crate mới (`ed25519-dalek`, `argon2`, `chacha20poly1305`, `keyring`, …) trước khi code.
 11. PSH ADR-0005 (local-first, không telemetry) cần ADR bổ sung ở PSH (PSH-100): chỉ tải **tệp tĩnh đã ký** (`catalog.json`, `registry.json`, `manifest.json`) và tải lên Cloudflare do owner/admin bấm; không gửi dữ liệu người dùng.
 12. `spec.md` §11.4 và Q-017 chỉ sửa **sau** khi CR được duyệt.
 
@@ -245,7 +245,7 @@ Chỉ một crate lúc đầu; không tách thêm khi chưa có app thứ hai c�
 
 | Task    | Nội dung                                                                                                                             | Phụ thuộc           | Tiêu chí xong                                                                                                               |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| LIC-001 | ADR-013: Ed25519, chuỗi gốc → admin → key, định dạng key, sổ đăng ký trên Cloudflare Pages, mật khẩu cục bộ, lý do thêm `ed25519-dalek`, `argon2`, `keyring` | Duyệt CR            | ADR `Accepted` bởi owner                                                                                                    |
+| LIC-001 | ADR-015: Ed25519, chuỗi gốc → admin → key, định dạng key, sổ đăng ký trên Cloudflare Pages, mật khẩu cục bộ, lý do thêm `ed25519-dalek`, `argon2`, `keyring` | Duyệt CR            | ADR `Accepted` bởi owner                                                                                                    |
 | LIC-002 | Dùng `license-format` từ `portal-kit` (git dependency ghim tag); nhúng khóa công khai gốc; mã sản phẩm `acc-soft`                    | PK-002              | Test: key mẫu do PSH ký được acc-soft chấp nhận; quyền của app khác bị bỏ qua |
 | LIC-003 | Danh mục permission (enum đóng) + mẫu vai trò sau khi owner chốt bảng §3.4                                                           | Owner chốt bảng     | Test: mỗi mẫu ra đúng danh sách                                                                                             |
 | LIC-004 | Migration: `account` (băm mật khẩu), `license`, `registry_state`, `clock_watermark`; nhật ký ghi tài khoản                          | LIC-002             | Migration test, backup/restore giữ nguyên                                                                                   |

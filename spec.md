@@ -893,7 +893,7 @@ dòng hoặc thời gian cố định.
 ## 11.4. Security và Privacy
 
 -   Chỉ thu thập/lưu dữ liệu cần thiết.
--   Có phân quyền theo vai trò.
+-   Có phân quyền theo permission; vai trò chỉ là mẫu gán sẵn (CR-020).
 -   Có lịch sử hành động quan trọng.
 -   Không đưa thông tin cá nhân không cần thiết vào log.
 -   File xuất tránh rủi ro công thức Excel từ dữ liệu văn bản đầu vào.
@@ -1144,6 +1144,10 @@ liệu mẫu và kết quả kỳ vọng được người có thẩm quyền ng
                     ẩn/xóa thông tin                      
                     cá nhân?                              
   -------------------------------------------------------------------------
+
+Q-017 đã trả lời (12/12/2026, CR-020): có, phân quyền theo permission;
+vai trò chỉ là mẫu gán sẵn. Q-019 được CR-020 trả lời một phần: nhiều tài
+khoản trên một máy dùng chung dữ liệu (Q-20.16).
 
 ## 15.1. Dữ liệu cần cung cấp
 
