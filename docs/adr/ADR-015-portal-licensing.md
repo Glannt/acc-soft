@@ -174,6 +174,18 @@ Kiểm soát truy cập thông thường, không chống bẻ khóa:
 - Chưa quyết (theo dõi): các mục trong khung "Owner cần đọc kỹ / cần quyết".
 - ADR được chủ dự án duyệt trước khi làm PK-002b (`AGENTS.md` §12).
 
+## Quyết định khi làm PK-002b, PK-W1…W3 (12/12/2026) — chờ owner xác nhận
+
+Do agent chốt trong lúc làm kế hoạch 2 (`docs/superpowers/plans/2026-12-12-cr-020-worker-tickets.md`). Chưa phải quyết định của owner; owner duyệt hoặc yêu cầu đổi.
+
+- **Mật khẩu:** PBKDF2-HMAC-SHA256, khóa = HMAC-SHA256(pepper, mật khẩu), 10.000 vòng (đo native 1,2–2 ms; trên Worker thật chưa đo), pepper là secret Worker. Thấp hơn nhiều khuyến nghị OWASP (600.000); bù bằng pepper và khóa đăng nhập. Chuỗi băm ghi số vòng; số vòng > 100.000 bị từ chối (chống tốn CPU).
+- **Khóa đăng nhập:** 5 lần sai liên tiếp → khóa 15 phút (`LOGIN_LOCKED`), kể cả khi lần sau đúng; hết khóa thì đếm lại từ 0. Rủi ro chấp nhận: mã 429 cho biết tài khoản có tồn tại; người biết id có thể cố tình làm khóa tài khoản.
+- **Làm mới vé:** chỉ nhận vé do khóa Worker **hiện tại** ký (đổi khóa Worker → mọi người đăng nhập lại); vé hết hạn vẫn làm mới được nếu tài khoản `ACTIVE` và vé cấp chưa quá **30 ngày** (giới hạn khi không dùng: vé mới có `issuedAt` mới, nên máy làm mới đều đặn thì không phải nhập lại mật khẩu; giới hạn cứng tính từ lần đăng nhập: chưa quyết). Quyền trong vé mới = quyền hiện có trong D1, bỏ mã không còn trong danh mục hoặc ngoài `scope` của chứng chỉ Worker. Đổi mật khẩu không thu hồi vé đang có; muốn cắt ngay thì chặn tài khoản.
+- **Admin:** admin (không phải owner) chỉ cấp/bỏ quyền mình đang có; không cấp `portal:*`; không sửa tài khoản có `portal:owner`/`portal:admin`, kể cả chính mình; chỉ sửa tài khoản mà mọi quyền của nó admin cũng có (chống đặt lại mật khẩu để mượn quyền). Quyền admin xét theo D1 lúc gọi, không theo vé. Owner không tự chặn mình; không thao tác nào được làm portal mất owner `ACTIVE` cuối cùng. Không có xóa tài khoản. Mỗi thay đổi ghi `audit` trong cùng một batch D1; `audit` không chứa mật khẩu hay tên hiển thị.
+- **Giới hạn đầu vào:** thân request ≤ 16 KiB; id 1–64 ký tự `[a-z0-9._-]`; tên hiển thị 1–100 ký tự, không ký tự điều khiển/bidi; mật khẩu 8–256 ký tự.
+- **Mã lỗi HTTP của Worker** (thân `{"code": "<MÃ>"}`, không kèm dữ liệu đầu vào): `BAD_REQUEST` 400, `LOGIN_FAILED` 401 (không phân biệt sai tài khoản hay sai mật khẩu), `ACCOUNT_BLOCKED` 403, `FORBIDDEN` 403, `NOT_FOUND` 404, `METHOD_NOT_ALLOWED` 405, `LOGIN_LOCKED` 429, `INTERNAL` 500.
+- **Dependency thêm:** `pbkdf2` 0.13.0, `hmac` 0.13.0, `sha2` 0.11.0 (MIT OR Apache-2.0), `subtle` 2.6.1 (BSD-3-Clause), `getrandom` 0.3/0.4 (MIT OR Apache-2.0, feature `wasm_js` trên Worker), `worker` 0.9 + `worker-build` 0.9.0, `wrangler` 4.x (npm, chỉ dev). Audit: chưa kiểm. `uuid` thực dùng 1.26.1 (bảng §9 ghi 1.29.3).
+
 ## Thay đổi so với bản 2
 
 Bỏ vì owner (12/12/2026) chọn D1 + Worker (CR-020 bản 3):
