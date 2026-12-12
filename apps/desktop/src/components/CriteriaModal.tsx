@@ -15,7 +15,9 @@ import type { Tone } from '../lib/format';
 import { messageLines } from '../lib/mapping';
 import { opOptions } from '../lib/cells';
 import type { OpOption } from '../lib/cells';
-import { GROUP_TESTS, pickTarget, targetOf, usableGroups } from '../lib/criteriaSet';
+import { pickTarget } from '../lib/criteriaSet';
+import { columnsAfter, previewGroup } from '../lib/tableFilter';
+import type { Definition } from '../lib/workflowEditor';
 import {
   ACTIONS,
   MAX_CONDITIONS,
@@ -23,6 +25,9 @@ import {
   MAX_RULES,
   MAX_TARGETS,
   conditionalProblems,
+  criterionSummary,
+  moveItem,
+  ruleSummary,
   emptyConditionalDraft,
   fromConditionalDefinition,
   isConditional,
@@ -30,7 +35,6 @@ import {
   newCriterionItem,
   newRuleItem,
   newTargetItem,
-  ruleNeedsQuantifier,
   toConditionalDefinition,
 } from '../lib/conditionalDraft';
 import type {
@@ -48,12 +52,10 @@ import { COLUMN_TYPES, keyFromLabel } from '../lib/sourceSchema';
 import type {
   CheckInput,
   CheckPreview,
-  ColumnGroupDefinition,
   ConditionalRule,
   CriteriaSetDefinition,
   DefinitionVersion,
   OnMissing,
-  Quantifier,
   ReconcileSetDefinition,
   SchemaColumn,
   Severity,
@@ -61,7 +63,17 @@ import type {
 } from '../types';
 import { Badge } from './Badge';
 import { Button } from './ui/button';
-import { DialogFrame } from './ui/dialog';
+import {
+  Dialog,
+  DialogBody,
+  DialogCloseButton,
+  DialogContent,
+  DialogFooter,
+  DialogFrame,
+  DialogHeader,
+  DialogTitle,
+} from './ui/dialog';
+import { SortableCards } from './SortableCards';
 import { Select } from './Select';
 import { CellEditor } from './CellEditor';
 import { CheckResultTable } from './ResultTable';
@@ -70,25 +82,27 @@ import { TableIssues } from './TableIssues';
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
 
-/** What the check step reads, from the canvas connections. */
+type Steps = Definition['nodes'];
+
+/**
+ * What the check step reads, from the canvas connections; `steps` are the
+ * "Lọc bảng" / "Gom nhóm" steps between a file and its reader (CR-027).
+ */
 export type CheckSource =
-  | { kind: 'FILE'; schemaKey: string }
+  | { kind: 'FILE'; schemaKey: string; steps?: Steps }
   | {
       kind: 'RECONCILE';
       setKey: string;
       leftSchemaKey: string;
       rightSchemaKey: string;
+      leftSteps?: Steps;
+      rightSteps?: Steps;
     };
 
 const SEVERITY: { value: Severity; label: string; tone: Tone }[] = [
   { value: 'ERROR', label: 'Lỗi', tone: 'error' },
   { value: 'WARNING', label: 'Cảnh báo', tone: 'warn' },
   { value: 'INFO', label: 'Thông tin', tone: 'info' },
-];
-
-const QUANTIFIERS: { value: Quantifier; label: string }[] = [
-  { value: 'ANY_LINE', label: 'ở ít nhất 1 dòng' },
-  { value: 'ALL_LINES', label: 'ở mọi dòng' },
 ];
 
 const RESULT_WORDS: Record<ScenarioResult, { label: string; tone: Tone }> = {
@@ -138,15 +152,15 @@ export function CriteriaModal({
 }: CriteriaModalProps) {
   const [sets, setSets] = useState<Saved[] | null>(null);
   const [columns, setColumns] = useState<SchemaColumn[] | null>(null);
-  // WF-089: the order table's columns of a file with a group column.
-  const [orderColumns, setOrderColumns] = useState<SchemaColumn[] | null>(null);
   const [schemas, setSchemas] = useState<{
     file?: SourceSchemaDefinition;
     left?: SourceSchemaDefinition;
     right?: SourceSchemaDefinition;
     set?: ReconcileSetDefinition;
   }>({});
-  const [draft, setDraft] = useState<ConditionalDraft>(() => emptyConditionalDraft());
+  const [draft, setDraft] = useState<ConditionalDraft>(() =>
+    emptyConditionalDraft(),
+  );
   /** CR-014 Q-1: an older-kind version, shown read-only. */
   const [legacy, setLegacy] = useState<Saved | null>(null);
   const [keyTouched, setKeyTouched] = useState(false);
@@ -156,17 +170,26 @@ export function CriteriaModal({
   const [busy, setBusy] = useState<'preview' | 'saving' | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
   const [options, setOptions] = useState<OpOption[]>([]);
+  /** CR-023 §3.4: the criterion or rule open in its own dialog, on a copy. */
+  const [criterion, setCriterion] = useState<{
+    index: number | null;
+    item: CriterionItem;
+  } | null>(null);
+  const [rule, setRule] = useState<{
+    index: number | null;
+    item: RuleItem;
+  } | null>(null);
   const onReconcile = source?.kind === 'RECONCILE';
   // The editor builds `source` on every render; reload only when it really changes.
   const sourceKey = JSON.stringify(source);
 
-  const open = (saved: Saved | undefined, groupKey: string[]) => {
+  const open = (saved: Saved | undefined) => {
     if (saved && isConditional(saved.definition)) {
       setDraft(fromConditionalDefinition(saved.key, saved.definition));
       setLegacy(null);
     } else {
       setDraft({
-        ...emptyConditionalDraft(groupKey),
+        ...emptyConditionalDraft(),
         key: saved?.key ?? '',
         name: saved?.definition.name ?? '',
       });
@@ -181,46 +204,51 @@ export function CriteriaModal({
       const [allSets, allSchemas, reconcileSets, catalog] = await Promise.all([
         listCriteriaSets(),
         listSourceSchemas(),
-        source?.kind === 'RECONCILE' ? listReconcileSets() : Promise.resolve([]),
+        source?.kind === 'RECONCILE'
+          ? listReconcileSets()
+          : Promise.resolve([]),
         listOperators(),
       ]);
       setSets(allSets);
       setOptions(opOptions(catalog));
       const schema = (key: string) => allSchemas.find((s) => s.key === key);
       let found: SchemaColumn[] = [];
-      let groupKey: string[] = [];
       if (source?.kind === 'FILE') {
         const file = schema(source.schemaKey);
         if (file) {
           setSchemas({ file: file.definition });
-          found = file.columns ?? file.definition.columns;
-          groupKey = file.definition.group_key;
-          setOrderColumns(file.orderColumns?.length ? file.orderColumns : null);
+          found = columnsAfter(
+            file.columns ?? file.definition.columns,
+            source.steps ?? [],
+          );
         }
       } else if (source?.kind === 'RECONCILE') {
         const set = reconcileSets.find((s) => s.key === source.setKey);
         const left = schema(source.leftSchemaKey);
         const right = schema(source.rightSchemaKey);
         if (set && left && right) {
-          setSchemas({ left: left.definition, right: right.definition, set: set.definition });
-          found = await reconcileTableColumns(set.definition, left.definition);
+          setSchemas({
+            left: left.definition,
+            right: right.definition,
+            set: set.definition,
+          });
+          found = await reconcileTableColumns(
+            set.definition,
+            left.definition,
+            previewGroup(source.leftSteps ?? []),
+          );
         }
       }
       setColumns(found);
-      open(
-        allSets.find((s) => s.key === criteriaKey),
-        groupKey,
-      );
+      open(allSets.find((s) => s.key === criteriaKey));
     };
     load().catch((cause) => setErrors(messageLines(cause)));
   }, [criteriaKey, sourceKey]);
 
-  const cols = (draft.table === 'ORDER' && orderColumns) || columns || [];
-  // WF-090: column groups of the file schema; a reconciliation table has none.
-  const groups: ColumnGroupDefinition[] = (!onReconcile && schemas.file?.column_groups) || [];
+  const cols = columns ?? [];
   const problems =
     !legacy && columns && columns.length > 0 && options.length > 0
-      ? conditionalProblems(draft, cols, groups, options)
+      ? conditionalProblems(draft, cols, options)
       : [];
   const ready = cols.length > 0;
 
@@ -232,10 +260,7 @@ export function CriteriaModal({
   const pick = (key: string) => {
     setErrors(null);
     setPreview(null);
-    open(
-      sets?.find((s) => s.key === key),
-      schemas.file?.group_key ?? [],
-    );
+    open(sets?.find((s) => s.key === key));
     if (!key) {
       setKeyTouched(false);
     }
@@ -252,22 +277,43 @@ export function CriteriaModal({
   const neededFiles = onReconcile ? 2 : 1;
   const input = (): CheckInput | null => {
     if (onReconcile) {
-      return schemas.left && schemas.right && schemas.set && paths[0] && paths[1]
+      return schemas.left &&
+        schemas.right &&
+        schemas.set &&
+        paths[0] &&
+        paths[1]
         ? {
             kind: 'RECONCILE',
-            left: { path: paths[0], schema: schemas.left },
-            right: { path: paths[1], schema: schemas.right },
+            left: {
+              path: paths[0],
+              schema: schemas.left,
+              group: previewGroup(source?.leftSteps ?? []),
+            },
+            right: {
+              path: paths[1],
+              schema: schemas.right,
+              group: previewGroup(source?.rightSteps ?? []),
+            },
             set: schemas.set,
           }
         : null;
     }
     return schemas.file && paths[0]
-      ? { kind: 'FILE', source: { path: paths[0], schema: schemas.file } }
+      ? {
+          kind: 'FILE',
+          source: {
+            path: paths[0],
+            schema: schemas.file,
+            group: previewGroup(
+              source?.kind === 'FILE' ? (source.steps ?? []) : [],
+            ),
+          },
+        }
       : null;
   };
 
   const definition = (): CriteriaSetDefinition =>
-    legacy ? legacy.definition : toConditionalDefinition(draft, cols, groups);
+    legacy ? legacy.definition : toConditionalDefinition(draft);
 
   const runPreview = async () => {
     const chosen = input();
@@ -295,10 +341,17 @@ export function CriteriaModal({
   const save = async () => {
     setBusy('saving');
     try {
-      const result = await saveCriteriaSet(draft.key.trim(), definition(), null);
+      const result = await saveCriteriaSet(
+        draft.key.trim(),
+        definition(),
+        null,
+      );
       setExistingKey(result.key);
       setErrors(null);
-      setSets((all) => [...(all ?? []).filter((s) => s.key !== result.key), result]);
+      setSets((all) => [
+        ...(all ?? []).filter((s) => s.key !== result.key),
+        result,
+      ]);
       onSaved(result);
     } catch (cause) {
       setErrors(messageLines(cause));
@@ -307,24 +360,23 @@ export function CriteriaModal({
     }
   };
 
-  /** Criterion ids in results (`c1`, `c1@any`) in words. */
-  const nameOf = (id: string) => {
-    const [base, quantifier] = id.split('@');
-    const label = draft.criteria.find((c) => c.id === base)?.label || base;
-    return quantifier === 'any'
-      ? `${label} (ít nhất 1 dòng)`
-      : quantifier === 'all'
-        ? `${label} (mọi dòng)`
-        : label;
-  };
+  /** Criterion ids in results in words. */
+  const nameOf = (id: string) =>
+    draft.criteria.find((c) => c.id === id)?.label || id;
 
   const fileLabels = onReconcile
-    ? [`Tệp mẫu ${schemas.left?.code ?? 'trái'}…`, `Tệp mẫu ${schemas.right?.code ?? 'phải'}…`]
+    ? [
+        `Tệp mẫu ${schemas.left?.code ?? 'trái'}…`,
+        `Tệp mẫu ${schemas.right?.code ?? 'phải'}…`,
+      ]
     : [`Tệp mẫu ${schemas.file?.code ?? ''}…`];
 
   const footer = (
     <>
-      <Button variant='secondary' onClick={onClose}>
+      <Button
+        variant='secondary'
+        onClick={onClose}
+      >
         Hủy
       </Button>
       <span className='finding-sub dialog-foot-note'>
@@ -332,7 +384,7 @@ export function CriteriaModal({
           ? 'Bộ dạng cũ chỉ xem; tạo bản mới theo cách mới để sửa.'
           : problems.length > 0
             ? problems.join(' ')
-            : 'Mỗi lần lưu là một phiên bản mới.'}
+            : 'Lưu sẽ ghi đè cấu hình này, không tạo phiên bản.'}
       </span>
       <Button
         variant='primary'
@@ -346,36 +398,50 @@ export function CriteriaModal({
         }
         onClick={save}
       >
-        {busy === 'saving' ? 'Đang lưu…' : 'Lưu phiên bản mới'}
+        {busy === 'saving' ? 'Đang lưu…' : 'Lưu'}
       </Button>
     </>
   );
 
   // WF-135: the preview column of the dialog.
-  const previewPart = sets && ready ? (
-    <>
-          <h4 className='reconcile-heading text-xl'>{legacy ? 'Xem trước' : '3. Xem trước'} trên tệp mẫu</h4>
-          <div className='mapping-file-bar'>
-            {fileLabels.map((label, index) => (
-              <Button key={index} variant='secondary' onClick={() => choose(index)}>
-                {paths[index] ? fileName(paths[index] ?? '') : label}
-              </Button>
-            ))}
+  const previewPart =
+    sets && ready ? (
+      <>
+        <h4 className='reconcile-heading text-xl'>
+          {legacy ? 'Xem trước' : '3. Xem trước'} trên tệp mẫu
+        </h4>
+        <div className='mapping-file-bar'>
+          {fileLabels.map((label, index) => (
             <Button
+              key={index}
               variant='secondary'
-              disabled={
-                paths.slice(0, neededFiles).some((p) => !p) || problems.length > 0 || busy !== null
-              }
-              onClick={runPreview}
+              onClick={() => choose(index)}
             >
-              {busy === 'preview' ? 'Đang kiểm tra…' : 'Xem kết quả'}
+              {paths[index] ? fileName(paths[index] ?? '') : label}
             </Button>
-            <span className='finding-sub'>Chỉ để xem, không lưu kết quả.</span>
-          </div>
+          ))}
+          <Button
+            variant='secondary'
+            disabled={
+              paths.slice(0, neededFiles).some((p) => !p) ||
+              problems.length > 0 ||
+              busy !== null
+            }
+            onClick={runPreview}
+          >
+            {busy === 'preview' ? 'Đang kiểm tra…' : 'Xem kết quả'}
+          </Button>
+          <span className='finding-sub'>Chỉ để xem, không lưu kết quả.</span>
+        </div>
 
-          {preview && <CheckPreviewTable preview={preview} nameOf={nameOf} />}
-    </>
-  ) : null;
+        {preview && (
+          <CheckPreviewTable
+            preview={preview}
+            nameOf={nameOf}
+          />
+        )}
+      </>
+    ) : null;
 
   return (
     <DialogFrame
@@ -393,9 +459,12 @@ export function CriteriaModal({
       {!columns && !errors && <p className='muted'>Đang tải…</p>}
 
       {columns && !ready && (
-        <div className='notice' role='status'>
-          Nối bước này với <strong>một</strong> Tệp Excel đã khai báo cột, hoặc với một bước
-          Đối soát đã có cấu hình, trước.
+        <div
+          className='notice'
+          role='status'
+        >
+          Nối bước này với <strong>một</strong> Tệp Excel đã khai báo cột, hoặc
+          với một bước Đối soát đã có cấu hình, trước.
         </div>
       )}
 
@@ -409,17 +478,25 @@ export function CriteriaModal({
           <div className='schema-grid'>
             <label className='audit-field'>
               <span className='aside-label text-sm text-navy'>Bộ tiêu chí</span>
-              <Select value={existingKey ?? ''} onChange={(event) => pick(event.target.value)}>
+              <Select
+                value={existingKey ?? ''}
+                onChange={(event) => pick(event.target.value)}
+              >
                 <option value=''>Tạo bộ tiêu chí mới</option>
                 {sets.map((s) => (
-                  <option key={s.key} value={s.key}>
+                  <option
+                    key={s.key}
+                    value={s.key}
+                  >
                     {s.definition.name} · v{s.version}
                   </option>
                 ))}
               </Select>
             </label>
             <label className='audit-field'>
-              <span className='aside-label text-sm text-navy'>Tên bộ tiêu chí</span>
+              <span className='aside-label text-sm text-navy'>
+                Tên bộ tiêu chí
+              </span>
               <input
                 type='text'
                 value={draft.name}
@@ -428,7 +505,11 @@ export function CriteriaModal({
                 placeholder='Ví dụ: SALE và giảm giá'
                 onChange={(event) => {
                   const name = event.target.value;
-                  update(keyTouched ? { name } : { name, key: keyFromLabel(name, new Set(), 64) });
+                  update(
+                    keyTouched
+                      ? { name }
+                      : { name, key: keyFromLabel(name, new Set(), 64) },
+                  );
                 }}
               />
             </label>
@@ -458,128 +539,241 @@ export function CriteriaModal({
             />
           ) : (
             <>
-              {!onReconcile && orderColumns && (
-                <fieldset className='schema-modes reconcile-aggregation'>
-                  <legend className='aside-label text-sm text-navy'>Bảng của tệp</legend>
-                  {(
-                    [
-                      ['LINE', 'Bảng theo dòng hàng', 'Mỗi dòng của tệp một dòng.'],
-                      ['ORDER', 'Bảng theo đơn', 'Mỗi mã một dòng, có các cột tính theo đơn.'],
-                    ] as const
-                  ).map(([option, label, hint]) => (
-                    <label key={option} className='schema-mode'>
-                      <input
-                        type='radio'
-                        name='criteria-table'
-                        checked={draft.table === option}
-                        onChange={() => update({ table: option })}
-                      />
-                      <span>
-                        <strong>{label}</strong>
-                        <span className='finding-sub'>{hint}</span>
-                      </span>
-                    </label>
-                  ))}
-                </fieldset>
-              )}
               {!onReconcile && (
-                <div className='reconcile-key-row'>
-                  <span className='aside-label'>Cột nhóm (để xét quy tắc theo nhóm)</span>
-                  {cols
-                    .filter((c) => c.type === 'TEXT' || c.type === 'CODE')
-                    .map((c) => (
-                      <label key={c.key} className='reconcile-check'>
-                        <input
-                          type='checkbox'
-                          checked={draft.groupKey.includes(c.key)}
-                          onChange={(event) =>
-                            update({
-                              groupKey: event.target.checked
-                                ? [...draft.groupKey, c.key]
-                                : draft.groupKey.filter((k) => k !== c.key),
-                            })
-                          }
-                        />
-                        {columnName(c)}
-                      </label>
-                    ))}
-                </div>
+                <p className='finding-sub'>
+                  Mỗi dòng của bảng vào được xét riêng. Muốn xét theo đơn (ví
+                  dụ tổng tiền hàng của đơn = cộng tiền các dòng), thêm bước{' '}
+                  <strong>Gom nhóm</strong> giữa tệp và bước này.
+                </p>
               )}
 
-              <h4 className='reconcile-heading text-xl'>1. Tiêu chí</h4>
+              <h4 className='reconcile-heading text-xl'>Tiêu chí và quy tắc</h4>
+              <div className='finding-sub'>
+                Làm hai bước.{' '}
+                <div>
+                  <strong>1. Tiêu chí:</strong>
+                </div>
+                - Các câu hỏi đúng / sai trên từng dòng, ví dụ “Người bán có chữ
+                ONLINE”, “Cần trả khách = − Đã trả khách”.{' '}
+                <div>
+                  <strong>2. Quy tắc:</strong>
+                </div>
+                ghép các tiêu chí thành một câu kiểm tra; dòng nào không thỏa
+                quy tắc thì app báo để người xem kiểm tra lại.
+              </div>
+              <details className='finding-sub rule-help'>
+                <summary>Cách đọc một quy tắc</summary>
+                <p>
+                  Quy tắc đọc như câu: <strong>Nếu</strong> [tiêu chí] đúng{' '}
+                  <strong>thì</strong> [tiêu chí] phải đúng (hoặc phải sai);{' '}
+                  <strong>ngược lại thì</strong> [tiêu chí] phải đúng (hoặc phải
+                  sai).
+                </p>
+                <ul>
+                  <li>
+                    <strong>phải đúng</strong>: tiêu chí sai thì báo.
+                  </li>
+                  <li>
+                    <strong>phải sai</strong>: tiêu chí đúng thì báo.
+                  </li>
+                  <li>
+                    Bỏ trống “Nếu”: quy tắc áp dụng cho mọi dòng. Bỏ trống
+                    “ngược lại thì”: dòng không thỏa “Nếu” được bỏ qua.
+                  </li>
+                  <li>
+                    Ô trống hoặc không đọc được: app không tự đoán đúng / sai mà
+                    dừng và chỉ ra ô cần xem (trừ khi tiêu chí chọn “Ô trống
+                    tính là đúng / sai”).
+                  </li>
+                </ul>
+                <p>
+                  Ví dụ: <strong>Nếu</strong> Người bán có chữ ONLINE{' '}
+                  <strong>thì</strong> “Đã trả khách = 0” phải đúng;{' '}
+                  <strong>ngược lại thì</strong> “Cần trả khách = − Đã trả
+                  khách” phải đúng.
+                </p>
+              </details>
+              <h4 className='reconcile-heading text-lg'>1. Tiêu chí</h4>
               <p className='finding-sub'>
-                Mỗi tiêu chí là một điều kiện đúng / sai trên một cột, có tên để dùng trong quy tắc.
+                Mỗi tiêu chí là một câu hỏi đúng / sai trên một cột của tệp. Chỉ
+                dùng trong bộ này; thứ tự không ảnh hưởng kết quả.
               </p>
-              {draft.criteria.map((c, index) => (
-                <CriterionRow
-                  key={c.id}
-                  index={index}
-                  criterion={c}
-                  columns={cols}
-                  groups={groups}
-                  options={options}
-                  onChange={(patch) =>
-                    update({
-                      criteria: draft.criteria.map((x, i) => (i === index ? { ...x, ...patch } : x)),
-                    })
-                  }
-                  onRemove={() => update({ criteria: draft.criteria.filter((_, i) => i !== index) })}
-                />
-              ))}
+              {draft.criteria.length === 0 ? (
+                <p className='finding-sub'>Chưa có tiêu chí.</p>
+              ) : (
+                <ul
+                  className='m-0 flex list-none flex-col gap-2 p-0'
+                  aria-label='Tiêu chí'
+                >
+                  {draft.criteria.map((c, index) => {
+                    const name = c.label || `Tiêu chí ${index + 1}`;
+                    return (
+                      <li
+                        key={c.id}
+                        data-testid='criterion-card'
+                        className='rounded-md border bg-white'
+                      >
+                        <button
+                          type='button'
+                          aria-label={`Mở ${name}`}
+                          className='flex w-full flex-col px-3 py-2 text-left'
+                          onClick={() => setCriterion({ index, item: c })}
+                        >
+                          <strong>{name}</strong>
+                          <span className='muted text-sm'>
+                            {criterionSummary(c, cols, options)}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
               {draft.criteria.length < MAX_CRITERIA && (
                 <Button
                   variant='secondary'
-                  onClick={() => update({ criteria: [...draft.criteria, newCriterionItem(draft)] })}
+                  className='mt-2 self-start'
+                  onClick={() =>
+                    setCriterion({ index: null, item: newCriterionItem(draft) })
+                  }
                 >
                   Thêm tiêu chí
                 </Button>
               )}
 
-              <h4 className='reconcile-heading text-xl'>2. Quy tắc</h4>
+              <h4 className='reconcile-heading text-lg'>2. Quy tắc</h4>
               <p className='finding-sub'>
-                Nếu các điều kiện đều thỏa thì mỗi tiêu chí tiếp theo là Bắt buộc có, Cấm có hoặc Tùy
-                chọn. Không thỏa thì đạt, trừ khi bật “Ngược lại”. Dữ liệu không xác định được thì
-                dừng và báo từng chỗ cần sửa.
+                Mỗi quy tắc là một câu Nếu – thì – ngược lại thì, dùng các tiêu
+                chí ở trên. Quy tắc trên được xét trước: kéo tay nắm ⠿ hoặc bấm
+                ↑ / ↓ để đổi thứ tự.
               </p>
-              {draft.rules.map((rule, index) => (
-                <RuleCard
-                  key={rule.id}
-                  rule={rule}
-                  compiled={
-                    toConditionalDefinition(draft, cols, groups).combination as {
-                      rules: ConditionalRule[];
-                    }
+              {draft.rules.length === 0 ? (
+                <p className='finding-sub'>
+                  Chưa có quy tắc. Không có quy tắc thì bộ không báo gì.
+                </p>
+              ) : (
+                <SortableCards
+                  label='Quy tắc'
+                  items={draft.rules.map((r, i) => {
+                    const severity = SEVERITY.find(
+                      (s) => s.value === r.severity,
+                    );
+                    const ruleName = r.name || `Quy tắc ${i + 1}`;
+                    return {
+                      id: r.id,
+                      name: ruleName,
+                      body: (
+                        <span className='flex flex-col'>
+                          <span className='flex flex-wrap items-center gap-2'>
+                            <strong>{ruleName}</strong>
+                            {severity ? (
+                              <Badge tone={severity.tone}>
+                                {severity.label}
+                              </Badge>
+                            ) : (
+                              <Badge tone='warn'>Chưa chọn mức độ</Badge>
+                            )}
+                          </span>
+                          <span className='muted text-sm'>
+                            {ruleSummary(r, draft.criteria)}
+                          </span>
+                        </span>
+                      ),
+                    };
+                  })}
+                  onMove={(from, to) =>
+                    update({ rules: moveItem(draft.rules, from, to) })
                   }
-                  index={index}
-                  draft={draft}
-                  columns={cols}
-                  groups={groups}
-                  canGroup={!onReconcile && draft.groupKey.length > 0}
-                  onChange={(patch) =>
-                    update({
-                      rules: draft.rules.map((r, i) => (i === index ? { ...r, ...patch } : r)),
-                    })
+                  onOpen={(index) =>
+                    setRule({ index, item: draft.rules[index] })
                   }
-                  onRemove={() => update({ rules: draft.rules.filter((_, i) => i !== index) })}
                 />
-              ))}
+              )}
               {draft.rules.length < MAX_RULES && (
                 <Button
                   variant='secondary'
+                  className='mt-2 self-start'
                   disabled={draft.criteria.length === 0}
-                  onClick={() => update({ rules: [...draft.rules, newRuleItem(draft)] })}
+                  title={
+                    draft.criteria.length === 0
+                      ? 'Thêm tiêu chí trước'
+                      : undefined
+                  }
+                  onClick={() =>
+                    setRule({ index: null, item: newRuleItem(draft) })
+                  }
                 >
                   Thêm quy tắc
                 </Button>
               )}
             </>
           )}
-
         </>
       )}
 
+      {criterion && (
+        <CriterionDialog
+          criterion={criterion}
+          count={draft.criteria.length}
+          columns={cols}
+          options={options}
+          onChange={(item) => setCriterion({ ...criterion, item })}
+          onClose={() => setCriterion(null)}
+          onDone={() => {
+            update({
+              criteria:
+                criterion.index === null
+                  ? [...draft.criteria, criterion.item]
+                  : draft.criteria.map((c, i) =>
+                      i === criterion.index ? criterion.item : c,
+                    ),
+            });
+            setCriterion(null);
+          }}
+          onRemove={() => {
+            update({
+              criteria: draft.criteria.filter((_, i) => i !== criterion.index),
+            });
+            setCriterion(null);
+          }}
+        />
+      )}
+
+      {rule && (
+        <RuleDialog
+          rule={rule}
+          whole={{
+            ...draft,
+            rules:
+              rule.index === null
+                ? [...draft.rules, rule.item]
+                : draft.rules.map((r, i) => (i === rule.index ? rule.item : r)),
+          }}
+          onChange={(item) => setRule({ ...rule, item })}
+          onClose={() => setRule(null)}
+          onDone={() => {
+            update({
+              rules:
+                rule.index === null
+                  ? [...draft.rules, rule.item]
+                  : draft.rules.map((r, i) =>
+                      i === rule.index ? rule.item : r,
+                    ),
+            });
+            setRule(null);
+          }}
+          onRemove={() => {
+            update({ rules: draft.rules.filter((_, i) => i !== rule.index) });
+            setRule(null);
+          }}
+        />
+      )}
+
       {errors && (
-        <div className='notice notice-error' role='alert'>
+        <div
+          className='notice notice-error'
+          role='alert'
+        >
           <span className='notice-kicker'>Chưa làm được</span>
           <ul className='mapping-errors'>
             {errors.map((line) => (
@@ -596,7 +790,6 @@ function CriterionRow({
   index,
   criterion: c,
   columns,
-  groups,
   options,
   onChange,
   onRemove,
@@ -604,7 +797,6 @@ function CriterionRow({
   index: number;
   criterion: CriterionItem;
   columns: SchemaColumn[];
-  groups: ColumnGroupDefinition[];
   options: OpOption[];
   onChange: (patch: Partial<CriterionItem>) => void;
   onRemove: () => void;
@@ -612,7 +804,10 @@ function CriterionRow({
   const column = columns.find((col) => col.key === c.column);
   const name = c.label || `Tiêu chí ${index + 1}`;
   return (
-    <div className='reconcile-comparison criteria-row' data-testid='criterion'>
+    <div
+      className='reconcile-comparison criteria-row'
+      data-testid='criterion'
+    >
       <label className='audit-field'>
         <span className='aside-label'>Tên tiêu chí</span>
         <input
@@ -624,36 +819,32 @@ function CriterionRow({
           onChange={(event) => onChange({ label: event.target.value })}
         />
       </label>
-      <label className='audit-field'>
-        <span className='aside-label'>Cột</span>
-        <Select
-          aria-label={`Cột của ${name}`}
-          className='min-w-56'
-          value={targetOf(c)}
-          onChange={(event) => onChange(pickTarget(event.target.value, c.op, columns, options))}
-        >
-          <option value=''>Chọn cột</option>
-          {columns.map((col) => (
-            <option key={col.key} value={col.key}>
-              {columnName(col)} · {typeLabel(col.type)}
-              {col.group_value ? ' · giá trị của nhóm' : ''}
-            </option>
-          ))}
-          {usableGroups(groups, columns).map((g) => (
-            <option key={g.name} value={targetOf({ column: '', group: g.name })}>
-              Nhóm cột: {g.name} · {g.columns.length} cột
-            </option>
-          ))}
-        </Select>
-      </label>
       <CellEditor
         cell={c}
-        // A column group takes "có giá trị" / "trống" only (WF-090).
-        type={c.group ? 'TEXT' : column?.type}
+        type={column?.type}
         columns={columns}
-        options={c.group ? options.filter((o) => GROUP_TESTS.some((t) => t.op === o.op)) : options}
+        options={options}
         label={name}
-        disabled={!column && !c.group}
+        left={
+          <Select
+            aria-label={`Cột của ${name}`}
+            value={c.column}
+            onChange={(event) =>
+              onChange(pickTarget(event.target.value, c.op, columns, options))
+            }
+          >
+            <option value=''>Chọn cột</option>
+            {columns.map((col) => (
+              <option
+                key={col.key}
+                value={col.key}
+              >
+                {columnName(col)} · {typeLabel(col.type)}
+              </option>
+            ))}
+          </Select>
+        }
+        disabled={!column}
         onChange={(cell) => onChange(cell)}
       />
       {c.op !== 'HAS_VALUE' && c.op !== 'IS_EMPTY' && (
@@ -662,7 +853,9 @@ function CriterionRow({
           <Select
             aria-label={`Ô trống của ${name}`}
             value={c.onMissing}
-            onChange={(event) => onChange({ onMissing: event.target.value as OnMissing })}
+            onChange={(event) =>
+              onChange({ onMissing: event.target.value as OnMissing })
+            }
           >
             <option value='UNKNOWN'>không xác định (dừng, báo lỗi)</option>
             <option value='FALSE'>tính là sai</option>
@@ -670,7 +863,12 @@ function CriterionRow({
           </Select>
         </label>
       )}
-      <button type='button' className='link-button' aria-label={`Xóa ${name}`} onClick={onRemove}>
+      <button
+        type='button'
+        className='link-button is-danger'
+        aria-label={`Xóa ${name}`}
+        onClick={onRemove}
+      >
         Xóa
       </button>
     </div>
@@ -682,9 +880,6 @@ function RuleCard({
   compiled,
   index,
   draft,
-  columns,
-  groups,
-  canGroup,
   onChange,
   onRemove,
 }: {
@@ -692,39 +887,152 @@ function RuleCard({
   compiled: { rules: ConditionalRule[] };
   index: number;
   draft: ConditionalDraft;
-  columns: SchemaColumn[];
-  groups: ColumnGroupDefinition[];
-  canGroup: boolean;
   onChange: (patch: Partial<RuleItem>) => void;
   onRemove: () => void;
 }) {
   const title = rule.name || `Quy tắc ${index + 1}`;
   const byId = (id: string) => draft.criteria.find((c) => c.id === id);
   const labelOf = (id: string) => byId(id)?.label || id;
-  const quantified = (id: string) => ruleNeedsQuantifier(rule, byId(id), columns, groups);
-  const criterionPicker = (value: string, label: string, set: (id: string) => void) => (
-    <Select aria-label={label} value={value} onChange={(event) => set(event.target.value)}>
+  const criterionPicker = (
+    value: string,
+    label: string,
+    set: (id: string) => void,
+  ) => (
+    <Select
+      aria-label={label}
+      value={value}
+      onChange={(event) => set(event.target.value)}
+    >
       <option value=''>Chọn tiêu chí</option>
       {draft.criteria.map((c, i) => (
-        <option key={c.id} value={c.id}>
+        <option
+          key={c.id}
+          value={c.id}
+        >
           {c.label || `Tiêu chí ${i + 1}`}
         </option>
       ))}
     </Select>
   );
-  const quantifierPicker = (value: Quantifier, label: string, set: (q: Quantifier) => void) => (
-    <Select aria-label={label} value={value} onChange={(event) => set(event.target.value as Quantifier)}>
-      {QUANTIFIERS.map((q) => (
-        <option key={q.value} value={q.value}>
-          {q.label}
-        </option>
-      ))}
-    </Select>
-  );
+
   const setCondition = (i: number, patch: Partial<ConditionItem>) =>
-    onChange({ when: rule.when.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
-  const setTarget = (i: number, patch: Partial<TargetItem>) =>
-    onChange({ then: rule.then.map((t, j) => (j === i ? { ...t, ...patch } : t)) });
+    onChange({
+      when: rule.when.map((c, j) => (j === i ? { ...c, ...patch } : c)),
+    });
+  // CR-024: "Thì" and "Ngược lại thì", each with its own criteria, each "phải đúng" or "phải sai".
+  const branch = (key: 'then' | 'elseThen') => {
+    const targets = rule[key];
+    const isElse = key === 'elseThen';
+    const name = (what: string, i: number) =>
+      isElse
+        ? `${what} ngược lại thì ${i + 1} của ${title}`
+        : `${what} ${i + 1} của ${title}`;
+    const setTarget = (i: number, patch: Partial<TargetItem>) =>
+      onChange({
+        [key]: targets.map((t, j) => (j === i ? { ...t, ...patch } : t)),
+      });
+    return (
+      <div className='flex flex-col gap-2'>
+        <strong>{isElse ? 'Ngược lại thì' : 'Thì'}</strong>
+        {isElse && targets.length === 0 && (
+          <span className='finding-sub'>
+            {rule.when.length === 0
+              ? 'Thêm điều kiện “Nếu” để dùng nhánh này.'
+              : 'Không xét gì khi “Nếu” không đúng.'}
+          </span>
+        )}
+        {targets.map((t, i) => (
+          <div
+            key={i}
+            className='flex flex-wrap items-center gap-2'
+            data-testid={isElse ? 'else-target' : 'target'}
+          >
+            {criterionPicker(
+              t.criterion,
+              isElse
+                ? name('Tiêu chí', i)
+                : `Tiêu chí tiếp theo ${i + 1} của ${title}`,
+              (criterion) => setTarget(i, { criterion }),
+            )}
+            <Select
+              aria-label={name('Hành động', i)}
+              value={t.action}
+              onChange={(event) =>
+                setTarget(i, {
+                  action: event.target.value as TargetItem['action'],
+                })
+              }
+            >
+              {ACTIONS.filter(
+                (a) => a.value !== 'OPTIONAL' || t.action === 'OPTIONAL',
+              ).map((a) => (
+                <option
+                  key={a.value}
+                  value={a.value}
+                >
+                  {a.label} — {a.hint}
+                </option>
+              ))}
+            </Select>
+            {t.action !== 'OPTIONAL' && (
+              <input
+                type='text'
+                className='grow'
+                aria-label={name('Câu báo', i)}
+                value={t.message}
+                maxLength={300}
+                placeholder='Câu báo khi không đạt (trung tính)'
+                onChange={(event) =>
+                  setTarget(i, { message: event.target.value })
+                }
+              />
+            )}
+            {!isElse && t.action !== 'OPTIONAL' && rule.otherwise && (
+              <input
+                type='text'
+                className='grow'
+                aria-label={`Câu báo ngược lại ${i + 1} của ${title}`}
+                value={t.otherwiseMessage}
+                maxLength={300}
+                placeholder='Câu báo khi ngược lại'
+                onChange={(event) =>
+                  setTarget(i, { otherwiseMessage: event.target.value })
+                }
+              />
+            )}
+            {(isElse || targets.length > 1) && (
+              <button
+                type='button'
+                className='link-button is-danger'
+                aria-label={
+                  isElse
+                    ? `Bỏ tiêu chí ngược lại thì ${i + 1} của ${title}`
+                    : `Bỏ tiêu chí tiếp theo ${i + 1} của ${title}`
+                }
+                onClick={() =>
+                  onChange({ [key]: targets.filter((_, j) => j !== i) })
+                }
+              >
+                Bỏ
+              </button>
+            )}
+          </div>
+        ))}
+        {targets.length < MAX_TARGETS && (
+          <Button
+            variant='secondary'
+            className='self-start'
+            disabled={isElse && (rule.when.length === 0 || rule.otherwise)}
+            onClick={() =>
+              onChange({ [key]: [...targets, newTargetItem(draft)] })
+            }
+          >
+            {isElse ? 'Thêm tiêu chí ngược lại thì' : 'Thêm tiêu chí tiếp theo'}
+          </Button>
+        )}
+      </div>
+    );
+  };
 
   return (
     <section
@@ -745,64 +1053,72 @@ function RuleCard({
           />
         </label>
         <label className='audit-field'>
-          <span className='aside-label'>Xét theo</span>
-          <Select
-            aria-label={`Xét theo của ${title}`}
-            value={rule.scope}
-            onChange={(event) => onChange({ scope: event.target.value as RuleItem['scope'] })}
-          >
-            <option value='ROW'>Từng dòng</option>
-            {(canGroup || rule.scope === 'GROUP') && <option value='GROUP'>Từng nhóm</option>}
-          </Select>
-        </label>
-        <label className='audit-field'>
           <span className='aside-label'>Mức độ khi không đạt</span>
           <Select
             aria-label={`Mức độ của ${title}`}
             value={rule.severity}
-            onChange={(event) => onChange({ severity: event.target.value as Severity | '' })}
+            onChange={(event) =>
+              onChange({ severity: event.target.value as Severity | '' })
+            }
           >
             <option value=''>Chọn mức độ</option>
             {SEVERITY.map((s) => (
-              <option key={s.value} value={s.value}>
+              <option
+                key={s.value}
+                value={s.value}
+              >
                 {s.label}
               </option>
             ))}
           </Select>
         </label>
-        <button type='button' className='link-button' aria-label={`Bỏ ${title}`} onClick={onRemove}>
+        <button
+          type='button'
+          className='link-button is-danger'
+          aria-label={`Bỏ ${title}`}
+          onClick={onRemove}
+        >
           Bỏ quy tắc
         </button>
       </div>
 
       <div className='flex flex-col gap-2'>
         <strong>Nếu</strong>
-        {rule.when.length === 0 && <span className='finding-sub'>Luôn luôn (không điều kiện)</span>}
+        {rule.when.length === 0 && (
+          <span className='finding-sub'>Luôn luôn (không điều kiện)</span>
+        )}
         {rule.when.map((c, i) => (
-          <div key={i} className='flex flex-wrap items-center gap-2' data-testid='condition'>
+          <div
+            key={i}
+            className='flex flex-wrap items-center gap-2'
+            data-testid='condition'
+          >
             {i > 0 && <span className='finding-sub'>VÀ</span>}
-            {criterionPicker(c.criterion, `Điều kiện ${i + 1} của ${title}`, (criterion) =>
-              setCondition(i, { criterion }),
+            {criterionPicker(
+              c.criterion,
+              `Điều kiện ${i + 1} của ${title}`,
+              (criterion) => setCondition(i, { criterion }),
             )}
             <Select
               aria-label={`Đúng hay không của điều kiện ${i + 1} · ${title}`}
               value={c.holds ? 'yes' : 'no'}
-              onChange={(event) => setCondition(i, { holds: event.target.value === 'yes' })}
+              onChange={(event) =>
+                setCondition(i, { holds: event.target.value === 'yes' })
+              }
             >
               <option value='yes'>đúng</option>
               <option value='no'>không đúng</option>
             </Select>
-            {quantified(c.criterion) &&
-              quantifierPicker(c.quantifier, `Dòng của điều kiện ${i + 1} · ${title}`, (quantifier) =>
-                setCondition(i, { quantifier }),
-              )}
             <button
               type='button'
-              className='link-button'
+              className='link-button is-danger'
               aria-label={`Bỏ điều kiện ${i + 1} của ${title}`}
               onClick={() => {
                 const when = rule.when.filter((_, j) => j !== i);
-                onChange({ when, otherwise: when.length > 0 && rule.otherwise });
+                onChange({
+                  when,
+                  otherwise: when.length > 0 && rule.otherwise,
+                });
               }}
             >
               Bỏ
@@ -813,91 +1129,34 @@ function RuleCard({
           <Button
             variant='secondary'
             className='self-start'
-            onClick={() => onChange({ when: [...rule.when, newConditionItem(draft)] })}
+            onClick={() =>
+              onChange({ when: [...rule.when, newConditionItem(draft)] })
+            }
           >
             Thêm điều kiện
           </Button>
         )}
       </div>
 
-      <div className='flex flex-col gap-2'>
-        <strong>Thì</strong>
-        {rule.then.map((t, i) => (
-          <div key={i} className='flex flex-wrap items-center gap-2' data-testid='target'>
-            {criterionPicker(t.criterion, `Tiêu chí tiếp theo ${i + 1} của ${title}`, (criterion) =>
-              setTarget(i, { criterion }),
-            )}
-            <Select
-              aria-label={`Hành động ${i + 1} của ${title}`}
-              value={t.action}
-              onChange={(event) => setTarget(i, { action: event.target.value as TargetItem['action'] })}
-            >
-              {ACTIONS.map((a) => (
-                <option key={a.value} value={a.value}>
-                  {a.label} — {a.hint}
-                </option>
-              ))}
-            </Select>
-            {quantified(t.criterion) &&
-              quantifierPicker(t.quantifier, `Dòng của tiêu chí tiếp theo ${i + 1} · ${title}`, (quantifier) =>
-                setTarget(i, { quantifier }),
-              )}
-            {t.action !== 'OPTIONAL' && (
-              <input
-                type='text'
-                className='grow'
-                aria-label={`Câu báo ${i + 1} của ${title}`}
-                value={t.message}
-                maxLength={300}
-                placeholder='Câu báo khi không đạt (trung tính)'
-                onChange={(event) => setTarget(i, { message: event.target.value })}
-              />
-            )}
-            {t.action !== 'OPTIONAL' && rule.otherwise && (
-              <input
-                type='text'
-                className='grow'
-                aria-label={`Câu báo ngược lại ${i + 1} của ${title}`}
-                value={t.otherwiseMessage}
-                maxLength={300}
-                placeholder='Câu báo khi ngược lại'
-                onChange={(event) => setTarget(i, { otherwiseMessage: event.target.value })}
-              />
-            )}
-            {rule.then.length > 1 && (
-              <button
-                type='button'
-                className='link-button'
-                aria-label={`Bỏ tiêu chí tiếp theo ${i + 1} của ${title}`}
-                onClick={() => onChange({ then: rule.then.filter((_, j) => j !== i) })}
-              >
-                Bỏ
-              </button>
-            )}
-          </div>
-        ))}
-        {rule.then.length < MAX_TARGETS && (
-          <Button
-            variant='secondary'
-            className='self-start'
-            onClick={() => onChange({ then: [...rule.then, newTargetItem(draft)] })}
-          >
-            Thêm tiêu chí tiếp theo
-          </Button>
-        )}
-      </div>
+      {branch('then')}
+      {branch('elseThen')}
 
-      <label className='reconcile-check'>
-        <input
-          type='checkbox'
-          checked={rule.otherwise}
-          disabled={rule.when.length === 0}
-          onChange={(event) => onChange({ otherwise: event.target.checked })}
-        />
-        Ngược lại: khi “Nếu” không thỏa thì đảo Bắt buộc có ↔ Cấm có
-      </label>
+      {rule.otherwise && (
+        <label className='reconcile-check'>
+          <input
+            type='checkbox'
+            checked
+            onChange={() => onChange({ otherwise: false })}
+          />
+          Ngược lại (kiểu cũ): khi “Nếu” không đúng thì đổi phải đúng ↔ phải sai
+          trên cùng tiêu chí. Bỏ chọn để dùng “Ngược lại thì”.
+        </label>
+      )}
 
-      <ScenarioTables rule={compiled.rules[index]} labelOf={labelOf} />
+      <ScenarioTables
+        rule={compiled.rules[index]}
+        labelOf={labelOf}
+      />
     </section>
   );
 }
@@ -910,7 +1169,11 @@ function ScenarioTables({
   rule: ConditionalRule | undefined;
   labelOf: (id: string) => string;
 }) {
-  if (!rule || rule.then.some((t) => !t.criterion) || rule.when.some((c) => !c.criterion)) {
+  if (
+    !rule ||
+    [...rule.then, ...(rule.else ?? [])].some((t) => !t.criterion) ||
+    rule.when.some((c) => !c.criterion)
+  ) {
     return null;
   }
   return (
@@ -918,15 +1181,23 @@ function ScenarioTables({
       <summary className='cursor-pointer text-sm'>Bảng tình huống</summary>
       <div className='mt-2 flex flex-col gap-3'>
         {scenarioTables(rule).map((table, t) => (
-          <table key={t} className='text-sm' aria-label={`Bảng tình huống: ${labelOf(table.target.criterion)}`}>
+          <table
+            key={t}
+            className='text-sm'
+            aria-label={`Bảng tình huống: ${table.otherwiseBranch ? 'ngược lại thì ' : ''}${labelOf(table.target.criterion)}`}
+          >
             <caption className='text-left'>
+              {table.otherwiseBranch ? 'Ngược lại thì · ' : ''}
               {labelOf(table.target.criterion)} ·{' '}
               {ACTIONS.find((a) => a.value === table.target.action)?.label}
             </caption>
             <thead>
               <tr>
                 {table.columns.map((c) => (
-                  <th key={c.criterion} className='pr-3 text-left'>
+                  <th
+                    key={c.criterion}
+                    className='pr-3 text-left'
+                  >
                     {labelOf(c.criterion)}
                   </th>
                 ))}
@@ -937,13 +1208,20 @@ function ScenarioTables({
               {table.rows.map((row, r) => (
                 <tr key={r}>
                   {row.values.map((v, i) => (
-                    <td key={i} className='pr-3'>
+                    <td
+                      key={i}
+                      className='pr-3'
+                    >
                       {v === 'TRUE' ? 'Đúng' : 'Sai'}
                     </td>
                   ))}
                   <td className='pr-3'>
-                    <Badge tone={RESULT_WORDS[row.result].tone}>{RESULT_WORDS[row.result].label}</Badge>
-                    {row.message && <span className='finding-sub'> {row.message}</span>}
+                    <Badge tone={RESULT_WORDS[row.result].tone}>
+                      {RESULT_WORDS[row.result].label}
+                    </Badge>
+                    {row.message && (
+                      <span className='finding-sub'> {row.message}</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -956,7 +1234,13 @@ function ScenarioTables({
 }
 
 /** CR-014 Q-1: an older-kind set in words; it still runs where it is pinned. */
-function LegacySummary({ saved, onRewrite }: { saved: Saved; onRewrite: () => void }) {
+function LegacySummary({
+  saved,
+  onRewrite,
+}: {
+  saved: Saved;
+  onRewrite: () => void;
+}) {
   const d = saved.definition;
   const c = d.combination;
   const lines =
@@ -965,23 +1249,36 @@ function LegacySummary({ saved, onRewrite }: { saved: Saved; onRewrite: () => vo
       : c.kind === 'DECISION_TABLE'
         ? c.rows.map((r) => `${r.name}: ${r.message}`)
         : c.kind === 'PREFIX_TABLE'
-          ? c.rows.map((r) => `Mã bắt đầu ${r.prefix}: ${r.non_zero} khác 0, ${r.zero} bằng 0`)
-          : d.criteria.map((x) => `${x.id}: ${x.group ?? x.column} · ${x.test.op}`);
+          ? c.rows.map(
+              (r) =>
+                `Mã bắt đầu ${r.prefix}: ${r.non_zero} khác 0, ${r.zero} bằng 0`,
+            )
+          : d.criteria.map(
+              (x) => `${x.id}: ${x.column} · ${x.test.op}`,
+            );
   return (
-    <div className='notice' role='status' data-testid='legacy-set'>
+    <div
+      className='notice'
+      role='status'
+      data-testid='legacy-set'
+    >
       <span className='notice-kicker'>
-        Bộ dạng cũ ({LEGACY_KINDS[c.kind] ?? c.kind}) · v{saved.version} — chỉ xem
+        Bộ dạng cũ ({LEGACY_KINDS[c.kind] ?? c.kind}) · v{saved.version} — chỉ
+        xem
       </span>
       <p className='finding-sub'>
-        Vẫn chạy được trong các quy trình đã ghim phiên bản này. Muốn sửa thì tạo bản mới theo cách
-        “Nếu – thì” (giữ tên và mã lưu, bắt đầu từ trống).
+        Vẫn chạy được trong các quy trình đã ghim phiên bản này. Muốn sửa thì
+        tạo bản mới theo cách “Nếu – thì” (giữ tên và mã lưu, bắt đầu từ trống).
       </p>
       <ul className='mapping-errors'>
         {lines.map((line, i) => (
           <li key={i}>{line}</li>
         ))}
       </ul>
-      <Button variant='secondary' onClick={onRewrite}>
+      <Button
+        variant='secondary'
+        onClick={onRewrite}
+      >
         Tạo bản mới theo cách mới
       </Button>
     </div>
@@ -1007,27 +1304,173 @@ function CheckPreviewTable({
   return (
     <div className='reconcile-preview'>
       <p className='finding-sub'>
-        {preview.sides.map((s) => `${s.fileName} · ${formatNumber(s.records)} dòng`).join(' · ')} · Quy
-        tắc do bạn tạo
+        {preview.sides
+          .map((s) => `${s.fileName} · ${formatNumber(s.records)} dòng`)
+          .join(' · ')}{' '}
+        · Quy tắc do bạn tạo
       </p>
       <TableIssues issues={issues} />
       {!results ? (
-        <p className='notice notice-error'>Tệp mẫu có lỗi chặn nên chưa kiểm tra được.</p>
+        <p className='notice notice-error'>
+          Tệp mẫu có lỗi chặn nên chưa kiểm tra được.
+        </p>
       ) : (
         <>
           <p className='reconcile-counts'>
             {SEVERITY.map((s) => (
-              <Badge key={s.value} tone={s.tone}>
+              <Badge
+                key={s.value}
+                tone={s.tone}
+              >
                 {s.label}: {formatNumber(counts.get(s.value) ?? 0)}
               </Badge>
             ))}
-            <Badge tone='muted'>Không báo: {formatNumber(counts.get('NONE') ?? 0)}</Badge>
+            <Badge tone='muted'>
+              Không báo: {formatNumber(counts.get('NONE') ?? 0)}
+            </Badge>
           </p>
           <CheckResultTable
-            items={results.map((row) => checkItemFromPreview(row, preview.definition, nameOf))}
+            items={results.map((row) =>
+              checkItemFromPreview(row, preview.definition, nameOf),
+            )}
           />
         </>
       )}
     </div>
+  );
+}
+
+/** CR-023 §3.4: one criterion in its own dialog, on a copy; closing drops the changes. */
+function CriterionDialog({
+  criterion,
+  count,
+  columns,
+  options,
+  onChange,
+  onClose,
+  onDone,
+  onRemove,
+}: {
+  criterion: { index: number | null; item: CriterionItem };
+  /** How many criteria the set has (the number of a new one). */
+  count: number;
+  columns: SchemaColumn[];
+  options: OpOption[];
+  onChange: (item: CriterionItem) => void;
+  onClose: () => void;
+  onDone: () => void;
+  onRemove: () => void;
+}) {
+  const isNew = criterion.index === null;
+  const index = criterion.index ?? count;
+  const name = criterion.item.label || `Tiêu chí ${index + 1}`;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+    >
+      <DialogContent className='max-w-[960px]'>
+        <DialogHeader>
+          <div>
+            <p className='eyebrow'>Bộ tiêu chí</p>
+            <DialogTitle asChild>
+              <h3 className='mt-0.5 mb-0'>
+                {isNew ? 'Thêm tiêu chí' : `Sửa tiêu chí: ${name}`}
+              </h3>
+            </DialogTitle>
+          </div>
+          <DialogCloseButton label='Đóng' />
+        </DialogHeader>
+        <DialogBody>
+          <CriterionRow
+            index={index}
+            criterion={criterion.item}
+            columns={columns}
+            options={options}
+            onChange={(patch) => onChange({ ...criterion.item, ...patch })}
+            onRemove={isNew ? onClose : onRemove}
+          />
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            variant='secondary'
+            onClick={onClose}
+          >
+            Hủy
+          </Button>
+          <Button
+            variant='primary'
+            onClick={onDone}
+          >
+            {isNew ? 'Thêm' : 'Xong'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** One rule in its own dialog, on a copy. */
+function RuleDialog({
+  rule,
+  whole,
+  onChange,
+  onClose,
+  onDone,
+  onRemove,
+}: {
+  rule: { index: number | null; item: RuleItem };
+  /** The set with this rule in it, for its pickers and scenario table. */
+  whole: ConditionalDraft;
+  onChange: (item: RuleItem) => void;
+  onClose: () => void;
+  onDone: () => void;
+  onRemove: () => void;
+}) {
+  const isNew = rule.index === null;
+  const index = whole.rules.findIndex((r) => r.id === rule.item.id);
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+    >
+      <DialogContent className='max-w-[900px]'>
+        <DialogHeader>
+          <DialogTitle asChild>
+            <h3 className='m-0'>{isNew ? 'Thêm quy tắc' : 'Sửa quy tắc'}</h3>
+          </DialogTitle>
+          <DialogCloseButton label='Đóng' />
+        </DialogHeader>
+        <DialogBody>
+          <RuleCard
+            rule={rule.item}
+            compiled={
+              toConditionalDefinition(whole).combination as {
+                rules: ConditionalRule[];
+              }
+            }
+            index={index}
+            draft={whole}
+            onChange={(patch) => onChange({ ...rule.item, ...patch })}
+            onRemove={isNew ? onClose : onRemove}
+          />
+        </DialogBody>
+        <DialogFooter>
+          <Button
+            variant='secondary'
+            onClick={onClose}
+          >
+            Hủy
+          </Button>
+          <Button
+            variant='primary'
+            onClick={onDone}
+          >
+            {isNew ? 'Thêm' : 'Xong'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

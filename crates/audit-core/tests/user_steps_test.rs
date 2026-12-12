@@ -78,7 +78,7 @@ fn excel_steps_run_from_drafts_and_store_traceable_results() {
     .into();
 
     // CR-005: drafts run and are stored; no trial, no activation needed.
-    let real = run_from_editor(&mut conn, &key, VERSION, DAY, &files).unwrap();
+    let real = run_from_editor(&mut conn, &key, VERSION, DAY, &files, true).unwrap();
     assert_eq!(real.mode, RunMode::Production);
     assert_eq!(real.trial_reasons, Vec::<String>::new());
     assert_eq!(real.status, RunStatus::Completed, "{:?}", real.nodes);
@@ -215,7 +215,7 @@ fn a_missing_file_fails_its_step_and_nothing_is_stored() {
     let mut conn = database();
     let key = user_workflow(&mut conn);
     activate_definitions(&mut conn);
-    let run = run_from_editor(&mut conn, &key, VERSION, DAY, &BTreeMap::new()).unwrap();
+    let run = run_from_editor(&mut conn, &key, VERSION, DAY, &BTreeMap::new(), true).unwrap();
     assert_eq!(run.mode, RunMode::Production);
     assert_eq!(run.status, RunStatus::Failed);
     let lines = run.nodes.iter().find(|n| n.node_id == "lines").unwrap();
@@ -246,7 +246,7 @@ fn a_run_follows_the_pinned_version_and_a_rerun_replays_the_old_one() {
     let key = user_workflow(&mut conn);
     let files: BTreeMap<String, PathBuf> =
         [("lines".to_string(), left), ("report".to_string(), right)].into();
-    let first = run_from_editor(&mut conn, &key, VERSION, DAY, &files).unwrap();
+    let first = run_from_editor(&mut conn, &key, VERSION, DAY, &files, true).unwrap();
     assert_eq!(ao_findings(&first.findings), [("Dòng 2".to_string(), 1)]);
 
     // Version 2 looks for "quần". The step pins version 1, so saving version
@@ -259,7 +259,7 @@ fn a_run_follows_the_pinned_version_and_a_rerun_replays_the_old_one() {
         definition_store::save_draft(&mut conn, DefinitionKind::CriteriaSet, "ao", &v2, None)
             .unwrap();
     assert_eq!(version, 2);
-    let second = run_from_editor(&mut conn, &key, VERSION, DAY, &files).unwrap();
+    let second = run_from_editor(&mut conn, &key, VERSION, DAY, &files, true).unwrap();
     assert_eq!(second.mode, RunMode::Production);
     assert_eq!(ao_findings(&second.findings), [("Dòng 2".to_string(), 1)]);
 
@@ -315,7 +315,7 @@ fn a_reconcile_on_the_order_table_points_at_every_line_of_the_code() {
     let key = audit_core::workflow_store::create_workflow(&conn, "Theo đơn", &workflow.to_string())
         .unwrap_or_else(|error| panic!("{error:?}"));
     let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
-    let run = run_from_editor(&mut conn, &key, VERSION, DAY, &files).unwrap();
+    let run = run_from_editor(&mut conn, &key, VERSION, DAY, &files, true).unwrap();
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);
     let both: BTreeMap<String, (Value, Value)> = run
         .findings

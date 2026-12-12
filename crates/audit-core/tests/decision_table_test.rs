@@ -10,24 +10,23 @@ use import_engine::source_schema::{ColumnSpec, ColumnType};
 use import_engine::source_table::{CellValue, TableCell, TableRecord};
 use serde_json::{Value, json};
 
-fn spec(key: &str, data_type: ColumnType, group_value: bool) -> ColumnSpec {
+fn spec(key: &str, data_type: ColumnType) -> ColumnSpec {
     ColumnSpec {
         key: key.into(),
         label: Some(key.into()),
         letter: None,
         data_type,
         required: false,
-        group_value,
     }
 }
 
 fn columns() -> Vec<ColumnSpec> {
     vec![
-        spec("order", ColumnType::Code, false),
-        spec("staff_name", ColumnType::Text, false),
-        spec("paid_amount", ColumnType::Money, false),
-        spec("debt_amount", ColumnType::Money, false),
-        spec("total", ColumnType::Money, true),
+        spec("order", ColumnType::Code),
+        spec("staff_name", ColumnType::Text),
+        spec("paid_amount", ColumnType::Money),
+        spec("debt_amount", ColumnType::Money),
+        spec("total", ColumnType::Money),
     ]
 }
 
@@ -113,7 +112,7 @@ fn summary(results: &[RecordResult]) -> Summary {
 }
 
 fn run(set: &CriteriaSet, records: &[TableRecord]) -> Vec<RecordResult> {
-    evaluate(set, &columns(), &[], records).unwrap()
+    evaluate(set, &columns(), records).unwrap()
 }
 
 fn errors(set: &Value) -> Vec<&'static str> {
@@ -121,7 +120,7 @@ fn errors(set: &Value) -> Vec<&'static str> {
     match set.validate() {
         Err(e) => e.iter().map(|e| e.code).collect(),
         Ok(()) => set
-            .check_columns(&columns(), &[])
+            .check_columns(&columns())
             .err()
             .map(|e| e.iter().map(|e| e.code).collect())
             .unwrap_or_default(),
@@ -136,10 +135,9 @@ fn starts_with(prefix: &str) -> Value {
     json!({ "op": "STARTS_WITH", "values": [prefix] })
 }
 
-fn table(grain: &Value, key_column: &str, table_columns: &Value, rows: &Value) -> Value {
+fn table(key_column: &str, table_columns: &Value, rows: &Value) -> Value {
     json!({
         "name": "Loại đơn theo mã nhân viên",
-        "grain": grain,
         "criteria": [],
         "combination": {
             "kind": "DECISION_TABLE",
@@ -175,12 +173,7 @@ fn staff_rows() -> Value {
 }
 
 fn staff_table() -> Value {
-    table(
-        &json!({ "kind": "ROW" }),
-        "staff_name",
-        &staff_columns(),
-        &staff_rows(),
-    )
+    table("staff_name", &staff_columns(), &staff_rows())
 }
 
 fn ids(ids: &[&str]) -> Vec<String> {
@@ -293,12 +286,7 @@ fn the_lowest_priority_number_is_looked_at_first() {
           "cells": { "paid": compare("NE", "0") },
           "message": "Thực thu cần khác 0 — cần kiểm tra", "severity": "ERROR" }
     ]);
-    let set = parse(&table(
-        &json!({ "kind": "ROW" }),
-        "staff_name",
-        &staff_columns(),
-        &rows,
-    ));
+    let set = parse(&table("staff_name", &staff_columns(), &rows));
     let m = |v: i64| money(Some(v));
     let records = [
         // DT-HN: only its own row applies, so Ghi nợ = 0 is fine.
@@ -361,12 +349,7 @@ fn a_row_without_cells_only_classifies() {
           "cells": { "debt": compare("NE", "0") },
           "message": "Ghi nợ cần khác 0 — cần kiểm tra", "severity": "WARNING" }
     ]);
-    let set = parse(&table(
-        &json!({ "kind": "ROW" }),
-        "staff_name",
-        &staff_columns(),
-        &rows,
-    ));
+    let set = parse(&table("staff_name", &staff_columns(), &rows));
     let records = [
         staff_record(2, Some("NB-01"), money(Some(0)), money(Some(0))),
         staff_record(3, Some("NV-01"), money(Some(0)), money(Some(0))),
@@ -409,12 +392,7 @@ fn an_expression_column_compares_a_computed_number() {
           "cells": { "sum": { "op": "COMPARE", "cmp": "EQ", "right": { "column": "total" } } },
           "message": "Thực thu + Ghi nợ cần bằng tổng đơn — cần kiểm tra", "severity": "WARNING" }
     ]);
-    let set = parse(&table(
-        &json!({ "kind": "ROW" }),
-        "staff_name",
-        &table_columns,
-        &rows,
-    ));
+    let set = parse(&table("staff_name", &table_columns, &rows));
     let r = |row: u32, paid: Option<i64>, total: i64| {
         record(
             row,
@@ -448,57 +426,8 @@ fn an_expression_column_compares_a_computed_number() {
     let mut bad = rows.clone();
     bad[0]["cells"]["sum"] = json!({ "op": "HAS_VALUE" });
     assert_eq!(
-        errors(&table(
-            &json!({ "kind": "ROW" }),
-            "staff_name",
-            &table_columns,
-            &bad
-        )),
+        errors(&table("staff_name", &table_columns, &bad)),
         ["DECISION_TABLE_CELL_INVALID"]
-    );
-}
-
-#[test]
-fn group_grain_reads_the_key_once_per_group() {
-    let grain = json!({ "kind": "GROUP", "key": ["order", "staff_name"] });
-    let table_columns = json!([
-        { "id": "debt", "column": "debt_amount", "quantifier": "ANY_LINE" }
-    ]);
-    let rows = json!([
-        { "id": "dt", "priority": 10, "name": "Đơn ghi nợ", "key": starts_with("DT-"),
-          "cells": { "debt": compare("NE", "0") },
-          "message": "Có dòng Ghi nợ khác 0 — cần kiểm tra", "severity": "WARNING" }
-    ]);
-    let value = table(&grain, "staff_name", &table_columns, &rows);
-    assert_eq!(errors(&value), Vec::<&str>::new());
-    let set = parse(&value);
-    let line = |row: u32, order: &str, staff: &str, debt: i64| {
-        record(
-            row,
-            &[
-                ("order", CellValue::Text(order.into())),
-                ("staff_name", CellValue::Text(staff.into())),
-                ("debt_amount", money(Some(debt))),
-            ],
-        )
-    };
-    let results = run(
-        &set,
-        &[
-            line(2, "HD1", "DT-01", 0),
-            line(3, "HD1", "DT-01", 50),
-            line(4, "HD2", "DT-01", 0),
-            line(5, "HD2", "DT-01", 0),
-        ],
-    );
-    let outcomes: Vec<_> = results.iter().map(|r| r.outcome).collect();
-    assert_eq!(outcomes, [Outcome::NoMatch, Outcome::FullMatch]);
-
-    // A key that is neither a group column nor a whole-group value.
-    let other = json!({ "kind": "GROUP", "key": ["order"] });
-    assert_eq!(
-        errors(&table(&other, "staff_name", &table_columns, &rows)),
-        ["DECISION_TABLE_KEY_NOT_FOR_GROUP"]
     );
 }
 
@@ -547,10 +476,6 @@ fn table_shape_errors_have_stable_codes() {
     check(
         &|v| v["combination"]["columns"][0]["column"] = json!(""),
         &["DECISION_TABLE_COLUMN_TARGET_INVALID"],
-    );
-    check(
-        &|v| v["combination"]["columns"][0]["quantifier"] = json!("ANY_LINE"),
-        &["CRITERION_QUANTIFIER_UNEXPECTED"],
     );
     check(
         &|v| v["combination"]["rows"] = json!([]),
@@ -618,16 +543,11 @@ fn only_sure_shadowed_rows_are_warned() {
         ])
     };
     let warnings = |broad: &str, narrow: &str| {
-        parse(&table(
-            &json!({ "kind": "ROW" }),
-            "staff_name",
-            &staff_columns(),
-            &rows(broad, narrow),
-        ))
-        .warnings()
-        .iter()
-        .map(|w| w.code)
-        .collect::<Vec<_>>()
+        parse(&table("staff_name", &staff_columns(), &rows(broad, narrow)))
+            .warnings()
+            .iter()
+            .map(|w| w.code)
+            .collect::<Vec<_>>()
     };
     assert_eq!(warnings("DT-", "dt-hn"), ["DECISION_TABLE_ROW_SHADOWED"]);
     assert_eq!(warnings("DT-HN", "DT-"), Vec::<&str>::new());
@@ -635,12 +555,7 @@ fn only_sure_shadowed_rows_are_warned() {
     // A catch-all "*" first hides every later row.
     let mut all = rows("DT-", "DN-");
     all[0]["key"] = json!({ "op": "MATCHES", "values": ["*"] });
-    let set = parse(&table(
-        &json!({ "kind": "ROW" }),
-        "staff_name",
-        &staff_columns(),
-        &all,
-    ));
+    let set = parse(&table("staff_name", &staff_columns(), &all));
     assert_eq!(set.warnings().len(), 1);
     assert!(set.warnings()[0].message.contains("Hẹp"));
 }

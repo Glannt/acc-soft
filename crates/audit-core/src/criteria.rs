@@ -1,8 +1,8 @@
 //! User-defined criteria checks (CR-002, ADR-012 §3, §4, §6; WF-074).
 //!
 //! A criteria set is declarative JSON: criteria (column + allowlisted test),
-//! a grain (`ROW` or `GROUP`), and a combination (`EXPRESSION` or
-//! `CLASSIFY`). Evaluation is pure and deterministic: no I/O, no scripts, a
+//! and a combination (`EXPRESSION` or `CLASSIFY`), checked on each record of
+//! the input table (CR-027: a "Gom nhóm" step makes one record per group). Evaluation is pure and deterministic: no I/O, no scripts, a
 //! bounded expression tree.
 //!
 //! Three-valued logic: every criterion is `TRUE`, `FALSE` or `UNKNOWN`. An
@@ -10,12 +10,6 @@
 //! author chose otherwise for that criterion (`on_missing`), except for the
 //! two tests that are about emptiness (`HAS_VALUE`, `IS_EMPTY`). A blank is
 //! never silently counted as "not satisfied" (ADR-012 §4).
-//!
-//! WF-090: a criterion may test a named column group of the file schema
-//! instead of one column, with `HAS_VALUE` / `IS_EMPTY` only. The group has a
-//! value when at least one of its columns has one (Kleene OR of each
-//! column's `HAS_VALUE`), so an invalid column with no other value makes it
-//! unknown. `IS_EMPTY` is its negation.
 //!
 //! WF-091 (CR-004 §4.5, D-6, P-4): a set may combine its criteria into
 //! several **rules** (`combination.kind = RULES`), each with its own
@@ -40,17 +34,15 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
 
 use import_engine::profile::ProfileError;
-use import_engine::source_schema::{
-    ColumnGroup, ColumnSpec, ColumnType, TableGrain, group_name_key,
-};
-use import_engine::source_table::{CellValue, TableRecord, group_of};
+use import_engine::source_schema::{ColumnSpec, ColumnType};
+use import_engine::source_table::{CellValue, TableRecord};
 use serde::{Deserialize, Serialize};
 
 mod conditional;
 mod decision_table;
 pub use conditional::{
     Action, Condition, ConditionalRule, MAX_CONDITIONAL_CRITERIA, MAX_CONDITIONAL_RULES,
-    MAX_CONDITIONS, MAX_STOP_PLACES, MAX_TARGETS, RuleScope, STOP_CODES, Target,
+    MAX_CONDITIONS, MAX_STOP_PLACES, MAX_TARGETS, STOP_CODES, Target,
 };
 pub use decision_table::{MAX_PRIORITY, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, TableColumn, TableRow};
 
@@ -67,7 +59,6 @@ pub const MAX_CRITERIA: usize = 50;
 pub const MAX_DEPTH: usize = 5;
 pub const MAX_KEYWORDS: usize = 100;
 pub const MAX_LIST_VALUES: usize = 100;
-pub const MAX_GROUP_KEYS: usize = 5;
 /// WF-091: rules in one set (AGENTS.md §5 limit).
 pub const MAX_RULES: usize = 20;
 /// WF-105: rows of a prefix table, and characters of one prefix.
@@ -181,14 +172,6 @@ pub enum OnMissing {
     Unknown,
     False,
     True,
-}
-
-/// How a line criterion is read for a group.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum Quantifier {
-    AnyLine,
-    AllLines,
 }
 
 /// Allowlisted tests (ADR-012 §3). Numeric operands are text: whole VND for
@@ -354,16 +337,10 @@ impl Test {
 pub struct Criterion {
     /// `c1`, `sale_name`… (`a-z`, `0-9`, `_`).
     pub id: String,
-    /// Column key in the input table; empty when `group` is set.
+    /// Column key in the input table; empty when the comparison has its own left side.
     #[serde(default)]
     pub column: String,
-    /// WF-090: name of a column group of the file schema, instead of a column.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub group: Option<String>,
     pub test: Test,
-    /// Required in `GROUP` grain for a line column; absent otherwise.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quantifier: Option<Quantifier>,
     #[serde(default)]
     pub on_missing: OnMissing,
     /// WF-124 (CR-014): the name shown to the user; required in a
@@ -417,16 +394,6 @@ impl Criterion {
         }
         out
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum Grain {
-    Row,
-    /// Records sharing the values of `key` columns form one group.
-    Group {
-        key: Vec<String>,
-    },
 }
 
 /// AND / OR / NOT tree over criterion ids.
@@ -527,7 +494,6 @@ pub struct Unmatched {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CriteriaSet {
     pub name: String,
-    pub grain: Grain,
     pub criteria: Vec<Criterion>,
     pub combination: Combination,
     /// Severity chosen by the author per outcome; an outcome left out makes
@@ -536,19 +502,13 @@ pub struct CriteriaSet {
     pub severity: BTreeMap<Outcome, Severity>,
     /// Finding text; neutral wording only.
     pub message: String,
-    /// WF-089: on a file, which of its tables is checked; absent = the line
-    /// table, as before.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub table: Option<TableGrain>,
 }
 
 /// One evaluated record (a row, or a group of rows).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RecordResult {
-    /// 1-based rows of the source table.
+    /// 1-based rows of the source table (every row of a grouped record).
     pub rows: Vec<u32>,
-    /// Group identity (`GROUP` grain); `None` for a row or a keyless row.
-    pub group: Option<Vec<String>>,
     /// Result of each criterion, in definition order.
     pub criteria: Vec<(String, Truth)>,
     /// WF-091: result of each rule, in definition order; empty for a set
@@ -741,23 +701,23 @@ impl CriteriaSet {
                     "Bảng không khai báo tiêu chí riêng.".to_string(),
                 ));
             }
+        } else if matches!(self.combination, Combination::Conditional { .. }) {
+            // CR-023 §3.4: a "Nếu – thì" set has its own, higher cap.
+            if self.criteria.is_empty() {
+                errors.push(problem(
+                    "CRITERIA_COUNT_INVALID",
+                    format!("Cần 1–{MAX_CONDITIONAL_CRITERIA} tiêu chí."),
+                ));
+            }
         } else if self.criteria.is_empty() || self.criteria.len() > MAX_CRITERIA {
             errors.push(problem(
                 "CRITERIA_COUNT_INVALID",
                 format!("Cần 1–{MAX_CRITERIA} tiêu chí."),
             ));
         }
-        if let Grain::Group { key } = &self.grain {
-            if key.is_empty() || key.len() > MAX_GROUP_KEYS {
-                errors.push(problem(
-                    "CRITERIA_GROUP_KEY_INVALID",
-                    format!("Nhóm theo 1–{MAX_GROUP_KEYS} cột."),
-                ));
-            }
-        }
         let mut ids = HashSet::new();
         for criterion in &self.criteria {
-            self.validate_criterion(criterion, &mut ids, &mut errors);
+            Self::validate_criterion(criterion, &mut ids, &mut errors);
         }
         match &self.combination {
             Combination::Expression { expr } => check_bounded_expr(expr, &ids, &mut errors),
@@ -783,7 +743,7 @@ impl CriteriaSet {
                     let compiled = self.compiled(&[]);
                     let mut cell_ids = HashSet::new();
                     for criterion in &compiled.criteria {
-                        compiled.validate_criterion(criterion, &mut cell_ids, &mut errors);
+                        Self::validate_criterion(criterion, &mut cell_ids, &mut errors);
                     }
                 }
             }
@@ -853,12 +813,6 @@ impl CriteriaSet {
         rows: &[PrefixRow],
         errors: &mut Vec<ProfileError>,
     ) {
-        if !matches!(self.grain, Grain::Row) {
-            errors.push(problem(
-                "PREFIX_TABLE_GRAIN_INVALID",
-                "Bảng mẫu mã xét từng dòng.".to_string(),
-            ));
-        }
         if self.severity.contains_key(&Outcome::FullMatch)
             || self.severity.contains_key(&Outcome::NoMatch)
         {
@@ -933,29 +887,10 @@ impl CriteriaSet {
             unmatched,
         } = &self.combination
         {
-            return Cow::Owned(self.compile_table(
-                key_column,
-                table_columns,
-                rows,
-                *unmatched,
-                columns,
-            ));
+            return Cow::Owned(self.compile_table(key_column, table_columns, rows, *unmatched));
         }
         if let Combination::Conditional { rules } = &self.combination {
-            // For the rule names and messages only: `evaluate` runs each part.
-            let parts = conditional::parts(self, rules);
-            let mut criteria: Vec<Criterion> = Vec::new();
-            for criterion in parts.iter().flat_map(|p| &p.criteria) {
-                if !criteria.iter().any(|c| c.id == criterion.id) {
-                    criteria.push(criterion.clone());
-                }
-            }
-            let rules = parts.iter().flat_map(|p| p.rules().to_vec()).collect();
-            return Cow::Owned(Self {
-                criteria,
-                combination: Combination::Rules { rules },
-                ..self.clone()
-            });
+            return Cow::Owned(conditional::compile(self, rules));
         }
         let Combination::PrefixTable {
             staff_column,
@@ -975,9 +910,7 @@ impl CriteriaSet {
         let criterion = |id: &str, column: &str, test: Test, on_missing: OnMissing| Criterion {
             id: id.to_string(),
             column: column.to_string(),
-            group: None,
             test,
-            quantifier: None,
             on_missing,
             label: None,
             section: None,
@@ -1063,7 +996,6 @@ impl CriteriaSet {
     }
 
     fn validate_criterion<'a>(
-        &self,
         criterion: &'a Criterion,
         ids: &mut HashSet<&'a str>,
         errors: &mut Vec<ProfileError>,
@@ -1083,15 +1015,6 @@ impl CriteriaSet {
             ));
         }
         check_target(criterion, errors);
-        if matches!(self.grain, Grain::Row) && criterion.quantifier.is_some() {
-            errors.push(problem(
-                "CRITERION_QUANTIFIER_UNEXPECTED",
-                format!(
-                    "Tiêu chí “{}”: “có dòng nào / mọi dòng” chỉ dùng khi xét theo nhóm.",
-                    criterion.id
-                ),
-            ));
-        }
         match &criterion.test {
             Test::ContainsKeyword { keywords } => {
                 if keywords.is_empty() || keywords.len() > MAX_KEYWORDS {
@@ -1172,21 +1095,14 @@ impl CriteriaSet {
     }
 
     /// Checks the set against the columns of its input table: every column
-    /// exists, each test fits its column type, quantifiers match the grain.
-    /// `groups` are the file schema's column groups (none for a
-    /// reconciliation table): a group criterion needs its group there and
-    /// every column of the group in `columns`.
+    /// exists and each test fits its column type.
     ///
     /// # Errors
     ///
     /// Every problem found, each with a stable code.
-    pub fn check_columns(
-        &self,
-        columns: &[ColumnSpec],
-        groups: &[ColumnGroup],
-    ) -> Result<(), Vec<ProfileError>> {
-        if let Combination::Conditional { rules } = &self.combination {
-            return conditional::check_columns(self, rules, columns, groups);
+    pub fn check_columns(&self, columns: &[ColumnSpec]) -> Result<(), Vec<ProfileError>> {
+        if matches!(self.combination, Combination::Conditional { .. }) {
+            return conditional::check_columns(self, columns);
         }
         let mut errors = Vec::new();
         let find = |key: &str| columns.iter().find(|c| c.key == key);
@@ -1196,26 +1112,14 @@ impl CriteriaSet {
         {
             check_prefix_columns(staff_column, rows, columns, &mut errors);
         }
-        if let Combination::DecisionTable { key_column, .. } = &self.combination {
-            self.check_table_columns(key_column, columns, groups, &mut errors);
-        }
-        if let Grain::Group { key } = &self.grain {
-            for column in key {
-                if find(column).is_none() {
-                    errors.push(problem(
-                        "CRITERIA_GROUP_KEY_UNKNOWN",
-                        format!("Cột nhóm “{column}” không có trong bảng."),
-                    ));
-                }
+        if matches!(self.combination, Combination::DecisionTable { .. }) {
+            if let Err(cells) = self.compiled(columns).check_columns(columns) {
+                errors.extend(cells);
             }
         }
         for criterion in &self.criteria {
-            if let Some(name) = &criterion.group {
-                self.check_group(criterion, name, columns, groups, &mut errors);
-                continue;
-            }
             if let Some((_, left, right, high)) = criterion.compare_sides() {
-                self.check_compare_columns(criterion, &left, right, high, columns, &mut errors);
+                check_compare_columns(criterion, &left, right, high, columns, &mut errors);
                 continue;
             }
             let Some(column) = find(&criterion.column) else {
@@ -1254,25 +1158,6 @@ impl CriteriaSet {
                     ),
                 ));
             }
-            if matches!(self.grain, Grain::Group { .. }) {
-                match (column.group_value, criterion.quantifier) {
-                    (false, None) => errors.push(problem(
-                        "CRITERION_QUANTIFIER_MISSING",
-                        format!(
-                            "Tiêu chí “{}”: chọn “có dòng nào” hoặc “mọi dòng” cho cột theo dòng.",
-                            criterion.id
-                        ),
-                    )),
-                    (true, Some(_)) => errors.push(problem(
-                        "CRITERION_QUANTIFIER_UNEXPECTED",
-                        format!(
-                            "Tiêu chí “{}”: cột “{}” là giá trị của cả nhóm; không chọn “có dòng nào / mọi dòng”.",
-                            criterion.id, criterion.column
-                        ),
-                    )),
-                    _ => {}
-                }
-            }
         }
         if errors.is_empty() {
             Ok(())
@@ -1280,135 +1165,23 @@ impl CriteriaSet {
             Err(errors)
         }
     }
+}
 
-    /// WF-114: every column exists, the sides are of one kind, and in
-    /// `GROUP` grain a quantifier is set unless all columns are whole-group.
-    fn check_compare_columns(
-        &self,
-        criterion: &Criterion,
-        left: &Operand,
-        right: &Operand,
-        high: Option<&Operand>,
-        columns: &[ColumnSpec],
-        errors: &mut Vec<ProfileError>,
-    ) {
-        let find = |key: &str| columns.iter().find(|c| c.key == key).map(|c| c.data_type);
-        if let Err(reason) = check_types(left, right, high, &find) {
-            errors.push(problem(
-                "CRITERION_EXPR_TYPE",
-                format!("Tiêu chí “{}”: {reason}.", criterion.id),
-            ));
-            return;
-        }
-        if matches!(self.grain, Grain::Group { .. }) {
-            let reads = criterion.reads();
-            let whole = reads
-                .iter()
-                .all(|k| columns.iter().any(|c| c.key == *k && c.group_value));
-            match (whole, criterion.quantifier) {
-                (false, None) => errors.push(problem(
-                    "CRITERION_QUANTIFIER_MISSING",
-                    format!(
-                        "Tiêu chí “{}”: chọn “có dòng nào” hoặc “mọi dòng” cho cột theo dòng.",
-                        criterion.id
-                    ),
-                )),
-                (true, Some(_)) => errors.push(problem(
-                    "CRITERION_QUANTIFIER_UNEXPECTED",
-                    format!(
-                        "Tiêu chí “{}”: mọi cột là giá trị của cả nhóm; không chọn “có dòng nào / mọi dòng”.",
-                        criterion.id
-                    ),
-                )),
-                _ => {}
-            }
-        }
-    }
-
-    /// WF-110: the key column fits the grain, and every cell fits its column.
-    fn check_table_columns(
-        &self,
-        key_column: &str,
-        columns: &[ColumnSpec],
-        groups: &[ColumnGroup],
-        errors: &mut Vec<ProfileError>,
-    ) {
-        if let Grain::Group { key } = &self.grain {
-            let whole = columns.iter().any(|c| c.key == key_column && c.group_value);
-            if !whole && !key.iter().any(|k| k == key_column) {
-                errors.push(problem(
-                    "DECISION_TABLE_KEY_NOT_FOR_GROUP",
-                    format!("Bảng: xét theo nhóm thì cột chính “{key_column}” cần là cột nhóm hoặc cột giá trị cả nhóm."),
-                ));
-            }
-        }
-        if let Err(cells) = self.compiled(columns).check_columns(columns, groups) {
-            errors.extend(cells);
-        }
-    }
-
-    fn check_group(
-        &self,
-        criterion: &Criterion,
-        name: &str,
-        columns: &[ColumnSpec],
-        groups: &[ColumnGroup],
-        errors: &mut Vec<ProfileError>,
-    ) {
-        let Some(group) = find_group(groups, name) else {
-            errors.push(problem(
-                "CRITERION_GROUP_UNKNOWN",
-                format!(
-                    "Tiêu chí “{}”: nhóm cột “{name}” không có trong lược đồ tệp.",
-                    criterion.id
-                ),
-            ));
-            return;
-        };
-        let members: Vec<&ColumnSpec> = group
-            .columns
-            .iter()
-            .filter_map(|key| columns.iter().find(|c| &c.key == key))
-            .collect();
-        if members.len() != group.columns.len() {
-            errors.push(problem(
-                "CRITERION_GROUP_NOT_IN_TABLE",
-                format!(
-                    "Tiêu chí “{}”: bảng đang đọc không có đủ các cột của nhóm “{name}” (bảng theo đơn chỉ có cột mã, cột giá trị của nhóm và cột tính).",
-                    criterion.id
-                ),
-            ));
-            return;
-        }
-        if !matches!(self.grain, Grain::Group { .. }) {
-            return;
-        }
-        let whole = members.iter().filter(|c| c.group_value).count();
-        if whole > 0 && whole < members.len() {
-            errors.push(problem(
-                "CRITERION_GROUP_MIXED_GRAIN",
-                format!(
-                    "Tiêu chí “{}”: nhóm “{name}” trộn cột theo dòng và cột giá trị của nhóm; khi xét theo nhóm, chọn nhóm chỉ gồm một loại.",
-                    criterion.id
-                ),
-            ));
-        } else if whole > 0 && criterion.quantifier.is_some() {
-            errors.push(problem(
-                "CRITERION_QUANTIFIER_UNEXPECTED",
-                format!(
-                    "Tiêu chí “{}”: nhóm “{name}” là giá trị của cả nhóm; không chọn “có dòng nào / mọi dòng”.",
-                    criterion.id
-                ),
-            ));
-        } else if whole == 0 && criterion.quantifier.is_none() {
-            errors.push(problem(
-                "CRITERION_QUANTIFIER_MISSING",
-                format!(
-                    "Tiêu chí “{}”: chọn “có dòng nào” hoặc “mọi dòng” cho nhóm cột theo dòng.",
-                    criterion.id
-                ),
-            ));
-        }
+/// WF-114: every column exists and the sides are of one kind.
+fn check_compare_columns(
+    criterion: &Criterion,
+    left: &Operand,
+    right: &Operand,
+    high: Option<&Operand>,
+    columns: &[ColumnSpec],
+    errors: &mut Vec<ProfileError>,
+) {
+    let find = |key: &str| columns.iter().find(|c| c.key == key).map(|c| c.data_type);
+    if let Err(reason) = check_types(left, right, high, &find) {
+        errors.push(problem(
+            "CRITERION_EXPR_TYPE",
+            format!("Tiêu chí “{}”: {reason}.", criterion.id),
+        ));
     }
 }
 
@@ -1453,10 +1226,10 @@ fn check_prefix_columns(
     }
 }
 
-/// A criterion reads one column, or one group with "có giá trị" / "trống".
+/// A criterion reads one column, or a comparison with its own left side.
 fn check_target(criterion: &Criterion, errors: &mut Vec<ProfileError>) {
     if let Test::Compare { left: Some(_), .. } = criterion.test {
-        if !criterion.column.is_empty() || criterion.group.is_some() {
+        if !criterion.column.is_empty() {
             errors.push(problem(
                 "CRITERION_TARGET_INVALID",
                 format!(
@@ -1465,45 +1238,15 @@ fn check_target(criterion: &Criterion, errors: &mut Vec<ProfileError>) {
                 ),
             ));
         }
-        return;
-    }
-    let Some(group) = &criterion.group else {
-        if criterion.column.trim().is_empty() {
-            errors.push(problem(
-                "CRITERION_COLUMN_MISSING",
-                format!("Tiêu chí “{}” chưa chọn cột.", criterion.id),
-            ));
-        }
-        return;
-    };
-    if group.trim().is_empty() || !criterion.column.is_empty() {
+    } else if criterion.column.trim().is_empty() {
         errors.push(problem(
-            "CRITERION_TARGET_INVALID",
-            format!(
-                "Tiêu chí “{}”: chọn một cột hoặc một nhóm cột.",
-                criterion.id
-            ),
-        ));
-    }
-    if !matches!(criterion.test, Test::HasValue | Test::IsEmpty) {
-        errors.push(problem(
-            "CRITERION_TEST_NOT_FOR_GROUP",
-            format!(
-                "Tiêu chí “{}”: nhóm cột chỉ dùng phép thử “có giá trị” hoặc “trống”, không dùng {}.",
-                criterion.id,
-                criterion.test.name()
-            ),
+            "CRITERION_COLUMN_MISSING",
+            format!("Tiêu chí “{}” chưa chọn cột.", criterion.id),
         ));
     }
 }
 
-fn find_group<'a>(groups: &'a [ColumnGroup], name: &str) -> Option<&'a ColumnGroup> {
-    let wanted = group_name_key(name);
-    groups.iter().find(|g| group_name_key(&g.name) == wanted)
-}
-
-/// Result of a criterion on the values of the columns it reads: one value
-/// for a column, one per column of the group for a group criterion.
+/// Result of a criterion on the values of the columns it reads.
 fn criterion_truth(criterion: &Criterion, keys: &[&str], values: &[&CellValue]) -> Truth {
     if let Some((cmp, left, right, high)) = criterion.compare_sides() {
         let side = |o: &Operand| o.value(keys, values);
@@ -1522,19 +1265,9 @@ fn criterion_truth(criterion: &Criterion, keys: &[&str], values: &[&CellValue]) 
             _ => Truth::Unknown,
         };
     }
-    if criterion.group.is_none() {
-        return values.first().map_or(Truth::Unknown, |value| {
-            test_value(&criterion.test, value, criterion.on_missing)
-        });
-    }
-    let has_value = values.iter().fold(Truth::False, |acc, value| {
-        acc.or(test_value(&Test::HasValue, value, OnMissing::Unknown))
-    });
-    if criterion.test == Test::IsEmpty {
-        !has_value
-    } else {
-        has_value
-    }
+    values.first().map_or(Truth::Unknown, |value| {
+        test_value(&criterion.test, value, criterion.on_missing)
+    })
 }
 
 /// An expression within the depth limit whose criteria all exist.
@@ -1688,24 +1421,6 @@ pub fn test_value(test: &Test, value: &CellValue, on_missing: OnMissing) -> Trut
     }
 }
 
-/// The value of a `GROUP_VALUE` column for a group: `Invalid` if any line
-/// is invalid or the lines disagree (not enough data), `Missing` if all are
-/// blank.
-fn group_value<'a>(records: &[&'a TableRecord], column: &str) -> CellValue {
-    let mut found: Option<&'a CellValue> = None;
-    for record in records {
-        match record.cells.get(column).map(|cell| &cell.value) {
-            None | Some(CellValue::Missing) => {}
-            Some(CellValue::Invalid(code)) => return CellValue::Invalid(code),
-            Some(value) => match found {
-                Some(first) if first != value => return CellValue::Invalid("GROUP_VALUE_MISMATCH"),
-                _ => found = Some(value),
-            },
-        }
-    }
-    found.cloned().unwrap_or(CellValue::Missing)
-}
-
 fn cell_value<'a>(record: &'a TableRecord, column: &str) -> &'a CellValue {
     record
         .cells
@@ -1713,12 +1428,7 @@ fn cell_value<'a>(record: &'a TableRecord, column: &str) -> &'a CellValue {
         .map_or(&CellValue::Missing, |cell| &cell.value)
 }
 
-fn finish(
-    set: &CriteriaSet,
-    rows: Vec<u32>,
-    group: Option<Vec<String>>,
-    truths: Vec<Truth>,
-) -> RecordResult {
+fn finish(set: &CriteriaSet, rows: Vec<u32>, truths: Vec<Truth>) -> RecordResult {
     let by_id = || -> BTreeMap<&str, Truth> {
         set.criteria
             .iter()
@@ -1754,7 +1464,6 @@ fn finish(
     let severity = failing.or_else(|| set.severity.get(&outcome).copied());
     RecordResult {
         rows,
-        group,
         criteria: set
             .criteria
             .iter()
@@ -1767,8 +1476,8 @@ fn finish(
     }
 }
 
-/// Evaluates `set` on the records of a table whose columns are `columns`.
-/// Results follow the order of the table (a group at its first row).
+/// Evaluates `set` on the records of a table whose columns are `columns`,
+/// one result per record, in the order of the table.
 ///
 /// # Errors
 ///
@@ -1776,126 +1485,49 @@ fn finish(
 pub fn evaluate(
     set: &CriteriaSet,
     columns: &[ColumnSpec],
-    groups: &[ColumnGroup],
     records: &[TableRecord],
 ) -> Result<Vec<RecordResult>, Vec<ProfileError>> {
     set.validate()?;
-    set.check_columns(columns, groups)?;
+    set.check_columns(columns)?;
     if let Combination::Conditional { rules } = &set.combination {
-        let mut results = Vec::new();
-        let mut stops = Vec::new();
-        for part in conditional::parts(set, rules) {
-            let part_results = run(&part, columns, groups, records);
-            stops.extend(conditional::undetermined(
-                &part,
-                columns,
-                groups,
-                records,
-                &part_results,
-            ));
-            results.extend(part_results);
-        }
+        let compiled = conditional::compile(set, rules);
+        let results = run(&compiled, records);
+        let stops = conditional::undetermined(&compiled, columns, records, &results);
         // CR-014 §3.7: a record the rules cannot conclude stops the run.
         if !stops.is_empty() {
             return Err(conditional::stop_list(stops));
         }
-        // Stable: a line's row result comes before the group it starts.
-        results.sort_by_key(|r| r.rows.first().copied());
         return Ok(results);
     }
-    Ok(run(&set.compiled(columns), columns, groups, records))
+    Ok(run(&set.compiled(columns), records))
 }
 
 /// The columns a criterion reads (checked to exist).
-fn reads<'a>(c: &'a Criterion, groups: &'a [ColumnGroup]) -> Vec<&'a str> {
-    match &c.group {
-        Some(name) => find_group(groups, name)
-            .map(|g| g.columns.iter().map(String::as_str).collect())
-            .unwrap_or_default(),
-        None if matches!(c.test, Test::Compare { .. }) => c.reads(),
-        None => vec![c.column.as_str()],
+fn reads(c: &Criterion) -> Vec<&str> {
+    if matches!(c.test, Test::Compare { .. }) {
+        c.reads()
+    } else {
+        vec![c.column.as_str()]
     }
 }
 
 /// Evaluates a valid, compiled set that fits the columns.
-fn run(
-    set: &CriteriaSet,
-    columns: &[ColumnSpec],
-    groups: &[ColumnGroup],
-    records: &[TableRecord],
-) -> Vec<RecordResult> {
-    let reads: Vec<Vec<&str>> = set.criteria.iter().map(|c| reads(c, groups)).collect();
-    let on_record = |c: &Criterion, keys: &[&str], record: &TableRecord| {
-        let values: Vec<&CellValue> = keys.iter().map(|k| cell_value(record, k)).collect();
-        criterion_truth(c, keys, &values)
-    };
-    let Grain::Group { key } = &set.grain else {
-        return records
-            .iter()
-            .map(|record| {
-                let truths = set
-                    .criteria
-                    .iter()
-                    .zip(&reads)
-                    .map(|(c, keys)| on_record(c, keys, record))
-                    .collect();
-                finish(set, record.source_rows(), None, truths)
-            })
-            .collect();
-    };
-    let group_values: HashSet<&str> = columns
+fn run(set: &CriteriaSet, records: &[TableRecord]) -> Vec<RecordResult> {
+    let reads: Vec<Vec<&str>> = set.criteria.iter().map(reads).collect();
+    records
         .iter()
-        .filter(|c| c.group_value)
-        .map(|c| c.key.as_str())
-        .collect();
-    // Groups in order of first appearance; keyless rows stand alone.
-    let mut members: BTreeMap<Vec<String>, Vec<&TableRecord>> = BTreeMap::new();
-    let mut results = Vec::new();
-    let mut slots: Vec<Result<Vec<String>, &TableRecord>> = Vec::new();
-    for record in records {
-        match group_of(record, key) {
-            Some(group) => {
-                if !members.contains_key(&group) {
-                    slots.push(Ok(group.clone()));
-                }
-                members.entry(group).or_default().push(record);
-            }
-            None => {
-                slots.push(Err(record));
-            }
-        }
-    }
-    for slot in slots {
-        match slot {
-            Err(record) => {
-                let truths = vec![Truth::Unknown; set.criteria.len()];
-                results.push(finish(set, record.source_rows(), None, truths));
-            }
-            Ok(group) => {
-                let lines = &members[&group];
-                let truths = set
-                    .criteria
-                    .iter()
-                    .zip(&reads)
-                    .map(|(c, keys)| {
-                        // Whole-group columns are read once (a group is never mixed: checked).
-                        if keys.iter().all(|k| group_values.contains(k)) {
-                            let values: Vec<CellValue> =
-                                keys.iter().map(|k| group_value(lines, k)).collect();
-                            criterion_truth(c, keys, &values.iter().collect::<Vec<_>>())
-                        } else {
-                            let each = lines.iter().map(|r| on_record(c, keys, r));
-                            match c.quantifier {
-                                Some(Quantifier::AllLines) => each.fold(Truth::True, Truth::and),
-                                _ => each.fold(Truth::False, Truth::or),
-                            }
-                        }
-                    })
-                    .collect();
-                let rows = lines.iter().flat_map(|r| r.source_rows()).collect();
-                results.push(finish(set, rows, Some(group), truths));
-            }
-        }
-    }
-    results
+        .map(|record| {
+            let truths = set
+                .criteria
+                .iter()
+                .zip(&reads)
+                .map(|(c, keys)| {
+                    let values: Vec<&CellValue> =
+                        keys.iter().map(|k| cell_value(record, k)).collect();
+                    criterion_truth(c, keys, &values)
+                })
+                .collect();
+            finish(set, record.source_rows(), truths)
+        })
+        .collect()
 }

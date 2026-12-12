@@ -1,5 +1,6 @@
-import { optionOf, optionsFor } from "../lib/cells";
-import type { CellDraft, OpOption } from "../lib/cells";
+import type { ReactNode } from "react";
+import { MAX_CELL_TERMS, optionOf, optionsFor, termsOf } from "../lib/cells";
+import type { CellDraft, CellTerm, OpOption } from "../lib/cells";
 import { columnName } from "../lib/reconcileSet";
 import type { ColumnType, SchemaColumn } from "../types";
 import { Select } from "./Select";
@@ -30,6 +31,7 @@ export function CellEditor({
   columns,
   options,
   label,
+  left,
   allowNone = false,
   disabled = false,
   onChange,
@@ -39,6 +41,8 @@ export function CellEditor({
   columns: SchemaColumn[];
   options: OpOption[];
   label: string;
+  /** CR-024: the left side: the criterion's column picker. */
+  left: ReactNode;
   /** Table condition cells: "— không xét —". */
   allowNone?: boolean;
   disabled?: boolean;
@@ -51,15 +55,26 @@ export function CellEditor({
   const comparable = columns.filter((c) =>
     type === "DATE_TIME" ? c.type === "DATE_TIME" : NUMERIC.includes(c.type),
   );
+  const numeric = type !== undefined && NUMERIC.includes(type);
+  const terms = termsOf(cell);
+  const setTerm = (i: number, patch: Partial<CellTerm>) => {
+    const t = { ...terms[i], ...patch };
+    set(i === 0 ? { negate: t.negate, right: t.column, text: t.text } : { more: cell.more.map((m, j) => (j === i - 1 ? t : m)) });
+  };
+  // CR-024: laid out like a reconcile comparison — Vế trái (the column), Phép in the middle, Vế phải.
   return (
-    <>
-      <label className="audit-field">
+    <div className="reconcile-equation criteria-equation">
+      <div className="reconcile-terms">
+        <span className="aside-label">Vế trái</span>
+        {left}
+      </div>
+      <label className="criteria-op">
         <span className="aside-label">Phép</span>
         <Select
           aria-label={`Phép ${label}`}
           value={cell.op}
           disabled={disabled}
-          onChange={(event) => set({ op: event.target.value, right: "" })}
+          onChange={(event) => set({ op: event.target.value, right: "", negate: false, more: [] })}
         >
           {allowNone && <option value="">— không xét —</option>}
           {optionsFor(type, options, cell.op).map((o) => (
@@ -69,68 +84,107 @@ export function CellEditor({
           ))}
         </Select>
       </label>
-      {option?.operand === "list" && (
-        <label className="audit-field criteria-operand" title={HINT[cell.op] ?? "Cách nhau bằng dấu phẩy."}>
-          <span className="aside-label">Các giá trị</span>
+      <div className="reconcile-terms">
+        <span className="aside-label">Vế phải</span>
+        {(!option || option.operand === "none") && <span className="finding-sub">Không cần giá trị.</span>}
+        {option?.operand === "list" && (
           <input
             type="text"
             aria-label={`Giá trị ${label}`}
+            title={HINT[cell.op] ?? "Cách nhau bằng dấu phẩy."}
             value={cell.text}
             maxLength={2000}
-            placeholder={PLACEHOLDER[cell.op] ?? ""}
+            placeholder={PLACEHOLDER[cell.op] ?? "Các giá trị, cách nhau bằng dấu phẩy"}
             onChange={(event) => set({ text: event.target.value })}
           />
-        </label>
-      )}
-      {option?.operand === "value" && compare && (
-        <label className="audit-field">
-          <span className="aside-label">So với</span>
-          <Select aria-label={`So với ${label}`} value={cell.right} onChange={(event) => set({ right: event.target.value })}>
-            <option value="">Số nhập tay</option>
-            {comparable.map((c) => (
-              <option key={c.key} value={c.key}>
-                Cột {columnName(c)}
-              </option>
-            ))}
-          </Select>
-        </label>
-      )}
-      {option?.operand === "value" && !cell.right && (
-        <label className="audit-field">
-          <span className="aside-label">Giá trị</span>
+        )}
+        {option?.operand === "value" &&
+          compare &&
+          terms.map((t, i) => (
+            <span key={i} className="reconcile-term">
+              {numeric && (
+                <Select
+                  aria-label={`Dấu ${i + 1} ${label}`}
+                  value={t.negate ? "-" : "+"}
+                  onChange={(event) => setTerm(i, { negate: event.target.value === "-" })}
+                >
+                  <option value="+">+</option>
+                  <option value="-">−</option>
+                </Select>
+              )}
+              <Select
+                className="reconcile-term-column"
+                aria-label={i === 0 ? `So với ${label}` : `Vế phải ${i + 1} ${label}`}
+                value={t.column}
+                onChange={(event) => setTerm(i, { column: event.target.value })}
+              >
+                <option value="">Số nhập tay</option>
+                {comparable.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    Cột {columnName(c)}
+                  </option>
+                ))}
+              </Select>
+              {!t.column && (
+                <input
+                  type="text"
+                  className="w-28"
+                  aria-label={i === 0 ? `Giá trị ${label}` : `Giá trị ${i + 1} ${label}`}
+                  value={t.text}
+                  maxLength={40}
+                  placeholder="0"
+                  onChange={(event) => setTerm(i, { text: event.target.value })}
+                />
+              )}
+              {i > 0 && (
+                <button
+                  type="button"
+                  className="link-button is-danger"
+                  aria-label={`Bỏ vế phải ${i + 1} ${label}`}
+                  onClick={() => set({ more: cell.more.filter((_, j) => j !== i - 1) })}
+                >
+                  Bỏ
+                </button>
+              )}
+            </span>
+          ))}
+        {option?.operand === "value" && compare && numeric && terms.length < MAX_CELL_TERMS && (
+          <button
+            type="button"
+            className="link-button self-start"
+            onClick={() => set({ more: [...cell.more, { negate: false, column: "", text: "" }] })}
+          >
+            + cột hoặc số
+          </button>
+        )}
+        {option?.operand === "value" && !compare && (
           <input
             type="text"
             aria-label={`Giá trị ${label}`}
             value={cell.text}
             maxLength={40}
-            placeholder={type === "MONEY" ? "0" : ""}
             onChange={(event) => set({ text: event.target.value })}
           />
-        </label>
-      )}
-      {option?.operand === "range" && (
-        <>
-          <label className="audit-field">
-            <span className="aside-label">Từ</span>
-            <input type="text" aria-label={`Từ ${label}`} value={cell.min} onChange={(event) => set({ min: event.target.value })} />
+        )}
+        {option?.operand === "range" && (
+          <span className="reconcile-term">
+            <input type="text" className="w-28" aria-label={`Từ ${label}`} placeholder="Từ" value={cell.min} onChange={(event) => set({ min: event.target.value })} />
+            <span aria-hidden="true">–</span>
+            <input type="text" className="w-28" aria-label={`Đến ${label}`} placeholder="Đến" value={cell.max} onChange={(event) => set({ max: event.target.value })} />
+          </span>
+        )}
+        {option?.caseOption && (
+          <label className="reconcile-check">
+            <input
+              type="checkbox"
+              aria-label={`Phân biệt hoa thường ${label}`}
+              checked={cell.caseSensitive}
+              onChange={(event) => set({ caseSensitive: event.target.checked })}
+            />
+            Phân biệt hoa thường
           </label>
-          <label className="audit-field">
-            <span className="aside-label">Đến</span>
-            <input type="text" aria-label={`Đến ${label}`} value={cell.max} onChange={(event) => set({ max: event.target.value })} />
-          </label>
-        </>
-      )}
-      {option?.caseOption && (
-        <label className="reconcile-check">
-          <input
-            type="checkbox"
-            aria-label={`Phân biệt hoa thường ${label}`}
-            checked={cell.caseSensitive}
-            onChange={(event) => set({ caseSensitive: event.target.checked })}
-          />
-          Phân biệt hoa thường
-        </label>
-      )}
-    </>
+        )}
+      </div>
+    </div>
   );
 }

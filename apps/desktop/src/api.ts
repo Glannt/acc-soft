@@ -4,6 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import * as mock from "./mock";
 import { catalogWithCodes, graphWithCodes } from "./lib/sourceCodes";
 import type {
+  TableGroupParams,
   AppStatus,
   AuditRun,
   DefinitionVersion,
@@ -196,7 +197,7 @@ export function checkWorkflow(definition: WorkflowDefinition): Promise<WorkflowP
 }
 
 /**
- * "Lưu thành phiên bản": saves a checked definition as a new version and
+ * Saves a checked definition as a new version (restoring an old one) and
  * returns its number; the draft of `baseVersion`, when given, is removed (CR-007).
  */
 export function saveWorkflowDraft(
@@ -208,6 +209,25 @@ export function saveWorkflowDraft(
   return isDesktop
     ? invoke<number>("save_workflow_draft", { key, definition, note, baseVersion })
     : mock.saveWorkflowDraft(key, definition, note, baseVersion);
+}
+
+/** CR-023 §3.5 "Lưu": rewrites `version` in place; makes no version. */
+export function overwriteWorkflowVersion(key: string, version: number, definition: WorkflowDefinition): Promise<void> {
+  return isDesktop
+    ? invoke<void>("overwrite_workflow_version", { key, version, definition })
+    : mock.overwriteWorkflowVersion(key, version, definition);
+}
+
+/** CR-023 §3.5 "Tạo phiên bản mới": a new version with its own configuration versions. */
+export function createWorkflowVersion(
+  key: string,
+  version: number,
+  definition: WorkflowDefinition,
+  note: string | null,
+): Promise<number> {
+  return isDesktop
+    ? invoke<number>("create_workflow_version", { key, version, definition, note })
+    : mock.createWorkflowVersion(key, version, definition, note);
 }
 
 /** The working draft of one version, if any (CR-007, WF-101). */
@@ -297,6 +317,8 @@ export function saveReconcileSet(
 export interface PreviewSource {
   path: string;
   schema: SourceSchemaDefinition;
+  /** CR-027: the "Gom nhóm" step between the file and the step previewed. */
+  group?: TableGroupParams;
 }
 
 /** Builds the reconciliation table of a set from two sample files; nothing is stored. */
@@ -357,10 +379,11 @@ export function saveCriteriaSet(
 export function reconcileTableColumns(
   definition: ReconcileSetDefinition,
   leftSchema: SourceSchemaDefinition,
+  leftGroup?: TableGroupParams,
 ): Promise<SchemaColumn[]> {
   return isDesktop
-    ? invoke<SchemaColumn[]>("reconcile_table_columns", { definition, leftSchema })
-    : mock.reconcileTableColumns(definition, leftSchema);
+    ? invoke<SchemaColumn[]>("reconcile_table_columns", { definition, leftSchema, leftGroup: leftGroup ?? null })
+    : mock.reconcileTableColumns(definition, leftSchema, leftGroup);
 }
 
 /** Runs a criteria set on sample files; nothing is stored. */
@@ -370,11 +393,6 @@ export function previewCriteria(input: CheckInput, definition: CriteriaSetDefini
     : mock.previewCriteria(input, definition);
 }
 
-/**
- * Runs a saved workflow version with one file per file step (WF-078). A real,
- * stored run only when the version and every user definition are active;
- * otherwise a trial run that stores nothing.
- */
 /** CR-019: "Chạy thử" runs the editor's unsaved definition; nothing is stored. */
 export function runWorkflowDraft(
   definition: WorkflowDefinition,
@@ -386,14 +404,26 @@ export function runWorkflowDraft(
     : mock.runWorkflowDraft(definition, date, files);
 }
 
+/**
+ * Runs a saved workflow version with one file per file step (WF-078).
+ * CR-023: kept in memory only unless `store` ("Luôn lưu khi chạy").
+ */
 export function runWorkflowFromEditor(
   key: string,
   version: number,
   date: string,
   files: Record<string, string>,
+  store = false,
 ): Promise<EditorRun> {
   return isDesktop
-    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files })
+    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, store })
     : mock.runWorkflowFromEditor(key, version, date, files);
+}
+
+/** CR-023 "Lưu lần đối soát": stores the run shown, with the same files and definition versions. */
+export function saveWorkflowRun(key: string, version: number, date: string, inputs: unknown): Promise<EditorRun> {
+  return isDesktop
+    ? invoke<EditorRun>("save_workflow_run", { key, version, date, inputs })
+    : mock.saveWorkflowRun(key, version, date, inputs);
 }
 

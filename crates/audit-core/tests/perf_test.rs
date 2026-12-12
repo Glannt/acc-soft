@@ -73,8 +73,15 @@ fn run_time_by_row_count() {
         let key = user_workflow(&mut conn);
 
         let start = Instant::now();
-        let run =
-            run_from_editor(&mut conn, &key, 1, "2026-12-03", &user_files(&left, &right)).unwrap();
+        let run = run_from_editor(
+            &mut conn,
+            &key,
+            1,
+            "2026-12-03",
+            &user_files(&left, &right),
+            true,
+        )
+        .unwrap();
         let elapsed = start.elapsed();
         assert!(run.workflow_run_id.is_some(), "{:?}", run.nodes);
         println!(

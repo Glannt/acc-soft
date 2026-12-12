@@ -1,19 +1,19 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { DragEvent, KeyboardEvent, MutableRefObject, PointerEvent } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { KeyboardEvent, MutableRefObject, PointerEvent } from "react";
 
 import { NODE_WIDTH, stepFamily } from "../lib/workflow";
-import { svgSize } from "../lib/zoom";
+import { fitZoom, svgSize } from "../lib/zoom";
 import type { Zoom } from "../lib/zoom";
 import { fileLabels, portLabel, stepName } from "../lib/plainWorkflow";
+import { useCanvasZoom } from "./ZoomControls";
 import { BADGE_HEIGHT, StepBadge, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
-import { specOf } from "../lib/workflowEditor";
+import { dropTarget, specOf } from "../lib/workflowEditor";
 import type { Definition, PortRef } from "../lib/workflowEditor";
 import type { WorkflowCatalog } from "../types";
 
 export type Selection = { kind: "node"; id: string } | { kind: "edge"; index: number } | null;
 
 /** MIME type of a catalog item dragged from the palette. */
-export const PALETTE_MIME = "application/x-acc-workflow-node";
 
 const HEADER = 46;
 const PORT_GAP = 20;
@@ -24,7 +24,8 @@ interface WorkflowCanvasProps {
   catalog: WorkflowCatalog;
   selection: Selection;
   /** Steps and connections the validator reported. */
-  problemNodes: Set<string>;
+  /** Steps with problems, and the problems' messages. */
+  problemNodes: Map<string, string[]>;
   problemEdges: Set<number>;
   /** Show step ids and port names instead of words (WF-FR-007). */
   technical: boolean;
@@ -37,14 +38,18 @@ interface WorkflowCanvasProps {
   onDelete: () => void;
   /** WF-163: scale of the drawing; pointer positions follow it (getScreenCTM). */
   zoom?: Zoom;
+  /** CR-019: the canvas opens at the scale that shows every step, and Ctrl + wheel zooms. */
+  onZoom?: (zoom: Zoom) => void;
   /** CR-019: filled with a function giving the middle of the visible area, in diagram units. */
   centerRef?: MutableRefObject<(() => { x: number; y: number }) | null>;
+  /** Places a step of `kind` under a screen point; false when the point is off the canvas. */
+  dropRef?: MutableRefObject<((clientX: number, clientY: number, kind: string) => boolean) | null>;
 }
 
 type Drag =
   | { kind: "move"; id: string; dx: number; dy: number; moved: boolean }
   | { kind: "pan"; x: number; y: number; left: number; top: number; moved: boolean }
-  | { kind: "connect"; from: PortRef; x1: number; y1: number; x: number; y: number };
+  | { kind: "connect"; from: PortRef; x1: number; y1: number; x: number; y: number; over: PortRef | null };
 
 const height = (inputs: number, outputs: number, head: number) =>
   head + Math.max(inputs, outputs, 1) * PORT_GAP + 4;
@@ -80,7 +85,7 @@ function curve(x1: number, y1: number, x2: number, y2: number): string {
  * Delete removes the selected step or connection. Connecting by keyboard is
  * in the step panel.
  */
-export function WorkflowCanvas(props: WorkflowCanvasProps) {
+export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvasProps) {
   const { definition, catalog, selection, problemNodes, problemEdges, technical, zoom = 1 } = props;
   const nameOf = (id: string) => {
     const found = definition.nodes.find((node) => node.id === id);
@@ -134,12 +139,63 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
   const scale = zoom === "fit" ? 1 : zoom;
   const padX = zoom === "fit" ? MARGIN : Math.max(MARGIN, frame.w / scale);
   const padY = zoom === "fit" ? MARGIN : Math.max(MARGIN, frame.h / scale);
-  const minX = left - padX;
-  const minY = top - padY;
-  const width = right + padX;
-  const tall = bottom + padY;
+  // While a step is dragged the drawing keeps its edges (moving them would
+  // scroll the whole view under the pointer at every step); it only grows
+  // when the step comes near an edge. They settle when the step is dropped.
+  const frozen = useRef<{ minX: number; minY: number; width: number; tall: number } | null>(null);
+  let minX = left - padX;
+  let minY = top - padY;
+  let width = right + padX;
+  let tall = bottom + padY;
+  if (drag?.kind === "move" && zoom !== "fit") {
+    frozen.current ??= { minX, minY, width, tall };
+    minX = Math.min(frozen.current.minX, left - MARGIN);
+    minY = Math.min(frozen.current.minY, top - MARGIN);
+    width = Math.max(frozen.current.width, right + MARGIN);
+    tall = Math.max(frozen.current.tall, bottom + MARGIN);
+    frozen.current = { minX, minY, width, tall };
+  } else {
+    frozen.current = null;
+  }
 
-  // Growing to the left or up shifts the drawing; scroll by as much so the view stays put.
+  // CR-019: until the user scrolls, drags, zooms or adds a step, the view
+  // follows the steps (they may still be loading); then it stays where they put it.
+  const touched = useRef(false);
+  const touch = () => {
+    touched.current = true;
+  };
+  const anchor = useCanvasZoom(frameRef, zoom, props.onZoom, touch);
+
+  // Opens at the scale that shows every step, as long as the user has not taken over.
+  const onZoom = props.onZoom;
+  const fit = fitZoom(right - left + 2 * MARGIN, bottom - top + 2 * MARGIN, frame.w, frame.h);
+  useEffect(() => {
+    if (!touched.current && frame.w > 0 && onZoom && zoom !== "fit" && zoom !== fit) {
+      onZoom(fit);
+    }
+    // Only a new fit (steps loaded, frame resized) re-runs this; not the zoom itself.
+  }, [fit, frame.w > 0]);
+
+  // The steps in the middle of the frame, while the user has not taken over.
+  const centerSteps = useRef(() => {});
+  centerSteps.current = () => {
+    const element = frameRef.current;
+    if (element && zoom !== "fit" && !touched.current) {
+      element.scrollLeft = ((left + right) / 2 - minX) * scale - element.clientWidth / 2;
+      element.scrollTop = ((top + bottom) / 2 - minY) * scale - element.clientHeight / 2;
+    }
+  };
+  // The drawing's scroll room is only known once it is laid out; center again then.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) {
+      return;
+    }
+    const observer = new ResizeObserver(() => centerSteps.current());
+    observer.observe(svg);
+    return () => observer.disconnect();
+  }, []);
+
   const origin = useRef<{ x: number; y: number; scale: number } | null>(null);
   useLayoutEffect(() => {
     const element = frameRef.current;
@@ -149,16 +205,19 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       return;
     }
     origin.current = { x: minX, y: minY, scale };
-    if (!previous || previous.scale !== scale) {
-      // First view and each zoom change: the steps in the middle.
-      element.scrollLeft = ((left + right) / 2 - minX) * scale - element.clientWidth / 2;
-      element.scrollTop = ((top + bottom) / 2 - minY) * scale - element.clientHeight / 2;
+    if (!previous || !touched.current) {
+      centerSteps.current();
       return;
     }
-    element.scrollLeft += (previous.x - minX) * scale;
-    element.scrollTop += (previous.y - minY) * scale;
-    // Only the drawing's origin and scale move the view; the rest is read inside.
-  }, [minX, minY, scale, frame.w > 0]);
+    // The drawing grew, shrank or zoomed: keep the same point under the pointer (or the middle).
+    const ox = anchor.current?.ox ?? element.clientWidth / 2;
+    const oy = anchor.current?.oy ?? element.clientHeight / 2;
+    anchor.current = null;
+    const x = previous.x + (element.scrollLeft + ox) / previous.scale;
+    const y = previous.y + (element.scrollTop + oy) / previous.scale;
+    element.scrollLeft = (x - minX) * scale - ox;
+    element.scrollTop = (y - minY) * scale - oy;
+  }, [minX, minY, scale, frame.w, frame.h, left, right, top, bottom]);
 
   // Keeps the drag when the pointer leaves the step; not every pointer can be captured.
   const capture = (pointerId: number) => {
@@ -181,6 +240,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
 
   if (props.centerRef) {
     props.centerRef.current = () => {
+      touch();
       const rect = frameRef.current?.getBoundingClientRect();
       return rect ? toSvg(rect.left + rect.width / 2, rect.top + rect.height / 2) : { x: 0, y: 0 };
     };
@@ -215,6 +275,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       y1: box.y + portY(index, box.head),
       x: point.x,
       y: point.y,
+      over: null,
     });
   };
 
@@ -243,7 +304,14 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       }
       props.onMove(drag.id, point.x - drag.dx, point.y - drag.dy);
     } else {
-      setDrag({ ...drag, x: point.x, y: point.y });
+      // CR-019: a wire over any part of a step lights the step up when it can take it.
+      const nodeId = document
+        .elementFromPoint(event.clientX, event.clientY)
+        ?.closest("[data-node-id]")
+        ?.getAttribute("data-node-id");
+      const over =
+        nodeId && nodeId !== drag.from.node ? dropTarget(definition, catalog, drag.from, nodeId) : null;
+      setDrag({ ...drag, x: point.x, y: point.y, over });
     }
   };
 
@@ -257,6 +325,8 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       const port = target?.getAttribute("data-in-port");
       if (node && port && node !== drag.from.node) {
         props.onConnect(drag.from, { node, port });
+      } else if (drag.over) {
+        props.onConnect(drag.from, drag.over);
       }
     }
     if (drag?.kind === "pan" && !drag.moved) {
@@ -293,33 +363,31 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
     }
   };
 
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    const kind = event.dataTransfer.getData(PALETTE_MIME);
-    if (!kind) {
-      return;
-    }
-    event.preventDefault();
-    const point = toSvg(event.clientX, event.clientY);
-    props.onDropKind(kind, point.x - NODE_WIDTH / 2, point.y - HEADER / 2);
-  };
+  // CR-019: the step list drags with the pointer, not HTML drag-and-drop,
+  // which the desktop webview can refuse.
+  if (props.dropRef) {
+    props.dropRef.current = (clientX, clientY, kind) => {
+      const frame = frameRef.current?.getBoundingClientRect();
+      if (!frame || clientX < frame.left || clientX > frame.right || clientY < frame.top || clientY > frame.bottom) {
+        return false;
+      }
+      touch();
+      const point = toSvg(clientX, clientY);
+      props.onDropKind(kind, point.x - NODE_WIDTH / 2, point.y - HEADER / 2);
+      return true;
+    };
+  }
 
   return (
     <div
       ref={frameRef}
       className={`wf-canvas wf-canvas-edit${technical ? "" : " is-plain"}${drag?.kind === "pan" ? " is-panning" : ""}`}
-      onDragOver={(event) => {
-        if (event.dataTransfer.types.includes(PALETTE_MIME)) {
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "copy";
-        }
-      }}
-      onDrop={handleDrop}
     >
       <svg
         ref={svgRef}
         className="wf-svg"
         viewBox={`${minX} ${minY} ${width - minX} ${tall - minY}`}
-        {...svgSize(zoom, width - minX, tall - minY)}
+        style={svgSize(zoom, width - minX, tall - minY)}
         role="group"
         aria-label="Sơ đồ đang sửa"
         onPointerMove={handleMove}
@@ -397,6 +465,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
             node.type.startsWith("rule.") ? "is-rule" : "",
             selected ? "is-selected" : "",
             problemNodes.has(node.id) ? "is-problem" : "",
+            drag?.kind === "connect" && drag.over?.node === node.id ? "is-drop-target" : "",
           ]
             .filter(Boolean)
             .join(" ");
@@ -405,6 +474,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
               key={node.id}
               className={classes}
               data-family={stepFamily(node.type)}
+              data-node-id={node.id}
               transform={`translate(${box.x} ${box.y})`}
               role="button"
               tabIndex={0}
@@ -422,6 +492,7 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
               <text x="16" y="36" className="wf-node-title">
                 {(spec?.label ?? node.type).replace(/^Bước \d · /, "")}
               </text>
+              {problemNodes.has(node.id) && <title>{problemNodes.get(node.id)!.join("\n")}</title>}
               {problemNodes.has(node.id) && (
                 // WF-133: a red dot and a word, not colour alone.
                 <g className="wf-node-alert" aria-hidden="true">
@@ -470,4 +541,4 @@ export function WorkflowCanvas(props: WorkflowCanvasProps) {
       </svg>
     </div>
   );
-}
+});

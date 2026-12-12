@@ -110,8 +110,8 @@ describe("schema drafts", () => {
 
   it("stores only ticked columns, by label or by letter", () => {
     const columns = columnsFromInspection(headers);
-    columns[0] = { ...columns[0], include: true, type: "CODE", required: true, groupKey: true };
-    columns[2] = { ...columns[2], include: true, type: "MONEY", groupValue: true };
+    columns[0] = { ...columns[0], include: true, type: "CODE", required: true };
+    columns[2] = { ...columns[2], include: true, type: "MONEY" };
     const draft = { ...emptyDraft(), key: "hdct", name: " Hóa đơn ", code: "hdct", columns };
 
     expect(toDefinition(draft)).toEqual({
@@ -120,10 +120,9 @@ describe("schema drafts", () => {
       sheet: { kind: "FIRST" },
       layout: { kind: "HEADER", header_row: null },
       columns: [
-        { key: "ma_hoa_don", label: "Mã hóa đơn", type: "CODE", required: true, group_value: false },
-        { key: "don_gia", label: "Đơn giá", type: "MONEY", required: false, group_value: true },
+        { key: "ma_hoa_don", label: "Mã hóa đơn", type: "CODE", required: true },
+        { key: "don_gia", label: "Đơn giá", type: "MONEY", required: false },
       ],
-      group_key: ["ma_hoa_don"],
     });
 
     const byLetter = toDefinition({
@@ -134,11 +133,11 @@ describe("schema drafts", () => {
     });
     expect(byLetter.layout).toEqual({ kind: "POSITION", first_data_row: 3 });
     expect(byLetter.columns).toEqual([
-      { key: "amount", letter: "B", type: "MONEY", required: false, group_value: false },
+      { key: "amount", letter: "B", type: "MONEY", required: false },
     ]);
 
     const preset = toDefinition({ ...draft, mode: "KIOTVIET_DAILY_REPORT" });
-    expect([preset.columns, preset.group_key]).toEqual([[], []]);
+    expect(preset.columns).toEqual([]);
   });
 
   it("round-trips a stored version and keeps choices when a new sample is read", () => {
@@ -170,7 +169,7 @@ describe("schema drafts", () => {
       code: "T1",
       mode: "POSITION" as const,
       columns: [
-        { ...blankColumn(""), key: "a", groupValue: true },
+        { ...blankColumn(""), key: "a" },
         { ...blankColumn("B"), key: "a" },
       ],
     };
@@ -178,7 +177,6 @@ describe("schema drafts", () => {
       "Chưa chọn kiểu cho cột: a, B.",
       "Có hai cột trùng khóa.",
       "Mỗi cột cần chữ cột, ví dụ A, B, AA.",
-      "Có cột “giá trị của nhóm” nhưng chưa chọn cột nhóm.",
     ]);
     expect(draftProblems({ ...emptyDraft(), name: "BC", code: "BC", mode: "KIOTVIET_DAILY_REPORT" })).toEqual([]);
   });

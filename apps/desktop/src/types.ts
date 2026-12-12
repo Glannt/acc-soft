@@ -419,7 +419,9 @@ export interface CatalogParam {
   kind:
     | { kind: "choice"; options: string[] }
     | { kind: "version" }
-    | { kind: "text"; max: number };
+    | { kind: "text"; max: number }
+    /** CR-023: 1..max_items texts of at most max_chars each. */
+    | { kind: "list"; max_items: number; max_chars: number };
   required: boolean;
 }
 
@@ -427,7 +429,8 @@ export interface CatalogNode {
   kind: string;
   label: string;
   description: string;
-  status: "AVAILABLE" | "RESERVED";
+  /** CR-023: LEGACY steps still open and run in old versions; they are not offered for new steps. */
+  status: "AVAILABLE" | "RESERVED" | "LEGACY";
   inputs: CatalogPort[];
   outputs: CatalogPort[];
   params: CatalogParam[];
@@ -476,30 +479,17 @@ export interface SchemaColumn {
   letter?: string;
   type: ColumnType;
   required: boolean;
-  group_value: boolean;
 }
 
-/** Which table of a file with a group column a step reads (WF-089); absent = LINE. */
-export type TableGrain = "LINE" | "ORDER";
-
-/** A column computed once per group (WF-089, CR-004 §4.3); allowlisted formulas only. */
-export interface ComputedColumnDefinition {
-  key: string;
-  name: string;
-  formula:
-    | { kind: "GROUP_SUM"; column: string; terms: ReconcileTerm[]; blank_as_zero: boolean }
-    | {
-        kind: "PAYMENT_LABEL";
-        columns: string[];
-        /** Output label per chosen column key (07/12/2026); absent = the column name. */
-        labels?: Record<string, string>;
-      };
-}
-
-/** A named set of a schema's columns (WF-090, CR-004 §4.5, D-5). */
-export interface ColumnGroupDefinition {
-  name: string;
-  columns: string[];
+/** CR-027: the parameters of a "Gom nhóm" step (`user_steps::TableGroup`). */
+export interface TableGroupParams {
+  group_by: string[];
+  /** Taken once per group: lines that disagree make the value invalid. */
+  once?: string[];
+  /** Money / quantity added up over the lines of the group. */
+  sum?: string[];
+  /** Distinct texts of the group, joined with ", ". */
+  join?: string[];
 }
 
 /** A source schema as stored in the definition store. */
@@ -513,11 +503,6 @@ export interface SourceSchemaDefinition {
     | { kind: "KIOTVIET_DAILY_REPORT" };
   row_filter?: { kind: "PREFIX_IN"; column: string; prefixes: string[] } | { kind: "HAS_VALUE"; column: string };
   columns: SchemaColumn[];
-  group_key: string[];
-  /** WF-089: absent in schemas saved before it. */
-  computed_columns?: ComputedColumnDefinition[];
-  /** WF-090: absent in schemas saved before it. */
-  column_groups?: ColumnGroupDefinition[];
 }
 
 export type DefinitionStatus =
@@ -540,8 +525,6 @@ export interface DefinitionVersion<T> {
   createdAt: string;
   /** Excel file schemas only: every column the file gives (preset columns included). */
   columns?: SchemaColumn[];
-  /** Excel file schemas with a group column: the order table's columns (WF-089). */
-  orderColumns?: SchemaColumn[];
 }
 
 // --- Reconcile sets (WF-077), stored snake_case format ----------------------
@@ -569,6 +552,8 @@ export interface ReconcileComparison {
   blank_as: "UNKNOWN" | "ZERO";
   /** WF-092: present = text comparison, one text / code column per side; absent = sum comparison. */
   text?: { trim: boolean; ignore_case: boolean };
+  /** CR-022 §3.4: report a key on both sides whose comparison fails or lacks data; absent = off. */
+  report?: FindingSeverity;
 }
 
 export interface ReconcileSetDefinition {
@@ -577,9 +562,6 @@ export interface ReconcileSetDefinition {
   left_aggregation: Aggregation;
   right_aggregation: Aggregation;
   comparisons: ReconcileComparison[];
-  /** WF-089: absent = the line table. */
-  left_table?: TableGrain;
-  right_table?: TableGrain;
   /** WF-104: report keys found on one side only, with the severity chosen; absent = off. */
   missing?: { left_only?: FindingSeverity; right_only?: FindingSeverity };
 }
@@ -679,7 +661,6 @@ export interface TableColumn {
   expr?: Operand;
   /** Absent = the test's default (CR-010 §5.3). */
   on_missing?: OnMissing | null;
-  quantifier?: Quantifier;
 }
 
 /** WF-110: one row of a decision table; the lowest priority is looked at first. */
@@ -695,18 +676,14 @@ export interface TableRow {
 }
 
 export type CriteriaOp = CriteriaTest["op"];
-export type Quantifier = "ANY_LINE" | "ALL_LINES";
 export type OnMissing = "UNKNOWN" | "FALSE" | "TRUE";
 export type Severity = "ERROR" | "WARNING" | "INFO";
 
 export interface CriterionDefinition {
   id: string;
-  /** Empty when `group` is set. */
+  /** Empty when the comparison has its own left side. */
   column: string;
-  /** WF-090: a column group of the file schema; only HAS_VALUE / IS_EMPTY. */
-  group?: string;
   test: CriteriaTest;
-  quantifier?: Quantifier;
   on_missing: OnMissing;
   /** WF-124 (CR-014): the name shown; required in a CONDITIONAL set. */
   label?: string;
@@ -721,14 +698,11 @@ export interface ConditionalCondition {
   criterion: string;
   /** false: the condition is that the criterion does not hold. */
   holds: boolean;
-  /** GROUP scope, line column only. */
-  quantifier?: Quantifier;
 }
 
 export interface ConditionalTarget {
   criterion: string;
   action: ConditionalAction;
-  quantifier?: Quantifier;
   /** Unused for OPTIONAL. */
   message?: string;
   /** The "Ngược lại" text; needed when the rule has `otherwise`. */
@@ -740,9 +714,11 @@ export interface ConditionalRule {
   id: string;
   name: string;
   enabled?: boolean;
-  scope: "ROW" | "GROUP";
   when: ConditionalCondition[];
   then: ConditionalTarget[];
+  /** CR-024: "Ngược lại thì", checked when "Nếu" does not hold. */
+  else?: ConditionalTarget[];
+  /** CR-014 "Ngược lại" (same criteria, opposite action); older sets only. */
   otherwise?: boolean;
   severity: Severity;
 }
@@ -772,7 +748,6 @@ export interface PrefixRow {
 
 export interface CriteriaSetDefinition {
   name: string;
-  grain: { kind: "ROW" } | { kind: "GROUP"; key: string[] };
   criteria: CriterionDefinition[];
   combination:
     | { kind: "EXPRESSION"; expr: CriteriaExpr }
@@ -794,17 +769,15 @@ export interface CriteriaSetDefinition {
   /** An outcome left out makes no finding; there is no default. */
   severity: Partial<Record<MatchOutcome, Severity>>;
   message: string;
-  /** WF-089: on a file, absent = the line table. */
-  table?: TableGrain;
 }
 
 /** What a check reads in a preview. */
 export type CheckInput =
-  | { kind: "FILE"; source: { path: string; schema: SourceSchemaDefinition } }
+  | { kind: "FILE"; source: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams } }
   | {
       kind: "RECONCILE";
-      left: { path: string; schema: SourceSchemaDefinition };
-      right: { path: string; schema: SourceSchemaDefinition };
+      left: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams };
+      right: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams };
       set: ReconcileSetDefinition;
     };
 
@@ -843,6 +816,8 @@ export interface EditorRunNode {
   errorCode: string | null;
   recordsIn: number;
   recordsOut: number;
+  /** CR-022: the finding codes this step produces. */
+  ruleCodes: string[];
 }
 
 export interface EditorRunFinding {
@@ -864,6 +839,13 @@ export interface EditorRun {
   workflowRunId: string | null;
   auditRunId: string | null;
   findings: EditorRunFinding[];
+  /** CR-022: each "Đối soát" step's table and the checks by record, as a stored run shows them. */
+  reconciles: RunReconcile[];
+  checks: RunCheck[];
+  /** CR-023: what each "Lọc bảng" step kept (first 500 lines); absent before CR-023. */
+  filters?: FilterTable[];
+  /** CR-023: what "Lưu lần đối soát" sends back; `null` for a draft run. */
+  inputs?: unknown;
 }
 
 // --- Definition approval (WF-079) -------------------------------------------
@@ -882,6 +864,8 @@ export interface SourceCell {
 export interface SourceRecord {
   row: number;
   cells: Record<string, SourceCell>;
+  /** CR-027: every source row of a record a "Gom nhóm" step made; absent for a sheet row. */
+  group_rows?: number[];
 }
 
 /** One page of a file read through a step's schema (WF-097). */
@@ -948,4 +932,17 @@ export interface OperatorInfo {
   types: ColumnType[];
   /** What a blank cell gives when the author chose nothing. */
   blank: "UNKNOWN" | "FALSE" | "TRUE";
+}
+
+/** CR-023: a "Lọc bảng" step's kept columns and first lines after a run. */
+export interface FilterTable {
+  nodeId: string;
+  fileName: string;
+  sheet: string;
+  columns: SchemaColumn[];
+  total: number;
+  filteredRows: number;
+  rows: SourceRecord[];
+  /** CR-027: lines the step could not place; absent in runs saved before it. */
+  issues?: TableIssue[];
 }

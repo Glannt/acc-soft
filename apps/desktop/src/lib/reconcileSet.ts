@@ -10,7 +10,6 @@ import type {
   ReconcileSetDefinition,
   ReconcileTableData,
   SchemaColumn,
-  TableGrain,
 } from "../types";
 
 export interface KeyDraft {
@@ -33,6 +32,8 @@ export interface ComparisonDraft {
   blankAsZero: boolean;
   /** WF-092: a text comparison (Trái = Phải, one column per side); `null` = sum comparison. */
   text: { trim: boolean; ignoreCase: boolean } | null;
+  /** CR-022 §3.4: report a key on both sides whose comparison fails or lacks data; `null` = not reported. */
+  report: FindingSeverity | null;
 }
 
 export interface SetDraft {
@@ -44,9 +45,6 @@ export interface SetDraft {
   leftAggregation: Aggregation | null;
   rightAggregation: Aggregation | null;
   comparisons: ComparisonDraft[];
-  /** WF-089: `null` = not chosen; the editor uses the order table when the file has one. */
-  leftTable: TableGrain | null;
-  rightTable: TableGrain | null;
   /** WF-104: report keys only on the left / right file; `null` = not reported. */
   missingLeft: FindingSeverity | null;
   missingRight: FindingSeverity | null;
@@ -66,8 +64,6 @@ export const emptySetDraft = (): SetDraft => ({
   leftAggregation: null,
   rightAggregation: null,
   comparisons: [],
-  leftTable: null,
-  rightTable: null,
   missingLeft: null,
   missingRight: null,
 });
@@ -110,6 +106,7 @@ export function newComparison(draft: SetDraft, left: SchemaColumn[], right: Sche
     left: [{ column: first?.key ?? "", negate: false }],
     right: [{ column: second?.key ?? "", negate: false }],
     blankAsZero: false,
+    report: null,
     text: null,
   };
 }
@@ -124,6 +121,7 @@ export function newTextComparison(draft: SetDraft, left: SchemaColumn[], right: 
     left: [{ column: first?.key ?? "", negate: false }],
     right: [{ column: second?.key ?? "", negate: false }],
     blankAsZero: false,
+    report: null,
     text: { trim: true, ignoreCase: false },
   };
 }
@@ -142,10 +140,9 @@ export function toSetDefinition(draft: SetDraft): ReconcileSetDefinition {
       blank_as: c.blankAsZero && !c.text ? "ZERO" : "UNKNOWN",
       // Only a text comparison writes `text`, so older sets keep their content.
       ...(c.text ? { text: { trim: c.text.trim, ignore_case: c.text.ignoreCase } } : {}),
+      // CR-022: written only when on, so older sets keep their content.
+      ...(c.report ? { report: c.report } : {}),
     })),
-    // The line table is the default: only ORDER is written, so older sets keep their content.
-    ...(draft.leftTable === "ORDER" ? { left_table: "ORDER" as const } : {}),
-    ...(draft.rightTable === "ORDER" ? { right_table: "ORDER" as const } : {}),
     // WF-104: written only when a side is on, so older sets keep their content.
     ...(draft.missingLeft || draft.missingRight
       ? {
@@ -172,9 +169,8 @@ export function fromSetDefinition(key: string, definition: ReconcileSetDefinitio
       right: c.right.map((t) => ({ column: t.column, negate: t.negate })),
       blankAsZero: c.blank_as === "ZERO",
       text: c.text ? { trim: c.text.trim, ignoreCase: c.text.ignore_case } : null,
+      report: c.report ?? null,
     })),
-    leftTable: definition.left_table ?? "LINE",
-    rightTable: definition.right_table ?? "LINE",
     missingLeft: definition.missing?.left_only ?? null,
     missingRight: definition.missing?.right_only ?? null,
   };

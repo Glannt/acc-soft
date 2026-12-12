@@ -309,22 +309,22 @@ export function sameDefinition(a: Definition, b: Definition): boolean {
 
 
 /**
- * WF-104: the `findings` port of `node` leads to a "Lưu lần đối soát" step.
- * Only for the browser preview's check; the Rust validator decides.
+ * CR-019: the input a wire dropped anywhere on a step connects to: the first
+ * input of the right data type that is still free (or takes many), else the
+ * first of the right type. `null` when the step takes nothing of that type.
  */
-export function findingsReachStore(definition: Definition, node: string): boolean {
-  const seen = new Set<string>();
-  const queue = definition.edges.filter((e) => e.from.node === node && e.from.port === "findings").map((e) => e.to.node);
-  while (queue.length > 0) {
-    const id = queue.shift()!;
-    if (seen.has(id)) {
-      continue;
-    }
-    seen.add(id);
-    if (definition.nodes.some((n) => n.id === id && n.type === "output.store_run")) {
-      return true;
-    }
-    queue.push(...definition.edges.filter((e) => e.from.node === id).map((e) => e.to.node));
+export function dropTarget(definition: Definition, catalog: WorkflowCatalog, from: PortRef, nodeId: string): PortRef | null {
+  const fits = compatibleTargets(definition, catalog, from).filter((target) => target.node === nodeId);
+  if (fits.length === 0) {
+    return null;
   }
-  return false;
+  const node = definition.nodes.find((item) => item.id === nodeId);
+  const inputs = (node && specOf(catalog, node.type)?.inputs) ?? [];
+  const free = fits.find(
+    (target) =>
+      inputs.find((port) => port.name === target.port)?.many ||
+      !definition.edges.some((edge) => edge.to.node === nodeId && edge.to.port === target.port),
+  );
+  const pick = free ?? fits[0]!;
+  return { node: pick.node, port: pick.port };
 }

@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use audit_core::criteria::{self, Combination, CriteriaSet, RecordResult, Rule};
 use audit_core::definition_store::{self, DefinitionError, DefinitionKind, StoredDefinition};
-use audit_core::order_table;
 use audit_core::reconcile_tables::{self, ReconcileSet, ReconcileTable, Side};
+use audit_core::user_steps::{self, TableGroup};
 use import_engine::persist::file_name_of;
 use import_engine::source_schema::{ColumnSpec, SourceSchema};
 use import_engine::source_table::{self, TableIssue};
@@ -37,9 +37,6 @@ pub struct DefinitionView {
     /// fixed columns of the end-of-day preset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub columns: Option<Vec<ColumnSpec>>,
-    /// Excel file schemas with a group column: the order table's columns (WF-089).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub order_columns: Option<Vec<ColumnSpec>>,
 }
 
 fn view(stored: StoredDefinition) -> DefinitionView {
@@ -52,14 +49,12 @@ fn view(stored: StoredDefinition) -> DefinitionView {
         change_reason: stored.change_reason,
         created_at: stored.created_at,
         columns: None,
-        order_columns: None,
     }
 }
 
 fn with_columns(mut view: DefinitionView) -> DefinitionView {
     if let Ok(schema) = serde_json::from_value::<SourceSchema>(view.definition.clone()) {
         view.columns = Some(schema.effective_columns());
-        view.order_columns = Some(schema.order_columns()).filter(|c| !c.is_empty());
     }
     view
 }
@@ -84,8 +79,8 @@ fn list(
         .map_err(|error| store_error(&error))
 }
 
-/// Saves a new draft version and returns it. The same content as the
-/// newest version saves nothing and returns that one.
+/// Saves `definition` over the newest version of `key` (v1 when new) and
+/// returns it (CR-023 §3.5).
 fn save(
     state: &State<'_, AppState>,
     kind: DefinitionKind,
@@ -95,11 +90,10 @@ fn save(
 ) -> Result<DefinitionView, CommandError> {
     let key = key.trim();
     let mut database = lock_database(state)?;
+    // CR-023 §3.5: "Lưu" rewrites the newest version; no version is made.
     let version =
-        match definition_store::save_draft(&mut database.conn, kind, key, definition, reason) {
-            Ok(version) | Err(DefinitionError::Unchanged { version }) => version,
-            Err(error) => return Err(store_error(&error)),
-        };
+        definition_store::save_overwrite(&mut database.conn, kind, key, definition, reason)
+            .map_err(|error| store_error(&error))?;
     log::info!(
         "definition saved: kind={} key={key} version={version}",
         kind.as_str()
@@ -230,6 +224,9 @@ pub fn save_reconcile_set(
 pub struct PreviewSource {
     pub path: String,
     pub schema: serde_json::Value,
+    /// CR-027: the "Gom nhóm" step between the file and the step previewed.
+    #[serde(default)]
+    pub group: Option<TableGroup>,
 }
 
 /// How a sample file was read.
@@ -254,6 +251,23 @@ pub struct ReconcilePreview {
 
 fn invalid(details: Vec<import_engine::profile::ProfileError>) -> CommandError {
     store_error(&DefinitionError::Invalid(details))
+}
+
+/// A sample file read through its schema and, when given, grouped (CR-027):
+/// the table's columns and records.
+fn read_table(
+    source: &PreviewSource,
+) -> Result<(PreviewSide, Vec<ColumnSpec>, source_table::SourceTable), CommandError> {
+    let (schema, side, table) = read_source(source)?;
+    let columns = schema.effective_columns();
+    match &source.group {
+        Some(group) => {
+            let (columns, table) =
+                user_steps::group_table(&columns, &table, group).map_err(invalid)?;
+            Ok((side, columns, table))
+        }
+        None => Ok((side, columns, table)),
+    }
 }
 
 fn read_source(
@@ -337,6 +351,7 @@ pub fn read_source_rows(
     let source = PreviewSource {
         path,
         schema: stored.definition,
+        group: None,
     };
     let (parsed, side, table) = read_source(&source)?;
     let total = table.records.len();
@@ -384,14 +399,8 @@ fn build_reconcile(
 ) -> Result<(ReconcileSet, Vec<ColumnSpec>, ReconcilePreview), CommandError> {
     let set: ReconcileSet = parse(definition, "Cấu hình đối soát")?;
     set.validate().map_err(invalid)?;
-    let (left_schema, left_side, left_table) = read_source(left)?;
-    let (right_schema, right_side, right_table) = read_source(right)?;
-    // WF-089: the line or order table of each file, as the set says.
-    let (left_columns, left_table) = order_table::select(&left_schema, &left_table, set.left_table)
-        .map_err(|e| invalid(vec![e]))?;
-    let (right_columns, right_table) =
-        order_table::select(&right_schema, &right_table, set.right_table)
-            .map_err(|e| invalid(vec![e]))?;
+    let (left_side, left_columns, left_table) = read_table(left)?;
+    let (right_side, right_columns, right_table) = read_table(right)?;
     set.check_columns(&left_columns, &right_columns)
         .map_err(invalid)?;
     let table = if left_table.is_usable() && right_table.is_usable() {
@@ -468,10 +477,13 @@ pub fn save_criteria_set(
 pub fn reconcile_table_columns(
     definition: serde_json::Value,
     left_schema: serde_json::Value,
+    left_group: Option<TableGroup>,
 ) -> Result<Vec<ColumnSpec>, CommandError> {
     let set: ReconcileSet = parse(definition, "Cấu hình đối soát")?;
     let schema: SourceSchema = parse(left_schema, "Khai báo cột")?;
-    Ok(set.table_columns(&schema.columns_for(set.left_table.unwrap_or_default())))
+    let columns = schema.effective_columns();
+    let columns = left_group.map_or(columns.clone(), |group| group.columns(&columns));
+    Ok(set.table_columns(&columns))
 }
 
 /// What a check reads in a preview: a file, or the reconciliation table of
@@ -541,13 +553,6 @@ fn prefix_rules(set: &CriteriaSet, columns: &[ColumnSpec]) -> Vec<Rule> {
     }
 }
 
-fn file_label(result: &RecordResult) -> String {
-    result.group.as_ref().map_or_else(
-        || format!("Dòng {}", result.rows.first().copied().unwrap_or(0)),
-        |group| group.join(" · "),
-    )
-}
-
 /// Runs a criteria set being edited on sample files. Nothing is written;
 /// the workbooks are not changed. Logs carry counts only.
 #[tauri::command]
@@ -559,23 +564,31 @@ pub fn preview_criteria(
     set.validate().map_err(invalid)?;
     let (sides, results, rules) = match input {
         CheckInput::File { source } => {
-            let (schema, side, lines) = read_source(&source)?;
-            let (columns, table) =
-                order_table::select(&schema, &lines, set.table).map_err(|e| invalid(vec![e]))?;
-            set.check_columns(&columns, &schema.column_groups)
-                .map_err(invalid)?;
+            let (side, columns, table) = read_table(&source)?;
+            set.check_columns(&columns).map_err(invalid)?;
+            let group_by = source
+                .group
+                .as_ref()
+                .map(|g| g.by.clone())
+                .unwrap_or_default();
             let results = if table.is_usable() {
-                let rows: Vec<CheckRow> =
-                    criteria::evaluate(&set, &columns, &schema.column_groups, &table.records)
-                        .map_err(invalid)?
-                        .into_iter()
-                        .map(|result| CheckRow {
-                            label: file_label(&result),
-                            sources: vec![side_source(&side, result.rows.clone())],
-                            applied: set.applied_row(&result).map(|row| row.name.clone()),
-                            result,
-                        })
-                        .collect();
+                let rows: Vec<CheckRow> = criteria::evaluate(&set, &columns, &table.records)
+                    .map_err(invalid)?
+                    .into_iter()
+                    .zip(&table.records)
+                    .map(|(result, record)| CheckRow {
+                        label: user_steps::record_label(
+                            &result,
+                            (!group_by.is_empty())
+                                .then(|| source_table::group_of(record, &group_by))
+                                .flatten()
+                                .as_deref(),
+                        ),
+                        sources: vec![side_source(&side, result.rows.clone())],
+                        applied: set.applied_row(&result).map(|row| row.name.clone()),
+                        result,
+                    })
+                    .collect();
                 Some(rows)
             } else {
                 None
@@ -590,11 +603,11 @@ pub fn preview_criteria(
             let (reconcile_set, left_columns, preview) =
                 build_reconcile(&left, &right, reconcile_set)?;
             let columns = reconcile_set.table_columns(&left_columns);
-            set.check_columns(&columns, &[]).map_err(invalid)?;
+            set.check_columns(&columns).map_err(invalid)?;
             let results = match &preview.table {
                 Some(table) => {
                     let records = table.as_records(&reconcile_set);
-                    let rows: Vec<CheckRow> = criteria::evaluate(&set, &columns, &[], &records)
+                    let rows: Vec<CheckRow> = criteria::evaluate(&set, &columns, &records)
                         .map_err(invalid)?
                         .into_iter()
                         .map(|result| {

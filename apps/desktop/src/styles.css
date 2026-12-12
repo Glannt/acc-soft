@@ -37,10 +37,10 @@
   --shadow: 0 8px 24px -8px rgb(23 43 77 / 0.18);
 
   --font-ui:
-    'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Helvetica Neue', Arial,
+    'Be Vietnam Pro', 'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Helvetica Neue', Arial,
     sans-serif;
   --font-display:
-    'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Helvetica Neue', Arial,
+    'Be Vietnam Pro', 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Helvetica Neue', Arial,
     sans-serif;
   --font-mono:
     'Cascadia Mono', 'Consolas', 'SFMono-Regular', 'Liberation Mono', monospace;
@@ -491,6 +491,9 @@ main.is-full > .wf-panel {
 .sidebar {
   position: sticky;
   top: 0;
+  /* Above the page (canvas, drawers, up to 30) so the account menu, wider
+     than the folded rail, is not covered; under dialogs (50+). */
+  z-index: 40;
   display: flex;
   height: 100vh;
   flex-direction: column;
@@ -1456,6 +1459,8 @@ tr.is-clickable:focus-visible {
 
 .wf-canvas {
   overflow: auto;
+  /* CR-019: no scrollbars; the view moves by dragging, the wheel or the touchpad. */
+  scrollbar-width: none;
   border: 1px solid var(--line);
   border-radius: 6px;
   background-color: var(--bg);
@@ -1714,15 +1719,72 @@ tr.is-clickable:focus-visible {
   color: var(--navy-soft);
 }
 
+/* A grid of small fact cards: as many columns as fit (one in the narrow drawer). */
 .wf-facts {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   gap: 8px;
   margin: 0 0 10px;
 }
 
+.wf-facts > div {
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
 .wf-facts dd {
   margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* The configured parts of a step (Ghép theo, So sánh…) side by side as cards. */
+.wf-summary-blocks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.wf-summary-block {
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-sunken);
+}
+
+.wf-summary-block h4 {
+  margin-top: 0;
+}
+
+/* Step detail of a run: what the step does on the left, how it ran on the right. */
+.step-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 12px;
+}
+
+.step-detail-run {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+}
+
+.step-detail-run .wf-facts {
+  grid-template-columns: 1fr;
+  margin: 0;
+}
+
+@media (max-width: 760px) {
+  .step-detail {
+    grid-template-columns: 1fr;
+  }
 }
 
 .wf-facts code,
@@ -1896,16 +1958,16 @@ tr.is-clickable:focus-visible {
 
 .wf-canvas-edit {
   height: 100%;
-  /* CR-019: empty space drags the view. */
-  cursor: grab;
 }
 
+/* CR-019: the ordinary arrow on the canvas (the Windows grab hand is white);
+   a step, and the view while it is dragged, show the move cursor. */
 .wf-canvas-edit.is-panning {
-  cursor: grabbing;
+  cursor: move;
 }
 
 .wf-node.is-editable {
-  cursor: grab;
+  cursor: move;
 }
 
 .wf-node.is-problem .wf-node-box {
@@ -2241,35 +2303,114 @@ tr.is-clickable:focus-visible {
 }
 
 .reconcile-key-row,
+/* CR-019: one card per comparison: code and delete on top, the two sides
+   in aligned columns around =, the options underneath. */
 .reconcile-comparison {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-bottom: 8px;
-}
-
-.reconcile-comparison {
-  align-items: flex-end;
-  padding: 8px 10px;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 6px;
 }
 
-.reconcile-comparison .audit-field {
-  max-width: 160px;
+.reconcile-comparison-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 14px;
+}
+
+.reconcile-comparison-head > .finding-sub {
+  flex: 1;
+  min-width: 120px;
+  padding-bottom: 8px;
+}
+
+.reconcile-comparison-head > .link-button {
+  margin-left: auto;
+  padding-bottom: 8px;
+}
+
+.reconcile-comparison-id {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 200px;
+}
+
+.reconcile-equation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
+  /* Both sides as tall as the taller one; the = sits at their centre. */
+  align-items: stretch;
+  gap: 8px;
+}
+
+.reconcile-equation > .reconcile-terms {
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+}
+
+/* Two thick bars, centred between the two boxes. */
+.reconcile-equals {
+  position: relative;
+  align-self: center;
+  justify-self: center;
+  width: 32px;
+  height: 22px;
+  font-size: 0;
+}
+
+.reconcile-equals::before,
+.reconcile-equals::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--navy);
+  opacity: 0.8;
+}
+
+.reconcile-equals::before {
+  top: 0;
+}
+
+.reconcile-equals::after {
+  bottom: 0;
+}
+
+.reconcile-comparison-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
 }
 
 .reconcile-terms {
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+}
+
+.reconcile-terms > .link-button {
+  align-self: flex-start;
 }
 
 .reconcile-term {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
+}
+
+.reconcile-term-column {
+  flex: 1;
+  min-width: 0;
 }
 
 .reconcile-check {
@@ -2284,8 +2425,45 @@ tr.is-clickable:focus-visible {
   gap: 12px;
 }
 
-.reconcile-sides .schema-modes {
-  grid-template-columns: 1fr 1fr;
+/* CR-019: how each file is taken into the comparison, as two plain questions. */
+.reconcile-grain {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.reconcile-grain > legend {
+  padding: 0 4px;
+  font-weight: 650;
+  color: var(--navy);
+}
+
+.reconcile-grain-question {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reconcile-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.reconcile-choice > input {
+  margin-top: 3px;
+}
+
+.reconcile-choice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .reconcile-counts {
@@ -2885,74 +3063,51 @@ tr.is-clickable:focus-visible {
   font-size: 12px;
 }
 
+/* CR-022: diagram on the left, results on the right, a handle between. */
 .wf-run-body {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
   flex: 1;
   min-height: 0;
+  background: var(--background, #f8fafc);
 }
 
-.wf-run-steps {
-  overflow-y: auto;
-  padding: 12px;
-  border-right: 1px solid var(--line);
-  background: var(--surface);
+.wf-run-body.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
 }
 
-.wf-run-steps h3 {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--neutral);
-}
-
-.wf-run-steps ol {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.wf-run-step {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 8px;
-  width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--navy);
-  text-align: left;
-  cursor: pointer;
-}
-
-.wf-run-step:hover {
-  border-color: var(--line-strong);
-}
-
-.wf-run-step.is-selected {
-  border-color: var(--blue);
-  box-shadow: inset 0 0 0 1px var(--blue);
-}
-
-.wf-run-step-name {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.wf-run-step-meta {
-  grid-column: 1 / -1;
-  font-size: 12px;
-  color: var(--neutral);
-  font-variant-numeric: tabular-nums;
-}
-
-.wf-run-main {
-  overflow-y: auto;
-  padding: 16px;
+.wf-run-stage {
+  position: relative;
   min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.wf-run-stage > .wf-canvas {
+  flex: 1;
+}
+
+.wf-run-full {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  padding: 6px 8px;
+}
+
+.wf-run-side {
+  /* Holds absolutely placed screen-reader labels of wide tables inside its scroll. */
+  position: relative;
+  overflow: auto;
+  min-width: 0;
+  padding: 16px;
+  border-left: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.wf-run-hint {
+  margin: 0 0 12px;
 }
 
 .wf-run-step-detail {
@@ -2990,9 +3145,12 @@ tr.is-clickable:focus-visible {
   }
 }
 
+/* The owner asked for the flow on the edges (WF-167); it stays when Windows turns
+   animation effects off, which the webview reports as reduced motion. */
 @media (prefers-reduced-motion: reduce) {
   .wf-edge-flow {
-    display: none;
+    animation-duration: 1.2s !important;
+    animation-iteration-count: infinite !important;
   }
 }
 
@@ -3037,8 +3195,34 @@ tr.is-clickable:focus-visible {
   min-height: 0;
 }
 
-.dialog-split > .dialog-form {
-  border-right: 1px solid var(--line);
+.dialog-split-handle {
+  position: relative;
+  cursor: col-resize;
+  background: var(--surface);
+  border-inline: 1px solid var(--line);
+  touch-action: none;
+}
+
+.dialog-split-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 32px;
+  border-radius: 1px;
+  background: var(--line-strong);
+  transform: translate(-50%, -50%);
+}
+
+.dialog-split-handle:hover::after,
+.dialog-split-handle:focus-visible::after {
+  background: var(--blue);
+}
+
+.dialog-split-handle:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
 }
 
 .dialog-preview {
@@ -3054,8 +3238,12 @@ tr.is-clickable:focus-visible {
 
 @media (max-width: 900px) {
   .dialog-split {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) !important;
     overflow-y: auto;
+  }
+
+  .dialog-split-handle {
+    display: none;
   }
 
   .dialog-split > .dialog-form {
@@ -3159,3 +3347,199 @@ tr.is-clickable:focus-visible {
     display: none;
   }
 }
+
+/* CR-019: the step list's tab, on the canvas's top-left edge. */
+.wf-palette-tab {
+  position: absolute;
+  top: 12px;
+  left: 0;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-left: 0;
+  border-radius: 0 6px 6px 0;
+  background: var(--surface);
+  color: var(--navy-soft);
+  cursor: pointer;
+}
+
+.wf-palette-tab:hover {
+  color: var(--navy);
+  background: var(--blue-wash);
+}
+
+.wf-palette-tab:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+
+/* Page numbers under a table, at its bottom right. */
+.pagination {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.pagination-step,
+.pagination-page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--navy);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pagination-step:hover:not(:disabled),
+.pagination-page:hover:not(:disabled) {
+  background: var(--blue-wash);
+}
+
+.pagination-page[aria-current="page"] {
+  border-color: var(--blue);
+  background: var(--blue);
+  color: #fff;
+  cursor: default;
+}
+
+.pagination-step:disabled,
+.pagination-page:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pagination-step:focus-visible,
+.pagination-page:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+
+.pagination-gap {
+  min-width: 20px;
+  color: var(--neutral, #64748b);
+  text-align: center;
+}
+
+.wf-canvas::-webkit-scrollbar {
+  display: none;
+}
+
+.wf-canvas-view.is-panning {
+  cursor: move;
+}
+
+/* CR-019: the step a dragged wire will connect to. */
+.wf-node.is-drop-target .wf-node-box {
+  stroke: var(--blue);
+  stroke-width: 2.5;
+  filter: drop-shadow(0 0 4px rgb(37 99 235 / 0.45));
+}
+
+/* CR-019: the step dragged from the list follows the pointer. */
+.wf-palette-item:not(.is-reserved) {
+  cursor: grab;
+  touch-action: none;
+}
+.wf-palette-ghost {
+  position: fixed;
+  z-index: 60;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  padding: 8px 14px;
+  border: 1.5px solid var(--blue);
+  border-radius: 6px;
+  background: var(--surface, #fff);
+  box-shadow: 0 6px 18px rgb(23 43 77 / 0.18);
+  font-weight: 600;
+  cursor: grabbing;
+}
+
+/* The criteria dialog's explanation of a rule. */
+.rule-help p {
+  margin: 0 0 6px;
+}
+.rule-help ul {
+  margin: 0 0 6px;
+  padding-left: 20px;
+}
+
+/* CR-022: a trial run on its diagram, the picked step's result on the right. */
+.run-diagram {
+  display: grid;
+  height: min(72vh, 760px);
+  margin: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.run-diagram-title {
+  margin: 0 0 8px;
+}
+.run-diagram-findings {
+  margin: 0;
+  padding-left: 18px;
+}
+.run-diagram-findings li {
+  margin-bottom: 6px;
+}
+
+/* Result tables: one page at a time, its size picked under the table. */
+.table-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+.table-pager-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Every result table has a full grid; each comparison's three columns are
+   boxed by a stronger line on the left (feedback 10/12/2026). */
+.table-frame th,
+.table-frame td {
+  border: 1px solid var(--line);
+}
+.table-frame th {
+  border-bottom-color: var(--line-strong);
+}
+.table-frame tbody tr:last-child td {
+  border-bottom: 1px solid var(--line);
+}
+.table-frame .group-start {
+  border-left: 2px solid var(--line-strong);
+}
+
+/* CR-023: delete / remove actions read as such. */
+.link-button.is-danger { color: #b42318; }
+.link-button.is-danger:hover { color: #912018; }
+
+/* CR-024: a criterion comparison laid out like a reconcile one; the sign between the boxes. */
+.criteria-equation { flex-basis: 100%; }
+.criteria-equation > .reconcile-terms { display: flex; flex-direction: column; gap: 6px; }
+
+/* CR-024: Phép sits in the middle column of the criterion equation. */
+.criteria-equation { grid-template-columns: minmax(0, 1fr) minmax(180px, 240px) minmax(0, 1fr); }
+.criteria-op { display: flex; flex-direction: column; gap: 6px; align-self: center; }
+
+/* CR-025: the row filter as a boxed card; its condition reads as one sentence. */
+.row-filter-card { padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface, #fff); }
+.row-filter-sentence { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.row-filter-sentence > input { width: 12rem; }

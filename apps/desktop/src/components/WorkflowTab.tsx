@@ -1,4 +1,4 @@
-import { ArrowLeft, Play, X } from "lucide-react";
+import { ArrowLeft, Maximize2, Minimize2, Play, X } from "lucide-react";
 import { Tabs } from "radix-ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -16,6 +16,7 @@ import {
   renameWorkflow,
   restoreWorkflow,
   saveWorkflowDraft,
+  createWorkflowVersion,
   loadAuditRun,
   rerunWorkflowRun,
   getVersionDraft,
@@ -58,6 +59,7 @@ import { TechnicalToggle, useTechnicalView } from "./TechnicalToggle";
 import { WorkflowDiagram } from "./WorkflowDiagram";
 import { WorkflowEditor } from "./WorkflowEditor";
 import { ZoomControls } from "./ZoomControls";
+import { useSplit } from "./ui/split";
 import type { Zoom } from "../lib/zoom";
 import { Select } from "./Select";
 import { Button } from "./ui/button";
@@ -131,7 +133,6 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
     version: number;
     isNew?: boolean;
     draftSavedAt: string | null;
-    newVersion?: boolean;
   } | null>(null);
   const [viewedDraft, setViewedDraft] = useState(false);
   // WF-078: the run dialog of the viewed version.
@@ -143,6 +144,9 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
   const [tab, setTab] = useState<DetailTab>("diagram");
   // WF-163: kept across versions and runs of this workflow.
   const [zoom, setZoom] = useState<Zoom>(1);
+  // CR-022: the run page's canvas and result panel can fill the window.
+  const [runFull, setRunFull] = useState(false);
+  const runSplit = useSplit("run-split", 62, 30, 80);
   // WF-086: a new workflow, empty or cloned from the version on screen.
   const [naming, setNaming] = useState<"new" | "clone" | "rename" | null>(startCreating ? "new" : null);
   const [newName, setNewName] = useState("");
@@ -365,7 +369,8 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
   const currentVersion = shown?.version ?? null;
   const schemaVersion = catalog?.schemaVersion ?? 1;
   // Version actions apply to the version on screen, not to a run's version.
-  const viewed = !detail ? graph : null;
+  // CR-023 §3.5: only the graph of the chosen version; "Lưu" would overwrite whichever version is open.
+  const viewed = !detail && (version === null || graph?.version.version === version) ? graph : null;
   // CR-005: a version with a step no longer in the catalog stays viewable only (its old runs too).
   const removedStep =
     viewed && catalog ? viewed.nodes.some((node) => !catalog.nodes.some((spec) => spec.kind === node.kind)) : false;
@@ -422,14 +427,23 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
     }
   };
 
-  // CR-007: a copy of the version on screen, opened in the editor; nothing is stored until saved.
-  const startNewVersion = () => {
-    if (!viewed) {
+  // CR-023 §3.5: the only way to make a version. The version on screen keeps the configuration it
+  // uses now; the new one gets its own copy of each, which "Lưu" then rewrites.
+  const startNewVersion = async () => {
+    if (!viewed || acting) {
       return;
     }
-    const saved = definitionFromGraph(viewed, schemaVersion);
-    // A copy of the newest version needs a change; an older one may become newest again as it is.
-    openEditor({ definition: saved, saved, version: viewed.version.version, draftSavedAt: null, newVersion: true });
+    setActing(true);
+    try {
+      const made = await createWorkflowVersion(key, viewed.version.version, definitionFromGraph(viewed, schemaVersion), null);
+      setVersion(made);
+      reload();
+      setNotice({ title: "Đã tạo phiên bản", text: `Đã tạo v${made} từ v${viewed.version.version}. Bấm Sửa để sửa v${made}.` });
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setActing(false);
+    }
   };
 
   // WF-164: which versions have a draft, for the Phiên bản tab.
@@ -526,6 +540,10 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
       ) {
         return;
       }
+      if (runFull) {
+        setRunFull(false);
+        return;
+      }
       if (nodeId !== null) {
         setNodeId(null);
         return;
@@ -535,7 +553,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [runId, runsOpen, nodeId]);
+  }, [runId, runsOpen, nodeId, runFull]);
 
   useEffect(() => {
     if (naming) {
@@ -644,14 +662,11 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
           saved={editing.saved}
           baseVersion={editing.version}
           draftSavedAt={editing.draftSavedAt}
-          allowUnchanged={editing.newVersion && editing.version !== versions[0]?.version}
           technical={technical}
           context={
             editing.isNew
               ? "Quy trình mới, chưa lưu"
-              : editing.newVersion
-                ? `Phiên bản mới, sao chép từ v${editing.version}`
-                : `Sửa từ v${editing.version}`
+              : `Sửa v${editing.version}`
           }
           onCancel={() => {
             // A new workflow left before its first save has nothing to show: back to the list.
@@ -824,7 +839,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
               <Button variant="secondary" onClick={() => void startEdit()} disabled={!viewed || !catalog || removedStep || acting}>
                 Sửa
               </Button>
-              <Button variant="secondary" onClick={startNewVersion} disabled={!viewed || !catalog || removedStep}>
+              <Button variant="secondary" onClick={() => void startNewVersion()} disabled={!viewed || !catalog || removedStep || acting}>
                 Tạo phiên bản mới
               </Button>
               {removedStep && (
@@ -873,6 +888,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                 marks={detail ? null : marks}
                 technical={technical.on}
                 zoom={zoom}
+                onZoom={setZoom}
               />
             ) : (
               <p className="muted">{loading ? "Đang mở sơ đồ…" : "Chưa có sơ đồ."}</p>
@@ -1064,49 +1080,57 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
           </div>
         )}
 
-        <div className="wf-run-body">
-          <nav className="wf-run-steps" aria-label="Các bước của lần chạy">
-            <h3>Các bước</h3>
-            {!detail ? (
-              <p className="muted">{loading ? "Đang mở lần chạy…" : "Không đọc được nhật ký lần chạy."}</p>
-            ) : detail.nodes.length === 0 ? (
-              <p className="muted">Lần chạy này không ghi nhật ký từng bước.</p>
+        {/* CR-022: the run on its diagram; a step's result opens in the panel on the right. */}
+        <div
+          ref={runSplit.frameRef}
+          className={`wf-run-body${runFull ? " is-fullscreen" : ""}`}
+          style={{ gridTemplateColumns: runSplit.columns }}
+        >
+          <div className="wf-canvas-frame wf-run-stage" aria-label="Sơ đồ của lần chạy">
+            {detail ? (
+              <WorkflowDiagram
+                graph={detail.graph}
+                steps={steps}
+                selected={nodeId}
+                onSelect={(id) => setNodeId(id === nodeId ? null : id)}
+                technical={technical.on}
+                zoom={zoom}
+                onZoom={setZoom}
+              />
             ) : (
-              <ol>
-                {detail.nodes.map((item) => (
-                  <li key={item.seq}>
-                    <button
-                      type="button"
-                      className={`wf-run-step${item.nodeId === nodeId ? " is-selected" : ""}`}
-                      aria-pressed={item.nodeId === nodeId}
-                      onClick={() => setNodeId(item.nodeId === nodeId ? null : item.nodeId)}
-                    >
-                      <span className="wf-run-step-name">
-                        {labelOf(item.nodeId)}
-                        {technical.on && <code className="wf-node-id">{item.nodeId}</code>}
-                      </span>
-                      <Badge tone={nodeStatusTone[item.status]}>{nodeStatusLabels[item.status]}</Badge>
-                      <span className="wf-run-step-meta">
-                        vào {formatNumber(item.recordsIn)} · ra {formatNumber(item.recordsOut)} ·{" "}
-                        {formatDuration(item.durationMs)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ol>
+              <p className="muted">{loading ? "Đang mở lần chạy…" : "Không đọc được nhật ký lần chạy."}</p>
             )}
-          </nav>
-
-          <div className="wf-run-main">
-            {node && (
+            {detail && <ZoomControls zoom={zoom} onChange={setZoom} />}
+            <Button
+              variant="secondary"
+              className="wf-run-full"
+              aria-pressed={runFull}
+              aria-label={runFull ? "Thu nhỏ lại" : "Phóng to toàn màn hình"}
+              title={runFull ? "Thu nhỏ lại (Esc)" : "Phóng to toàn màn hình"}
+              onClick={() => setRunFull((on) => !on)}
+            >
+              {runFull ? <Minimize2 size={16} aria-hidden /> : <Maximize2 size={16} aria-hidden />}
+            </Button>
+          </div>
+          <div {...runSplit.handleProps} />
+          <aside className="wf-run-side" aria-label="Kết quả">
+            {node ? (
               <section className="wf-run-step-detail" aria-labelledby="wf-node-title">
                 <button type="button" className="wf-close" aria-label="Đóng chi tiết bước" onClick={() => setNodeId(null)}>
                   <X size={16} aria-hidden />
                 </button>
                 {nodeDetail}
               </section>
+            ) : (
+              <p className="muted wf-run-hint">Bấm một bước trên sơ đồ để xem kết quả của bước đó.</p>
             )}
-            {auditRun && <RunResultTables key={`results-${auditRun.id}`} runId={auditRun.id} />}
+            {auditRun && (
+              <RunResultTables
+                key={`results-${auditRun.id}`}
+                runId={auditRun.id}
+                step={node ? { nodeId: node.id, ruleCodes: step?.ruleCodes ?? [] } : undefined}
+              />
+            )}
             {auditRun && (
               <RunFindings
                 key={auditRun.id}
@@ -1123,7 +1147,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
             {detail && !detail.run.auditRunId && (
               <p className="muted">Lần chạy này không lưu được lần đối soát nên không có bảng kết quả.</p>
             )}
-          </div>
+          </aside>
         </div>
       </section>
     );
@@ -1189,7 +1213,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
             onClone={() => startNaming("clone")}
             onNewVersion={() => {
               setTab("diagram");
-              startNewVersion();
+              void startNewVersion();
             }}
             onArchive={() => void setArchived(true)}
             onRestore={() => void setArchived(false)}

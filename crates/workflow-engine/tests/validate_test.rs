@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 use workflow_engine::catalog::{CATALOG, DataType, NodeStatus};
-use workflow_engine::{WorkflowError, findings_reach_store, validate_json};
+use workflow_engine::{WorkflowError, validate_json};
 
 /// start → f1, f2 (`source.excel`) → rec → `chk_rec`; f1 → `chk_file`;
 /// both checks → merge → save.
@@ -370,57 +370,38 @@ fn a_check_step_takes_exactly_one_input() {
     assert_eq!(at_check(&both), vec!["INPUT_CHOICE_AMBIGUOUS"]);
 }
 
-/// Owner 07/12/2026: a check step whose findings never reach “Lưu lần đối soát” is refused.
+/// CR-023: findings are gathered after the run, so a workflow needs no
+/// “Gộp kết quả” / “Lưu lần đối soát” step and a check may leave its
+/// findings port unconnected; versions saved with those steps still validate.
 #[test]
-fn a_check_whose_findings_are_not_stored_is_refused_with_its_node() {
+fn a_workflow_without_merge_or_store_steps_is_valid_and_old_ones_still_are() {
     assert!(validate_json(&base().to_string()).is_ok());
-    let mut workflow = base();
-    workflow["edges"]
+    let mut bare = base();
+    let legacy = |kind: &Value| kind == "flow.merge_findings" || kind == "output.store_run";
+    let gone: Vec<Value> = bare["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| legacy(&n["type"]))
+        .map(|n| n["id"].clone())
+        .collect();
+    assert_ne!(gone.len(), 0);
+    bare["nodes"]
         .as_array_mut()
         .unwrap()
-        .retain(|e| !(e["from"]["node"] == "chk_file" && e["to"]["node"] == "merge"));
-    let found: Vec<(&str, Option<String>)> = errors(&workflow)
-        .into_iter()
-        .map(|e| (e.code, e.node))
-        .collect();
-    assert_eq!(
-        found,
-        vec![("FINDINGS_NOT_STORED", Some("chk_file".to_string()))]
-    );
-}
-
-/// WF-104: the reconcile step's findings port is optional; once connected it
-/// must reach “Lưu lần đối soát”.
-#[test]
-fn a_reconcile_findings_port_is_optional_and_must_reach_the_store() {
-    let old = validate_json(&base().to_string()).unwrap();
-    assert!(!findings_reach_store(&old.workflow, "rec"));
-
-    let mut stored = base();
-    push_edge(&mut stored, ("rec", "findings"), ("merge", "findings"));
-    let stored = validate_json(&stored.to_string()).unwrap();
-    assert!(findings_reach_store(&stored.workflow, "rec"));
-
-    let mut dead_end = base();
-    dead_end["nodes"].as_array_mut().unwrap().push(json!({
-        "id": "dead", "type": "flow.merge_findings", "params": {}, "position": { "x": 0, "y": 0 }
-    }));
-    push_edge(&mut dead_end, ("rec", "findings"), ("dead", "findings"));
-    let found: Vec<(&str, Option<String>)> = errors(&dead_end)
-        .into_iter()
-        .map(|e| (e.code, e.node))
-        .collect();
-    assert_eq!(
-        found,
-        vec![("FINDINGS_NOT_STORED", Some("rec".to_string())),]
-    );
+        .retain(|n| !legacy(&n["type"]));
+    bare["edges"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|e| !gone.contains(&e["from"]["node"]) && !gone.contains(&e["to"]["node"]));
+    assert!(validate_json(&bare.to_string()).is_ok());
 }
 
 // ---------------------------------------------------------------------------
 // Catalog
 // ---------------------------------------------------------------------------
 
-/// CR-005: only the dynamic kinds remain.
+/// CR-005: only the dynamic kinds remain; CR-023 adds "Lọc bảng".
 #[test]
 fn the_catalog_lists_exactly_the_dynamic_kinds() {
     let kinds: Vec<&str> = CATALOG.iter().map(|spec| spec.kind).collect();
@@ -431,6 +412,8 @@ fn the_catalog_lists_exactly_the_dynamic_kinds() {
             "source.excel",
             "reconcile.tables",
             "check.criteria",
+            "table.filter",
+            "table.group",
             "flow.merge_findings",
             "output.store_run",
         ]
@@ -443,7 +426,16 @@ fn the_catalog_is_closed_and_has_no_code_or_network_nodes() {
         let kind = spec.kind;
         let group = kind.split('.').next().unwrap();
         assert!(
-            ["trigger", "source", "reconcile", "check", "flow", "output"].contains(&group),
+            [
+                "trigger",
+                "source",
+                "reconcile",
+                "check",
+                "table",
+                "flow",
+                "output"
+            ]
+            .contains(&group),
             "{kind}"
         );
         for forbidden in ["code", "script", "http", "shell", "email", "webhook"] {
@@ -453,7 +445,13 @@ fn the_catalog_is_closed_and_has_no_code_or_network_nodes() {
             !spec.label.is_empty() && !spec.description.is_empty(),
             "{kind}"
         );
-        assert_eq!(spec.status, NodeStatus::Available, "{kind}");
+        let legacy = ["flow.merge_findings", "output.store_run"].contains(&kind);
+        let expected = if legacy {
+            NodeStatus::Legacy
+        } else {
+            NodeStatus::Available
+        };
+        assert_eq!(spec.status, expected, "{kind}");
     }
     // WF-Q3: no schedule trigger.
     assert!(!CATALOG.iter().any(|spec| spec.kind == "trigger.schedule"));
@@ -472,4 +470,31 @@ fn the_json_schema_lists_exactly_the_catalog() {
     let catalog: Vec<&str> = CATALOG.iter().map(|spec| spec.kind).collect();
     assert_eq!(listed, catalog);
     assert_eq!(schema["properties"]["schema_version"]["const"], 1);
+}
+
+/// CR-023: "Lọc bảng" takes a list of columns; an empty list or a blank
+/// item is refused, as is a list longer than its limit.
+#[test]
+fn a_filter_step_needs_a_list_of_columns() {
+    let filter = |columns: Value| {
+        let mut workflow = base();
+        workflow["nodes"].as_array_mut().unwrap().push(json!({
+            "id": "keep", "type": "table.filter", "params": { "columns": columns },
+            "position": { "x": 0, "y": 0 }
+        }));
+        push_edge(&mut workflow, ("f1", "table"), ("keep", "table"));
+        validate_json(&workflow.to_string())
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.node.as_deref() == Some("keep"))
+            .map(|e| e.code)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(filter(json!(["ma_hd", "tong"])), Vec::<&str>::new());
+    assert_eq!(filter(json!([])), vec!["PARAM_INVALID"]);
+    assert_eq!(filter(json!(["ma_hd", "  "])), vec!["PARAM_INVALID"]);
+    assert_eq!(filter(json!("ma_hd")), vec!["PARAM_INVALID"]);
+    let too_many: Vec<String> = (0..201).map(|i| format!("c{i}")).collect();
+    assert_eq!(filter(json!(too_many)), vec!["PARAM_INVALID"]);
 }

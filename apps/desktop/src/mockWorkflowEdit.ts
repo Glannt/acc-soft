@@ -3,6 +3,7 @@
 // small subset so the preview can be clicked through.
 
 import type {
+  TableGroupParams,
   SourceRows,
   CatalogNode,
   CatalogPort,
@@ -28,7 +29,6 @@ import type {
 } from "./types";
 import orderSeedJson from "./seeds/hdct-bc-theo-don.json";
 import saleConditionalJson from "../../../crates/audit-core/tests/fixtures/sale_rules_conditional.json";
-import { findingsReachStore } from "./lib/workflowEditor";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -65,12 +65,23 @@ export const catalog: WorkflowCatalog = {
       { name: "set", label: "Cấu hình đối soát", kind: { kind: "text", max: 64 }, required: true },
       version("set_version", "Phiên bản cấu hình đối soát"),
     ]),
-    spec("check.criteria", "Kiểm tra", "Kiểm tra từng dòng hoặc từng nhóm của một Tệp Excel, hoặc đọc bảng đối soát (chỉ đọc), theo tiêu chí bạn tạo. Nối đúng một cổng vào.", [fixed("table", "SOURCE_TABLE", false), fixed("reconcile", "RECONCILE_TABLE", false)], findingsOut, [
+    spec("check.criteria", "Kiểm tra", "Kiểm tra từng dòng của một bảng (Tệp Excel, Lọc bảng hoặc Gom nhóm), hoặc đọc bảng đối soát (chỉ đọc), theo tiêu chí bạn tạo. Nối đúng một cổng vào.", [fixed("table", "SOURCE_TABLE", false), fixed("reconcile", "RECONCILE_TABLE", false)], findingsOut, [
       { name: "criteria", label: "Bộ tiêu chí", kind: { kind: "text", max: 64 }, required: true },
       version("criteria_version", "Phiên bản bộ tiêu chí"),
     ]),
-    spec("flow.merge_findings", "Gộp kết quả", "Gộp kết quả của nhiều bước.", [fixed("findings", "FINDINGS", true, true)], findingsOut),
-    spec("output.store_run", "Lưu lần đối soát", "Lưu kết quả để xác minh.", [fixed("findings", "FINDINGS")], findingsOut),
+    spec("table.filter", "Lọc bảng", "Giữ các cột bạn chọn và, nếu muốn, chỉ các dòng có giá trị bạn chọn ở một cột. Không đổi giá trị; mỗi dòng giữ nguồn gốc của nó. Nối tiếp vào Kiểm tra, Đối soát hoặc một bước Lọc bảng khác.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
+      { name: "columns", label: "Cột giữ lại", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: true },
+      { name: "row_column", label: "Lọc dòng theo cột", kind: { kind: "text", max: 64 }, required: false },
+      { name: "row_values", label: "Giữ dòng có giá trị", kind: { kind: "list", max_items: 50, max_chars: 200 }, required: false },
+    ]),
+    spec("table.group", "Gom nhóm", "Gom các dòng cùng giá trị ở cột “Nhóm theo” (ví dụ cùng mã hóa đơn) thành một dòng. Mỗi cột còn lại: lấy 1 lần, cộng dồn hoặc gộp chữ. Mỗi dòng giữ các dòng nguồn của nó.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
+      { name: "group_by", label: "Nhóm theo", kind: { kind: "list", max_items: 3, max_chars: 64 }, required: true },
+      { name: "once", label: "Lấy 1 lần", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
+      { name: "sum", label: "Cộng dồn", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
+      { name: "join", label: "Gộp chữ", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
+    ]),
+    spec("flow.merge_findings", "Gộp kết quả", "Gộp kết quả của nhiều bước.", [fixed("findings", "FINDINGS", true, true)], findingsOut, [], "LEGACY"),
+    spec("output.store_run", "Lưu lần đối soát", "Bản cũ: kết quả giờ được gom tự động và lưu bằng nút “Lưu lần đối soát” (CR-023).", [fixed("findings", "FINDINGS")], findingsOut, [], "LEGACY"),
   ],
   dataTypes: [
     { type: "SOURCE_FILE", label: "Tệp nguồn" },
@@ -206,20 +217,6 @@ export async function checkWorkflow(definition: WorkflowDefinition): Promise<Wor
       problems.push({ code: "WORKFLOW_EDGE_UNKNOWN_NODE", message: "Đường nối tới bước không có.", node: null, edge: index });
     }
   });
-  // WF-104: like the Rust check, a set that reports one-sided keys needs its findings port stored.
-  for (const node of definition.nodes.filter((n) => n.type === "reconcile.tables")) {
-    const versions = reconcileSets.get(String(node.params.set ?? "")) ?? [];
-    const pinned = node.params.set_version;
-    const set = versions.find((v) => v.version === pinned) ?? versions[versions.length - 1];
-    if (set?.definition.missing && !findingsReachStore(definition, node.id)) {
-      problems.push({
-        code: "FINDINGS_NOT_STORED",
-        message: `Bước “${node.id}” đang bật báo đơn chỉ có ở một tệp, nhưng cổng “Kết quả” chưa nối tới “Lưu lần đối soát”, nên các kết quả này sẽ không xem lại được.`,
-        node: node.id,
-        edge: null,
-      });
-    }
-  }
   if (!definition.name.trim()) {
     problems.push({ code: "WORKFLOW_NAME_EMPTY", message: "Workflow cần có tên.", node: null, edge: null });
   }
@@ -310,23 +307,6 @@ export async function saveSourceSchema(
   if (definition.layout.kind !== "KIOTVIET_DAILY_REPORT" && definition.columns.length === 0) {
     problems.push("Chưa khai báo cột nào.");
   }
-  if ((definition.computed_columns?.length ?? 0) > 0 && definition.group_key.length === 0) {
-    problems.push("Cột tính theo đơn cần chọn cột nhóm (ví dụ mã hóa đơn).");
-  }
-  // shortcut: payment labels checked only for blank / over 40 characters; Rust checks the rest.
-  for (const c of definition.computed_columns ?? []) {
-    const labels = c.formula.kind === "PAYMENT_LABEL" ? Object.values(c.formula.labels ?? {}) : [];
-    if (labels.some((l) => !l.trim() || [...l.trim()].length > 40)) {
-      problems.push(`Cột tính “${c.name}”: nhãn cần 1–40 ký tự.`);
-    }
-  }
-  // shortcut: only the unknown-column check of WF-090 groups; Rust checks the rest.
-  const keys = new Set(definition.columns.map((c) => c.key));
-  for (const group of definition.column_groups ?? []) {
-    if (group.columns.length === 0 || group.columns.some((k) => !keys.has(k))) {
-      problems.push(`Nhóm cột “${group.name}”: chọn cột có trong danh sách cột.`);
-    }
-  }
   if (problems.length > 0) {
     throw { code: "DEFINITION_INVALID", message: problems.join("\n") };
   }
@@ -337,28 +317,29 @@ export async function saveSourceSchema(
   }
   const saved: DefinitionVersion<SourceSchemaDefinition> = {
     key,
-    version: versions.length + 1,
+    // CR-023 §3.5: "Lưu" rewrites the newest version.
+    version: newest?.version ?? 1,
     status: "DRAFT",
     definition,
     sha256: "preview",
     changeReason: reason,
     createdAt: new Date().toISOString(),
   };
-  schemas.set(key, [...versions, saved]);
+  schemas.set(key, [...versions.slice(0, newest ? -1 : versions.length), saved]);
   return withColumns(saved);
 }
 
 // shortcut: a few of the 18 preset columns, enough to click through the preview;
 // the desktop app gets the full list from Rust.
 const PRESET_COLUMNS: SchemaColumn[] = [
-  { key: "document_code", label: "Mã chứng từ", type: "CODE", required: false, group_value: false },
-  { key: "payment_method", label: "Phương thức thanh toán", type: "CODE", required: false, group_value: false },
-  { key: "gross_amount", label: "Tổng tiền hàng", type: "MONEY", required: false, group_value: false },
-  { key: "discount_amount", label: "Giảm giá", type: "MONEY", required: false, group_value: false },
-  { key: "paid_amount", label: "Thực thu", type: "MONEY", required: false, group_value: false },
-  { key: "debt_amount", label: "Ghi nợ", type: "MONEY", required: false, group_value: false },
-  { key: "staff_name", label: "Nhân viên", type: "TEXT", required: false, group_value: false },
-  { key: "payment_group", label: "Nhóm thanh toán", type: "TEXT", required: false, group_value: false },
+  { key: "document_code", label: "Mã chứng từ", type: "CODE", required: false },
+  { key: "payment_method", label: "Phương thức thanh toán", type: "CODE", required: false },
+  { key: "gross_amount", label: "Tổng tiền hàng", type: "MONEY", required: false },
+  { key: "discount_amount", label: "Giảm giá", type: "MONEY", required: false },
+  { key: "paid_amount", label: "Thực thu", type: "MONEY", required: false },
+  { key: "debt_amount", label: "Ghi nợ", type: "MONEY", required: false },
+  { key: "staff_name", label: "Nhân viên", type: "TEXT", required: false },
+  { key: "payment_group", label: "Nhóm thanh toán", type: "TEXT", required: false },
 ];
 
 function withColumns(
@@ -366,33 +347,7 @@ function withColumns(
 ): DefinitionVersion<SourceSchemaDefinition> {
   const columns =
     version.definition.layout.kind === "KIOTVIET_DAILY_REPORT" ? PRESET_COLUMNS : version.definition.columns;
-  const orderColumns = orderColumnsOf(version.definition, columns);
-  return { ...version, columns, ...(orderColumns.length > 0 ? { orderColumns } : {}) };
-}
-
-// shortcut: mirrors SourceSchema::order_columns for the preview only (WF-089);
-// the desktop app gets the list from Rust.
-function orderColumnsOf(definition: SourceSchemaDefinition, columns: SchemaColumn[]): SchemaColumn[] {
-  if (definition.group_key.length === 0) {
-    return [];
-  }
-  return [
-    ...columns
-      .filter((c) => c.group_value || definition.group_key.includes(c.key))
-      .map((c) => ({ ...c, group_value: false })),
-    ...(definition.computed_columns ?? []).map(
-      (c): SchemaColumn => ({
-        key: c.key,
-        label: c.name,
-        type:
-          c.formula.kind === "PAYMENT_LABEL"
-            ? "TEXT"
-            : (columns.find((x) => c.formula.kind === "GROUP_SUM" && x.key === c.formula.column)?.type ?? "MONEY"),
-        required: false,
-        group_value: false,
-      }),
-    ),
-  ];
+  return { ...version, columns };
 }
 
 // --- Reconcile sets (WF-077) ------------------------------------------------
@@ -422,14 +377,15 @@ export async function saveReconcileSet(
   }
   const saved: DefinitionVersion<ReconcileSetDefinition> = {
     key,
-    version: versions.length + 1,
+    // CR-023 §3.5: "Lưu" rewrites the newest version.
+    version: newest?.version ?? 1,
     status: "DRAFT",
     definition,
     sha256: "preview",
     changeReason: reason,
     createdAt: new Date().toISOString(),
   };
-  reconcileSets.set(key, [...versions, saved]);
+  reconcileSets.set(key, [...versions.slice(0, newest ? -1 : versions.length), saved]);
   return saved;
 }
 
@@ -591,7 +547,6 @@ const legacyPrefixSet: DefinitionVersion<CriteriaSetDefinition> = {
   status: "DRAFT",
   definition: {
     name: "Loại đơn theo mã nhân viên (WF-105)",
-    grain: { kind: "ROW" },
     criteria: [],
     combination: {
       kind: "PREFIX_TABLE",
@@ -655,13 +610,6 @@ export async function saveCriteriaSet(
   } else if (definition.criteria.length === 0) {
     throw { code: "DEFINITION_INVALID", message: "Cần 1–50 tiêu chí." };
   }
-  const groupTest = definition.criteria.find((c) => c.group && c.test.op !== "HAS_VALUE" && c.test.op !== "IS_EMPTY");
-  if (groupTest) {
-    throw {
-      code: "DEFINITION_INVALID",
-      message: `Tiêu chí “${groupTest.id}”: nhóm cột chỉ dùng phép thử “có giá trị” hoặc “trống”.`,
-    };
-  }
   if (definition.combination.kind === "CONDITIONAL" && definition.combination.rules.length === 0) {
     throw { code: "DEFINITION_INVALID", message: "Cần 1–20 quy tắc." };
   }
@@ -675,14 +623,15 @@ export async function saveCriteriaSet(
   }
   const saved: DefinitionVersion<CriteriaSetDefinition> = {
     key,
-    version: versions.length + 1,
+    // CR-023 §3.5: "Lưu" rewrites the newest version.
+    version: newest?.version ?? 1,
     status: "DRAFT",
     definition,
     sha256: "preview",
     changeReason: reason,
     createdAt: new Date().toISOString(),
   };
-  criteriaSets.set(key, [...versions, saved]);
+  criteriaSets.set(key, [...versions.slice(0, newest ? -1 : versions.length), saved]);
   return saved;
 }
 
@@ -691,13 +640,13 @@ export async function saveCriteriaSet(
 export async function reconcileTableColumns(
   definition: ReconcileSetDefinition,
   _leftSchema: SourceSchemaDefinition,
+  _leftGroup?: TableGroupParams,
 ): Promise<SchemaColumn[]> {
   const col = (key: string, label: string, type: SchemaColumn["type"]): SchemaColumn => ({
     key,
     label,
     type,
     required: false,
-    group_value: false,
   });
   return [
     ...definition.keys.map((pair, i) =>
@@ -909,11 +858,35 @@ export function seedOrderWorkflow(): Promise<void> {
 
 /** CR-019: the editor's unsaved definition; the browser reads no file either. */
 export async function runWorkflowDraft(
-  _definition: WorkflowDefinition,
+  definition: WorkflowDefinition,
   date: string,
   files: Record<string, string>,
 ): Promise<EditorRun> {
-  return runWorkflowFromEditor("", 0, date, files);
+  const run = await runWorkflowFromEditor("", 0, date, files);
+  // Every step without data: the canvas shows the steps, never invented counts.
+  return {
+    ...run,
+    nodes: definition.nodes.map((node) => ({
+      nodeId: node.id,
+      nodeKind: node.type,
+      status: "INSUFFICIENT_DATA" as const,
+      errorCode: null,
+      recordsIn: 0,
+      recordsOut: 0,
+      ruleCodes: [],
+    })),
+  };
+}
+
+/** CR-023: the browser reads no file, so there is nothing to store. */
+export async function saveWorkflowRun(
+  _key: string,
+  _version: number,
+  _date: string,
+  _inputs: unknown,
+): Promise<EditorRun> {
+  await wait(200);
+  throw { code: "RERUN_NOT_POSSIBLE", message: "Trình duyệt không đọc được tệp Excel nên không lưu được lần chạy." };
 }
 
 export async function runWorkflowFromEditor(
@@ -934,5 +907,27 @@ export async function runWorkflowFromEditor(
     workflowRunId: null,
     auditRunId: null,
     findings: [],
+    reconciles: [],
+    checks: [],
   };
+}
+
+/** CR-023 §3.5 "Lưu": rewrites `version` in place, like the core. */
+export async function overwriteWorkflowVersion(key: string, version: number, definition: WorkflowDefinition): Promise<void> {
+  await wait(100);
+  const problems = await checkWorkflow(definition);
+  if (problems.length > 0) {
+    throw { code: "WORKFLOW_INVALID", message: problems.map((p) => p.message).join(" ") };
+  }
+  const entry = entriesOf(key).find((e) => e.info.version === version);
+  if (!entry) {
+    throw { code: "WORKFLOW_VERSION_NOT_FOUND", message: "Không tìm thấy phiên bản workflow này." };
+  }
+  entry.definition = structuredClone(definition);
+  drafts.delete(`${key}@${version}`);
+}
+
+/** CR-023 §3.5 "Tạo phiên bản mới". shortcut: the preview does not copy configuration versions; the core does. */
+export async function createWorkflowVersion(key: string, version: number, definition: WorkflowDefinition, note: string | null): Promise<number> {
+  return saveWorkflowDraft(key, definition, note, version);
 }

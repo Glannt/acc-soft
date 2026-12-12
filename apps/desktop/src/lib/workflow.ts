@@ -139,9 +139,12 @@ const stepCodes: Record<string, string> = {
   // CR-014 §3.7: the run stopped; the preview lists each row and column.
   CRITERIA_UNDETERMINED:
     "Dữ liệu có ô không xác định được (sai định dạng, trống, thiếu mã nhóm) nên bước dừng. Mở “Xem trước” của bộ tiêu chí với tệp này để thấy từng dòng, cột cần sửa",
-  // WF-104: the set used reports one-sided keys, but this version does not store them.
+  // CR-023 §3.3: "Lọc bảng".
+  FILTER_COLUMN_UNKNOWN: "Bước Lọc bảng chọn một cột bảng vào không có (hoặc một bước Lọc bảng trước đã bỏ cột đó)",
+  FILTER_ROWS_INCOMPLETE: "Bước Lọc bảng có cột lọc dòng nhưng chưa có giá trị cần giữ (hoặc ngược lại)",
+  // WF-104 (versions before CR-023): the set reported one-sided keys, but the version did not store them.
   FINDINGS_NOT_STORED:
-    "Cấu hình đối soát đang bật báo đơn chỉ có ở một tệp, nhưng cổng “Kết quả” của bước chưa nối tới “Lưu lần đối soát” trong phiên bản quy trình này",
+    "Cấu hình đối soát đang bật báo kết quả (đơn chỉ có ở một tệp hoặc phép so không khớp), nhưng cổng “Kết quả” của bước chưa nối tới “Lưu lần đối soát” trong phiên bản quy trình này",
 };
 
 export function stepCodeText(code: string | null): string | null {

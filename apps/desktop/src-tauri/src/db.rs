@@ -34,6 +34,16 @@ impl Database {
             .map_err(|error| format!("cannot open the database {}: {error}", path.display()))?;
         apply_migrations(&mut conn)
             .map_err(|error| format!("cannot migrate the database {}: {error}", path.display()))?;
+        // CR-027: grouping moves from the file declaration to "Gom nhóm" steps.
+        let moved = audit_core::grouping_migration::migrate(&conn)
+            .map_err(|error| format!("cannot migrate the database {}: {error}", path.display()))?;
+        if moved != audit_core::grouping_migration::Migrated::default() {
+            log::info!(
+                "grouping migration: definitions={} workflows={}",
+                moved.definitions,
+                moved.workflows
+            );
+        }
 
         Ok(Self { path, conn })
     }

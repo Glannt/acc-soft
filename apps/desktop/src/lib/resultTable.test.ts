@@ -169,7 +169,6 @@ describe("check results by order", () => {
   it("lists a preview row's failing rules with their own messages", () => {
     const definition: CriteriaSetDefinition = {
       name: "SALE",
-      grain: { kind: "GROUP", key: ["invoice"] },
       criteria: [{ id: "c1", column: "x", test: { op: "HAS_VALUE" }, on_missing: "UNKNOWN" }],
       combination: {
         kind: "RULES",

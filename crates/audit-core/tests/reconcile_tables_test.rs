@@ -13,35 +13,34 @@ use audit_core::reconcile_tables::{
 use import_engine::source_schema::{ColumnSpec, ColumnType};
 use import_engine::source_table::{CellValue, TableCell, TableRecord};
 
-fn column(key: &str, data_type: ColumnType, group_value: bool) -> ColumnSpec {
+fn column(key: &str, data_type: ColumnType) -> ColumnSpec {
     ColumnSpec {
         key: key.into(),
         label: Some(key.into()),
         letter: None,
         data_type,
         required: false,
-        group_value,
     }
 }
 
 /// Invoice detail: the invoice gross amount repeats on every line.
 fn hdct_columns() -> Vec<ColumnSpec> {
     vec![
-        column("invoice", ColumnType::Code, false),
-        column("gross", ColumnType::Money, true),
-        column("line_total", ColumnType::Money, false),
-        column("qty", ColumnType::Quantity, false),
-        column("pct", ColumnType::Percent, false),
+        column("invoice", ColumnType::Code),
+        column("gross", ColumnType::Money),
+        column("line_total", ColumnType::Money),
+        column("qty", ColumnType::Quantity),
+        column("pct", ColumnType::Percent),
     ]
 }
 
 /// End-of-day report: one invoice may sit under several payment methods.
 fn bc_columns() -> Vec<ColumnSpec> {
     vec![
-        column("document_code", ColumnType::Code, false),
-        column("gross_amount", ColumnType::Money, false),
-        column("discount_amount", ColumnType::Money, false),
-        column("quantity", ColumnType::Quantity, false),
+        column("document_code", ColumnType::Code),
+        column("gross_amount", ColumnType::Money),
+        column("discount_amount", ColumnType::Money),
+        column("quantity", ColumnType::Quantity),
     ]
 }
 
@@ -104,6 +103,7 @@ fn comparison(id: &str, left: Vec<Term>, right: Vec<Term>) -> Comparison {
         right,
         blank_as: BlankAs::Unknown,
         text: None,
+        report: None,
     }
 }
 
@@ -119,8 +119,6 @@ fn set(left: Aggregation, right: Aggregation, comparisons: Vec<Comparison>) -> R
         left_aggregation: left,
         right_aggregation: right,
         comparisons,
-        left_table: None,
-        right_table: None,
         missing: audit_core::reconcile_tables::MissingReport::default(),
     }
 }
@@ -131,6 +129,48 @@ fn run(set: &ReconcileSet, left: &[TableRecord], right: &[TableRecord]) -> Recon
         Side {
             columns: &hdct_columns(),
             records: left,
+        },
+        Side {
+            columns: &bc_columns(),
+            records: right,
+        },
+    )
+    .unwrap()
+}
+
+/// CR-027: the invoice detail after a "Gom nhóm" step by invoice that takes
+/// `gross` once (it used to be a "giá trị của nhóm" column).
+fn gross_once(lines: Vec<TableRecord>) -> (Vec<ColumnSpec>, Vec<TableRecord>) {
+    use audit_core::user_steps::{TableGroup, group_table};
+    use import_engine::source_table::SourceTable;
+    let table = SourceTable {
+        sheet: "Sheet1".into(),
+        header_row: Some(1),
+        records: lines,
+        blank_rows: 0,
+        filtered_rows: 0,
+        issues: Vec::new(),
+    };
+    let step = TableGroup {
+        by: vec!["invoice".into()],
+        once: vec!["gross".into()],
+        ..TableGroup::default()
+    };
+    let (columns, table) = group_table(&hdct_columns(), &table, &step).unwrap();
+    (columns, table.records)
+}
+
+fn run_grouped(
+    set: &ReconcileSet,
+    lines: Vec<TableRecord>,
+    right: &[TableRecord],
+) -> ReconcileTable {
+    let (columns, left) = gross_once(lines);
+    reconcile(
+        set,
+        Side {
+            columns: &columns,
+            records: &left,
         },
         Side {
             columns: &bc_columns(),
@@ -183,7 +223,7 @@ fn the_cr002_example_table_is_rebuilt_by_configuration() {
             ],
         ),
     ];
-    let table = run(&gross_set(Aggregation::SumByKey), &hdct, &bc);
+    let table = run_grouped(&gross_set(Aggregation::SumByKey), hdct, &bc);
     let rows: Vec<_> = table
         .rows
         .iter()
@@ -202,7 +242,8 @@ fn the_cr002_example_table_is_rebuilt_by_configuration() {
     assert_eq!(
         rows,
         vec![
-            // The gross amount repeated on two lines counts once; the report
+            // The gross amount repeated on two lines is taken once by the
+            // "Gom nhóm" step; the report
             // sums HD1 over its two payment-method rows.
             (
                 "HD1",
@@ -397,7 +438,7 @@ fn quantities_are_summed_exactly_and_group_values_must_agree() {
         20,
         &[("document_code", code("HD1")), ("gross_amount", money(500))],
     )];
-    let table = run(&gross_set(Aggregation::SumByKey), &hdct, &bc);
+    let table = run_grouped(&gross_set(Aggregation::SumByKey), hdct, &bc);
     assert_eq!(
         table.rows[0].comparisons[0].left,
         CellValue::Invalid("GROUP_VALUE_MISMATCH")
@@ -564,7 +605,7 @@ fn definitions_are_checked_against_both_tables() {
 #[allow(clippy::too_many_lines)]
 fn a_check_reads_the_reconciliation_table_columns() {
     use audit_core::criteria::{
-        Combination, CriteriaSet, Criterion, Expr, Grain, OnMissing, Test, evaluate,
+        Combination, CriteriaSet, Criterion, Expr, OnMissing, Test, evaluate,
     };
     use audit_core::finding::Severity;
 
@@ -627,25 +668,21 @@ fn a_check_reads_the_reconciliation_table_columns() {
     let criterion = |id: &str, column: &str, test: Test| Criterion {
         id: id.into(),
         column: column.into(),
-        group: None,
         test,
-        quantifier: None,
         on_missing: OnMissing::Unknown,
         label: None,
         section: None,
     };
     let check = |criteria: Vec<Criterion>, expr: Expr| CriteriaSet {
         name: "Trên bảng đối soát".into(),
-        grain: Grain::Row,
         criteria,
         combination: Combination::Expression { expr },
         severity: BTreeMap::from([(Outcome::FullMatch, Severity::Error)]),
         message: "Chênh lệch cần kiểm tra".into(),
-        table: None,
     };
     let id = |id: &str| Expr::Criterion { id: id.into() };
     let outcomes = |set: &CriteriaSet| -> Vec<(String, Outcome)> {
-        evaluate(set, &columns, &[], &records)
+        evaluate(set, &columns, &records)
             .unwrap()
             .into_iter()
             .map(|r| (table.rows[r.rows[0] as usize - 1].key[0].clone(), r.outcome))

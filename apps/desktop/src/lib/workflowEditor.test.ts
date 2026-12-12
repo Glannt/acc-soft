@@ -7,7 +7,7 @@ import {
   connect,
   definitionFromGraph,
   diffDefinitions,
-  findingsReachStore,
+  dropTarget,
   freeId,
   isEmptyDiff,
   moveNode,
@@ -125,6 +125,17 @@ describe("connections", () => {
   });
 });
 
+describe("dropTarget (CR-019)", () => {
+  it("connects a wire dropped on a step to its first free input of the right type", () => {
+    let def = addNode(base(), spec("reconcile.tables"), { x: 400, y: 0 }).definition;
+    expect(dropTarget(def, catalog, { node: "invoices", port: "table" }, "tables")).toEqual({ node: "tables", port: "left" });
+    def = connect(def, catalog, { node: "invoices", port: "table" }, { node: "tables", port: "left" });
+    expect(dropTarget(def, catalog, { node: "daily", port: "table" }, "tables")).toEqual({ node: "tables", port: "right" });
+    // Nothing of that type on the step.
+    expect(dropTarget(def, catalog, { node: "merge", port: "findings" }, "tables")).toBeNull();
+  });
+});
+
 describe("diffDefinitions", () => {
   it("lists added, removed and changed steps and connections", () => {
     const before = base();
@@ -158,25 +169,6 @@ describe("diffDefinitions", () => {
 
 
 describe("WF-104: cổng Kết quả của bước Đối soát", () => {
-  const node = (id: string, type: string) => ({ id, type, params: {} });
-  const edge = (from: string, fromPort: string, to: string, toPort: string) => ({
-    from: { node: from, port: fromPort },
-    to: { node: to, port: toPort },
-  });
-  const base: Definition = {
-    schema_version: 1,
-    name: "x",
-    nodes: [node("pair", "reconcile.tables"), node("merge", "flow.merge_findings"), node("save", "output.store_run"), node("dead", "flow.merge_findings")],
-    edges: [edge("merge", "findings", "save", "findings")],
-  };
-
-  it("is optional and reaches the store only through its findings port", () => {
-    expect(findingsReachStore(base, "pair")).toBe(false);
-    expect(findingsReachStore({ ...base, edges: [...base.edges, edge("pair", "table", "merge", "findings")] }, "pair")).toBe(false);
-    expect(findingsReachStore({ ...base, edges: [...base.edges, edge("pair", "findings", "merge", "findings")] }, "pair")).toBe(true);
-    expect(findingsReachStore({ ...base, edges: [...base.edges, edge("pair", "findings", "dead", "findings")] }, "pair")).toBe(false);
-  });
-
   it("is offered by the preview catalog", () => {
     expect(specOf(catalog, "reconcile.tables")?.outputs.map((p) => p.name)).toEqual(["table", "findings"]);
   });

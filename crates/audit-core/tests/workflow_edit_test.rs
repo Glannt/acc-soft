@@ -85,7 +85,8 @@ fn renamed_steps_and_a_renamed_workflow_still_run_the_same() {
     let (left, right) = user_workbooks(dir.path());
     let mut conn = database();
     let key = user_workflow(&mut conn);
-    let before = run_from_editor(&mut conn, &key, 1, DAY, &user_files(&left, &right)).unwrap();
+    let before =
+        run_from_editor(&mut conn, &key, 1, DAY, &user_files(&left, &right), true).unwrap();
     assert_eq!(before.status, RunStatus::Completed, "{:?}", before.nodes);
 
     let mut renamed = user_workflow_definition();
@@ -115,7 +116,7 @@ fn renamed_steps_and_a_renamed_workflow_still_run_the_same() {
         ("report".to_string(), right.clone()),
     ]
     .into();
-    let after = run_from_editor(&mut conn, &key, version, DAY, &files).unwrap();
+    let after = run_from_editor(&mut conn, &key, version, DAY, &files, true).unwrap();
     assert_eq!(after.status, RunStatus::Completed, "{:?}", after.nodes);
     assert_eq!(found(&after), found(&before));
 }

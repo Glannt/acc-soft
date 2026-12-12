@@ -65,14 +65,13 @@ fn division_rounds_as_the_user_chose() {
     );
 }
 
-fn spec(key: &str, data_type: ColumnType, group_value: bool) -> ColumnSpec {
+fn spec(key: &str, data_type: ColumnType) -> ColumnSpec {
     ColumnSpec {
         key: key.into(),
         label: Some(key.into()),
         letter: None,
         data_type,
         required: false,
-        group_value,
     }
 }
 
@@ -80,14 +79,14 @@ fn spec(key: &str, data_type: ColumnType, group_value: bool) -> ColumnSpec {
 /// two dates, and an order code to group by.
 fn columns() -> Vec<ColumnSpec> {
     vec![
-        spec("order", ColumnType::Code, false),
-        spec("received", ColumnType::Money, false),
-        spec("debt", ColumnType::Money, false),
-        spec("total", ColumnType::Money, true),
-        spec("qty", ColumnType::Quantity, false),
-        spec("staff", ColumnType::Text, false),
-        spec("sold_at", ColumnType::DateTime, false),
-        spec("paid_at", ColumnType::DateTime, false),
+        spec("order", ColumnType::Code),
+        spec("received", ColumnType::Money),
+        spec("debt", ColumnType::Money),
+        spec("total", ColumnType::Money),
+        spec("qty", ColumnType::Quantity),
+        spec("staff", ColumnType::Text),
+        spec("sold_at", ColumnType::DateTime),
+        spec("paid_at", ColumnType::DateTime),
     ]
 }
 
@@ -113,10 +112,9 @@ fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
     }
 }
 
-fn set(grain: &Value, criterion: &Value) -> CriteriaSet {
+fn row_set(criterion: &Value) -> CriteriaSet {
     serde_json::from_value(json!({
         "name": "So sánh",
-        "grain": grain,
         "criteria": [criterion],
         "combination": { "kind": "EXPRESSION", "expr": { "op": "CRITERION", "id": "c1" } },
         "severity": { "FULL_MATCH": "WARNING" },
@@ -125,12 +123,8 @@ fn set(grain: &Value, criterion: &Value) -> CriteriaSet {
     .unwrap()
 }
 
-fn row_set(criterion: &Value) -> CriteriaSet {
-    set(&json!({ "kind": "ROW" }), criterion)
-}
-
 fn truths(set: &CriteriaSet, records: &[TableRecord]) -> Vec<Truth> {
-    evaluate(set, &columns(), &[], records)
+    evaluate(set, &columns(), records)
         .unwrap()
         .iter()
         .map(|r| r.criteria[0].1)
@@ -141,7 +135,7 @@ fn errors(set: &CriteriaSet) -> Vec<&'static str> {
     if let Err(e) = set.validate() {
         return e.iter().map(|e| e.code).collect();
     }
-    set.check_columns(&columns(), &[])
+    set.check_columns(&columns())
         .err()
         .unwrap_or_default()
         .iter()
@@ -386,60 +380,6 @@ fn structure_is_bounded_and_complete() {
     let both = row_set(&json!({ "id": "c1", "column": "received",
         "test": { "op": "COMPARE", "cmp": "GT", "left": col("debt"), "right": { "const": "0" } } }));
     assert_eq!(errors(&both), ["CRITERION_TARGET_INVALID"]);
-}
-
-#[test]
-fn group_grain_needs_a_quantifier_for_line_columns() {
-    let group = json!({ "kind": "GROUP", "key": ["order"] });
-    let whole = json!({ "id": "c1", "column": "total", "test": { "op": "COMPARE", "cmp": "GT", "right": { "const": "0" } } });
-    assert_eq!(errors(&set(&group, &whole)), Vec::<&str>::new());
-    let mut wrong = whole.clone();
-    wrong["quantifier"] = json!("ANY_LINE");
-    assert_eq!(
-        errors(&set(&group, &wrong)),
-        ["CRITERION_QUANTIFIER_UNEXPECTED"]
-    );
-
-    let line = json!({ "id": "c1", "column": "received", "test": { "op": "COMPARE", "cmp": "GT", "right": { "column": "total" } } });
-    assert_eq!(
-        errors(&set(&group, &line)),
-        ["CRITERION_QUANTIFIER_MISSING"]
-    );
-    let mut any = line.clone();
-    any["quantifier"] = json!("ANY_LINE");
-    let s = set(&group, &any);
-    let order = |o: &str| ("order", CellValue::Text(o.into()));
-    let records = [
-        record(
-            1,
-            &[
-                order("HD1"),
-                ("received", money(100)),
-                ("total", money(150)),
-            ],
-        ),
-        record(
-            2,
-            &[
-                order("HD1"),
-                ("received", money(200)),
-                ("total", money(150)),
-            ],
-        ),
-        record(
-            3,
-            &[
-                order("HD2"),
-                ("received", money(100)),
-                ("total", money(150)),
-            ],
-        ),
-    ];
-    assert_eq!(
-        truths(&s, &records),
-        [T, F],
-        "HD1 has a line above the total; HD2 has none"
-    );
 }
 
 #[test]

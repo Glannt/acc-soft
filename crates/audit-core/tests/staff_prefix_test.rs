@@ -30,7 +30,6 @@ fn column(key: &str, label: &str, data_type: ColumnType) -> ColumnSpec {
         letter: None,
         data_type,
         required: false,
-        group_value: false,
     }
 }
 
@@ -78,7 +77,6 @@ fn record(row: u32, staff: Option<&str>, paid: CellValue, debt: CellValue) -> Ta
 fn table_set(report_unmatched: bool) -> Value {
     json!({
         "name": "Loại đơn theo mã nhân viên",
-        "grain": { "kind": "ROW" },
         "criteria": [],
         "combination": {
             "kind": "PREFIX_TABLE",
@@ -149,7 +147,7 @@ fn each_prefix_row_passes_fails_or_lacks_data() {
     use Outcome::{FullMatch as Fail, InsufficientData as Unknown, NoMatch as Pass};
     use Severity::{Error, Info, Warning};
     let set = parse(&table_set(true));
-    let results = evaluate(&set, &columns(), &[], &records()).unwrap();
+    let results = evaluate(&set, &columns(), &records()).unwrap();
     let ids = |ids: &[&str]| ids.iter().map(ToString::to_string).collect::<Vec<_>>();
     assert_eq!(
         summary(&results),
@@ -188,7 +186,7 @@ fn each_prefix_row_passes_fails_or_lacks_data() {
 
     // Reporting off: unmatched records make no finding, the rest is unchanged.
     let quiet = parse(&table_set(false));
-    let quiet = summary(&evaluate(&quiet, &columns(), &[], &records()).unwrap());
+    let quiet = summary(&evaluate(&quiet, &columns(), &records()).unwrap());
     let mut expected = summary(&results);
     for row in &mut expected[7..9] {
         *row = (row.0, Pass, None, Vec::new());
@@ -220,6 +218,7 @@ fn findings_name_the_prefix_and_columns_and_never_the_staff_value() {
             filtered_rows: 0,
             issues: Vec::new(),
         },
+        group_by: Vec::new(),
     };
     let criteria = DefRef {
         key: "loai-don".into(),
@@ -269,7 +268,7 @@ fn column_codes(set: &Value) -> Vec<&'static str> {
     let set = parse(set);
     set.validate().unwrap();
     let mut codes: Vec<&'static str> = set
-        .check_columns(&columns(), &[])
+        .check_columns(&columns())
         .unwrap_err()
         .iter()
         .map(|e| e.code)
@@ -344,13 +343,6 @@ fn table_problems_have_stable_codes() {
         ["PREFIX_TABLE_COLUMN_MISSING"]
     );
     assert_eq!(
-        codes(&with(
-            &["grain"],
-            json!({ "kind": "GROUP", "key": ["document_code"] })
-        )),
-        ["PREFIX_TABLE_GRAIN_INVALID"]
-    );
-    assert_eq!(
         codes(&with(&["severity"], json!({ "FULL_MATCH": "ERROR" }))),
         ["PREFIX_TABLE_SEVERITY_UNEXPECTED"]
     );
@@ -402,7 +394,6 @@ fn table_problems_have_stable_codes() {
         evaluate(
             &parse(&with(&first_row("zero"), json!("staff_name"))),
             &columns(),
-            &[],
             &records()
         )
         .is_err()
@@ -431,8 +422,8 @@ fn the_table_is_stored_as_a_table_and_older_sets_are_untouched() {
     assert_eq!(stored.definition, raw);
     // Deterministic.
     assert_eq!(
-        evaluate(&set, &columns(), &[], &records()).unwrap(),
-        evaluate(&set, &columns(), &[], &records()).unwrap()
+        evaluate(&set, &columns(), &records()).unwrap(),
+        evaluate(&set, &columns(), &records()).unwrap()
     );
 
     // Any other set evaluates as itself (no copy, no change).
@@ -496,9 +487,6 @@ fn daily_schema() -> SourceSchema {
         layout: Layout::KiotvietDailyReport,
         row_filter: None,
         columns: Vec::new(),
-        group_key: Vec::new(),
-        computed_columns: Vec::new(),
-        column_groups: Vec::new(),
     }
 }
 
@@ -551,7 +539,7 @@ fn a_daily_report_step_then_the_table_check_stores_traceable_findings() {
     });
     let key = create_workflow(&conn, "Loại đơn", &workflow.to_string()).unwrap();
     let files = BTreeMap::from([("report".to_string(), report)]);
-    let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files).unwrap();
+    let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);
     let stored = load_run(&conn, run.audit_run_id.as_ref().unwrap()).unwrap();
     let mut found: Vec<(Severity, String, Value)> = stored
@@ -615,7 +603,6 @@ fn on_the_real_3_12_report_every_order_is_unmatched() {
     let results = evaluate(
         &parse(&table_set(true)),
         &schema.effective_columns(),
-        &[],
         &table.records,
     )
     .unwrap();

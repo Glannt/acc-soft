@@ -178,6 +178,10 @@ pub(crate) fn review_error(error: &ReviewError) -> CommandError {
 pub(crate) fn audit_error(error: &repository::AuditError) -> CommandError {
     let message = match error {
         repository::AuditError::Profile(inner) => format!("Không chạy được đối soát: {inner}"),
+        // CR-023 "Lưu lần đối soát": what was shown can no longer be reproduced.
+        repository::AuditError::Workflow { code } if code == "DEFINITION_CHANGED" => {
+            "Không lưu được: một bộ cấu hình đã khác so với lúc chạy. Chạy lại rồi lưu.".to_string()
+        }
         repository::AuditError::Workflow { code } => {
             log::error!("command failed: code=WORKFLOW_FAILED node_code={code}");
             format!("Không chạy được đối soát: một bước của quy trình bị lỗi (mã {code}).")

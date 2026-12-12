@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import fixture from "../../../../crates/audit-core/tests/fixtures/sale_rules_conditional.json";
 import {
   SET_MESSAGE,
   conditionalProblems,
@@ -8,121 +7,118 @@ import {
   fromConditionalDefinition,
   newCriterionItem,
   newRuleItem,
-  ruleNeedsQuantifier,
   toConditionalDefinition,
 } from "./conditionalDraft";
 import type { ConditionalDraft, CriterionItem } from "./conditionalDraft";
-import type { ColumnGroupDefinition, CriteriaSetDefinition, SchemaColumn } from "../types";
+import type { CriteriaSetDefinition, SchemaColumn } from "../types";
 
-const col = (key: string, label: string, type: SchemaColumn["type"], group_value = false): SchemaColumn => ({
+const col = (key: string, label: string, type: SchemaColumn["type"]): SchemaColumn => ({
   key,
   label,
   type,
   required: false,
-  group_value,
 });
 
-// The columns and groups of the `hdct_theo_don` schema the SALE rules read.
+// CR-027: the order table after a "Gom nhóm" step (item names joined per order).
 const columns = [
   col("ma_hoa_don", "Mã hóa đơn", "CODE"),
   col("ten_hang", "Tên hàng", "TEXT"),
-  col("giam_gia_pct", "Giảm giá %", "PERCENT"),
   col("giam_gia", "Giảm giá", "MONEY"),
-  col("giam_gia_hoa_don", "Giảm giá hóa đơn", "MONEY", true),
-];
-const groups: ColumnGroupDefinition[] = [
-  { name: "Giảm giá sản phẩm", columns: ["giam_gia_pct", "giam_gia"] },
-  { name: "Giảm giá hóa đơn", columns: ["giam_gia_hoa_don"] },
+  col("giam_gia_hoa_don", "Giảm giá hóa đơn", "MONEY"),
 ];
 
-const stored = fixture.criteria_set as unknown as CriteriaSetDefinition;
+// The SALE rules of CR-014 §3.5, read on one table: no scope, no quantifier.
+const stored: CriteriaSetDefinition = {
+  name: "SALE và giảm giá",
+  criteria: [
+    {
+      id: "sale",
+      label: "Sản phẩm SALE",
+      section: "Tên hàng",
+      column: "ten_hang",
+      test: { op: "CONTAINS_KEYWORD", keywords: ["SALE"] },
+      on_missing: "UNKNOWN",
+    },
+    {
+      id: "giam_sp",
+      label: "Có giảm giá sản phẩm",
+      section: "Giảm giá",
+      column: "giam_gia",
+      test: { op: "HAS_VALUE" },
+      on_missing: "UNKNOWN",
+    },
+    {
+      id: "giam_hd",
+      label: "Có giảm giá hóa đơn",
+      section: "Giảm giá",
+      column: "giam_gia_hoa_don",
+      test: { op: "HAS_VALUE" },
+      on_missing: "UNKNOWN",
+    },
+  ],
+  combination: {
+    kind: "CONDITIONAL",
+    rules: [
+      {
+        id: "r1",
+        name: "R1 · SALE có giảm giá sản phẩm",
+        when: [{ criterion: "sale", holds: true }],
+        then: [{ criterion: "giam_sp", action: "FORBID", message: "Sản phẩm SALE có giảm giá trên sản phẩm" }],
+        severity: "WARNING",
+      },
+      {
+        id: "r2",
+        name: "R2 · Đơn có SALE và giảm giá hóa đơn",
+        when: [{ criterion: "sale", holds: true }],
+        then: [
+          { criterion: "giam_hd", action: "FORBID", message: "Đơn có sản phẩm SALE nhưng có giảm giá hóa đơn" },
+        ],
+        severity: "WARNING",
+      },
+    ],
+  },
+  severity: {},
+  message: SET_MESSAGE,
+};
 
 describe("conditionalDraft (WF-125)", () => {
-  it("bộ SALE (CR-014 §3.5) mở ra rồi lưu lại đúng như lõi WF-124 đọc", () => {
+  it("một bộ đã lưu mở ra rồi lưu lại y nguyên", () => {
     const draft = fromConditionalDefinition("sale", stored);
-    expect(conditionalProblems(draft, columns, groups)).toEqual([]);
-    expect(toConditionalDefinition(draft, columns, groups)).toEqual({
-      ...stored,
-      // The set's own outcome text: never a finding since CR-014 §3.7.
-      severity: {},
-      message: SET_MESSAGE,
-    });
+    expect(conditionalProblems(draft, columns)).toEqual([]);
+    expect(toConditionalDefinition(draft)).toEqual(stored);
   });
 
   it("dựng bộ SALE từ đầu như người dùng làm trên màn hình", () => {
-    let draft: ConditionalDraft = { ...emptyConditionalDraft(["ma_hoa_don"]), key: "sale", name: "SALE và giảm giá" };
+    let draft: ConditionalDraft = { ...emptyConditionalDraft(), key: "sale", name: "SALE và giảm giá" };
     const add = (patch: Partial<CriterionItem>) => {
       draft = { ...draft, criteria: [...draft.criteria, { ...newCriterionItem(draft), ...patch }] };
     };
     add({ label: "Sản phẩm SALE", section: "Tên hàng", column: "ten_hang", op: "CONTAINS_KEYWORD", text: "SALE" });
-    add({ label: "Có giảm giá sản phẩm", section: "Giảm giá", group: "Giảm giá sản phẩm" });
-    add({ label: "Có giảm giá hóa đơn", section: "Giảm giá", group: "Giảm giá hóa đơn" });
+    add({ label: "Có giảm giá sản phẩm", section: "Giảm giá", column: "giam_gia" });
+    add({ label: "Có giảm giá hóa đơn", section: "Giảm giá", column: "giam_gia_hoa_don" });
     const [sale, sp, hd] = draft.criteria.map((c) => c.id);
-    const rule = () => newRuleItem(draft);
-    draft = {
-      ...draft,
-      rules: [
-        {
-          ...rule(),
-          name: "R1 · SALE có giảm giá sản phẩm",
-          when: [{ criterion: sale, holds: true, quantifier: "ANY_LINE" }],
-          then: [{ criterion: sp, action: "FORBID", quantifier: "ANY_LINE", message: "Sản phẩm SALE có giảm giá trên sản phẩm", otherwiseMessage: "" }],
-          severity: "WARNING",
-        },
-      ],
-    };
-    draft = {
-      ...draft,
-      rules: [
-        ...draft.rules,
-        {
-          ...rule(),
-          name: "R2 · Đơn có SALE và giảm giá hóa đơn",
-          scope: "GROUP",
-          when: [{ criterion: sale, holds: true, quantifier: "ANY_LINE" }],
-          then: [
-            { criterion: sp, action: "OPTIONAL", quantifier: "ANY_LINE", message: "", otherwiseMessage: "" },
-            { criterion: hd, action: "FORBID", quantifier: "ANY_LINE", message: "Đơn có sản phẩm SALE nhưng có giảm giá hóa đơn", otherwiseMessage: "" },
-          ],
-          severity: "WARNING",
-        },
-      ],
-    };
-    draft = {
-      ...draft,
-      rules: [
-        ...draft.rules,
-        {
-          ...rule(),
-          name: "R3 · Giảm giá hai lần",
-          when: [
-            { criterion: sale, holds: false, quantifier: "ANY_LINE" },
-            { criterion: sp, holds: true, quantifier: "ANY_LINE" },
-          ],
-          then: [{ criterion: hd, action: "FORBID", quantifier: "ANY_LINE", message: "Giảm giá hai lần (sản phẩm và hóa đơn)", otherwiseMessage: "" }],
-          severity: "WARNING",
-        },
-      ],
-    };
-    expect(draft.rules.map((r) => r.id)).toEqual(["r1", "r2", "r3"]);
-    expect(conditionalProblems(draft, columns, groups)).toEqual([]);
-    const ids = { sale, giam_sp: sp, giam_hd: hd };
-    // Same set as the fixture, with the editor's own criterion ids (c1, c2, c3).
-    const rename = JSON.stringify(stored).replace(/"(sale|giam_sp|giam_hd)"/g, (_, id: keyof typeof ids) => `"${ids[id]}"`);
-    expect(toConditionalDefinition(draft, columns, groups)).toEqual({
-      ...(JSON.parse(rename) as CriteriaSetDefinition),
-      severity: {},
-      message: SET_MESSAGE,
+    const target = (criterion: string, message: string) => ({
+      criterion,
+      action: "FORBID" as const,
+      message,
+      otherwiseMessage: "",
     });
-  });
-
-  it("“ít nhất 1 dòng / mọi dòng” chỉ khi xét theo nhóm và cột theo dòng", () => {
-    const [sale, sp, hd] = fromConditionalDefinition("sale", stored).criteria;
-    expect(ruleNeedsQuantifier({ scope: "ROW" }, sale, columns, groups)).toBe(false);
-    expect(ruleNeedsQuantifier({ scope: "GROUP" }, sale, columns, groups)).toBe(true);
-    expect(ruleNeedsQuantifier({ scope: "GROUP" }, sp, columns, groups)).toBe(true);
-    // A whole-group column is read once per group.
-    expect(ruleNeedsQuantifier({ scope: "GROUP" }, hd, columns, groups)).toBe(false);
+    draft = {
+      ...draft,
+      rules: [{ ...newRuleItem(draft), name: "R1 · SALE có giảm giá sản phẩm", when: [{ criterion: sale, holds: true }], then: [target(sp, "Sản phẩm SALE có giảm giá trên sản phẩm")], severity: "WARNING" }],
+    };
+    draft = {
+      ...draft,
+      rules: [
+        ...draft.rules,
+        { ...newRuleItem(draft), name: "R2 · Đơn có SALE và giảm giá hóa đơn", when: [{ criterion: sale, holds: true }], then: [target(hd, "Đơn có sản phẩm SALE nhưng có giảm giá hóa đơn")], severity: "WARNING" },
+      ],
+    };
+    expect(conditionalProblems(draft, columns)).toEqual([]);
+    const ids = { sale, giam_sp: sp, giam_hd: hd };
+    // Same set, with the editor's own criterion ids (c1, c2, c3).
+    const rename = JSON.stringify(stored).replace(/"(sale|giam_sp|giam_hd)"/g, (_, id: keyof typeof ids) => `"${ids[id]}"`);
+    expect(toConditionalDefinition(draft)).toEqual(JSON.parse(rename));
   });
 
   it("báo những chỗ còn chặn lưu", () => {
@@ -131,21 +127,20 @@ describe("conditionalDraft (WF-125)", () => {
     const broken: ConditionalDraft = {
       ...draft,
       name: " ",
-      groupKey: [],
-      criteria: [{ ...draft.criteria[0], label: "" }, ...draft.criteria.slice(1)],
+      criteria: [{ ...draft.criteria[0], label: "" }, { ...draft.criteria[1], column: "" }, ...draft.criteria.slice(2)],
       rules: [
         { ...r1, severity: "", otherwise: true, then: [{ ...r1.then[0], message: "Kế toán làm sai" }] },
-        { ...r2, then: [...r2.then, r2.then[1]] },
+        { ...r2, then: [...r2.then, r2.then[0]] },
         { ...r1, id: "r9", name: "Luôn", when: [], otherwise: true },
       ],
     };
-    expect(conditionalProblems(broken, columns, groups)).toEqual([
+    expect(conditionalProblems(broken, columns)).toEqual([
       "Chưa đặt tên bộ tiêu chí.",
       "Tiêu chí 1: đặt tên (tối đa 80 ký tự).",
+      "Có giảm giá sản phẩm: chọn cột.",
       "R1 · SALE có giảm giá sản phẩm: chọn mức độ.",
       "R1 · SALE có giảm giá sản phẩm: câu báo cần trung tính, ví dụ “Chênh lệch cần kiểm tra”.",
       "R1 · SALE có giảm giá sản phẩm (ngược lại): chưa nhập câu báo.",
-      "R2 · Đơn có SALE và giảm giá hóa đơn: xét theo nhóm cần chọn cột nhóm của bộ.",
       "R2 · Đơn có SALE và giảm giá hóa đơn: một tiêu chí chỉ ở phần “thì” một lần.",
       "Luôn: “Ngược lại” cần ít nhất một điều kiện “Nếu”.",
       "Luôn (ngược lại): chưa nhập câu báo.",

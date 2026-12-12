@@ -1,5 +1,5 @@
 {
-  "about": "Quy trình đối soát theo đơn (CR-004 D-2, D-3, D-6), dựng bằng thành phần hiện có. Chủ dự án yêu cầu 06/12/2026. Cấu hình của người dùng, không phải quy tắc kế toán đã duyệt.",
+  "about": "Quy trình đối soát theo đơn (CR-004 D-2, D-3, D-6), dựng bằng thành phần hiện có. Chủ dự án yêu cầu 06/12/2026. Cấu hình của người dùng, không phải quy tắc kế toán đã duyệt. CR-027: nhóm theo đơn bằng bước Gom nhóm.",
   "source_schemas": {
     "hdct_theo_don": {
       "name": "Hóa đơn chi tiết (theo đơn)",
@@ -42,54 +42,43 @@
         {
           "key": "tong_tien_hang",
           "label": "Tổng tiền hàng",
-          "type": "MONEY",
-          "group_value": true
+          "type": "MONEY"
         },
         {
           "key": "giam_gia_hoa_don",
           "label": "Giảm giá hóa đơn",
-          "type": "MONEY",
-          "group_value": true
+          "type": "MONEY"
         },
         {
           "key": "thu_khac",
           "label": "Thu khác",
-          "type": "MONEY",
-          "group_value": true
+          "type": "MONEY"
         },
         {
           "key": "khach_da_tra",
           "label": "Khách đã trả",
-          "type": "MONEY",
-          "group_value": true
+          "type": "MONEY"
         },
         {
           "key": "tien_mat",
           "label": "Tiền mặt",
-          "type": "MONEY",
-          "group_value": true
+          "type": "MONEY"
         },
         {
           "key": "the",
           "label": "Thẻ",
-          "type": "MONEY",
-          "group_value": true
+          "type": "MONEY"
         },
         {
           "key": "vi",
           "label": "Ví",
-          "type": "MONEY",
-          "group_value": true
+          "type": "MONEY"
         },
         {
           "key": "chuyen_khoan",
           "label": "Chuyển khoản",
-          "type": "MONEY",
-          "group_value": true
+          "type": "MONEY"
         }
-      ],
-      "group_key": [
-        "ma_hoa_don"
       ]
     },
     "bc_cuoi_ngay": {
@@ -108,8 +97,7 @@
           "HD"
         ]
       },
-      "columns": [],
-      "group_key": []
+      "columns": []
     }
   },
   "reconcile_sets": {
@@ -171,9 +159,6 @@
   "criteria_sets": {
     "lech_hdct_bc": {
       "name": "Đơn lệch giữa HDCT và BC",
-      "grain": {
-        "kind": "ROW"
-      },
       "criteria": [
         {
           "id": "tong_sai",
@@ -219,9 +204,6 @@
     },
     "sale_r1": {
       "name": "R1 · SALE không giảm giá sản phẩm",
-      "grain": {
-        "kind": "ROW"
-      },
       "criteria": [
         {
           "id": "sale",
@@ -283,12 +265,6 @@
     },
     "sale_r2": {
       "name": "R2 · Đơn có SALE không giảm giá hóa đơn",
-      "grain": {
-        "kind": "GROUP",
-        "key": [
-          "ma_hoa_don"
-        ]
-      },
       "criteria": [
         {
           "id": "co_sale",
@@ -298,8 +274,7 @@
             "keywords": [
               "SALE"
             ]
-          },
-          "quantifier": "ANY_LINE"
+          }
         },
         {
           "id": "giam_hd",
@@ -334,9 +309,6 @@
     },
     "sale_r3": {
       "name": "R3 · Không giảm giá hai lần",
-      "grain": {
-        "kind": "ROW"
-      },
       "criteria": [
         {
           "id": "sale",
@@ -528,6 +500,46 @@
             "x": 1140,
             "y": 140
           }
+        },
+        {
+          "id": "gom_hdct",
+          "type": "table.group",
+          "params": {
+            "group_by": [
+              "ma_hoa_don"
+            ],
+            "once": [
+              "tong_tien_hang",
+              "giam_gia_hoa_don",
+              "thu_khac"
+            ],
+            "sum": [
+              "thanh_tien"
+            ]
+          },
+          "position": {
+            "x": 440,
+            "y": 260
+          }
+        },
+        {
+          "id": "gom_hdct_2",
+          "type": "table.group",
+          "params": {
+            "group_by": [
+              "ma_hoa_don"
+            ],
+            "once": [
+              "giam_gia_hoa_don"
+            ],
+            "join": [
+              "ten_hang"
+            ]
+          },
+          "position": {
+            "x": 440,
+            "y": 130
+          }
         }
       ],
       "edges": [
@@ -553,7 +565,7 @@
         },
         {
           "from": {
-            "node": "hdct",
+            "node": "gom_hdct",
             "port": "table"
           },
           "to": {
@@ -593,7 +605,7 @@
         },
         {
           "from": {
-            "node": "hdct",
+            "node": "gom_hdct_2",
             "port": "table"
           },
           "to": {
@@ -659,6 +671,26 @@
           "to": {
             "node": "save",
             "port": "findings"
+          }
+        },
+        {
+          "from": {
+            "node": "hdct",
+            "port": "table"
+          },
+          "to": {
+            "node": "gom_hdct",
+            "port": "table"
+          }
+        },
+        {
+          "from": {
+            "node": "hdct",
+            "port": "table"
+          },
+          "to": {
+            "node": "gom_hdct_2",
+            "port": "table"
           }
         }
       ]

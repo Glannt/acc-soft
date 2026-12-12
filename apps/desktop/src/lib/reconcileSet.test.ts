@@ -23,7 +23,6 @@ const col = (key: string, type: SchemaColumn["type"], label?: string): SchemaCol
   label,
   type,
   required: false,
-  group_value: false,
 });
 
 const left = [
@@ -91,8 +90,8 @@ describe("reconcile set drafts", () => {
       leftAggregation: "NONE" as const,
       rightAggregation: "NONE" as const,
       comparisons: [
-        { id: "a", left: [{ column: "qty", negate: false }], right: [{ column: "amount", negate: false }], blankAsZero: false, text: null },
-        { id: "a", left: [], right: [{ column: "amount", negate: false }], blankAsZero: false, text: null },
+        { id: "a", left: [{ column: "qty", negate: false }], right: [{ column: "amount", negate: false }], blankAsZero: false, text: null, report: null },
+        { id: "a", left: [], right: [{ column: "amount", negate: false }], blankAsZero: false, text: null, report: null },
       ],
     };
     expect(setProblems(draft, left, right)).toEqual([
@@ -117,6 +116,7 @@ describe("reconcile set drafts", () => {
       right: [{ column: "code", negate: false }],
       blankAsZero: false,
       text: { trim: true, ignoreCase: false },
+      report: null,
     });
     const draft = {
       ...base,
@@ -158,6 +158,7 @@ describe("reconcile set drafts", () => {
           right: [{ column: "payment_group", negate: false }],
           blankAsZero: false,
           text: { trim: true, ignoreCase: false },
+          report: null,
         },
         {
           id: "two",
@@ -168,6 +169,7 @@ describe("reconcile set drafts", () => {
           right: [{ column: "payment_group", negate: false }],
           blankAsZero: false,
           text: { trim: true, ignoreCase: false },
+          report: null,
         },
       ],
     };
@@ -256,5 +258,21 @@ describe("signedCellText (WF-136)", () => {
     expect(signedCellText(null)).toEqual({ text: "—", direction: "none" });
     expect(signedCellText({ kind: "MISSING" })).toEqual({ text: "—", direction: "none" });
     expect(signedCellText({ kind: "INVALID", value: "NOT_MONEY" })).toEqual({ text: "không hợp lệ", direction: "none" });
+  });
+
+  it("CR-022: writes a comparison's report only when on, and reads it back", () => {
+    const base = {
+      ...emptySetDraft(),
+      name: "HDCT ↔ BC",
+      keys: [{ left: "invoice", right: "code", trim: true, ignoreCase: false }],
+      leftAggregation: "NONE" as const,
+      rightAggregation: "NONE" as const,
+    };
+    const off = newComparison(base, left, right);
+    const on = { ...off, id: "bao", report: "WARNING" as const };
+    const definition = toSetDefinition({ ...base, comparisons: [off, on] });
+    expect("report" in definition.comparisons[0]).toBe(false);
+    expect(definition.comparisons[1].report).toBe("WARNING");
+    expect(fromSetDefinition("k", definition).comparisons.map((c) => c.report)).toEqual([null, "WARNING"]);
   });
 });

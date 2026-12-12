@@ -306,15 +306,11 @@ fn problems_view(problems: Vec<workflow_engine::WorkflowError>) -> Vec<WorkflowP
 }
 
 /// Checks a definition being edited without saving it. Empty = can be saved.
-/// WF-104: also reads the reconcile sets its steps use.
 #[tauri::command]
 pub fn check_workflow(
     definition: serde_json::Value,
-    state: State<'_, AppState>,
 ) -> Result<Vec<WorkflowProblemView>, CommandError> {
-    let database = lock_database(&state)?;
-    Ok(problems_view(workflow_store::check_with_definitions(
-        &database.conn,
+    Ok(problems_view(workflow_store::check(
         &definition.to_string(),
     )))
 }
@@ -343,6 +339,43 @@ pub fn save_workflow_draft(
             .map_err(|error| store_error(&error))?;
     }
     Ok(saved)
+}
+
+/// CR-023 §3.5 "Lưu": rewrites `version` in place (no new version) and
+/// removes its draft.
+#[tauri::command]
+pub fn overwrite_workflow_version(
+    key: String,
+    version: i64,
+    definition: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    let database = lock_database(&state)?;
+    workflow_store::overwrite_version(&database.conn, &key, version, &definition.to_string())
+        .map_err(|error| store_error(&error))
+}
+
+/// CR-023 §3.5 "Tạo phiên bản mới": `version` keeps the configuration
+/// versions it uses; the new version, from `definition`, gets its own.
+/// Returns the new version.
+#[tauri::command]
+pub fn create_workflow_version(
+    key: String,
+    version: i64,
+    definition: serde_json::Value,
+    note: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<i64, CommandError> {
+    let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    let mut database = lock_database(&state)?;
+    workflow_store::new_version(
+        &mut database.conn,
+        &key,
+        version,
+        &definition.to_string(),
+        note.as_deref(),
+    )
+    .map_err(|error| store_error(&error))
 }
 
 /// The working draft of one version (CR-007, WF-101), if any.
@@ -445,6 +478,8 @@ pub struct EditorNodeView {
     pub error_code: Option<String>,
     pub records_in: usize,
     pub records_out: usize,
+    /// CR-019: the finding codes this step produces.
+    pub rule_codes: Vec<String>,
 }
 
 /// Where a user check's finding comes from: a file, its sheet and rows.
@@ -481,6 +516,13 @@ pub struct EditorRunView {
     pub workflow_run_id: Option<String>,
     pub audit_run_id: Option<String>,
     pub findings: Vec<EditorFindingView>,
+    /// CR-022: each "Đối soát" step's table and the checks by record, as a stored run shows them.
+    pub reconciles: Vec<RunReconcileView>,
+    pub checks: Vec<RunCheckView>,
+    /// CR-023: what "Lưu lần đối soát" sends back; `None` for a draft run.
+    pub inputs: Option<serde_json::Value>,
+    /// CR-023: what each "Lọc bảng" step kept (first rows only).
+    pub filters: Vec<FilterTableView>,
 }
 
 /// The file, sheet and rows a finding's evidence points at.
@@ -516,16 +558,17 @@ fn editor_finding(finding: audit_core::Finding) -> EditorFindingView {
 }
 
 /// Runs a saved version of a workflow for `date` with one file per file
-/// step, keyed by step id. A real run (logged and stored, reviewed in the
-/// Đối soát tab) when the version and every user definition are active;
-/// otherwise a trial run that stores nothing (ADR-012 §5). Logs carry step
-/// ids, codes and counts only, never paths or cell values.
+/// step, keyed by step id. CR-023: kept in memory only, unless `store`
+/// ("Luôn lưu khi chạy"); the result's `inputs` let "Lưu lần đối soát"
+/// ([`save_workflow_run`]) store it later. Logs carry step ids, codes and
+/// counts only, never paths or cell values.
 #[tauri::command]
 pub fn run_workflow_from_editor(
     key: String,
     version: i64,
     date: String,
     files: std::collections::BTreeMap<String, String>,
+    store: Option<bool>,
     state: State<'_, AppState>,
 ) -> Result<EditorRunView, CommandError> {
     let date = date.trim().to_string();
@@ -537,7 +580,35 @@ pub fn run_workflow_from_editor(
         .map(|(node, path)| (node, std::path::PathBuf::from(path)))
         .collect();
     let mut database = lock_database(&state)?;
-    let run = workflow_store::run_from_editor(&mut database.conn, &key, version, &date, &files)
+    let run = workflow_store::run_from_editor(
+        &mut database.conn,
+        &key,
+        version,
+        &date,
+        &files,
+        store.unwrap_or(false),
+    )
+    .map_err(|error| crate::commands::audit_error(&error))?;
+    Ok(editor_run_view(run))
+}
+
+/// CR-023 "Lưu lần đối soát": stores the run `run_workflow_from_editor`
+/// showed, run again with the same files (refused if changed) and the same
+/// definition versions, given back as its `inputs`.
+#[tauri::command]
+pub fn save_workflow_run(
+    key: String,
+    version: i64,
+    date: String,
+    inputs: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<EditorRunView, CommandError> {
+    let date = date.trim().to_string();
+    if !crate::commands::is_iso_date(&date) {
+        return Err(crate::commands::invalid_date(&date));
+    }
+    let mut database = lock_database(&state)?;
+    let run = workflow_store::save_editor_run(&mut database.conn, &key, version, &date, &inputs)
         .map_err(|error| crate::commands::audit_error(&error))?;
     Ok(editor_run_view(run))
 }
@@ -566,6 +637,7 @@ pub fn run_workflow_draft(
 }
 
 fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
+    let mut rule_codes = run.rule_codes;
     EditorRunView {
         trial: run.mode == audit_core::definition_store::RunMode::Trial,
         trial_reasons: run.trial_reasons,
@@ -575,16 +647,59 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
             .into_iter()
             .map(|node| EditorNodeView {
                 status: node.status.as_str(),
-                node_id: node.node_id,
                 node_kind: node.node_kind,
                 error_code: node.error_code,
                 records_in: node.records_in,
                 records_out: node.records_out,
+                rule_codes: rule_codes.remove(&node.node_id).unwrap_or_default(),
+                node_id: node.node_id,
             })
             .collect(),
         workflow_run_id: run.workflow_run_id,
         audit_run_id: run.audit_run_id,
+        inputs: run.inputs,
+        // A trial stores nothing, so its findings have no id; the order names them.
+        checks: run
+            .findings
+            .iter()
+            .enumerate()
+            .filter_map(|(n, f)| check_view(format!("trial-{n}"), f))
+            .collect(),
+        reconciles: run
+            .reconciles
+            .into_iter()
+            .map(|table| RunReconcileView {
+                left: RunTableSideView {
+                    file_name: table.left.file_name.clone(),
+                    sheet: table.left.sheet.clone(),
+                    name: table.left_name,
+                },
+                right: RunTableSideView {
+                    file_name: table.right.file_name.clone(),
+                    sheet: table.right.sheet.clone(),
+                    name: table.right_name,
+                },
+                node_id: table.node,
+                set_key: table.set.key,
+                set_version: table.set.version,
+                table: serde_json::json!(table.table),
+            })
+            .collect(),
         findings: run.findings.into_iter().map(editor_finding).collect(),
+        filters: run
+            .filters
+            .into_iter()
+            .map(|t| FilterTableView {
+                node_id: t.node_id,
+                file_name: t.file_name,
+                sheet: t.sheet,
+                columns: t.columns,
+                total: t.total,
+                filtered_rows: t.filtered_rows,
+                rows: t.rows,
+                issues: t.issues,
+            })
+            .collect(),
     }
 }
 
@@ -636,6 +751,39 @@ pub struct RunCheckView {
     pub sources: Vec<EditorSourceView>,
 }
 
+/// A user check's finding as the result table shows it; `None` for others.
+fn check_view(id: String, f: &audit_core::finding::Finding) -> Option<RunCheckView> {
+    if f.evidence["origin"] != audit_core::user_steps::USER_DEFINED
+        || !f.evidence["criteria_set"].is_object()
+    {
+        return None;
+    }
+    Some(RunCheckView {
+        finding_id: id,
+        rule_code: f.rule_code.clone(),
+        title: f.title.clone(),
+        message: f.message.clone(),
+        severity: f.severity.as_str(),
+        outcome: f.evidence["outcome"].as_str().map(str::to_string),
+        record: f.evidence["record"].as_str().map(str::to_string),
+        failed_rules: f.evidence["failed_rules"]
+            .as_array()
+            .map(|rules| {
+                rules
+                    .iter()
+                    .map(|r| FailedRuleView {
+                        id: r["id"].as_str().unwrap_or_default().to_string(),
+                        name: r["name"].as_str().unwrap_or_default().to_string(),
+                        message: r["message"].as_str().unwrap_or_default().to_string(),
+                        severity: r["severity"].as_str().unwrap_or_default().to_string(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        sources: evidence_sources(&f.evidence),
+    })
+}
+
 /// What a stored run shows in its result table (WF-093).
 #[derive(Debug, serde::Serialize)]
 pub struct RunResultsView {
@@ -675,32 +823,22 @@ pub fn load_run_results(
     let checks = run
         .findings
         .iter()
-        .filter(|f| f.evidence["origin"] == audit_core::user_steps::USER_DEFINED)
-        .filter(|f| f.evidence["criteria_set"].is_object())
-        .map(|f| RunCheckView {
-            finding_id: f.id.clone(),
-            rule_code: f.rule_code.clone(),
-            title: f.title.clone(),
-            message: f.message.clone(),
-            severity: f.severity.as_str(),
-            outcome: f.evidence["outcome"].as_str().map(str::to_string),
-            record: f.evidence["record"].as_str().map(str::to_string),
-            failed_rules: f.evidence["failed_rules"]
-                .as_array()
-                .map(|rules| {
-                    rules
-                        .iter()
-                        .map(|r| FailedRuleView {
-                            id: r["id"].as_str().unwrap_or_default().to_string(),
-                            name: r["name"].as_str().unwrap_or_default().to_string(),
-                            message: r["message"].as_str().unwrap_or_default().to_string(),
-                            severity: r["severity"].as_str().unwrap_or_default().to_string(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default(),
-            sources: evidence_sources(&f.evidence),
-        })
+        .filter_map(|f| check_view(f.id.clone(), f))
         .collect();
     Ok(RunResultsView { reconciles, checks })
+}
+
+/// CR-023: a "Lọc bảng" step's kept columns and first lines after a run;
+/// CR-027: also the table a "Gom nhóm" step made, with its issues.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterTableView {
+    pub node_id: String,
+    pub file_name: String,
+    pub sheet: String,
+    pub columns: Vec<import_engine::source_schema::ColumnSpec>,
+    pub total: usize,
+    pub filtered_rows: usize,
+    pub rows: Vec<import_engine::source_table::TableRecord>,
+    pub issues: Vec<import_engine::source_table::TableIssue>,
 }

@@ -177,7 +177,6 @@ fn spec(key: &str, data_type: ColumnType) -> ColumnSpec {
         letter: None,
         data_type,
         required: false,
-        group_value: false,
     }
 }
 
@@ -186,16 +185,16 @@ fn text_tests_are_for_text_and_code_columns() {
     let starts = set(&json!({ "op": "STARTS_WITH", "values": ["DT-"] }));
     assert!(
         starts
-            .check_columns(&[spec("staff", ColumnType::Text)], &[])
+            .check_columns(&[spec("staff", ColumnType::Text)])
             .is_ok()
     );
     assert!(
         starts
-            .check_columns(&[spec("staff", ColumnType::Code)], &[])
+            .check_columns(&[spec("staff", ColumnType::Code)])
             .is_ok()
     );
     let errors = starts
-        .check_columns(&[spec("staff", ColumnType::Money)], &[])
+        .check_columns(&[spec("staff", ColumnType::Money)])
         .unwrap_err();
     assert_eq!(errors[0].code, "CRITERION_TEST_NOT_FOR_TYPE");
     assert!(
@@ -227,7 +226,7 @@ fn a_set_flags_the_matching_rows() {
         record(2, CellValue::Text("DN-01".into())),
         record(3, CellValue::Missing),
     ];
-    let results = evaluate(&set, &[spec("staff", ColumnType::Text)], &[], &records).unwrap();
+    let results = evaluate(&set, &[spec("staff", ColumnType::Text)], &records).unwrap();
     let truths: Vec<Truth> = results.iter().map(|r| r.criteria[0].1).collect();
     assert_eq!(truths, [T, F, U]);
 }

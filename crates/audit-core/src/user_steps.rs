@@ -8,16 +8,22 @@
 //! are personal settings checked by the user (Q-4), labelled
 //! [`USER_DEFINED`], not accountant-approved rules.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use import_engine::profile::ProfileError;
-use import_engine::source_schema::{ColumnSpec, SourceSchema, TableGrain};
-use import_engine::source_table::SourceTable;
-use serde::Serialize;
+use import_engine::source_schema::{ColumnSpec, ColumnType, SourceSchema};
+use import_engine::source_table::{
+    CellValue, SourceTable, TableCell, TableIssue, TableRecord, group_of,
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::criteria::{self, CriteriaSet, Outcome, RecordResult, Truth};
 use crate::definition_store::DefinitionKind;
 use crate::finding::{Finding, Severity};
-use crate::reconcile_tables::{Presence, ReconcileSet, ReconcileTable};
+use crate::reconcile_tables::{
+    Aggregation, BlankAs, Presence, ReconcileSet, ReconcileTable, Term, side_value,
+};
 
 /// `evidence.origin` of a finding made by a user-defined check.
 pub const USER_DEFINED: &str = "USER_DEFINED";
@@ -39,30 +45,341 @@ pub struct FileRef {
     pub schema: DefRef,
 }
 
-/// What a "Tệp Excel" step gives.
+/// What a "Tệp Excel", "Lọc bảng" or "Gom nhóm" step gives.
 #[derive(Debug, Clone)]
 pub struct UserTable {
     pub file: FileRef,
-    /// The schema the file was read with (WF-089: builds the order table).
+    /// The schema the file was read with (its name names the file in messages).
     pub schema: SourceSchema,
-    /// The line table's columns.
+    /// The table's columns: the file's, or what a "Lọc bảng" kept or a
+    /// "Gom nhóm" made.
     pub columns: Vec<ColumnSpec>,
-    /// The line table.
     pub table: SourceTable,
+    /// The columns a "Gom nhóm" step grouped by (each record is a group);
+    /// empty for a table of lines.
+    pub group_by: Vec<String>,
 }
 
-impl UserTable {
-    /// The columns and records of the table a step reads (WF-089).
+/// CR-023 "Lọc bảng": what to keep of a table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableFilter {
+    /// Column keys to keep.
+    pub columns: Vec<String>,
+    /// Keep only lines whose cell in this column, as read (spaces around
+    /// and case ignored), is one of these values.
+    pub rows: Option<(String, Vec<String>)>,
+}
+
+fn unknown_column(key: &str) -> ProfileError {
+    ProfileError::new(
+        "FILTER_COLUMN_UNKNOWN",
+        format!("Bảng vào không có cột “{key}” (hoặc một bước trước đã bỏ cột này)."),
+    )
+}
+
+/// Applies a "Lọc bảng" step: picks columns and lines, never changes a
+/// value; every kept line keeps its row (provenance, AGENTS.md §6.2). Lines
+/// left out are counted in `filtered_rows`, never hidden.
+///
+/// # Errors
+///
+/// `FILTER_COLUMN_UNKNOWN` for a column the table does not have.
+pub fn filter_table(input: &UserTable, filter: &TableFilter) -> Result<UserTable, ProfileError> {
+    let known = |key: &str| input.columns.iter().any(|c| c.key == key);
+    if let Some(key) = filter.columns.iter().find(|key| !known(key)) {
+        return Err(unknown_column(key));
+    }
+    let mut output = input.clone();
+    if let Some((column, values)) = &filter.rows {
+        if !known(column) {
+            return Err(unknown_column(column));
+        }
+        let wanted: Vec<String> = values.iter().map(|v| v.trim().to_lowercase()).collect();
+        let before = output.table.records.len();
+        output.table.records.retain(|record| {
+            record
+                .cells
+                .get(column)
+                .and_then(|cell| cell.raw.as_deref())
+                .is_some_and(|raw| wanted.contains(&raw.trim().to_lowercase()))
+        });
+        output.table.filtered_rows += before - output.table.records.len();
+    }
+    output.columns.retain(|c| filter.columns.contains(&c.key));
+    for record in &mut output.table.records {
+        record.cells.retain(|key, _| filter.columns.contains(key));
+    }
+    Ok(output)
+}
+
+/// CR-027 "Gom nhóm": like SQL `GROUP BY`. Lines with the same values in
+/// `by` become one record; each other column kept is taken once, summed or
+/// joined, as the user chose. Columns in none of the lists are left out.
+/// Its fields are named as the step parameters.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(default)]
+pub struct TableGroup {
+    #[serde(rename = "group_by")]
+    pub by: Vec<String>,
+    /// Taken once: the value of the whole group (e.g. Tổng tiền hàng).
+    pub once: Vec<String>,
+    /// Summed over the group's lines (Tiền / Số lượng only).
+    pub sum: Vec<String>,
+    /// Text of the lines, distinct values joined with ", " (Chữ / Mã only).
+    pub join: Vec<String>,
+}
+
+pub const MAX_GROUP_BY: usize = 3;
+/// What joined values are separated by.
+pub const JOIN_SEPARATOR: &str = ", ";
+
+/// A value made from several lines: no column letter of its own; its source
+/// is the group's rows.
+fn made(value: CellValue) -> TableCell {
+    let raw = match &value {
+        CellValue::Money(amount) => Some(amount.to_string()),
+        CellValue::Decimal(text) | CellValue::Text(text) => Some(text.clone()),
+        _ => None,
+    };
+    TableCell {
+        raw,
+        value,
+        column: String::new(),
+        row: None,
+    }
+}
+
+/// The value taken once for a group: the first non-blank cell, or
+/// `GROUP_VALUE_MISMATCH` when the lines disagree (not enough data).
+fn once_cell(lines: &[&TableRecord], key: &str) -> TableCell {
+    let cells: Vec<(&TableCell, u32)> = lines
+        .iter()
+        .filter_map(|r| r.cells.get(key).map(|c| (c, r.row)))
+        .collect();
+    let present: Vec<&(&TableCell, u32)> = cells
+        .iter()
+        .filter(|(c, _)| !matches!(c.value, CellValue::Missing))
+        .collect();
+    match present.first() {
+        None => cells
+            .first()
+            .map_or_else(|| made(CellValue::Missing), |(c, _)| (*c).clone()),
+        Some((first, _)) if present.iter().any(|(c, _)| c.value != first.value) => {
+            made(CellValue::Invalid("GROUP_VALUE_MISMATCH"))
+        }
+        Some((first, row)) => {
+            let mut cell = (*first).clone();
+            if cell.row.is_none() && *row != lines[0].row {
+                cell.row = Some(*row);
+            }
+            cell
+        }
+    }
+}
+
+/// Distinct texts of the lines, in order, joined; blank lines are skipped,
+/// all blank = blank; an invalid cell makes the value invalid.
+fn joined(lines: &[&TableRecord], key: &str) -> CellValue {
+    let mut texts: Vec<&str> = Vec::new();
+    for line in lines {
+        match line.cells.get(key).map(|c| &c.value) {
+            None | Some(CellValue::Missing) => {}
+            Some(CellValue::Text(text)) => {
+                if !texts.contains(&text.as_str()) {
+                    texts.push(text);
+                }
+            }
+            Some(CellValue::Invalid(code)) => return CellValue::Invalid(code),
+            Some(_) => return CellValue::Invalid("NOT_TEXT"),
+        }
+    }
+    if texts.is_empty() {
+        CellValue::Missing
+    } else {
+        CellValue::Text(texts.join(JOIN_SEPARATOR))
+    }
+}
+
+impl TableGroup {
+    /// Checks the step against the input columns.
     ///
     /// # Errors
     ///
-    /// `TABLE_ORDER_UNAVAILABLE`: the order table of a file without a group column.
-    pub fn pick(
-        &self,
-        grain: Option<TableGrain>,
-    ) -> Result<(Vec<ColumnSpec>, SourceTable), ProfileError> {
-        crate::order_table::select(&self.schema, &self.table, grain)
+    /// Every problem found, each with a stable code.
+    pub fn validate(&self, columns: &[ColumnSpec]) -> Result<(), Vec<ProfileError>> {
+        let mut errors = Vec::new();
+        if self.by.is_empty() || self.by.len() > MAX_GROUP_BY {
+            errors.push(ProfileError::new(
+                "GROUP_BY_INVALID",
+                format!("Chọn 1–{MAX_GROUP_BY} cột để nhóm theo."),
+            ));
+        }
+        let mut seen = BTreeSet::new();
+        // `Some(true)`: summed, `Some(false)`: joined.
+        let lists = [
+            (&self.by, None),
+            (&self.once, None),
+            (&self.sum, Some(true)),
+            (&self.join, Some(false)),
+        ];
+        for (list, how) in lists {
+            for key in list {
+                let Some(column) = columns.iter().find(|c| &c.key == key) else {
+                    errors.push(unknown_column(key));
+                    continue;
+                };
+                if !seen.insert(key.as_str()) {
+                    errors.push(ProfileError::new(
+                        "GROUP_COLUMN_TWICE",
+                        format!("Cột “{key}” được chọn hai lần."),
+                    ));
+                }
+                let fits = match how {
+                    Some(true) => {
+                        matches!(column.data_type, ColumnType::Money | ColumnType::Quantity)
+                    }
+                    Some(false) => matches!(column.data_type, ColumnType::Text | ColumnType::Code),
+                    None => true,
+                };
+                if !fits {
+                    let (code, what) = if how == Some(true) {
+                        ("GROUP_SUM_TYPE", "cộng dồn được cột Tiền hoặc Số lượng")
+                    } else {
+                        ("GROUP_JOIN_TYPE", "gộp chữ được cột Chữ hoặc Mã")
+                    };
+                    errors.push(ProfileError::new(code, format!("Cột “{key}”: chỉ {what}.")));
+                }
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
     }
+
+    fn chosen(&self, key: &str) -> bool {
+        [&self.by, &self.once, &self.sum, &self.join]
+            .iter()
+            .any(|list| list.iter().any(|k| k == key))
+    }
+
+    /// The columns of the grouped table, in the order of the input: the
+    /// chosen ones; a joined column is text.
+    #[must_use]
+    pub fn columns(&self, input: &[ColumnSpec]) -> Vec<ColumnSpec> {
+        input
+            .iter()
+            .filter(|c| self.chosen(&c.key))
+            .map(|c| {
+                let mut c = c.clone();
+                if self.join.contains(&c.key) {
+                    c.data_type = ColumnType::Text;
+                }
+                c
+            })
+            .collect()
+    }
+}
+
+/// Applies a "Gom nhóm" step (CR-027). One record per group, in order of
+/// first line; each keeps every source row of its group (`group_rows`).
+/// Lines with a blank in a `by` column join no group and are listed
+/// (`GROUP_KEY_MISSING`), never dropped silently. Money stays whole VND,
+/// quantities exact decimals; a value that cannot be made is unknown, never 0.
+///
+/// # Errors
+///
+/// The step does not fit the input columns.
+pub fn group_table(
+    input_columns: &[ColumnSpec],
+    input: &SourceTable,
+    group: &TableGroup,
+) -> Result<(Vec<ColumnSpec>, SourceTable), Vec<ProfileError>> {
+    group.validate(input_columns)?;
+    let columns = group.columns(input_columns);
+    let mut order: Vec<Vec<String>> = Vec::new();
+    let mut members: BTreeMap<Vec<String>, Vec<&TableRecord>> = BTreeMap::new();
+    let mut keyless = Vec::new();
+    for record in &input.records {
+        match group_of(record, &group.by) {
+            Some(key) => {
+                if !members.contains_key(&key) {
+                    order.push(key.clone());
+                }
+                members.entry(key).or_default().push(record);
+            }
+            None => keyless.extend(record.source_rows()),
+        }
+    }
+    let mut unknown: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+    let records = order
+        .iter()
+        .map(|key| {
+            let lines = &members[key];
+            let first = lines[0];
+            let mut cells = BTreeMap::new();
+            for column in &columns {
+                let key = column.key.as_str();
+                let cell = if group.by.iter().any(|k| k == key) {
+                    first
+                        .cells
+                        .get(key)
+                        .cloned()
+                        .unwrap_or_else(|| made(CellValue::Missing))
+                } else if group.once.iter().any(|k| k == key) {
+                    once_cell(lines, key)
+                } else if group.sum.iter().any(|k| k == key) {
+                    let term = Term {
+                        column: key.to_string(),
+                        negate: false,
+                    };
+                    made(side_value(
+                        lines,
+                        &[term],
+                        input_columns,
+                        Aggregation::SumByKey,
+                        BlankAs::Unknown,
+                    ))
+                } else {
+                    made(joined(lines, key))
+                };
+                if matches!(cell.value, CellValue::Invalid(_)) {
+                    unknown.entry(key).or_default().push(first.row);
+                }
+                cells.insert(column.key.clone(), cell);
+            }
+            TableRecord {
+                row: first.row,
+                cells,
+                group_rows: lines.iter().flat_map(|r| r.source_rows()).collect(),
+            }
+        })
+        .collect();
+    let mut table = input.clone();
+    table.records = records;
+    if !keyless.is_empty() {
+        table.issues.push(TableIssue {
+            code: "GROUP_KEY_MISSING",
+            blocking: false,
+            column: None,
+            rows: keyless,
+            message: "Dòng để trống ở cột nhóm theo: không xếp được vào nhóm nào.".to_string(),
+        });
+    }
+    for (key, rows) in unknown {
+        table.issues.push(TableIssue {
+            code: "GROUP_VALUE_UNKNOWN",
+            blocking: false,
+            column: Some(key.to_string()),
+            message: format!(
+                "Cột “{key}”: {} nhóm chưa đủ dữ liệu (các dòng ghi khác nhau hoặc ô không hợp lệ).",
+                rows.len()
+            ),
+            rows,
+        });
+    }
+    Ok((columns, table))
 }
 
 /// What a "Đối soát" step gives: the table and how it was built.
@@ -79,6 +396,8 @@ pub struct UserReconciled {
     /// Schema names of the two files, as messages name them (WF-104).
     pub left_name: String,
     pub right_name: String,
+    /// CR-022: each comparison as messages name it, by comparison id.
+    pub comparison_names: BTreeMap<String, String>,
 }
 
 /// One record's outcome in a check or reconcile step (`record_outcome`), with
@@ -98,10 +417,11 @@ pub struct RecordOutcome {
     pub has_finding: bool,
 }
 
-/// How a record is shown: its group, its row, or its reconciliation key.
+/// How a record of a file is shown: its group (values of the "Gom nhóm"
+/// columns) or its row.
 #[must_use]
-pub fn record_label(result: &RecordResult) -> String {
-    result.group.as_ref().map_or_else(
+pub fn record_label(result: &RecordResult, group: Option<&[String]>) -> String {
+    group.map_or_else(
         || format!("Dòng {}", result.rows.first().copied().unwrap_or(0)),
         |group| group.join(" · "),
     )
@@ -140,6 +460,10 @@ pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutc
     let mut findings = Vec::new();
     let mut outcomes = reconcile_outcomes(input);
     for (row, outcome) in input.table.rows.iter().zip(&mut outcomes) {
+        if row.presence == Presence::Both {
+            compared_findings(input, row, outcome, &mut findings);
+            continue;
+        }
         let (severity, reason, found, absent, file, rows) = match row.presence {
             Presence::LeftOnly => (
                 report.left_only,
@@ -194,6 +518,82 @@ pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutc
         outcome.has_finding = true;
     }
     (findings, outcomes)
+}
+
+/// CR-022 §3.4: one finding per comparison the set reports that does not
+/// hold (`FALSE`) or cannot be decided (`UNKNOWN`) on a key found on both
+/// sides. One-sided keys stay with `missing` (Q-22.1). The values come from
+/// the table; nothing is recomputed. Neutral wording (AGENTS.md §8).
+fn compared_findings(
+    input: &UserReconciled,
+    row: &crate::reconcile_tables::ReconcileRow,
+    outcome: &mut RecordOutcome,
+    findings: &mut Vec<Finding>,
+) {
+    let label = row.key.join(" · ");
+    for result in &row.comparisons {
+        let Some(severity) = input
+            .definition
+            .comparisons
+            .iter()
+            .find(|c| c.id == result.id)
+            .and_then(|c| c.report)
+        else {
+            continue;
+        };
+        let name = input.comparison_names.get(&result.id).unwrap_or(&result.id);
+        let (reason, message) = match result.truth {
+            Truth::True => continue,
+            Truth::False => (
+                "COMPARISON_MISMATCH",
+                format!("Đơn {label}: {name} không khớp — chênh lệch cần kiểm tra"),
+            ),
+            Truth::Unknown => (
+                "INSUFFICIENT_DATA",
+                format!(
+                    "Đơn {label}: {name} — dữ liệu chưa đủ để kết luận, cần xác minh với chứng từ nguồn"
+                ),
+            ),
+        };
+        let money = |value: &CellValue| match value {
+            CellValue::Money(amount) => Some(*amount),
+            _ => None,
+        };
+        findings.push(Finding {
+            rule_code: input.set.key.clone(),
+            severity,
+            title: format!("{} · {name}", input.definition.name),
+            message,
+            invoice_code: None,
+            daily_rows: Vec::new(),
+            detail_rows: Vec::new(),
+            product_name: None,
+            // Left is the side read as recomputed, right as reported.
+            expected: money(&result.right),
+            actual: money(&result.left),
+            difference: result.difference.as_ref().and_then(money),
+            evidence: json!({
+                "origin": USER_DEFINED,
+                "node": input.node,
+                "reconcile_set": input.set,
+                "reason_code": reason,
+                "presence": "BOTH",
+                "comparison": result.id,
+                "comparison_name": name,
+                "left": result.left,
+                "right": result.right,
+                "difference": result.difference,
+                "truth": result.truth,
+                "key": row.key,
+                "outcome": row.outcome,
+                "record": label,
+                "record_ref": outcome.record_ref,
+                "sources": [source(&input.left, &row.left_rows), source(&input.right, &row.right_rows)],
+            }),
+        });
+        outcome.severity = Some(outcome.severity.map_or(severity, |s| s.min(severity)));
+        outcome.has_finding = true;
+    }
 }
 
 fn source(file: &FileRef, rows: &[u32]) -> Value {
@@ -321,27 +721,33 @@ pub fn check_file(
     set: &CriteriaSet,
     input: &UserTable,
 ) -> Result<(Vec<Finding>, Vec<RecordOutcome>), Vec<ProfileError>> {
-    let (columns, table) = input.pick(set.table).map_err(|e| vec![e])?;
-    let results = criteria::evaluate(set, &columns, &input.schema.column_groups, &table.records)?;
+    let results = criteria::evaluate(set, &input.columns, &input.table.records)?;
+    // One result per record, in order.
     let checked = results
         .into_iter()
-        .map(|result| Checked {
-            label: record_label(&result),
-            record_ref: json!({
-                "file": input.file.sha256,
-                "sheet": input.file.sheet,
-                "rows": result.rows,
-                "group": result.group,
-            }),
-            sources: vec![source(&input.file, &result.rows)],
-            result,
+        .zip(&input.table.records)
+        .map(|(result, record)| {
+            let group = (!input.group_by.is_empty())
+                .then(|| group_of(record, &input.group_by))
+                .flatten();
+            Checked {
+                label: record_label(&result, group.as_deref()),
+                record_ref: json!({
+                    "file": input.file.sha256,
+                    "sheet": input.file.sheet,
+                    "rows": result.rows,
+                    "group": group,
+                }),
+                sources: vec![source(&input.file, &result.rows)],
+                result,
+            }
         })
         .collect();
     // WF-105: a prefix table reports its compiled rules.
     Ok(finish(
         node,
         criteria,
-        &set.compiled(&columns),
+        &set.compiled(&input.columns),
         None,
         checked,
     ))
@@ -360,7 +766,7 @@ pub fn check_reconciled(
     input: &UserReconciled,
 ) -> Result<(Vec<Finding>, Vec<RecordOutcome>), Vec<ProfileError>> {
     let records = input.table.as_records(&input.definition);
-    let results = criteria::evaluate(set, &input.columns, &[], &records)?;
+    let results = criteria::evaluate(set, &input.columns, &records)?;
     let checked = results
         .into_iter()
         .map(|result| {
@@ -374,11 +780,8 @@ pub fn check_reconciled(
             let left: Vec<u32> = rows.iter().flat_map(|row| row.left_rows.clone()).collect();
             let right: Vec<u32> = rows.iter().flat_map(|row| row.right_rows.clone()).collect();
             Checked {
-                label: result.group.as_ref().map_or_else(
-                    || keys.first().map(|key| key.join(" · ")).unwrap_or_default(),
-                    |group| group.join(" · "),
-                ),
-                record_ref: json!({ "keys": keys, "group": result.group }),
+                label: keys.first().map(|key| key.join(" · ")).unwrap_or_default(),
+                record_ref: json!({ "keys": keys }),
                 sources: vec![source(&input.left, &left), source(&input.right, &right)],
                 result,
             }

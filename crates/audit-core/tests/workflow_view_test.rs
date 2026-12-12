@@ -100,7 +100,7 @@ fn a_run_reads_step_by_step_with_the_codes_each_check_step_produced() {
 
     // No report file: its step fails, the reconcile branch is skipped.
     let files: BTreeMap<_, _> = [("lines".to_string(), lines)].into();
-    let first = run_from_editor(&mut conn, &key, 1, DAY, &files).unwrap();
+    let first = run_from_editor(&mut conn, &key, 1, DAY, &files, true).unwrap();
     let first_id = first.workflow_run_id.clone().unwrap();
     let detail = run_detail(&conn, &first_id).unwrap();
     assert_eq!(detail.run.status, "PARTIAL");
@@ -172,7 +172,7 @@ fn a_full_run_with_both_files_completes_every_step() {
     let mut conn = database();
     let key = user_workflow(&mut conn);
 
-    let run = run_from_editor(&mut conn, &key, 1, DAY, &user_files(&lines, &report)).unwrap();
+    let run = run_from_editor(&mut conn, &key, 1, DAY, &user_files(&lines, &report), true).unwrap();
     let detail = run_detail(&conn, run.workflow_run_id.as_ref().unwrap()).unwrap();
     assert_eq!(detail.run.status, "COMPLETED");
     assert!(

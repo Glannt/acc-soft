@@ -83,7 +83,7 @@ fn a_run_uses_the_version_not_its_draft_and_saving_as_a_version_clears_it() {
 
     let edited = without_ao().to_string();
     save_version_draft(&conn, &key, 1, &edited).unwrap();
-    let run = run_from_editor(&mut conn, &key, 1, DAY, &user_files(&lines, &report)).unwrap();
+    let run = run_from_editor(&mut conn, &key, 1, DAY, &user_files(&lines, &report), true).unwrap();
     assert!(
         run.findings.iter().any(|f| f.rule_code == "ao"),
         "v1 still has ao"
@@ -96,6 +96,6 @@ fn a_run_uses_the_version_not_its_draft_and_saving_as_a_version_clears_it() {
     // No draft left is not an error.
     discard_version_draft(&conn, &key, 1).unwrap();
 
-    let run = run_from_editor(&mut conn, &key, 2, DAY, &user_files(&lines, &report)).unwrap();
+    let run = run_from_editor(&mut conn, &key, 2, DAY, &user_files(&lines, &report), true).unwrap();
     assert!(run.findings.iter().all(|f| f.rule_code != "ao"));
 }

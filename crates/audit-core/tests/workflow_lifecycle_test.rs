@@ -50,7 +50,8 @@ fn a_rerun_uses_the_workflow_version_of_the_original_run() {
     let (lines, report) = user_workbooks(dir.path());
     let mut conn = database();
     let key = user_workflow(&mut conn);
-    let first = run_from_editor(&mut conn, &key, 1, DAY, &user_files(&lines, &report)).unwrap();
+    let first =
+        run_from_editor(&mut conn, &key, 1, DAY, &user_files(&lines, &report), true).unwrap();
     assert!(first.findings.iter().any(|f| f.rule_code == "ao"));
 
     let mut without_ao = user_workflow_definition();

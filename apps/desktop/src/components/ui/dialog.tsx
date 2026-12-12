@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
+import { useSplit } from "./split";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -163,17 +164,28 @@ export function DialogFrame({
           <DialogCloseButton label={closeLabel} />
         </DialogHeader>
         {preview ? (
-          <div className="dialog-split">
-            <DialogBody className="dialog-form">{children}</DialogBody>
-            <section className="dialog-preview" aria-label="Xem trước trên tệp thật">
-              {preview}
-            </section>
-          </div>
+          <SplitPanes preview={preview}>{children}</SplitPanes>
         ) : (
           <DialogBody>{children}</DialogBody>
         )}
         <DialogFooter>{footer}</DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const SPLIT_KEY = "dialog-split";
+
+/** WF-135, CR-019: the form and the preview side by side; the line between them drags (or ← / →). */
+function SplitPanes({ preview, children }: { preview: ReactNode; children: ReactNode }) {
+  const split = useSplit(SPLIT_KEY, 50);
+  return (
+    <div ref={split.frameRef} className="dialog-split" style={{ gridTemplateColumns: split.columns }}>
+      <DialogBody className="dialog-form">{children}</DialogBody>
+      <div {...split.handleProps} />
+      <section className="dialog-preview" aria-label="Xem trước trên tệp thật">
+        {preview}
+      </section>
+    </div>
   );
 }

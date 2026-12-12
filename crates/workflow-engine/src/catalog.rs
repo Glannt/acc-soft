@@ -52,6 +52,9 @@ pub enum NodeStatus {
     Available,
     /// Listed so workflows can be planned, refused until implemented.
     Reserved,
+    /// CR-023: kept so versions saved with it still open and run; not
+    /// offered for new steps.
+    Legacy,
 }
 
 /// The kind of value a parameter takes. Values only, never expressions.
@@ -64,6 +67,9 @@ pub enum ParamKind {
     Version,
     /// Free text up to `max` characters (a folder, a label).
     Text { max: usize },
+    /// CR-023: a list of 1..=`max_items` non-empty texts of at most
+    /// `max_chars` characters each (column keys, values to keep).
+    List { max_items: usize, max_chars: usize },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -115,11 +121,6 @@ impl NodeSpec {
     #[must_use]
     pub fn is_rule(&self) -> bool {
         self.kind.starts_with("rule.")
-    }
-
-    #[must_use]
-    pub fn is_store(&self) -> bool {
-        self.kind == "output.store_run"
     }
 
     #[must_use]
@@ -269,12 +270,94 @@ pub const CATALOG: &[NodeSpec] = &[
         ],
     },
     // --- Rules (the four steps) -------------------------------------------
+    // --- Table (CR-023 §3.3) -------------------------------------------------
+    NodeSpec {
+        kind: "table.filter",
+        label: "Lọc bảng",
+        description: "Giữ các cột bạn chọn và, nếu muốn, chỉ các dòng có giá trị bạn chọn ở một cột. Không đổi giá trị; mỗi dòng giữ nguồn gốc của nó. Nối tiếp vào Kiểm tra, Đối soát, Gom nhóm hoặc một bước Lọc bảng khác.",
+        status: NodeStatus::Available,
+        inputs: &[input("table", DataType::SourceTable)],
+        outputs: &[output("table", DataType::SourceTable)],
+        params: &[
+            ParamSpec {
+                name: "columns",
+                label: "Cột giữ lại",
+                kind: ParamKind::List {
+                    max_items: 200,
+                    max_chars: 64,
+                },
+                required: true,
+            },
+            ParamSpec {
+                name: "row_column",
+                label: "Lọc dòng theo cột",
+                kind: ParamKind::Text { max: 64 },
+                required: false,
+            },
+            ParamSpec {
+                name: "row_values",
+                label: "Giữ dòng có giá trị",
+                kind: ParamKind::List {
+                    max_items: 50,
+                    max_chars: 200,
+                },
+                required: false,
+            },
+        ],
+    },
+    // --- Group (CR-027) ------------------------------------------------------
+    NodeSpec {
+        kind: "table.group",
+        label: "Gom nhóm",
+        description: "Gom các dòng cùng giá trị ở cột nhóm theo (ví dụ cùng Mã hóa đơn) thành một dòng, như GROUP BY. Mỗi cột chọn: lấy 1 lần (số của cả nhóm, như Tổng tiền hàng), cộng dồn (cộng các dòng, như Thành tiền) hoặc gộp chữ. Cột không chọn thì bỏ. Mỗi dòng gom giữ các dòng Excel gốc.",
+        status: NodeStatus::Available,
+        inputs: &[input("table", DataType::SourceTable)],
+        outputs: &[output("table", DataType::SourceTable)],
+        params: &[
+            ParamSpec {
+                name: "group_by",
+                label: "Nhóm theo",
+                kind: ParamKind::List {
+                    max_items: 3,
+                    max_chars: 64,
+                },
+                required: true,
+            },
+            ParamSpec {
+                name: "once",
+                label: "Lấy 1 lần",
+                kind: ParamKind::List {
+                    max_items: 200,
+                    max_chars: 64,
+                },
+                required: false,
+            },
+            ParamSpec {
+                name: "sum",
+                label: "Cộng dồn",
+                kind: ParamKind::List {
+                    max_items: 200,
+                    max_chars: 64,
+                },
+                required: false,
+            },
+            ParamSpec {
+                name: "join",
+                label: "Gộp chữ",
+                kind: ParamKind::List {
+                    max_items: 200,
+                    max_chars: 64,
+                },
+                required: false,
+            },
+        ],
+    },
     // --- Flow ----------------------------------------------------------------
     NodeSpec {
         kind: "flow.merge_findings",
         label: "Gộp kết quả",
         description: "Gộp kết quả của nhiều bước, giữ nguyên từng kết quả.",
-        status: NodeStatus::Available,
+        status: NodeStatus::Legacy,
         inputs: &[PortSpec {
             name: "findings",
             data: PortType::Fixed(DataType::Findings),
@@ -288,8 +371,8 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "output.store_run",
         label: "Lưu lần đối soát",
-        description: "Lưu kết quả để xem, xác minh và mở lại (bắt buộc cho mọi kết quả quy tắc).",
-        status: NodeStatus::Available,
+        description: "Bản cũ: kết quả giờ được gom tự động và lưu bằng nút “Lưu lần đối soát” (CR-023).",
+        status: NodeStatus::Legacy,
         inputs: &[input("findings", DataType::Findings)],
         outputs: FINDINGS_OUT,
         params: &[],

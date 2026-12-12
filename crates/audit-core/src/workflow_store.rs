@@ -11,13 +11,12 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use workflow_engine::execute::{NodeRun, RunStatus};
-use workflow_engine::{ValidatedWorkflow, WorkflowError, findings_reach_store, validate_json};
+use workflow_engine::{Node, ValidatedWorkflow, WorkflowError, validate_json};
 
 use crate::definition_store::{self, DefinitionKind, RunMode};
 use crate::finding::Finding;
-use crate::reconcile_tables::ReconcileSet;
 use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
-use crate::workflow::{Data, DayRequest, ExcelInput, FindingSet, Used, WorkflowRun, run_workflow};
+use crate::workflow::{Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
 use import_engine::time::now_vietnam_iso;
 
 fn sha256(text: &str) -> String {
@@ -106,6 +105,8 @@ pub enum WorkflowStoreError {
     AlreadyArchived,
     /// "Hiện lại" on a workflow that is not archived.
     NotArchived,
+    /// CR-023 §3.5: a configuration could not be read or copied (its code).
+    Definition(&'static str),
     Sqlite(rusqlite::Error),
 }
 
@@ -123,6 +124,7 @@ impl WorkflowStoreError {
             Self::NameTaken => "WORKFLOW_NAME_TAKEN",
             Self::AlreadyArchived => "WORKFLOW_ALREADY_ARCHIVED",
             Self::NotArchived => "WORKFLOW_NOT_ARCHIVED",
+            Self::Definition(code) => code,
             Self::Sqlite(_) => "DATABASE_ERROR",
         }
     }
@@ -153,6 +155,9 @@ impl fmt::Display for WorkflowStoreError {
             Self::NameTaken => write!(f, "Đã có quy trình mang tên này; chọn tên khác."),
             Self::AlreadyArchived => write!(f, "Quy trình này đã được lưu trữ."),
             Self::NotArchived => write!(f, "Quy trình này đang hiện, không cần hiện lại."),
+            Self::Definition(code) => {
+                write!(f, "Không đọc hay chép được một cấu hình (mã {code}).")
+            }
             Self::Sqlite(error) => write!(f, "database error: {error}"),
         }
     }
@@ -262,51 +267,6 @@ pub fn check(definition: &str) -> Vec<WorkflowError> {
     validate_json(definition).err().unwrap_or_default()
 }
 
-/// [`check`], plus what needs the stored definitions (WF-104): a
-/// reconcile step whose set reports one-sided keys must send its
-/// `findings` port to "Lưu lần đối soát" (`FINDINGS_NOT_STORED`). The set
-/// read is the pinned version, else the newest; an unknown set is left to
-/// the run, which reports it.
-#[must_use]
-pub fn check_with_definitions(conn: &Connection, definition: &str) -> Vec<WorkflowError> {
-    let validated = match validate_json(definition) {
-        Ok(validated) => validated,
-        Err(problems) => return problems,
-    };
-    let workflow = &validated.workflow;
-    workflow
-        .nodes
-        .iter()
-        .filter(|node| node.kind == "reconcile.tables")
-        .filter(|node| {
-            let Some(key) = node.params.get("set").and_then(Value::as_str) else {
-                return false;
-            };
-            let version = node.params.get("set_version").and_then(Value::as_i64);
-            definition_store::resolve_for_run(
-                conn,
-                DefinitionKind::ReconcileSet,
-                key,
-                version,
-                RunMode::Trial,
-            )
-            .ok()
-            .and_then(|stored| serde_json::from_value::<ReconcileSet>(stored.definition).ok())
-            .is_some_and(|set| !set.missing.is_off())
-        })
-        .filter(|node| !findings_reach_store(workflow, &node.id))
-        .map(|node| WorkflowError {
-            code: "FINDINGS_NOT_STORED",
-            message: format!(
-                "Bước “{}” đang bật báo đơn chỉ có ở một tệp, nhưng cổng “Kết quả” chưa nối tới “Lưu lần đối soát”, nên các kết quả này sẽ không xem lại được.",
-                node.id
-            ),
-            node: Some(node.id.clone()),
-            edge: None,
-        })
-        .collect()
-}
-
 /// Saves `definition` as a new DRAFT version of `key`; it does not run until
 /// activated.
 ///
@@ -320,7 +280,7 @@ pub fn save_draft(
     definition: &str,
     note: Option<&str>,
 ) -> Result<i64, WorkflowStoreError> {
-    let problems = check_with_definitions(conn, definition);
+    let problems = check(definition);
     if !problems.is_empty() {
         return Err(WorkflowStoreError::Invalid(problems));
     }
@@ -448,6 +408,152 @@ pub fn discard_version_draft(
     Ok(())
 }
 
+/// CR-023 §3.5 "Lưu" (owner decision, 10/12/2026): rewrites `version` of
+/// `key` with `definition` in place and removes its draft. Runs already
+/// logged keep their record, but "Chạy lại" then reads the new content (the
+/// owner accepted this). The rewrite is recorded as a version event.
+///
+/// # Errors
+///
+/// `WORKFLOW_INVALID` with every problem, `WORKFLOW_NOT_FOUND`,
+/// `WORKFLOW_VERSION_NOT_FOUND`, or a database error.
+pub fn overwrite_version(
+    conn: &Connection,
+    key: &str,
+    version: i64,
+    definition: &str,
+) -> Result<(), WorkflowStoreError> {
+    let validated = validate_json(definition).map_err(WorkflowStoreError::Invalid)?;
+    let id = existing_version(conn, key, version)?;
+    let status = versions_of(conn, &id)?
+        .into_iter()
+        .find(|v| v.version == version)
+        .map_or(VersionStatus::Draft, |v| v.status);
+    let tx = conn.unchecked_transaction()?;
+    let changed = tx.execute(
+        "UPDATE workflow_version SET definition_json = ?3, sha256 = ?4, schema_version = ?5
+         WHERE workflow_id = ?1 AND version = ?2 AND sha256 <> ?4",
+        params![
+            id,
+            version,
+            definition,
+            sha256(definition),
+            validated.workflow.schema_version
+        ],
+    )?;
+    if changed > 0 {
+        tx.execute(
+            "INSERT INTO workflow_version_event (workflow_id, version, status, note, created_at)
+             VALUES (?1, ?2, ?3, 'Ghi đè khi Lưu', ?4)",
+            params![id, version, status.as_str(), now_vietnam_iso()],
+        )?;
+    }
+    tx.execute(
+        "DELETE FROM workflow_draft WHERE workflow_id = ?1 AND base_version = ?2",
+        params![id, version],
+    )?;
+    tx.commit()?;
+    log::info!("workflow version overwritten: key={key} version={version} changed={changed}");
+    Ok(())
+}
+
+/// The (kind, key param, version param) of each configuration a step reads.
+const DEFINITION_PARAMS: [(DefinitionKind, &str, &str); 3] = [
+    (DefinitionKind::SourceSchema, "schema", "schema_version"),
+    (DefinitionKind::ReconcileSet, "set", "set_version"),
+    (DefinitionKind::CriteriaSet, "criteria", "criteria_version"),
+];
+
+type Pins = BTreeMap<(&'static str, String), i64>;
+
+/// The configuration versions `definition`'s steps use: pinned, else the
+/// newest. A step naming a configuration that does not exist is left out.
+fn used_versions(
+    conn: &Connection,
+    definition: &Value,
+) -> Result<Vec<(DefinitionKind, String, i64)>, WorkflowStoreError> {
+    let mut used = Vec::new();
+    for node in definition["nodes"].as_array().into_iter().flatten() {
+        for (kind, key_param, version_param) in DEFINITION_PARAMS {
+            let Some(key) = node["params"][key_param].as_str() else {
+                continue;
+            };
+            let current = match node["params"][version_param].as_i64() {
+                Some(version) => Some(version),
+                None => definition_store::versions(conn, kind, key)
+                    .map_err(|error| WorkflowStoreError::Definition(error.code()))?
+                    .first()
+                    .map(|v| v.version),
+            };
+            if let Some(current) = current {
+                used.push((kind, key.to_string(), current));
+            }
+        }
+    }
+    Ok(used)
+}
+
+/// `definition` with each step pinned to the version in `pins`.
+fn with_pins(definition: &mut Value, pins: &Pins) {
+    for node in definition["nodes"].as_array_mut().into_iter().flatten() {
+        for (kind, key_param, version_param) in DEFINITION_PARAMS {
+            let Some(key) = node["params"][key_param].as_str().map(str::to_string) else {
+                continue;
+            };
+            if let Some(version) = pins.get(&(kind.as_str(), key)) {
+                node["params"][version_param] = json!(version);
+            }
+        }
+    }
+}
+
+/// CR-023 §3.5 "Tạo phiên bản mới": `version` of `key` is fixed with the
+/// configuration versions its steps use now; the new version (from
+/// `definition`, the diagram being edited) gets one new version of each
+/// configuration it reads, which "Lưu" then rewrites. Returns the new version.
+///
+/// # Errors
+///
+/// As [`save_draft`] and [`overwrite_version`].
+pub fn new_version(
+    conn: &mut Connection,
+    key: &str,
+    version: i64,
+    definition: &str,
+    note: Option<&str>,
+) -> Result<i64, WorkflowStoreError> {
+    let problems = check(definition);
+    if !problems.is_empty() {
+        return Err(WorkflowStoreError::Invalid(problems));
+    }
+    let id = existing_version(conn, key, version)?;
+    let base_text =
+        definition_json(conn, &id, version)?.ok_or(WorkflowStoreError::VersionNotFound)?;
+    let mut base: Value =
+        serde_json::from_str(&base_text).map_err(|_| WorkflowStoreError::Invalid(Vec::new()))?;
+    let frozen: Pins = used_versions(conn, &base)?
+        .into_iter()
+        .map(|(kind, def_key, current)| ((kind.as_str(), def_key), current))
+        .collect();
+    with_pins(&mut base, &frozen);
+    overwrite_version(conn, key, version, &base.to_string())?;
+
+    let mut next: Value =
+        serde_json::from_str(definition).map_err(|_| WorkflowStoreError::Invalid(Vec::new()))?;
+    let mut copies: Pins = BTreeMap::new();
+    for (kind, def_key, current) in used_versions(conn, &next)? {
+        if let std::collections::btree_map::Entry::Vacant(slot) =
+            copies.entry((kind.as_str(), def_key))
+        {
+            let made = definition_store::copy_version(conn, kind, &slot.key().1, current)
+                .map_err(|error| WorkflowStoreError::Definition(error.code()))?;
+            slot.insert(made);
+        }
+    }
+    with_pins(&mut next, &copies);
+    save_draft(conn, key, &next.to_string(), note)
+}
+
 /// Longest name of a workflow the user creates (WF-FR-015).
 pub const MAX_WORKFLOW_NAME_CHARS: usize = 80;
 
@@ -493,7 +599,7 @@ pub fn create_workflow_from(
         _ => definition.to_string(),
     };
     let key = format!("user-{}", Uuid::new_v4().simple());
-    let problems = check_with_definitions(conn, &definition);
+    let problems = check(&definition);
     if !problems.is_empty() {
         return Err(WorkflowStoreError::Invalid(problems));
     }
@@ -901,10 +1007,14 @@ fn finish(
 ) -> Result<DayRun, AuditError> {
     let Some(audit_run_id) = run.audit_run_id.clone() else {
         let code = run
-            .report
-            .nodes
-            .iter()
-            .find_map(|node| node.error_code.clone())
+            .store_error
+            .clone()
+            .or_else(|| {
+                run.report
+                    .nodes
+                    .iter()
+                    .find_map(|node| node.error_code.clone())
+            })
             .unwrap_or_else(|| "WORKFLOW_FAILED".to_string());
         return Err(AuditError::Workflow { code });
     };
@@ -997,26 +1107,95 @@ pub struct EditorRun {
     pub audit_run_id: Option<String>,
     /// What the run found, stored or not.
     pub findings: Vec<Finding>,
+    /// CR-019: the finding codes each step produces, by step id, so the
+    /// canvas can show a step's own findings.
+    pub rule_codes: BTreeMap<String, Vec<String>>,
+    /// CR-022: each "Đối soát" step's table, so the editor shows it after a
+    /// run as a stored run does (nothing is stored for a trial).
+    pub reconciles: Vec<crate::user_steps::UserReconciled>,
+    /// CR-023: each "Lọc bảng" step's table (first rows only), so a run
+    /// shows what the step kept.
+    pub filters: Vec<FilterTable>,
+    /// CR-023: the files (with SHA-256) and definition versions a run of a
+    /// saved version used, to store it later; `None` for a draft.
+    pub inputs: Option<Value>,
 }
 
-/// Findings the run produced: what reached a "Lưu kết quả" step, else what
-/// the checks found.
+fn reconciles_of(run: &WorkflowRun) -> Vec<crate::user_steps::UserReconciled> {
+    run.report
+        .nodes
+        .iter()
+        .filter_map(|node| match run.report.output(&node.node_id, "table") {
+            Some(Data::Reconciled(table)) => Some((**table).clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Most rows of a "Lọc bảng" step a run returns for display.
+pub const FILTER_ROWS_SHOWN: usize = 500;
+
+/// CR-023: what a "Lọc bảng" step kept, or (CR-027) the table a "Gom nhóm"
+/// step made, for display after a run.
+#[derive(Debug, Clone)]
+pub struct FilterTable {
+    pub node_id: String,
+    pub file_name: String,
+    pub sheet: String,
+    /// The kept columns of the line table.
+    pub columns: Vec<import_engine::source_schema::ColumnSpec>,
+    /// Lines kept.
+    pub total: usize,
+    /// Lines left out by the file's row filter and by "Lọc bảng" steps.
+    pub filtered_rows: usize,
+    /// The first [`FILTER_ROWS_SHOWN`] kept lines, with their Excel rows.
+    pub rows: Vec<import_engine::source_table::TableRecord>,
+    /// CR-027: what the step could not place (lines without a group key,
+    /// group values that disagree); never cell values.
+    pub issues: Vec<import_engine::source_table::TableIssue>,
+}
+
+fn filters_of(run: &WorkflowRun) -> Vec<FilterTable> {
+    run.report
+        .nodes
+        .iter()
+        .filter(|node| matches!(node.node_kind.as_str(), "table.filter" | "table.group"))
+        .filter_map(|node| match run.report.output(&node.node_id, "table") {
+            Some(Data::Table(table)) => {
+                let (columns, lines) = (table.columns.clone(), table.table.clone());
+                Some(FilterTable {
+                    node_id: node.node_id.clone(),
+                    file_name: table.file.file_name.clone(),
+                    sheet: table.file.sheet.clone(),
+                    columns,
+                    total: lines.records.len(),
+                    filtered_rows: lines.filtered_rows,
+                    issues: lines.issues,
+                    rows: lines.records.into_iter().take(FILTER_ROWS_SHOWN).collect(),
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+fn rule_codes_by_node(conn: &Connection, nodes: &[Node]) -> BTreeMap<String, Vec<String>> {
+    nodes
+        .iter()
+        .map(|node| {
+            (
+                node.id.clone(),
+                crate::workflow::rule_codes(conn, node, None),
+            )
+        })
+        .filter(|(_, codes)| !codes.is_empty())
+        .collect()
+}
+
+/// CR-023: what every check and reconcile step found, stored or not, even
+/// when another step failed.
 fn findings_of(run: &WorkflowRun) -> Vec<Finding> {
-    let from = |kind: &str| -> Option<Vec<Finding>> {
-        let sets: Vec<&FindingSet> = run
-            .report
-            .nodes
-            .iter()
-            .filter(|node| node.node_kind == kind)
-            .filter_map(|node| match run.report.output(&node.node_id, "findings") {
-                Some(Data::Findings(set)) => Some(set),
-                _ => None,
-            })
-            .collect();
-        (!sets.is_empty()).then(|| sets.iter().flat_map(|s| s.findings.clone()).collect())
-    };
-    from("output.store_run")
-        .or_else(|| from("check.criteria"))
+    crate::workflow::gather(&run.report, false)
+        .map(|set| set.findings)
         .unwrap_or_default()
 }
 
@@ -1097,9 +1276,12 @@ fn excel_inputs(inputs: &Value) -> BTreeMap<String, ExcelInput> {
 }
 
 /// Runs one saved version of a workflow for `date` with the files given
-/// per "Tệp Excel" step (`source.excel`).
-/// Every run is logged and stored (CR-005); each user step uses its pinned
+/// per "Tệp Excel" step (`source.excel`); each user step uses its pinned
 /// definition version, else the newest.
+///
+/// CR-023: the run is kept in memory only, unless `store` ("Luôn lưu khi
+/// chạy"): then it is logged and stored. The result carries `inputs` (files
+/// with their SHA-256, definition versions) for [`save_editor_run`].
 ///
 /// # Errors
 ///
@@ -1111,6 +1293,84 @@ pub fn run_from_editor(
     version: i64,
     date: &str,
     files: &BTreeMap<String, PathBuf>,
+    store: bool,
+) -> Result<EditorRun, AuditError> {
+    let excel = files
+        .iter()
+        .map(|(node, path)| {
+            (
+                node.clone(),
+                ExcelInput {
+                    path: path.clone(),
+                    sha256: None,
+                },
+            )
+        })
+        .collect();
+    run_version(conn, key, version, date, &excel, BTreeMap::new(), store)
+}
+
+/// CR-023 "Lưu lần đối soát": runs again what [`run_from_editor`] showed,
+/// with the same files (refused if their SHA-256 changed) and the same
+/// definition versions, as "Chạy lại" does (WF-089), and stores it. The
+/// core is deterministic, so what is stored is what was shown.
+///
+/// # Errors
+///
+/// As [`run_from_editor`]; `RERUN_NOT_POSSIBLE` when `inputs` names no file
+/// or a file without its SHA-256; `DEFINITION_CHANGED` when a definition
+/// version named in `inputs` no longer has the SHA-256 the run used.
+pub fn save_editor_run(
+    conn: &mut Connection,
+    key: &str,
+    version: i64,
+    date: &str,
+    inputs: &Value,
+) -> Result<EditorRun, AuditError> {
+    let refuse = |code: &str| AuditError::Workflow {
+        code: code.to_string(),
+    };
+    // `inputs` comes back from the UI: every file must be pinned by its hash,
+    // so the files stored are the files shown (AGENTS.md §6.1).
+    let excel = excel_inputs(inputs);
+    if excel.is_empty() || excel.values().any(|file| file.sha256.is_none()) {
+        return Err(refuse("RERUN_NOT_POSSIBLE"));
+    }
+    // And every definition must still be the exact content the run used.
+    for item in inputs["definitions"].as_array().into_iter().flatten() {
+        let (Some(kind), Some(def_key), Some(def_version), Some(sha)) = (
+            item["kind"].as_str().and_then(DefinitionKind::parse),
+            item["key"].as_str(),
+            item["version"].as_i64(),
+            item["sha256"].as_str(),
+        ) else {
+            return Err(refuse("RERUN_NOT_POSSIBLE"));
+        };
+        let stored = definition_store::load(conn, kind, def_key, def_version)
+            .map_err(|_| refuse("DEFINITION_CHANGED"))?;
+        if stored.sha256 != sha {
+            return Err(refuse("DEFINITION_CHANGED"));
+        }
+    }
+    run_version(
+        conn,
+        key,
+        version,
+        date,
+        &excel,
+        replayed_definitions(inputs),
+        true,
+    )
+}
+
+fn run_version(
+    conn: &mut Connection,
+    key: &str,
+    version: i64,
+    date: &str,
+    excel: &BTreeMap<String, ExcelInput>,
+    replay: BTreeMap<(String, String), i64>,
+    store: bool,
 ) -> Result<EditorRun, AuditError> {
     let missing = |code: &str| AuditError::Workflow {
         code: code.to_string(),
@@ -1120,30 +1380,29 @@ pub fn run_from_editor(
         return Err(missing("WORKFLOW_VERSION_NOT_FOUND"));
     }
     let workflow = load_version(conn, &id, key, version)?;
-    // CR-005: every run of a saved version is stored; no trial.
-    let trial_reasons = Vec::new();
-    let mode = RunMode::Production;
+    let mode = if store {
+        RunMode::Production
+    } else {
+        RunMode::Trial
+    };
     let mut request = DayRequest {
         date: date.to_string(),
         mode,
+        replay,
         ..DayRequest::default()
     };
+    // Only files for this version's "Tệp Excel" steps are read.
     for node in &workflow.validated.workflow.nodes {
-        if let (Some(path), "source.excel") = (files.get(&node.id), node.kind.as_str()) {
-            request.excel.insert(
-                node.id.clone(),
-                ExcelInput {
-                    path: path.clone(),
-                    sha256: None,
-                },
-            );
+        if let (Some(input), "source.excel") = (excel.get(&node.id), node.kind.as_str()) {
+            request.excel.insert(node.id.clone(), input.clone());
         }
     }
     let started_at = now_vietnam_iso();
+    let rule_codes = rule_codes_by_node(conn, &workflow.validated.workflow.nodes);
     let run = run_workflow(conn, &workflow.validated, &request);
-    let workflow_run_id = if mode == RunMode::Production {
-        let mut inputs = json!({ "sources": [] });
-        add_used(&mut inputs, &run.used);
+    let mut inputs = json!({ "sources": [] });
+    add_used(&mut inputs, &run.used);
+    let workflow_run_id = if store {
         let origin = RunOrigin {
             trigger: "manual",
             started_at: &started_at,
@@ -1154,14 +1413,21 @@ pub fn run_from_editor(
     } else {
         None
     };
+    if let Some(code) = &run.store_error {
+        return Err(missing(code));
+    }
     Ok(EditorRun {
         mode,
-        trial_reasons,
+        trial_reasons: Vec::new(),
         status: run.report.status,
         findings: findings_of(&run),
+        reconciles: reconciles_of(&run),
+        filters: filters_of(&run),
         nodes: run.report.nodes,
         workflow_run_id,
         audit_run_id: run.audit_run_id,
+        rule_codes,
+        inputs: Some(inputs),
     })
 }
 
@@ -1198,6 +1464,7 @@ pub fn run_draft(
             );
         }
     }
+    let rule_codes = rule_codes_by_node(conn, &validated.workflow.nodes);
     let run = run_workflow(conn, &validated, &request);
     Ok(EditorRun {
         mode: RunMode::Trial,
@@ -1206,9 +1473,13 @@ pub fn run_draft(
         ],
         status: run.report.status,
         findings: findings_of(&run),
+        reconciles: reconciles_of(&run),
+        filters: filters_of(&run),
         nodes: run.report.nodes,
         workflow_run_id: None,
         audit_run_id: None,
+        rule_codes,
+        inputs: None,
     })
 }
 // ---------------------------------------------------------------------------
