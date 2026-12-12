@@ -6,11 +6,21 @@
 - **Change request:** [`CR-020`](../change-requests/CR-020-offline-license-and-permissions.md) (§3.1–§3.3, §3.8, §3.9, §6; task LIC-001)
 - **Related:** ADR-001…005 (Tauri/Rust, SQLite, tiền số nguyên), `AGENTS.md` §2 (thêm dependency), §6.3 (dữ liệu cá nhân), §10, §12
 
+> **Owner cần đọc kỹ / cần quyết**
+> - Admin bị thu hồi: mọi key admin đó đã cấp đều bị chặn. Nếu thu hồi nhầm, phải cấp lại key.
+> - Admin không được thu hồi admin khác qua sổ đăng ký; chỉ owner làm việc đó.
+> - Key hết hạn đúng thời điểm ghi trong key. Ví dụ key hạn 01/01/2027 00:00 UTC thôi dùng lúc 07:00 giờ Việt Nam ngày 01/01/2027.
+> - Cấp key phiên bản mới cho tài khoản thì key cũ của tài khoản đó hết hiệu lực.
+> - Key không chứa số điện thoại, địa chỉ, mã số thuế; chỉ có mã tài khoản và tên hiển thị.
+> - Giấy phép này chỉ là kiểm soát truy cập thông thường, không chống được người cố tình bẻ khóa.
+> - Còn "chưa quyết": mã hiển thị khi key hết hạn/bị chặn/bị thay; có dùng kho mật khẩu của Windows hay không; cách chống quay lui bản phát hành của app; chọn phiên bản thư viện ký số.
+> - Phần dưới đây là phụ lục kỹ thuật cho người code; owner không cần đọc hết.
+
 ## Context
 
 CR-020 cho acc-soft và các app sau này của cùng chủ dự án một cổng chung: một tài khoản, một key, nhiều sản phẩm. App chạy offline nên phải tự kiểm key bằng chữ ký số, không có máy chủ cấp phép. Bốn loại tài liệu ký số cần một định dạng dùng chung cho acc-soft, PortableSoftwareHub (PSH) và mọi app sau: giấy phép (key), sổ đăng ký, danh mục sản phẩm, manifest phát hành. ADR này ghi các quyết định của CR-020 về định dạng, chữ ký, ai ký gì, mã lỗi và dependency, để Task 2–7 của kế hoạch `2026-12-12-cr-020-license-format` làm theo. ADR không thêm hành vi nghiệp vụ nào ngoài CR-020; chỗ CR im lặng được ghi là "chưa quyết".
 
-Sửa một chỗ trong CR-020 §3.1: `ed25519-dalek` có giấy phép **BSD-3-Clause**, không phải "MIT/Apache-2.0" như CR ghi. BSD-3-Clause là giấy phép cho phép dùng thương mại, chỉ yêu cầu giữ thông báo bản quyền; không cản trở repo `portal-kit` (MIT/Apache-2.0) phụ thuộc vào nó.
+ADR cũng sửa CR-020 §3.1 ở chỗ ghi `ed25519-dalek` "đã audit": chưa kiểm được, ghi "chưa kiểm". Sửa một chỗ nữa trong CR-020 §3.1: `ed25519-dalek` có giấy phép **BSD-3-Clause**, không phải "MIT/Apache-2.0" như CR ghi. BSD-3-Clause là giấy phép cho phép dùng thương mại, chỉ yêu cầu giữ thông báo bản quyền; không cản trở repo `portal-kit` (MIT/Apache-2.0) phụ thuộc vào nó.
 
 ## Options considered
 
@@ -32,8 +42,8 @@ Phương án 3.
 
 ### 2. JSON chuẩn hóa và key dán vào app
 
-- JSON chuẩn hóa: khóa sắp xếp, gọn (không khoảng trắng thừa), UTF-8.
-- Dữ liệu đem ký = đối tượng JSON sau khi **bỏ trường `signature`**, rồi chuẩn hóa.
+- JSON chuẩn hóa: khóa sắp xếp **đệ quy ở mọi cấp**, gọn (không khoảng trắng thừa), UTF-8; thoát chuỗi theo đầu ra mặc định của `serde_json`; số **chỉ là số nguyên** (không có số dấu phẩy động trong bất kỳ tài liệu nào).
+- Dữ liệu đem ký = đối tượng JSON sau khi **bỏ trường `signature` ở cấp cao nhất** của tài liệu đang ký/kiểm, rồi chuẩn hóa. Chứng chỉ lồng bên trong giữ nguyên `signature` của nó vì đó là một phần dữ liệu được ký.
 - Key dán vào app = base64url (không padding) của JSON chuẩn hóa của **cả tài liệu license đã ký**. Khi kiểm, bỏ ký tự trắng trước khi giải mã.
 - Giới hạn kích thước: **key ≤ 64 KiB**; **registry, catalog, manifest ≤ 4 MiB**. Quá giới hạn → `LICENSE_INPUT_TOO_LARGE`.
 - Định dạng lạ → từ chối, không đoán (CR-020 §6).
@@ -41,7 +51,7 @@ Phương án 3.
 ### 3. Thời điểm
 
 - Mọi thời điểm theo RFC 3339. Khi **ký** luôn ghi UTC với hậu tố `Z`; khi **kiểm** chấp nhận mọi offset rồi đổi sang UTC (CR-020 §3.9 mục 9). Hiển thị theo múi giờ nghiệp vụ trong cài đặt, ngoài phạm vi crate.
-- `expires_at` **loại trừ**: `now >= expires_at` thì hết hạn (người viết kế hoạch chốt, owner xem lại khi duyệt ADR). `expires_at` vắng = không hạn (CR-020 Q-20.2).
+- `expires_at` **loại trừ**: `now >= expires_at` thì hết hạn; ví dụ `now = expires_at` → hết hạn (người viết kế hoạch chốt, owner xem lại khi duyệt ADR). `expires_at` vắng = không hạn (CR-020 Q-20.2).
 
 ### 4. Quyền
 
@@ -62,7 +72,7 @@ Chuỗi `format` của mỗi tài liệu: `portal.license/1`, `portal.registry/1
 | `account` | `{ id, displayName }`; không SĐT, địa chỉ, MST (`AGENTS.md` §6.3) |
 | `permissions` | danh sách quyền có tiền tố sản phẩm |
 | `issuedAt`, `expiresAt` | `expiresAt` tùy chọn |
-| `keyVersion` | số nguyên không âm; để sổ đăng ký làm key cũ hết hiệu lực (xem §6) |
+| `keyVersion` | `u32` (0…4294967295); để sổ đăng ký làm key cũ hết hiệu lực (xem §6) |
 | `issuer` | chứng chỉ người cấp |
 | `signature` | chữ ký của admin trên phần còn lại |
 
@@ -109,6 +119,8 @@ Kiểm: `id` trùng → `LICENSE_MALFORMED`; `manifestUrl` không `https://` →
 
 Kiểm: bằng `releaseKey` của sản phẩm (không phải khóa gốc); `product` khác sản phẩm đang kiểm → `LICENSE_MALFORMED`; URL không https → `DOCUMENT_URL_NOT_HTTPS`; `sha256` sai dạng → `LICENSE_MALFORMED`.
 
+Manifest **không có `seq`**; chống quay lui bản phát hành: **chưa quyết**.
+
 ### 6. Ai ký gì (CR-020 §3.9 mục 3, 4)
 
 | Tài liệu | Người ký |
@@ -124,6 +136,8 @@ Ba điểm người viết kế hoạch chốt (owner xem lại khi duyệt), v�
 1. **Chứng chỉ bị thu hồi → khóa của admin đó là `Blocked`.** Mọi key do admin ấy ký bị chặn khi sổ liệt kê chứng chỉ trong `revokedIssuers`. An toàn hơn là cho key cũ tiếp tục chạy; đổi lại, owner phải cấp lại key nếu thu hồi nhầm.
 2. **Sổ đăng ký do admin ký không được thu hồi admin khác** (`revokedIssuers` phải rỗng, nếu không `LICENSE_SCOPE_EXCEEDED`), và quyền đè trong sổ phải nằm trong `scope` của admin ký (`LICENSE_SCOPE_EXCEEDED`). Admin cũng không được tự có tên trong `revokedIssuers` của chính sổ mình ký.
 3. **Key mang `keyVersion`.** Sổ đăng ký có `keyVersion` lớn hơn thì key cũ hết hiệu lực (`Superseded`). CR-020 §3.3 đã nêu `key_version` trong sổ; ADR chốt thêm rằng key có trường này.
+
+Sổ đăng ký do admin ký: chứng chỉ của admin được kiểm tại `issuedAt` của sổ, loại trừ (`issuedAt >= cert.expiresAt` → không hợp lệ), cùng quy tắc với key kiểm tại `issuedAt` của key (người điều phối chốt).
 
 Chống quay lui: `seq` nhỏ hơn `seq` đã thấy → `DOCUMENT_SEQ_ROLLBACK`; bằng thì nhận (áp dụng cho registry và catalog).
 
@@ -149,7 +163,7 @@ Trạng thái `Expired`, `Blocked`, `Superseded` là **trạng thái của quy�
 ### 8. Repo `portal-kit` và cách app dùng
 
 - Crate `license-format` nằm trong repo `Glannt/portal-kit` (MIT/Apache-2.0, CR-020 §3.8). acc-soft và PSH dùng qua **git dependency ghim tag** `license-format-vX.Y.Z`; không dùng nhánh.
-- Repo `portal-kit` dùng object format `sha1` để `cargo` đọc được git dependency; acc-soft dùng `sha256` và không bị ảnh hưởng.
+- `portal-kit` giữ object format `sha1` (mặc định của git); chưa thử cargo git dependency với repo `sha256`.
 - Chỉ một crate lúc đầu; không tách thêm khi chưa có app thứ hai cần (CR-020 §3.8).
 
 ### 9. Dependency mới
@@ -158,7 +172,7 @@ Kiểm trên crates.io ngày 12/12/2026 (API công khai, trường giấy phép,
 
 | Crate | Dùng trong | Phiên bản (12/12/2026) | Giấy phép | Phát hành gần nhất | Đã audit | Tác động bảo mật / lý do |
 |---|---|---|---|---|---|---|
-| `ed25519-dalek` | `license-format` | 3.0.0 | **BSD-3-Clause** | 2026-07-06 | chưa kiểm | Ký/kiểm Ed25519; thành phần quyết định độ tin cậy của cả chuỗi. Kho dalek-cryptography, dự án RustCrypto-ecosystem phổ biến; cần xác nhận audit trước khi phát hành |
+| `ed25519-dalek` | `license-format` | 3.0.0 | **BSD-3-Clause** | 2026-07-06 | chưa kiểm | Ký/kiểm Ed25519; thành phần quyết định độ tin cậy của cả chuỗi. Kho thuộc tổ chức dalek-cryptography; cần xác nhận audit trước khi phát hành |
 | `serde` | `license-format` | 1.0.230 | MIT OR Apache-2.0 | 2026-12-08 | không áp dụng | Tuần tự hóa; không chạm mật mã |
 | `serde_json` | `license-format` | 1.0.157 | MIT OR Apache-2.0 | 2026-12-07 | không áp dụng | Đọc JSON không tin cậy; tác động DoS bị chặn bằng giới hạn kích thước (§2) và `parse_limited` |
 | `base64` | `license-format` | 0.23.1 | MIT OR Apache-2.0 | 2026-08-04 | chưa kiểm | base64url không padding cho key/chữ ký |
