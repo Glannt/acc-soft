@@ -29,6 +29,7 @@ App offline một người dùng. Người dùng tự dựng **quy trình** trê
 | CR-011 | Gỡ bảng nhập / đối soát cũ (W15) | Xong | — |
 | CR-012 | Tailwind 4 + shadcn/ui + Radix (W16) | Còn hiệu lực | Thiếu file ADR-013 |
 | CR-013 | Chạy theo thư mục | **Khác hướng đi** | [off-direction](change-requests/off-direction/README.md) |
+| ADR-015 | Giấy phép offline ký số, sổ đăng ký, danh mục, manifest của cổng (CR-020) | **Proposed 12/12/2026**, chờ owner duyệt | [CR-020](change-requests/CR-020-offline-license-and-permissions.md); chưa mở code cho tới khi duyệt |
 | CR-014 | Bộ tiêu chí "Nếu – thì" (W17) | Còn hiệu lực, đang làm | Thay giao diện CR-010 |
 | CR-015 | Hệ thiết kế Navy / Blue mọi màn hình (W18) | `APPROVED` 09/12/2026, WF-130 `IN_REVIEW` | Thay bảng màu giấy / đỏ rượu (CR-012 Q-4) |
 | CR-016 | Đối soát N tệp; Tệp Excel đọc nhiều tệp (W19) | `PROPOSED` 09/12/2026; tách theo CR-018: tệp nhiều ngày + hiệu năng trong MVP, N tệp **khác hướng đi** | Mở rộng CR-004 / CR-008 A; không theo dõi thư mục (CR-013 vẫn khác hướng) |
