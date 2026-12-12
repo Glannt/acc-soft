@@ -1,6 +1,6 @@
 # ADR-015 — Giấy phép offline ký số, sổ đăng ký, danh mục và manifest của cổng nhiều sản phẩm
 
-- **Status:** Proposed (chờ chủ dự án duyệt)
+- **Status:** Accepted (project owner, 12/12/2026)
 - **Date:** 2026-12-12
 - **Deciders:** Project owner
 - **Change request:** [`CR-020`](../change-requests/CR-020-offline-license-and-permissions.md) (§3.1–§3.3, §3.8, §3.9, §6; task LIC-001)
