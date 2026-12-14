@@ -5,8 +5,7 @@ import { LicensePanel } from "./components/LicensePanel";
 import { LoginScreen } from "./components/LoginScreen";
 import { ReadOnlyBanner } from "./components/ReadOnlyBanner";
 import { SettingsModal } from "./components/SettingsModal";
-import { Sidebar, SidebarToggle } from "./components/Sidebar";
-import { SidebarInset, SidebarProvider } from "./components/ui/sidebar";
+import { Sidebar } from "./components/Sidebar";
 import { WorkflowList } from "./components/WorkflowList";
 import { WorkflowTab } from "./components/WorkflowTab";
 import { Button } from "./components/ui/button";
@@ -20,7 +19,6 @@ import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
  * data they imported stays in the database. Saved reconcile configurations and
  * criteria sets open from the account menu (CR-006).
  */
-const SIDEBAR_KEY = "acc-soft.sidebar-collapsed";
 
 export default function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
@@ -32,12 +30,6 @@ export default function App() {
   const [page, setPage] = useState<
     { kind: "list" } | { kind: "workflow"; key: string; runId: string | null; creating: boolean }
   >({ kind: "list" });
-  // Chủ dự án 09/12/2026: the bar folds to icons; remembered on this machine.
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "1");
-  const setSidebarOpen = (open: boolean) => {
-    localStorage.setItem(SIDEBAR_KEY, open ? "0" : "1");
-    setSidebarCollapsed(!open);
-  };
   // Remounts the workflow screen on each opening, so it starts from what was asked.
   const [opening, setOpening] = useState(0);
   const openWorkflow = (key: string, runId: string | null = null, creating = false) => {
@@ -72,7 +64,7 @@ export default function App() {
   }
 
   return (
-    <SidebarProvider className="app-shell" open={!sidebarCollapsed} onOpenChange={setSidebarOpen}>
+    <div className="app-shell flex min-h-svh">
       <Sidebar
         status={status}
         onWorkflows
@@ -81,9 +73,7 @@ export default function App() {
         onOpenLicense={() => setLicenseOpen(true)}
       />
 
-      <SidebarInset className={page.kind === "workflow" ? "is-full" : undefined}>
-        {/* A narrow window shows the bar as a sheet; this opens it. */}
-        <SidebarToggle className="mt-2 md:hidden" />
+      <main className={page.kind === "workflow" ? "is-full flex-1" : "flex-1"}>
         {!isDesktop && (
           <p className="preview-note">Bản xem trước trong trình duyệt dùng dữ liệu mẫu. Bản desktop mới ghi vào SQLite.</p>
         )}
@@ -120,10 +110,10 @@ export default function App() {
             <span>UTC+7 · VND · hợp đồng giao diện 0.11.0</span>
           </footer>
         )}
-      </SidebarInset>
+      </main>
 
       {licenseOpen && <LicensePanel onClose={() => setLicenseOpen(false)} />}
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
-    </SidebarProvider>
+    </div>
   );
 }

@@ -58,5 +58,5 @@ Lấy bằng `npm view` ngày 14/12/2026. Tất cả MIT, chạy trong webview, 
 - Đợt 3: thông báo → `Alert`; trạng thái trống → `Empty`; thẻ quy trình → `Card`; `Badge` nhà ghép trên `ui/badge` (giữ tone CR-015); nút thu phóng, nút bộ lọc, nút kiểm tra sơ đồ → `Button`.
 - Đợt 4: xóa CSS không còn lớp nào dùng; xóa `ui/` calendar, carousel, combobox, drawer, input-otp, message-scroller, resizable, sonner cùng gói `react-day-picker`, `date-fns`, `embla-carousel-react`, `@base-ui/react`, `vaul`, `input-otp`, `@shadcn/react`, `react-resizable-panels`, `sonner`, `next-themes`, `clsx`, `tailwind-merge`. Giữ `recharts` (để sẵn theo §1).
 - Owner 14/12/2026: bỏ nút "Tạo phiên bản mới" ở thanh sơ đồ (vẫn có trong menu ⋯); "Sửa" chuyển vào menu ⋯; chọn phiên bản sơ đồ lên thanh đầu, nút Chạy chỉ còn biểu tượng, nằm bên phải ô chọn.
-- Thanh bên dùng `ui/sidebar` (thu gọn còn biểu tượng, nhớ trạng thái trên máy); token `sidebar` theo thanh sáng CR-015.
+- Thanh bên (owner 14/12/2026): cột biểu tượng hẹp luôn hiện; thanh đầy đủ là `ui/sheet` trượt từ trái, phủ lên trang, đóng khi chọn mục / Esc / bấm ra ngoài. Hiệu ứng trượt giữ cả khi Windows tắt hiệu ứng. Token `sidebar` theo thanh sáng CR-015.
 - Chưa đổi: hộp thoại chạy quy trình giữ state hiện có (ngày + tệp chọn qua hộp thoại hệ thống), chưa dùng React Hook Form.

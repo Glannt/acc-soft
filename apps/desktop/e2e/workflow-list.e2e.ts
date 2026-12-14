@@ -53,35 +53,30 @@ test("Quy trình mới opens on the name; the saved workflow is a new card, not 
   await expect(card.getByText("Chưa chạy")).toBeVisible();
 });
 
-test("the side bar folds to icons, stays folded after a reload, and opens again", async ({ page }) => {
-  const bar = page.locator('[data-slot="sidebar"]');
-  const panel = page.locator('[data-slot="sidebar-container"]');
-  const before = (await panel.boundingBox())!.width;
-  await page.getByRole("button", { name: "Thu gọn thanh bên" }).click();
-  await expect(bar).toHaveAttribute("data-state", "collapsed");
-  await expect.poll(async () => (await panel.boundingBox())!.width).toBeLessThan(before / 2);
-  // Folded, the links keep their names for screen readers and tooltips.
-  await expect(nav(page).getByRole("button", { name: "Quy trình" })).toBeVisible();
+test("the side bar is a rail of icons; the full bar slides in as a sheet and closes on Esc", async ({ page }) => {
+  const rail = page.locator('[data-slot="app-rail"]');
+  expect((await rail.boundingBox())!.width).toBeLessThan(80);
+  await expect(nav(page).getByRole("button", { name: "Quy trình" })).toHaveAttribute("aria-current", "page");
 
-  await page.reload();
-  await expect(bar).toHaveAttribute("data-state", "collapsed");
-  await page.getByRole("button", { name: "Mở rộng thanh bên" }).click();
-  await expect(bar).toHaveAttribute("data-state", "expanded");
+  await page.getByRole("button", { name: "Mở thanh bên" }).click();
+  const sheet = page.getByRole("dialog", { name: "Thanh bên" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText("Rà soát hóa đơn")).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Quy trình" })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+
+  // Picking an item closes the sheet.
+  await page.getByRole("button", { name: "Mở thanh bên" }).click();
+  await sheet.getByRole("button", { name: "Cài đặt" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });
 
-
-
-test("the side bar slides open and shut, also when Windows turns animation effects off", async ({ page }) => {
+test("the sheet slides in, also when Windows turns animation effects off", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const panel = page.locator('[data-slot="sidebar-container"]');
-  await expect(panel).toHaveCSS("transition-duration", "0.2s");
-  const full = (await panel.boundingBox())!.width;
+  await page.getByRole("button", { name: "Mở thanh bên" }).click();
+  await expect(page.locator('[data-slot="sheet-content"]')).toHaveCSS("animation-duration", "0.3s");
   await page.getByRole("button", { name: "Thu gọn thanh bên" }).click();
-  // Part way: narrower than open, wider than folded.
-  await page.waitForTimeout(80);
-  const mid = (await panel.boundingBox())!.width;
-  expect(mid).toBeLessThan(full);
-  expect(mid).toBeGreaterThan(60);
-  await expect.poll(async () => (await panel.boundingBox())!.width).toBeLessThan(60);
-  await page.getByRole("button", { name: "Mở rộng thanh bên" }).click();
+  await expect(page.getByRole("dialog", { name: "Thanh bên" })).toBeHidden();
 });

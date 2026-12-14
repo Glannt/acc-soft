@@ -2534,11 +2534,11 @@ tr.is-clickable:focus-visible {
   }
 }
 
-/* The side bar still slides open and shut (200 ms) when Windows turns animation effects off, like the stock shadcn Sidebar. */
+/* The side bar's sheet still slides in and out (300 ms) when Windows turns animation effects off (owner, 14/12/2026). */
 @media (prefers-reduced-motion: reduce) {
-  [data-slot="sidebar-gap"],
-  [data-slot="sidebar-container"] {
-    transition-duration: 200ms !important;
+  [data-slot="sheet-content"],
+  [data-slot="sheet-overlay"] {
+    animation-duration: 300ms !important;
   }
 }
 
