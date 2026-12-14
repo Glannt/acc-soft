@@ -441,13 +441,6 @@ export function WorkflowEditor({
     setIdDraft(selectedNode?.id ?? '');
   }, [selectedNode?.id]);
 
-  // A step or connection picked on the canvas shows its properties.
-  useEffect(() => {
-    if (selection) {
-      setInspectorOpen(true);
-    }
-  }, [selection]);
-
   // A new workflow (WF-096) can be saved as it is: nothing is stored yet.
   const unchanged = workflowKey !== null && sameDefinition(definition, saved);
   const canSave =
@@ -1151,7 +1144,13 @@ export function WorkflowEditor({
             problemNodes={problemNodes}
             problemEdges={problemEdges}
             technical={technical.on}
-            onSelect={setSelection}
+            onSelect={(next, open) => {
+              setSelection(next);
+              // Only a deliberate pick shows the properties; dragging a step or a wire does not.
+              if (next && open) {
+                setInspectorOpen(true);
+              }
+            }}
             // One undo entry per drag (or per arrow-key nudge), taken at its start.
             onMoveStart={canvasEvents.onMoveStart}
             onMove={canvasEvents.onMove}

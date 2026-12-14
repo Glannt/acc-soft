@@ -309,9 +309,18 @@ test('CR-019: the step list folds from a tab on the canvas edge; the inspector f
   await page
     .getByRole('group', { name: 'Sơ đồ đang sửa' })
     .getByRole('button', { name: 'Bấm chạy', exact: true })
-    .focus();
+    .click();
   await expect(inspector).toBeVisible();
   await inspector.getByRole('button', { name: 'Đóng thuộc tính' }).click();
+  await expect(inspector).toBeHidden();
+
+  // Dragging a step or a wire does not open it again.
+  const step = page.getByRole('group', { name: 'Sơ đồ đang sửa' }).getByRole('button', { name: 'Bấm chạy', exact: true });
+  const box = (await step.boundingBox())!;
+  await page.mouse.move(box.x + 40, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 120, box.y + 80, { steps: 6 });
+  await page.mouse.up();
   await expect(inspector).toBeHidden();
 
   // The ordinary arrow on the canvas, not the white grab hand.
