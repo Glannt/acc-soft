@@ -2277,7 +2277,7 @@ tr.is-clickable:focus-visible {
   cursor: pointer;
 }
 
-.schema-mode:has(input:checked) {
+.schema-mode:has([data-state='checked']) {
   border-color: var(--line-strong);
   background: var(--bg);
 }

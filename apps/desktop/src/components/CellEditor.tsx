@@ -5,6 +5,8 @@ import { columnName } from "../lib/reconcileSet";
 import type { CodeChoice } from "../lib/resultTable";
 import type { ColumnType, SchemaColumn } from "../types";
 import { Select } from "./Select";
+import { Input } from "./ui/input";
+import { Checkbox } from "./ui/checkbox";
 
 const NUMERIC: ColumnType[] = ["MONEY", "QUANTITY", "PERCENT"];
 
@@ -96,14 +98,13 @@ export function CellEditor({
           <span className="flex flex-col gap-1">
             {choices.map((choice) => (
               <label key={choice.value} className="reconcile-check">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={picked.includes(choice.value)}
-                  onChange={(event) =>
+                  onCheckedChange={(checked) =>
                     set({
                       text: choices
                         .map((c) => c.value)
-                        .filter((v) => (v === choice.value ? event.target.checked : picked.includes(v)))
+                        .filter((v) => (v === choice.value ? checked === true : picked.includes(v)))
                         .join(", "),
                     })
                   }
@@ -114,7 +115,7 @@ export function CellEditor({
           </span>
         )}
         {option?.operand === "list" && !(choices && cell.op === "IN_LIST") && (
-          <input
+          <Input
             type="text"
             aria-label={`Giá trị ${label}`}
             title={HINT[cell.op] ?? "Cách nhau bằng dấu phẩy."}
@@ -152,7 +153,7 @@ export function CellEditor({
                 ))}
               </Select>
               {!t.column && (
-                <input
+                <Input
                   type="text"
                   className="w-28"
                   aria-label={i === 0 ? `Giá trị ${label}` : `Giá trị ${i + 1} ${label}`}
@@ -194,7 +195,7 @@ export function CellEditor({
           </Select>
         )}
         {option?.operand === "value" && !compare && !(choices && cell.op === "EQUALS") && (
-          <input
+          <Input
             type="text"
             aria-label={`Giá trị ${label}`}
             value={cell.text}
@@ -204,18 +205,17 @@ export function CellEditor({
         )}
         {option?.operand === "range" && (
           <span className="reconcile-term">
-            <input type="text" className="w-28" aria-label={`Từ ${label}`} placeholder="Từ" value={cell.min} onChange={(event) => set({ min: event.target.value })} />
+            <Input type="text" className="w-28" aria-label={`Từ ${label}`} placeholder="Từ" value={cell.min} onChange={(event) => set({ min: event.target.value })} />
             <span aria-hidden="true">–</span>
-            <input type="text" className="w-28" aria-label={`Đến ${label}`} placeholder="Đến" value={cell.max} onChange={(event) => set({ max: event.target.value })} />
+            <Input type="text" className="w-28" aria-label={`Đến ${label}`} placeholder="Đến" value={cell.max} onChange={(event) => set({ max: event.target.value })} />
           </span>
         )}
         {option?.caseOption && (
           <label className="reconcile-check">
-            <input
-              type="checkbox"
+            <Checkbox
               aria-label={`Phân biệt hoa thường ${label}`}
               checked={cell.caseSensitive}
-              onChange={(event) => set({ caseSensitive: event.target.checked })}
+              onCheckedChange={(checked) => set({ caseSensitive: checked === true })}
             />
             Phân biệt hoa thường
           </label>

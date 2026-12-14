@@ -3,6 +3,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { loginErrorText } from "../lib/license";
 import { useLicense } from "../lib/useLicense";
 import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 
 /** LIC-006: with no valid ticket nothing else opens; this is the only screen. */
 export function LoginScreen() {
@@ -47,11 +48,11 @@ export function LoginScreen() {
         </div>
         <label className="audit-field">
           <span className="aside-label">Mã tài khoản</span>
-          <input name="accountId" type="text" autoComplete="username" required autoFocus />
+          <Input name="accountId" type="text" autoComplete="username" required autoFocus />
         </label>
         <label className="audit-field">
           <span className="aside-label">Mật khẩu</span>
-          <input ref={password} name="password" type="password" autoComplete="current-password" required />
+          <Input ref={password} name="password" type="password" autoComplete="current-password" required />
         </label>
         {error && (
           <div id="login-error" className="notice notice-error" role="alert">

@@ -21,6 +21,8 @@ import { ZoomControls } from "./ZoomControls";
 import type { Zoom } from "../lib/zoom";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Input } from "./ui/input";
+import { Checkbox } from "./ui/checkbox";
 
 /** Steps that read a file the user picks for the run. */
 const FILE_STEPS = new Set(["source.excel", "source.daily_report", "source.invoice_detail"]);
@@ -140,7 +142,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
         <DialogBody>
           <label className="audit-field">
             <span className="aside-label">Ngày bán</span>
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+            <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
           </label>
 
           {fileSteps.length === 0 ? (
@@ -304,7 +306,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
           </span>
           {!draft && (
             <label className="flex items-center gap-1.5 text-sm">
-              <input type="checkbox" checked={alwaysSave} onChange={(event) => toggleAlwaysSave(event.target.checked)} />
+              <Checkbox checked={alwaysSave} onCheckedChange={(checked) => toggleAlwaysSave(checked === true)} />
               Luôn lưu khi chạy
             </label>
           )}

@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
  */
 export const Dialog = DialogPrimitive.Root;
 export const DialogTitle = DialogPrimitive.Title;
+export const DialogDescription = DialogPrimitive.Description;
 
 /**
  * A page-wide modal: dimmed page, centred panel. A click outside never closes

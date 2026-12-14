@@ -1,23 +1,38 @@
 import { Tooltip as TooltipPrimitive } from "radix-ui";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
+
+import { cn } from "@/lib/utils";
+
+export const TooltipProvider = TooltipPrimitive.Provider;
+export const TooltipTrigger = TooltipPrimitive.Trigger;
+
+/** shadcn/ui tooltip content in the app's palette. */
+export function TooltipContent({ className, sideOffset = 6, ...props }: ComponentProps<typeof TooltipPrimitive.Content>) {
+  return (
+    <TooltipPrimitive.Portal>
+      <TooltipPrimitive.Content
+        sideOffset={sideOffset}
+        className={cn("z-70 max-w-72 rounded-md bg-navy px-2.5 py-1.5 text-xs leading-snug text-white shadow-(--shadow)", className)}
+        {...props}
+      />
+    </TooltipPrimitive.Portal>
+  );
+}
 
 /**
  * shadcn/ui-style tooltip on Radix (CR-012, WF-117): shows on hover and on
- * keyboard focus, unlike `title`. `children` must be one element that takes a ref.
+ * keyboard focus, unlike `title`. With `content`, `children` is the trigger and
+ * must be one element that takes a ref; without it, this is shadcn's Root.
  */
-export function Tooltip({ content, children }: { content: ReactNode; children: ReactElement }) {
+export function Tooltip({ content, children, ...props }: ComponentProps<typeof TooltipPrimitive.Root> & { content?: ReactNode }) {
+  if (content === undefined) {
+    return <TooltipPrimitive.Root {...props}>{children}</TooltipPrimitive.Root>;
+  }
   return (
     <TooltipPrimitive.Provider delayDuration={400}>
-      <TooltipPrimitive.Root>
+      <TooltipPrimitive.Root {...props}>
         <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
-        <TooltipPrimitive.Portal>
-          <TooltipPrimitive.Content
-            sideOffset={6}
-            className="z-70 max-w-72 rounded-md bg-navy px-2.5 py-1.5 text-xs leading-snug text-white shadow-(--shadow)"
-          >
-            {content}
-          </TooltipPrimitive.Content>
-        </TooltipPrimitive.Portal>
+        <TooltipContent>{content}</TooltipContent>
       </TooltipPrimitive.Root>
     </TooltipPrimitive.Provider>
   );

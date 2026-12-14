@@ -80,6 +80,7 @@ import { CheckResultTable } from './ResultTable';
 import { CheckState } from './CheckState';
 import { useLicense } from '../lib/useLicense';
 import { TableIssues } from './TableIssues';
+import { Input } from "./ui/input";
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
 
@@ -500,7 +501,7 @@ export function CriteriaModal({
               <span className='aside-label text-sm text-navy'>
                 Tên bộ tiêu chí
               </span>
-              <input
+              <Input
                 type='text'
                 value={draft.name}
                 maxLength={80}
@@ -518,7 +519,7 @@ export function CriteriaModal({
             </label>
             <label className='audit-field'>
               <span className='aside-label'>Mã lưu</span>
-              <input
+              <Input
                 type='text'
                 value={draft.key}
                 maxLength={64}
@@ -824,7 +825,7 @@ function CriterionRow({
     >
       <label className='audit-field'>
         <span className='aside-label'>Tên tiêu chí</span>
-        <input
+        <Input
           type='text'
           aria-label={`Tên tiêu chí ${index + 1}`}
           value={c.label}
@@ -981,7 +982,7 @@ function RuleCard({
               ))}
             </Select>
             {t.action !== 'OPTIONAL' && (
-              <input
+              <Input
                 type='text'
                 className='grow'
                 aria-label={name('Câu báo', i)}
@@ -994,7 +995,7 @@ function RuleCard({
               />
             )}
             {!isElse && t.action !== 'OPTIONAL' && rule.otherwise && (
-              <input
+              <Input
                 type='text'
                 className='grow'
                 aria-label={`Câu báo ngược lại ${i + 1} của ${title}`}
@@ -1049,7 +1050,7 @@ function RuleCard({
       <div className='flex flex-wrap items-end gap-3'>
         <label className='audit-field grow'>
           <span className='aside-label'>Tên quy tắc</span>
-          <input
+          <Input
             type='text'
             aria-label={`Tên quy tắc ${index + 1}`}
             value={rule.name}
@@ -1159,7 +1160,7 @@ function RuleCard({
 
       {rule.otherwise && (
         <label className='reconcile-check'>
-          <input
+          <Input
             type='checkbox'
             checked
             onChange={() => onChange({ otherwise: false })}

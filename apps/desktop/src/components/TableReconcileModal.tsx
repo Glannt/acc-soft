@@ -71,6 +71,7 @@ import {
 } from './ui/dialog';
 import type { GroupDraft } from '../lib/reconcileSet';
 import { Separator } from 'radix-ui/separator';
+import { Input } from "./ui/input";
 
 type Saved = DefinitionVersion<ReconcileSetDefinition>;
 type Schema = DefinitionVersion<SourceSchemaDefinition>;
@@ -313,7 +314,7 @@ export function TableReconcileModal({
       hint: string,
     ) => (
       <label className='reconcile-choice'>
-        <input
+        <Input
           type='radio'
           name={name}
           checked={checked}
@@ -562,7 +563,7 @@ export function TableReconcileModal({
           <div className='schema-grid'>
             <label className='audit-field'>
               <span className='aside-label'>Tên cấu hình</span>
-              <input
+              <Input
                 type='text'
                 value={draft.name}
                 maxLength={80}
@@ -579,7 +580,7 @@ export function TableReconcileModal({
             </label>
             <label className='audit-field'>
               <span className='aside-label'>Mã lưu</span>
-              <input
+              <Input
                 type='text'
                 value={draft.key}
                 maxLength={64}
@@ -661,7 +662,7 @@ export function TableReconcileModal({
                 ))}
               </Select>
               <label className='reconcile-check'>
-                <input
+                <Input
                   type='checkbox'
                   checked={pair.trim}
                   onChange={(event) =>
@@ -671,7 +672,7 @@ export function TableReconcileModal({
                 Bỏ khoảng trắng hai đầu
               </label>
               <label className='reconcile-check'>
-                <input
+                <Input
                   type='checkbox'
                   checked={pair.ignoreCase}
                   onChange={(event) =>
@@ -736,7 +737,7 @@ export function TableReconcileModal({
               <div className='reconcile-comparison-head'>
                 <label className='reconcile-comparison-id'>
                   <span className='aside-label'>Mã phép so</span>
-                  <input
+                  <Input
                     type='text'
                     value={c.id}
                     maxLength={20}
@@ -753,7 +754,7 @@ export function TableReconcileModal({
                 </label>
                 <label className='reconcile-comparison-id'>
                   <span className='aside-label'>Tên phép so</span>
-                  <input
+                  <Input
                     type='text'
                     value={c.label}
                     maxLength={80}
@@ -804,7 +805,7 @@ export function TableReconcileModal({
                 {c.text ? (
                   <>
                     <label className='reconcile-check'>
-                      <input
+                      <Input
                         type='checkbox'
                         checked={c.text.trim}
                         onChange={(event) =>
@@ -816,7 +817,7 @@ export function TableReconcileModal({
                       Bỏ khoảng trắng hai đầu
                     </label>
                     <label className='reconcile-check'>
-                      <input
+                      <Input
                         type='checkbox'
                         checked={c.text.ignoreCase}
                         onChange={(event) =>
@@ -833,7 +834,7 @@ export function TableReconcileModal({
                   </>
                 ) : (
                   <label className='reconcile-check'>
-                    <input
+                    <Input
                       type='checkbox'
                       checked={c.blankAsZero}
                       onChange={(event) =>
@@ -846,7 +847,7 @@ export function TableReconcileModal({
                   </label>
                 )}
                 <label className='reconcile-check'>
-                  <input
+                  <Input
                     type='checkbox'
                     checked={c.report !== null}
                     onChange={(event) =>
@@ -1026,7 +1027,7 @@ export function TableReconcileModal({
                 data-testid={`missing-${side}`}
               >
                 <label className='reconcile-check'>
-                  <input
+                  <Input
                     type='checkbox'
                     checked={severity !== null}
                     onChange={(event) =>
@@ -1130,7 +1131,7 @@ function GroupDialog({
         <DialogBody>
           <label className='audit-field'>
             <span className='aside-label'>Tên nhóm</span>
-            <input
+            <Input
               type='text'
               value={item.name}
               maxLength={80}
@@ -1150,7 +1151,7 @@ function GroupDialog({
                   key={c.id}
                   className='flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-surface-sunken'
                 >
-                  <input
+                  <Input
                     type='checkbox'
                     checked={item.comparisons.includes(c.id)}
                     onChange={(event) => toggle(c.id, event.target.checked)}
@@ -1165,7 +1166,7 @@ function GroupDialog({
           </fieldset>
           <div className='mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4'>
             <label className='reconcile-check'>
-              <input
+              <Input
                 type='checkbox'
                 checked={item.report !== null}
                 onChange={(event) =>

@@ -1,4 +1,4 @@
-import { ChevronRight, Plus, Search } from "lucide-react";
+import { ChevronRight, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { errorMessage, getWorkflowStats, listWorkflowVersions, listWorkflows } from "../api";
@@ -8,6 +8,8 @@ import type { WorkflowStats, WorkflowSummary } from "../types";
 import { useLicense } from "../lib/useLicense";
 import { Badge } from "./Badge";
 import { Button } from "./ui/button";
+import { SearchBox } from "./SearchBox";
+import { Checkbox } from "./ui/checkbox";
 
 interface Card {
   workflow: WorkflowSummary;
@@ -88,19 +90,10 @@ export function WorkflowList({ onOpen, onCreate }: WorkflowListProps) {
       </div>
 
       <div className="wf-list-tools">
-        <label className="wf-search">
-          <Search size={16} aria-hidden />
-          <input
-            type="search"
-            value={query}
-            placeholder="Tìm theo tên hoặc mã"
-            aria-label="Tìm quy trình"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
+        <SearchBox value={query} onChange={setQuery} label="Tìm quy trình" placeholder="Tìm theo tên hoặc mã" />
         {hasArchived && (
           <label className="wf-list-archived">
-            <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
+            <Checkbox checked={showArchived} onCheckedChange={(checked) => setShowArchived(checked === true)} />
             Hiện quy trình đã lưu trữ
           </label>
         )}

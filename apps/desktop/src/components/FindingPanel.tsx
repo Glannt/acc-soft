@@ -20,6 +20,7 @@ import { Select } from "./Select";
 import { useLicense } from "../lib/useLicense";
 import { Button } from "./ui/button";
 import { Dialog, DialogClose, DialogTitle, SheetContent } from "./ui/dialog";
+import { Textarea } from "./ui/textarea";
 
 interface FindingPanelProps {
   findingId: string;
@@ -213,7 +214,7 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
                   <span className="aside-label">
                     Ghi chú{next !== "" && statusNeedsNote(next) ? " (bắt buộc)" : ""}
                   </span>
-                  <textarea
+                  <Textarea
                     rows={3}
                     value={note}
                     onChange={(event) => setNote(event.target.value)}

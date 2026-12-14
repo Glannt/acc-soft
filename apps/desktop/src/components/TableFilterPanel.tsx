@@ -13,6 +13,8 @@ import type { DefinitionVersion, SchemaColumn, SourceRows, SourceSchemaDefinitio
 import { Select } from "./Select";
 import { Button } from "./ui/button";
 import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Textarea } from "./ui/textarea";
+import { Checkbox } from "./ui/checkbox";
 
 /** Sample lines shown under the column heads. */
 const SAMPLE_ROWS = 20;
@@ -186,11 +188,10 @@ function TableFilterModal({
                       {shownColumns.map((column) => (
                         <th key={column.key} scope="col" className={kept.includes(column.key) ? "" : "opacity-50"}>
                           <label className="flex items-center gap-1.5 normal-case">
-                            <input
-                              type="checkbox"
+                            <Checkbox
                               checked={kept.includes(column.key)}
                               aria-label={`Giữ cột ${column.label ?? column.key}`}
-                              onChange={(event) => toggle(column.key, event.target.checked)}
+                              onCheckedChange={(checked) => toggle(column.key, checked === true)}
                             />
                             {column.label ?? column.key}
                             {technical && <code> {column.key}</code>}
@@ -243,7 +244,7 @@ function TableFilterModal({
               {rowColumn && (
                 <label className="audit-field">
                   <span className="aside-label">Giữ dòng có giá trị (mỗi dòng một giá trị)</span>
-                  <textarea
+                  <Textarea
                     rows={3}
                     value={valuesText}
                     placeholder={"Hóa đơn\nTrả hàng"}

@@ -55,6 +55,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from './ui/dialog';
+import { Input } from "./ui/input";
 
 type Saved = DefinitionVersion<SourceSchemaDefinition>;
 
@@ -280,7 +281,7 @@ export function SourceSchemaModal({
               <div className='schema-grid mb-2'>
                 <label className='audit-field'>
                   <span className='aside-label'>Tên tệp</span>
-                  <input
+                  <Input
                     type='text'
                     value={draft.name}
                     maxLength={80}
@@ -297,7 +298,7 @@ export function SourceSchemaModal({
                 </label>
                 <label className='audit-field'>
                   <span className='aside-label'>Mã ngắn</span>
-                  <input
+                  <Input
                     type='text'
                     value={draft.code}
                     maxLength={10}
@@ -309,7 +310,7 @@ export function SourceSchemaModal({
                 </label>
                 <label className='audit-field'>
                   <span className='aside-label'>Mã lưu</span>
-                  <input
+                  <Input
                     type='text'
                     value={draft.key}
                     maxLength={64}
@@ -404,7 +405,7 @@ export function SourceSchemaModal({
                     key={m.mode}
                     className='schema-mode'
                   >
-                    <input
+                    <Input
                       type='radio'
                       name='schema-mode'
                       checked={draft.mode === m.mode}
@@ -441,7 +442,7 @@ export function SourceSchemaModal({
                       <span className='aside-label'>
                         Số liệu bắt đầu từ dòng
                       </span>
-                      <input
+                      <Input
                         type='number'
                         min={1}
                         value={draft.firstDataRow}
@@ -501,7 +502,7 @@ export function SourceSchemaModal({
                               className={c.include ? undefined : 'is-muted'}
                             >
                               <td>
-                                <input
+                                <Input
                                   type='checkbox'
                                   aria-label={`Dùng cột ${c.label || c.letter}`}
                                   checked={c.include}
@@ -514,7 +515,7 @@ export function SourceSchemaModal({
                               </td>
                               <td>
                                 {draft.mode === 'POSITION' ? (
-                                  <input
+                                  <Input
                                     type='text'
                                     className='column-input'
                                     aria-label='Chữ cột'
@@ -533,7 +534,7 @@ export function SourceSchemaModal({
                               </td>
                               <td>
                                 {draft.mode === 'POSITION' ? (
-                                  <input
+                                  <Input
                                     type='text'
                                     aria-label='Tên cột'
                                     value={c.label}
@@ -554,7 +555,7 @@ export function SourceSchemaModal({
                                 )}
                               </td>
                               <td>
-                                <input
+                                <Input
                                   type='text'
                                   aria-label='Khóa cột'
                                   value={c.key}
@@ -606,7 +607,7 @@ export function SourceSchemaModal({
                                 )}
                               </td>
                               <td>
-                                <input
+                                <Input
                                   type='checkbox'
                                   aria-label='Bắt buộc'
                                   checked={c.required}
@@ -784,7 +785,7 @@ function RowFilterSection({
               ))}
             </Select>
             {f.kind === 'PREFIX_IN' && (
-              <input
+              <Input
                 type='text'
                 aria-label='Tiền tố cần giữ'
                 value={f.prefixes}
@@ -850,7 +851,7 @@ function SelectAll({
       className='schema-select-all'
       title='Chọn tất cả / bỏ chọn tất cả'
     >
-      <input
+      <Input
         ref={box}
         type='checkbox'
         aria-label='Chọn tất cả cột'

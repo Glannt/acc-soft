@@ -48,6 +48,11 @@
   --color-primary: var(--blue);
   --color-primary-foreground: var(--surface);
   --color-destructive: var(--out-text);
+  --color-card-foreground: var(--navy);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--navy);
+  --color-secondary: var(--surface-sunken);
+  --color-secondary-foreground: var(--navy);
 
   --font-ui: var(--font-ui);
   --font-display: var(--font-display);

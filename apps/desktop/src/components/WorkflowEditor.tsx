@@ -51,6 +51,8 @@ import { DialogFrame } from "./ui/dialog";
 import { CheckState } from "./CheckState";
 import { RunWorkflowModal } from "./RunWorkflowModal";
 import { NODE_WIDTH } from "../lib/workflow";
+import { Input } from "./ui/input";
+import { Textarea } from "./ui/textarea";
 
 /** The step whose columns the user declares in a modal (WF-073). */
 const EXCEL_KIND = "source.excel";
@@ -696,7 +698,7 @@ export function WorkflowEditor({
         <span className="wf-tools-gap" />
         <label className="audit-field wf-note">
           <span className="aside-label">Ghi chú cho phiên bản</span>
-          <input
+          <Input
             type="text"
             ref={noteRef}
             defaultValue=""
@@ -940,7 +942,7 @@ export function WorkflowEditor({
                 {technical.on && (
                   <label className="audit-field">
                     <span className="aside-label">Mã bước</span>
-                    <input
+                    <Input
                       type="text"
                       value={idDraft}
                       maxLength={40}
@@ -1227,7 +1229,7 @@ function ParamField({
     return (
       <label className="audit-field">
         <span className="aside-label">{label}</span>
-        <textarea
+        <Textarea
           rows={3}
           defaultValue={items.join("\n")}
           onBlur={(event) => {
@@ -1242,7 +1244,7 @@ function ParamField({
     return (
       <label className="audit-field">
         <span className="aside-label">{label}</span>
-        <input
+        <Input
           type="number"
           min={1}
           step={1}
@@ -1259,7 +1261,7 @@ function ParamField({
   return (
     <label className="audit-field">
       <span className="aside-label">{label}</span>
-      <input
+      <Input
         type="text"
         maxLength={param.kind.max}
         value={typeof value === "string" ? value : ""}
@@ -1353,11 +1355,11 @@ function NameDialog({
     >
       <label className="audit-field">
         <span className="aside-label">Tên quy trình</span>
-        <input type="text" value={nameDraft} maxLength={120} autoFocus onChange={(event) => setNameDraft(event.target.value)} />
+        <Input type="text" value={nameDraft} maxLength={120} autoFocus onChange={(event) => setNameDraft(event.target.value)} />
       </label>
       <label className="audit-field">
         <span className="aside-label">Mô tả</span>
-        <textarea rows={3} value={descriptionDraft} maxLength={500} onChange={(event) => setDescriptionDraft(event.target.value)} />
+        <Textarea rows={3} value={descriptionDraft} maxLength={500} onChange={(event) => setDescriptionDraft(event.target.value)} />
       </label>
     </DialogFrame>
   );

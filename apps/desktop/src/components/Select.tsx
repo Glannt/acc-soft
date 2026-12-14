@@ -3,6 +3,7 @@ import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import { Check, ChevronDown } from "lucide-react";
 import { cn } from "../lib/utils";
+import { Input } from "./ui/input";
 
 /** Options visible at once; the list scrolls past this (owner, 06/12/2026). */
 export const VISIBLE_OPTIONS = 5;
@@ -162,7 +163,7 @@ export function Select({ value, onChange, children, disabled, className, ...rest
           collisionPadding={8}
           className="z-100 min-w-(--radix-popover-trigger-width) overflow-hidden rounded-md border border-line bg-surface text-sm text-navy shadow-(--shadow)"
         >
-          <input
+          <Input
             autoFocus
             value={query}
             onChange={(event) => {
@@ -173,7 +174,7 @@ export function Select({ value, onChange, children, disabled, className, ...rest
             placeholder="Tìm…"
             aria-label="Tìm trong danh sách"
             aria-controls={listId}
-            className="block h-8 w-full border-0 border-b border-line bg-transparent px-3 text-sm outline-none"
+            className="block h-8 w-full rounded-none border-0 border-b border-line bg-transparent px-3 text-sm shadow-none outline-none focus-visible:ring-0"
           />
           <ul
             id={listId}

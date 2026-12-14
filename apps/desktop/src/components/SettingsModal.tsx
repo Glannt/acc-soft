@@ -8,6 +8,7 @@ import type { CheckSource } from "./CriteriaModal";
 import { Select } from "./Select";
 import { TableReconcileModal } from "./TableReconcileModal";
 import { Dialog, DialogCloseButton, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 
 type Section = "reconcile" | "criteria";
 
@@ -163,23 +164,20 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
               <>
                 <fieldset className="schema-modes mb-3">
                   <legend className="aside-label">Bộ tiêu chí đọc</legend>
+                  <RadioGroup value={reads} onValueChange={(value) => setReads(value as typeof reads)} className="contents">
                   <label className="schema-mode">
-                    <input type="radio" name="settings-reads" checked={reads === "FILE"} onChange={() => setReads("FILE")} />
+                    <RadioGroupItem value="FILE" />
                     <span>
                       <strong>Một tệp Excel</strong>
                     </span>
                   </label>
                   <label className="schema-mode">
-                    <input
-                      type="radio"
-                      name="settings-reads"
-                      checked={reads === "RECONCILE"}
-                      onChange={() => setReads("RECONCILE")}
-                    />
+                    <RadioGroupItem value="RECONCILE" />
                     <span>
                       <strong>Bảng đối soát của hai tệp</strong>
                     </span>
                   </label>
+                  </RadioGroup>
                 </fieldset>
                 <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
                   {reads === "FILE" ? (
