@@ -1,3 +1,4 @@
+#Requires -Version 7.0
 # Phát hành acc-soft: build bộ cài NSIS, ký manifest.json bằng khóa phát hành (LIC-008).
 # Dùng: pwsh scripts/release.ps1 -ReleaseKey <đường dẫn khóa> -Keytool <keytool.exe>
 # Không đọc/in nội dung khóa; không push, không tạo release (chỉ in lệnh cho owner).
@@ -24,8 +25,10 @@ try {
 # Tauri đặt đầu ra ở target/ của workspace (gốc repo) hoặc src-tauri/target.
 $dirs = @('target', 'apps/desktop/src-tauri/target') | ForEach-Object { Join-Path $root "$_/release/bundle/nsis" } | Where-Object { Test-Path $_ }
 $found = @($dirs | ForEach-Object { Get-ChildItem $_ -Filter "$($conf.productName)_${v}_x64-setup.exe" -File })
-if ($found.Count -ne 1) { throw "Cần đúng 1 bộ cài cho bản $v, thấy $($found.Count)" }
-$built = $found[0]
+if ($found.Count -eq 0) { throw "Không thấy bộ cài cho bản $v" }
+# Cùng tên có thể có ở cả hai thư mục target: lấy tệp mới nhất.
+$built = $found | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+Write-Host "Dùng bộ cài: $($built.FullName)"
 
 # Tên tệp phát hành thuần ASCII: GitHub đổi khoảng trắng/ký tự Unicode trong tên tài sản,
 # nên URL tải phải dựa trên tên ta tự đặt. Hậu tố -setup.exe là điều PSH yêu cầu.

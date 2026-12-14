@@ -4,6 +4,7 @@ Owner là người duy nhất chạy các bước dưới đây: khóa phát hà
 
 ## Điều kiện
 
+- PowerShell 7 (`pwsh`) bắt buộc; script từ chối chạy trên Windows PowerShell 5.1. `version` phải dạng `X.Y.Z` (không hậu tố prerelease).
 - `keytool.exe` build từ portal-kit: `cargo build -p keytool --release` (trong repo `portal-kit`, nhánh có lệnh `sign-manifest`) -> `target/release/keytool.exe`.
 - Tệp khóa phát hành (ví dụ `G:\auth_codes\portal-kit\acc-soft-release.key`). Script chỉ nhận đường dẫn, không đọc hay in nội dung.
 - `version` trong `apps/desktop/src-tauri/tauri.conf.json` đã tăng đúng bản cần phát hành; thay đổi đã commit.
