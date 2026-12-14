@@ -78,6 +78,7 @@ import { Select } from './Select';
 import { CellEditor } from './CellEditor';
 import { CheckResultTable } from './ResultTable';
 import { CheckState } from './CheckState';
+import { useLicense } from '../lib/useLicense';
 import { TableIssues } from './TableIssues';
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
@@ -150,6 +151,7 @@ export function CriteriaModal({
   onClose,
   embedded = false,
 }: CriteriaModalProps) {
+  const { can } = useLicense();
   const [sets, setSets] = useState<Saved[] | null>(null);
   const [columns, setColumns] = useState<SchemaColumn[] | null>(null);
   const [schemas, setSchemas] = useState<{
@@ -389,6 +391,7 @@ export function CriteriaModal({
       <Button
         variant='primary'
         disabled={
+          !can('config.criteria.edit') ||
           !!legacy ||
           !ready ||
           problems.length > 0 ||

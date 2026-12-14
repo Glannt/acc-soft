@@ -25,6 +25,7 @@ import { RunResultTables } from "./ResultTable";
 import { RunFindings } from "./RunFindings";
 import { RunWorkflowModal } from "./RunWorkflowModal";
 import { StepSummary } from "./StepSummary";
+import { useLicense } from "../lib/useLicense";
 import { diffLines, paramValueText } from "../lib/plainWorkflow";
 import type { Side } from "../lib/plainWorkflow";
 import { definitionFromGraph, diffDefinitions, isEmptyDiff } from "../lib/workflowEditor";
@@ -110,6 +111,7 @@ interface WorkflowTabProps {
 }
 
 export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, startCreating = false }: WorkflowTabProps = {}) {
+  const { can } = useLicense();
   const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
   // Empty until the list says which workflow opens first (WF-096: there may be none).
   const [key, setKey] = useState(initialKey);
@@ -840,10 +842,10 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
               </label>
               {currentVersion && technical.on && <code title={currentVersion.sha256}>{shortHash(currentVersion.sha256)}</code>}
               {viewedDraft && <Badge tone="warn">Có bản nháp</Badge>}
-              <Button variant="secondary" onClick={() => void startEdit()} disabled={!viewed || !catalog || removedStep || acting}>
+              <Button variant="secondary" onClick={() => void startEdit()} disabled={!can("workflow.edit") || !viewed || !catalog || removedStep || acting}>
                 Sửa
               </Button>
-              <Button variant="secondary" onClick={() => void startNewVersion()} disabled={!viewed || !catalog || removedStep || acting}>
+              <Button variant="secondary" onClick={() => void startNewVersion()} disabled={!can("workflow.edit") || !viewed || !catalog || removedStep || acting}>
                 Tạo phiên bản mới
               </Button>
               {removedStep && (
@@ -1060,7 +1062,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
             <Button
               variant="secondary"
               onClick={() => void rerun()}
-              disabled={!selectedRun.rerunnable || rerunning}
+              disabled={!selectedRun.rerunnable || rerunning || !can("workflow.run")}
               title={
                 selectedRun.rerunnable
                   ? "Chạy lại với đúng những gì lần này đã dùng"
@@ -1203,13 +1205,13 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
           <span className="wf-tools-gap" />
           <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
           {viewed && (
-            <Button variant="primary" onClick={() => setRunOpen(true)} disabled={removedStep}>
+            <Button variant="primary" onClick={() => setRunOpen(true)} disabled={removedStep || !can("workflow.run")}>
               <Play size={15} aria-hidden />
               Chạy v{viewed.version.version}…
             </Button>
           )}
           <WorkflowMenu
-            disabled={!current || loading || acting}
+            disabled={!can("workflow.edit") || !current || loading || acting}
             archived={current?.archived ?? false}
             canCopy={viewed !== null}
             canVersion={viewed !== null && catalog !== null && !removedStep}
@@ -1490,7 +1492,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                         <Button
                           variant="secondary"
                           aria-label={`Khôi phục v${item.version}`}
-                          disabled={!catalog || acting}
+                          disabled={!can("workflow.edit") || !catalog || acting}
                           onClick={() => setRestoring(item.version)}
                         >
                           Khôi phục

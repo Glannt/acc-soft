@@ -14,6 +14,7 @@ import type {
   WorkbookHeaders,
   WorkflowCatalog,
   OperatorInfo,
+  LicenseView,
 } from "./types";
 import operatorsJson from "./seeds/operators.json";
 import { recordWorkflowRun } from "./mockWorkflow";
@@ -268,4 +269,74 @@ export async function inspectWorkbookColumns(path: string): Promise<WorkbookColu
     truncated: false,
     columns: headers.columns.map((c) => ({ letter: c.column, label: c.label, examples: [], suggestedType: guess(c.label) })),
   };
+}
+
+// ---- licensing preview (LIC-006): a full-rights session, or one picked by ?license=…
+
+const ALL_PERMS = [
+  "workflow.view",
+  "workflow.edit",
+  "workflow.run",
+  "run.view",
+  "run.export",
+  "config.reconcile.edit",
+  "config.criteria.edit",
+  "settings.edit",
+  "license.view",
+];
+
+const SIGNED_OUT: LicenseView = {
+  signedIn: false,
+  accountId: null,
+  displayName: null,
+  perms: [],
+  expiresAt: null,
+  mode: null,
+  reason: null,
+};
+
+function mockSession(reason: LicenseView["reason"]): LicenseView {
+  return {
+    signedIn: true,
+    accountId: "ketoan01",
+    displayName: "Người dùng cục bộ",
+    perms: reason ? ["run.view", "license.view"] : ALL_PERMS,
+    expiresAt: "2026-12-21T00:00:00Z",
+    mode: reason ? "READ_ONLY" : "FULL",
+    reason,
+  };
+}
+
+const MOCK_READ_ONLY: Record<string, LicenseView["reason"]> = {
+  expired: "EXPIRED",
+  blocked: "BLOCKED",
+  clock: "CLOCK_ROLLBACK",
+};
+
+// `?license=signedout` shows the sign-in screen; `expired|blocked|clock` the read-only banner.
+const flag = new URLSearchParams(typeof location === "undefined" ? "" : location.search).get("license");
+let mockView: LicenseView =
+  flag === "signedout" ? SIGNED_OUT : mockSession(flag ? (MOCK_READ_ONLY[flag] ?? null) : null);
+
+export async function licenseStatus(): Promise<LicenseView> {
+  return mockView;
+}
+
+/** The preview refuses the password `wrong` with LOGIN_FAILED; anything else signs in. */
+export async function licenseLogin(_accountId: string, password: string): Promise<LicenseView> {
+  if (password === "wrong") {
+    throw { code: "LOGIN_FAILED", message: "Mã tài khoản hoặc mật khẩu không đúng." };
+  }
+  mockView = mockSession(null);
+  return mockView;
+}
+
+export async function licenseLogout(): Promise<LicenseView> {
+  mockView = SIGNED_OUT;
+  return mockView;
+}
+
+export async function licenseRefresh(): Promise<LicenseView> {
+  mockView = mockSession(null);
+  return mockView;
 }

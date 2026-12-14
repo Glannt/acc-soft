@@ -17,6 +17,7 @@ import { formatDate, formatDateTime, formatMoney, formatSignedMoney } from "../l
 import type { Finding, FindingDetail, ReviewStatus } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
+import { useLicense } from "../lib/useLicense";
 import { Button } from "./ui/button";
 import { Dialog, DialogClose, DialogTitle, SheetContent } from "./ui/dialog";
 
@@ -80,6 +81,7 @@ function evidenceText(evidence: Record<string, unknown>, key: string): string | 
  * the ledger holds; the status rules are enforced by the Rust core.
  */
 export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProps) {
+  const { can } = useLicense();
   const [detail, setDetail] = useState<FindingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [next, setNext] = useState<ReviewStatus | "">("");
@@ -221,7 +223,7 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
                 <Button
                   variant="primary"
                   onClick={save}
-                  disabled={next === "" || noteMissing || saving}
+                  disabled={next === "" || noteMissing || saving || !can("workflow.run")}
                 >
                   {saving ? "Đang lưu…" : "Lưu xác minh"}
                 </Button>

@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 
 import { errorMessage, getStatus, isDesktop } from "./api";
+import { LicensePanel } from "./components/LicensePanel";
+import { LoginScreen } from "./components/LoginScreen";
+import { ReadOnlyBanner } from "./components/ReadOnlyBanner";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { WorkflowList } from "./components/WorkflowList";
 import { WorkflowTab } from "./components/WorkflowTab";
+import { useLicense } from "./lib/useLicense";
 import type { AppStatus } from "./types";
 
 /**
@@ -19,6 +23,8 @@ export default function App() {
   const [status, setStatus] = useState<AppStatus | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [licenseOpen, setLicenseOpen] = useState(false);
+  const { view, can } = useLicense();
   // WF-166 (CR-015 §5.3): the workflow list first; a card opens its workflow.
   const [page, setPage] = useState<
     { kind: "list" } | { kind: "workflow"; key: string; runId: string | null; creating: boolean }
@@ -43,6 +49,14 @@ export default function App() {
       .catch((cause) => setFatal(errorMessage(cause)));
   }, []);
 
+  // LIC-006: no valid ticket, no app; the first answer is awaited so nothing flashes.
+  if (!view) {
+    return null;
+  }
+  if (!view.signedIn) {
+    return <LoginScreen />;
+  }
+
   return (
     <div className={`app-shell${sidebarCollapsed ? " is-collapsed" : ""}`}>
       <Sidebar
@@ -50,6 +64,7 @@ export default function App() {
         onWorkflows
         onOpenWorkflows={() => setPage({ kind: "list" })}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenLicense={() => setLicenseOpen(true)}
         collapsed={sidebarCollapsed}
         onToggle={toggleSidebar}
       />
@@ -59,6 +74,8 @@ export default function App() {
           <p className="preview-note">Bản xem trước trong trình duyệt dùng dữ liệu mẫu. Bản desktop mới ghi vào SQLite.</p>
         )}
 
+        <ReadOnlyBanner />
+
         {fatal && (
           <div className="notice notice-error page-notice" role="alert">
             <span className="notice-kicker">Không mở được sổ dữ liệu</span>
@@ -66,7 +83,11 @@ export default function App() {
           </div>
         )}
 
-        {page.kind === "list" ? (
+        {!can("workflow.view") ? (
+          <div className="notice page-notice" role="status">
+            <span className="notice-body">Tài khoản chưa có quyền xem danh sách quy trình.</span>
+          </div>
+        ) : page.kind === "list" ? (
           <WorkflowList onOpen={(key) => openWorkflow(key)} onCreate={() => openWorkflow("", null, true)} />
         ) : (
           <WorkflowTab
@@ -79,7 +100,7 @@ export default function App() {
         )}
 
         {/* The workflow page gives the canvas the whole height. */}
-        {page.kind === "list" && (
+        {page.kind === "list" && can("workflow.view") && (
           <footer className="app-footer">
             <span>Sổ cục bộ · dữ liệu không rời khỏi máy này</span>
             <span>UTC+7 · VND · hợp đồng giao diện 0.11.0</span>
@@ -87,6 +108,7 @@ export default function App() {
         )}
       </main>
 
+      {licenseOpen && <LicensePanel onClose={() => setLicenseOpen(false)} />}
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
     </div>
   );

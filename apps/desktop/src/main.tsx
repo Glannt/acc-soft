@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import App from "./App";
+import { LicenseProvider } from "./lib/useLicense";
 // Be Vietnam Pro, bundled with the app (works offline); each file covers Vietnamese.
 import "@fontsource/be-vietnam-pro/400.css";
 import "@fontsource/be-vietnam-pro/500.css";
@@ -17,6 +18,8 @@ if (!container) {
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <LicenseProvider>
+      <App />
+    </LicenseProvider>
   </StrictMode>,
 );

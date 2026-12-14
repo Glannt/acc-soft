@@ -1,0 +1,55 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+
+import { LICENSE_DENIED_EVENT, licenseLogin, licenseLogout, licenseRefresh, licenseStatus } from "../api";
+import type { LicenseView } from "../types";
+import { can as hasPerm, type PermCode } from "./license";
+
+interface LicenseApi {
+  /** `null` until the first answer. */
+  view: LicenseView | null;
+  can: (perm: PermCode) => boolean;
+  login: (accountId: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  refresh: () => Promise<void>;
+}
+
+const LicenseContext = createContext<LicenseApi | null>(null);
+
+/** Holds the session for the whole UI; the Rust gate still decides every command. */
+export function LicenseProvider({ children }: { children: ReactNode }) {
+  const [view, setView] = useState<LicenseView | null>(null);
+
+  const reread = useCallback(() => {
+    licenseStatus()
+      .then(setView)
+      .catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    reread();
+    // A refused command (LICENSE_REQUIRED, PERMISSION_DENIED) means the session changed.
+    window.addEventListener(LICENSE_DENIED_EVENT, reread);
+    return () => window.removeEventListener(LICENSE_DENIED_EVENT, reread);
+  }, [reread]);
+
+  const api = useMemo<LicenseApi>(
+    () => ({
+      view,
+      can: (perm) => hasPerm(view, perm),
+      login: async (accountId, password) => setView(await licenseLogin(accountId, password)),
+      logout: async () => setView(await licenseLogout()),
+      refresh: async () => setView(await licenseRefresh()),
+    }),
+    [view],
+  );
+
+  return <LicenseContext.Provider value={api}>{children}</LicenseContext.Provider>;
+}
+
+export function useLicense(): LicenseApi {
+  const api = useContext(LicenseContext);
+  if (!api) {
+    throw new Error("useLicense needs a LicenseProvider");
+  }
+  return api;
+}

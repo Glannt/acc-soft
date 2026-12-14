@@ -5,6 +5,7 @@ import { errorMessage, getWorkflowStats, listWorkflowVersions, listWorkflows } f
 import { formatDateTime, formatNumber } from "../lib/format";
 import { runStatusLabels, runStatusTone } from "../lib/workflow";
 import type { WorkflowStats, WorkflowSummary } from "../types";
+import { useLicense } from "../lib/useLicense";
 import { Badge } from "./Badge";
 import { Button } from "./ui/button";
 
@@ -39,6 +40,7 @@ function matches(workflow: WorkflowSummary, query: string): boolean {
  * editing happen there (chủ dự án 09/12/2026).
  */
 export function WorkflowList({ onOpen, onCreate }: WorkflowListProps) {
+  const { can } = useLicense();
   const [cards, setCards] = useState<Card[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -79,7 +81,7 @@ export function WorkflowList({ onOpen, onCreate }: WorkflowListProps) {
           <h2 id="wf-list-title">Quy trình</h2>
           <p className="panel-lede">Bấm một quy trình để xem sơ đồ, sửa, chạy và xem các lần chạy.</p>
         </div>
-        <Button variant="primary" onClick={onCreate}>
+        <Button variant="primary" onClick={onCreate} disabled={!can("workflow.edit")}>
           <Plus size={16} aria-hidden />
           Quy trình mới
         </Button>

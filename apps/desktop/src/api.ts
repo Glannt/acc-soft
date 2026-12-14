@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as rawInvoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import * as mock from "./mock";
@@ -34,12 +34,50 @@ import type {
   WorkflowVersion,
   VersionDraft,
   OperatorInfo,
+  LicenseView,
 } from "./types";
 
 export const isDesktop =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+import { errorCode } from "./lib/errors";
+
 export { errorCode, errorMessage } from "./lib/errors";
+
+/** Fired when a command answers LICENSE_REQUIRED or PERMISSION_DENIED: the session changed. */
+export const LICENSE_DENIED_EVENT = "acc-soft:license-denied";
+
+/** Every command goes through here so a refused one makes the UI re-read the session. */
+async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await rawInvoke<T>(command, args);
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "LICENSE_REQUIRED" || code === "PERMISSION_DENIED") {
+      window.dispatchEvent(new Event(LICENSE_DENIED_EVENT));
+    }
+    throw error;
+  }
+}
+
+export function licenseStatus(): Promise<LicenseView> {
+  return isDesktop ? invoke<LicenseView>("license_status") : mock.licenseStatus();
+}
+
+/** The password is passed through once and never kept. */
+export function licenseLogin(accountId: string, password: string): Promise<LicenseView> {
+  return isDesktop
+    ? invoke<LicenseView>("license_login", { accountId, password })
+    : mock.licenseLogin(accountId, password);
+}
+
+export function licenseLogout(): Promise<LicenseView> {
+  return isDesktop ? invoke<LicenseView>("license_logout") : mock.licenseLogout();
+}
+
+export function licenseRefresh(): Promise<LicenseView> {
+  return isDesktop ? invoke<LicenseView>("license_refresh") : mock.licenseRefresh();
+}
 
 export function getStatus(): Promise<AppStatus> {
   return isDesktop ? invoke<AppStatus>("app_status") : mock.getStatus();

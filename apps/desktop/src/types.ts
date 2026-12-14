@@ -985,3 +985,16 @@ export interface FilterTable {
   /** CR-027: lines the step could not place; absent in runs saved before it. */
   issues?: TableIssue[];
 }
+
+/** Signed-in state from the licensing commands (CR-020, LIC-006). */
+export interface LicenseView {
+  signedIn: boolean;
+  accountId: string | null;
+  displayName: string | null;
+  /** Short permission codes, e.g. `workflow.view`. */
+  perms: string[];
+  expiresAt: string | null;
+  /** `null` while signed out. */
+  mode: "FULL" | "READ_ONLY" | null;
+  reason: "EXPIRED" | "BLOCKED" | "CLOCK_ROLLBACK" | null;
+}

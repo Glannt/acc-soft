@@ -1,7 +1,8 @@
-import { PanelLeftClose, PanelLeftOpen, Settings, Workflow } from "lucide-react";
+import { KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { isDesktop } from "../api";
+import { useLicense } from "../lib/useLicense";
 import type { AppStatus } from "../types";
 
 interface SidebarProps {
@@ -10,6 +11,7 @@ interface SidebarProps {
   onWorkflows: boolean;
   onOpenWorkflows: () => void;
   onOpenSettings: () => void;
+  onOpenLicense: () => void;
   /** Icons only, to give the page more room (chủ dự án 09/12/2026). */
   collapsed: boolean;
   onToggle: () => void;
@@ -20,8 +22,10 @@ function compressPath(path: string): string {
   return parts.length > 2 ? `…\\${parts.slice(-2).join("\\")}` : path;
 }
 
-/** The account button and its menu; the app has no sign-in, so it is the local user. */
-function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) {
+/** The account button and its menu: name, license panel, settings, sign out (LIC-006). */
+function AccountMenu({ onOpenSettings, onOpenLicense }: { onOpenSettings: () => void; onOpenLicense: () => void }) {
+  const { view, logout } = useLicense();
+  const name = view?.displayName ?? view?.accountId ?? "Người dùng";
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -62,9 +66,9 @@ function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) {
         onClick={() => setOpen((value) => !value)}
       >
         <span className="account-avatar" aria-hidden="true">
-          ND
+          {name.trim().slice(0, 2).toUpperCase()}
         </span>
-        <span className="account-name">Người dùng cục bộ</span>
+        <span className="account-name">{name}</span>
         <span aria-hidden="true">{open ? "▴" : "▾"}</span>
       </button>
       {open && (
@@ -82,6 +86,30 @@ function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) {
             <Settings size={16} aria-hidden />
             Cài đặt
           </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="account-item"
+            onClick={() => {
+              setOpen(false);
+              onOpenLicense();
+            }}
+          >
+            <KeyRound size={16} aria-hidden />
+            Giấy phép
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="account-item"
+            onClick={() => {
+              setOpen(false);
+              void logout().catch(() => undefined);
+            }}
+          >
+            <LogOut size={16} aria-hidden />
+            Đăng xuất
+          </button>
         </div>
       )}
     </div>
@@ -92,7 +120,7 @@ function AccountMenu({ onOpenSettings }: { onOpenSettings: () => void }) {
  * WF-166 (CR-015 §5.4): the app's left bar, in place of the masthead: brand,
  * where to go, and at the foot the data file and the account menu.
  */
-export function Sidebar({ status, onWorkflows, onOpenWorkflows, onOpenSettings, collapsed, onToggle }: SidebarProps) {
+export function Sidebar({ status, onWorkflows, onOpenWorkflows, onOpenSettings, onOpenLicense, collapsed, onToggle }: SidebarProps) {
   const path = status?.databasePath ?? "Đang mở sổ cục bộ…";
 
   return (
@@ -143,7 +171,7 @@ export function Sidebar({ status, onWorkflows, onOpenWorkflows, onOpenSettings, 
           <span className="runtime-label">{isDesktop ? "SQLite cục bộ" : "Bản xem trước"}</span>
           <span className="runtime-path">{status ? compressPath(status.databasePath) : "đang mở…"}</span>
         </div>
-        <AccountMenu onOpenSettings={onOpenSettings} />
+        <AccountMenu onOpenSettings={onOpenSettings} onOpenLicense={onOpenLicense} />
       </div>
     </aside>
   );

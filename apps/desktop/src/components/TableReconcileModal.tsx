@@ -56,6 +56,7 @@ import { Badge } from './Badge';
 import { ReconcileResultTable } from './ResultTable';
 import { Select } from './Select';
 import { CheckState } from './CheckState';
+import { useLicense } from '../lib/useLicense';
 import { TableIssues } from './TableIssues';
 import { Button } from './ui/button';
 import {
@@ -109,6 +110,7 @@ export function TableReconcileModal({
   onClose,
   embedded = false,
 }: TableReconcileModalProps) {
+  const { can } = useLicense();
   const [schemas, setSchemas] = useState<Schema[] | null>(null);
   const [sets, setSets] = useState<Saved[] | null>(null);
   const [draft, setDraft] = useState<SetDraft>(emptySetDraft);
@@ -452,6 +454,7 @@ export function TableReconcileModal({
       <Button
         variant='primary'
         disabled={
+          !can('config.reconcile.edit') ||
           !ready ||
           problems.length > 0 ||
           busy !== null ||
