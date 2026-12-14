@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LicenseView } from "../types";
-import { PERM_LABELS, can, licenseErrorText, loginErrorText, readOnlyText } from "./license";
+import { PERM_LABELS, can, licenseErrorText, loginErrorText, pollLicense, readOnlyText } from "./license";
 
 const full: LicenseView = {
   signedIn: true,
@@ -52,5 +52,38 @@ describe("texts", () => {
     expect(loginErrorText({ code: "LOGIN_FAILED", message: "x" })).toContain("không đúng");
     expect(loginErrorText({ code: "NETWORK_UNAVAILABLE", message: "x" })).toContain("mạng");
     expect(loginErrorText(new Error("boom"))).toBe("boom");
+  });
+});
+
+describe("pollLicense", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("reads every 60 s and on focus, never overlapping", async () => {
+    let release: () => void = () => undefined;
+    const read = vi.fn(() => new Promise<void>((resolve) => (release = resolve)));
+    const target = new EventTarget();
+    const stop = pollLicense(read, target);
+
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(read).toHaveBeenCalledTimes(0);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    // Still in flight: the next tick and a focus are skipped.
+    await vi.advanceTimersByTimeAsync(60_000);
+    target.dispatchEvent(new Event("focus"));
+    expect(read).toHaveBeenCalledTimes(1);
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    target.dispatchEvent(new Event("focus"));
+    expect(read).toHaveBeenCalledTimes(2);
+
+    stop();
+    release();
+    await vi.advanceTimersByTimeAsync(120_000);
+    target.dispatchEvent(new Event("focus"));
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });

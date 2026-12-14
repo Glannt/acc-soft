@@ -31,12 +31,17 @@ pub struct AppState {
     session: Mutex<Option<Session>>,
     /// Largest time seen this run, seeded from the stored clock watermark.
     watermark: Mutex<chrono::DateTime<chrono::Utc>>,
+    /// Watermark last written to `license_clock`; the gate re-persists when memory runs ahead.
+    persisted: Mutex<chrono::DateTime<chrono::Utc>>,
 }
 
 impl AppState {
     fn seed_watermark(&self, at: chrono::DateTime<chrono::Utc>) {
         if let Ok(mut watermark) = self.watermark.lock() {
             *watermark = (*watermark).max(at);
+        }
+        if let Ok(mut persisted) = self.persisted.lock() {
+            *persisted = (*persisted).max(at);
         }
     }
 
@@ -45,6 +50,7 @@ impl AppState {
             database: Mutex::new(database),
             session: Mutex::new(session),
             watermark: Mutex::new(chrono::Utc::now()),
+            persisted: Mutex::new(chrono::DateTime::<chrono::Utc>::MIN_UTC),
         }
     }
 }
@@ -149,6 +155,12 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("failed to run the desktop application");
+        .build(tauri::generate_context!())
+        .expect("failed to build the desktop application")
+        .run(|app, event| {
+            // Last chance to save the clock watermark of this run.
+            if matches!(event, tauri::RunEvent::Exit) {
+                license_gate::persist_now(&app.state::<AppState>());
+            }
+        });
 }

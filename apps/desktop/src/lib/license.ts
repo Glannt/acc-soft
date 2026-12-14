@@ -70,3 +70,34 @@ export function loginErrorText(error: unknown): string {
   const code = errorCode(error);
   return (code && LOGIN_ERRORS[code]) || errorMessage(error);
 }
+
+/**
+ * Re-reads the license status every `everyMs` and whenever `target` gets
+ * `focus`, skipping a tick while the previous read is still running. Needed
+ * because the session can expire or be blocked while the window stays open.
+ * Returns the stop function.
+ */
+export function pollLicense(
+  read: () => Promise<unknown>,
+  target: EventTarget,
+  everyMs = 60_000,
+): () => void {
+  let inFlight = false;
+  const tick = () => {
+    if (inFlight) {
+      return;
+    }
+    inFlight = true;
+    read()
+      .catch(() => undefined)
+      .finally(() => {
+        inFlight = false;
+      });
+  };
+  const timer = setInterval(tick, everyMs);
+  target.addEventListener("focus", tick);
+  return () => {
+    clearInterval(timer);
+    target.removeEventListener("focus", tick);
+  };
+}

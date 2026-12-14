@@ -187,12 +187,7 @@ fn trusted_now(state: &AppState) -> DateTime<Utc> {
 
 /// Writes the in-memory watermark to `license_clock` (sign-in, refresh, tick).
 fn persist_watermark(state: &AppState) {
-    let wm = trusted_now(state);
-    if let Ok(db) = state.database.lock()
-        && let Err(error) = license_store::observe_clock(&db.conn, wm)
-    {
-        log::error!("license clock not saved: {error}");
-    }
+    license_gate::persist_now(state);
 }
 
 /// A server ticket the app refuses to install (replayed, mismatched with the
@@ -229,6 +224,7 @@ fn apply_server_ticket(
     ticket: &str,
     source: TicketSource,
     server_date: Option<DateTime<Utc>>,
+    expected_prior: Option<&str>,
 ) -> Result<(), ApplyError> {
     let floor = {
         let db = state.database.lock().map_err(|_| CommandError::busy())?;
@@ -249,22 +245,34 @@ fn apply_server_ticket(
     if session.mode != Mode::Full {
         return Err(ApplyError::Rejected);
     }
-    {
+    // Session lock first (same order as the inbox), held until the session is
+    // replaced so a sign-out cannot slip between the write and the swap.
+    let mut current = state.session.lock().map_err(|_| unavailable())?;
+    let installed = {
         let db = state.database.lock().map_err(|_| CommandError::busy())?;
         license_store::install_ticket(
             &db.conn,
-            ticket,
-            &session.account_id,
-            source,
-            new_wm,
-            issued,
-            true,
+            &license_store::Install {
+                ticket,
+                account_id: &session.account_id,
+                source,
+                now: new_wm,
+                issued_at: issued,
+                server: true,
+                expected_prior,
+            },
         )
-        .map_err(|e| busy_or_db(&e))?;
+    };
+    match installed {
+        Ok(()) => {}
+        Err(license_store::InstallError::Rejected) => return Err(ApplyError::Rejected),
+        Err(license_store::InstallError::Db(e)) => return Err(busy_or_db(&e).into()),
     }
-    let mut current = state.session.lock().map_err(|_| unavailable())?;
     let mut wm = state.watermark.lock().map_err(|_| unavailable())?;
     *wm = new_wm;
+    if let Ok(mut persisted) = state.persisted.lock() {
+        *persisted = new_wm;
+    }
     *current = Some(session);
     Ok(())
 }
@@ -303,7 +311,14 @@ fn login_with(
         return Err(login_error(&reply));
     }
     let ticket = ticket_of(&reply).ok_or_else(network_unavailable)?;
-    match apply_server_ticket(state, verify, &ticket, TicketSource::Login, reply.date) {
+    match apply_server_ticket(
+        state,
+        verify,
+        &ticket,
+        TicketSource::Login,
+        reply.date,
+        None,
+    ) {
         Ok(()) => {}
         Err(ApplyError::Rejected) => {
             return Err(login_error(&Reply {
@@ -359,8 +374,14 @@ fn refresh_with(
     let outcome = match reply.status {
         200 => match ticket_of(&reply) {
             Some(ticket) => {
-                match apply_server_ticket(state, verify, &ticket, TicketSource::Refresh, reply.date)
-                {
+                match apply_server_ticket(
+                    state,
+                    verify,
+                    &ticket,
+                    TicketSource::Refresh,
+                    reply.date,
+                    Some(&stored.ticket),
+                ) {
                     Ok(()) => RefreshOutcome::Renewed,
                     Err(ApplyError::Rejected) => RefreshOutcome::Rejected,
                     Err(ApplyError::Failed(error)) => return Err(error),
@@ -495,22 +516,17 @@ fn install_inbox_ticket(state: &AppState, verify: &Verify, ticket: &str) -> bool
         return false;
     };
     let issued = issued_at(&session);
-    match license_store::max_issued_at(&db.conn) {
-        Ok(floor) if floor.is_none_or(|f| issued >= f) => {}
-        _ => return false,
-    }
     let was_blocked = license_store::is_blocked(&db.conn, &session.account_id).unwrap_or(true);
-    if license_store::install_ticket(
-        &db.conn,
+    let install = license_store::Install {
         ticket,
-        &session.account_id,
-        TicketSource::Inbox,
+        account_id: &session.account_id,
+        source: TicketSource::Inbox,
         now,
-        issued,
-        false,
-    )
-    .is_err()
-    {
+        issued_at: issued,
+        server: false,
+        expected_prior: None,
+    };
+    if license_store::install_ticket(&db.conn, &install).is_err() {
         return false;
     }
     if let Some(old) = current.as_ref()
@@ -1053,5 +1069,52 @@ mod tests {
             .unwrap();
         assert_eq!(ops, 0, "inbox must not delete or re-insert the block");
         assert!(license_store::is_blocked(&db.conn, "acc-1").unwrap());
+    }
+
+    /// Runs `before` while the request is "in flight", then answers with `reply`.
+    struct Hook<F: Fn() + Send + Sync>(F, Fake);
+
+    impl<F: Fn() + Send + Sync> Http for Hook<F> {
+        fn post(&self, path: &str, body: &Value) -> Result<Reply, NetError> {
+            (self.0)();
+            self.1.post(path, body)
+        }
+    }
+
+    #[test]
+    fn a_refresh_reply_after_logout_does_not_sign_the_user_back_in() {
+        let (_d, s) = state();
+        login(&ok(&good(2)), &s).unwrap();
+        let http = Hook(
+            || {
+                logout_with(&s).unwrap();
+            },
+            ok(&good(0)),
+        );
+        assert_eq!(
+            refresh_with(&http, &verify, &s).unwrap(),
+            RefreshOutcome::Rejected
+        );
+        assert!(stored(&s).is_none());
+        assert!(!view(&s).unwrap().signed_in);
+    }
+
+    #[test]
+    fn a_refresh_reply_for_x_does_not_replace_a_newer_login_of_y() {
+        let (_d, s) = state();
+        login(&ok(&good(2)), &s).unwrap();
+        let y = ticket_for("acc-soft", "acc-2", Utc::now() - Duration::minutes(30));
+        let http = Hook(
+            || {
+                login(&ok(&y), &s).unwrap();
+            },
+            ok(&good(0)),
+        );
+        assert_eq!(
+            refresh_with(&http, &verify, &s).unwrap(),
+            RefreshOutcome::Rejected
+        );
+        assert_eq!(stored(&s).unwrap().ticket, y);
+        assert_eq!(view(&s).unwrap().account_id.as_deref(), Some("acc-2"));
     }
 }

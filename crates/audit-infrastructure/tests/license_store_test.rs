@@ -1,6 +1,7 @@
 use audit_infrastructure::license_store::{
-    TicketSource, clear_ticket, install_ticket, is_blocked, load_ticket, mark_blocked,
-    max_issued_at, observe_clock, record_issued_at, reset_clock, save_ticket, unblock,
+    Install, InstallError, TicketSource, clear_ticket, install_ticket, is_blocked, load_ticket,
+    mark_blocked, max_issued_at, observe_clock, record_issued_at, reset_clock, save_ticket,
+    unblock,
 };
 use audit_infrastructure::{apply_migrations, open_at, open_in_memory};
 use chrono::{DateTime, Duration, Utc};
@@ -182,6 +183,24 @@ fn a_block_survives_sign_out_until_save_for_that_account() {
     assert!(!is_blocked(&conn, "acct-1").unwrap());
 }
 
+fn inst<'a>(
+    ticket: &'a str,
+    source: TicketSource,
+    at: DateTime<Utc>,
+    server: bool,
+    prior: Option<&'a str>,
+) -> Install<'a> {
+    Install {
+        ticket,
+        account_id: "acct-1",
+        source,
+        now: at,
+        issued_at: at,
+        server,
+        expected_prior: prior,
+    }
+}
+
 #[test]
 fn install_ticket_is_atomic_and_server_installs_unblock_and_reset() {
     let conn = migrated();
@@ -189,28 +208,14 @@ fn install_ticket_is_atomic_and_server_installs_unblock_and_reset() {
     save_ticket(&conn, "tk.0", "acct-1", TicketSource::Login, now).unwrap();
     mark_blocked(&conn).unwrap();
     // Inbox install: block row untouched, clock untouched.
-    install_ticket(
-        &conn,
-        "tk.1",
-        "acct-1",
-        TicketSource::Inbox,
-        now,
-        now,
-        false,
-    )
-    .unwrap();
+    install_ticket(&conn, &inst("tk.1", TicketSource::Inbox, now, false, None)).unwrap();
     assert!(is_blocked(&conn, "acct-1").unwrap());
     assert_eq!(max_issued_at(&conn).unwrap(), Some(now));
     // Server install: unblocks, resets the clock.
     let later = now + Duration::hours(1);
     install_ticket(
         &conn,
-        "tk.2",
-        "acct-1",
-        TicketSource::Refresh,
-        later,
-        later,
-        true,
+        &inst("tk.2", TicketSource::Refresh, later, true, Some("tk.1")),
     )
     .unwrap();
     assert!(!is_blocked(&conn, "acct-1").unwrap());
@@ -219,23 +224,50 @@ fn install_ticket_is_atomic_and_server_installs_unblock_and_reset() {
 }
 
 #[test]
+fn guards_refuse_stale_prior_and_non_newer_tickets() {
+    let conn = migrated();
+    let now = t("2026-12-14T03:00:00Z");
+    install_ticket(&conn, &inst("tk.1", TicketSource::Login, now, true, None)).unwrap();
+    let later = now + Duration::minutes(1);
+    // Stored ticket is not the one the refresh sent.
+    let stale = inst("tk.2", TicketSource::Refresh, later, true, Some("other"));
+    assert!(matches!(
+        install_ticket(&conn, &stale),
+        Err(InstallError::Rejected)
+    ));
+    // After sign-out there is no prior at all.
+    clear_ticket(&conn).unwrap();
+    let after_logout = inst("tk.2", TicketSource::Refresh, later, true, Some("tk.1"));
+    assert!(matches!(
+        install_ticket(&conn, &after_logout),
+        Err(InstallError::Rejected)
+    ));
+    assert!(load_ticket(&conn).unwrap().is_none());
+    // Server needs strictly newer; inbox accepts equal.
+    assert!(matches!(
+        install_ticket(&conn, &inst("tk.3", TicketSource::Login, now, true, None)),
+        Err(InstallError::Rejected)
+    ));
+    install_ticket(&conn, &inst("tk.3", TicketSource::Inbox, now, false, None)).unwrap();
+}
+
+#[test]
 fn a_failing_install_changes_nothing() {
     let conn = migrated();
     let now = t("2026-12-14T03:00:00Z");
     save_ticket(&conn, "tk.0", "acct-1", TicketSource::Login, now).unwrap();
     conn.execute_batch("DROP TABLE license_blocked;").unwrap();
-    assert!(
-        install_ticket(
-            &conn,
-            "tk.1",
-            "acct-1",
-            TicketSource::Refresh,
-            now,
-            now,
-            true
-        )
-        .is_err()
+    let bad = inst(
+        "tk.1",
+        TicketSource::Refresh,
+        now + Duration::hours(1),
+        true,
+        None,
     );
+    assert!(matches!(
+        install_ticket(&conn, &bad),
+        Err(InstallError::Db(_))
+    ));
     let ticket: String = conn
         .query_row("SELECT ticket FROM license_ticket WHERE id = 1", [], |r| {
             r.get(0)

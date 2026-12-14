@@ -122,7 +122,8 @@ fn require_at(
     perm: Perm,
     machine_now: DateTime<Utc>,
 ) -> Result<String, CommandError> {
-    let session = settled_session(state, machine_now)?;
+    let (session, watermark) = settled_session(state, machine_now)?;
+    persist_if_stale(state, watermark);
     licensing::require(session.as_ref(), perm)?;
     session
         .map(|s| s.account_id)
@@ -132,13 +133,13 @@ fn require_at(
 /// The session after the clock checks of [`require`] (expiry, rollback),
 /// without checking any permission. Used to report status to the UI.
 pub fn current_session(state: &AppState) -> Result<Option<Session>, CommandError> {
-    settled_session(state, Utc::now())
+    settled_session(state, Utc::now()).map(|(session, _)| session)
 }
 
 fn settled_session(
     state: &AppState,
     machine_now: DateTime<Utc>,
-) -> Result<Option<Session>, CommandError> {
+) -> Result<(Option<Session>, DateTime<Utc>), CommandError> {
     let mut session = state.session.lock().map_err(|_| unavailable())?;
     let mut watermark = state.watermark.lock().map_err(|_| unavailable())?;
     let rolled_back = machine_now < *watermark - ROLLBACK_TOLERANCE;
@@ -151,7 +152,46 @@ fn settled_session(
             *current = licensing::force_read_only(current.clone(), ReadOnlyReason::Expired);
         }
     }
-    Ok(session.clone())
+    Ok((session.clone(), *watermark))
+}
+
+/// The in-memory watermark may run ahead of `license_clock` while the app is
+/// open; without this a clock wound back between launches would go unseen.
+const PERSIST_EVERY: Duration = Duration::seconds(60);
+
+/// Writes the in-memory watermark to `license_clock` (the store never lowers
+/// it on this path) and remembers what was written.
+pub fn persist_now(state: &AppState) {
+    let Ok(wm) = state.watermark.lock().map(|w| *w) else {
+        return;
+    };
+    let Ok(db) = state.database.lock() else {
+        return;
+    };
+    mark_persisted(state, &db.conn, wm);
+}
+
+fn mark_persisted(state: &AppState, conn: &Connection, wm: DateTime<Utc>) {
+    match license_store::observe_clock(conn, wm) {
+        Ok(_) => {
+            if let Ok(mut persisted) = state.persisted.lock() {
+                *persisted = wm;
+            }
+        }
+        Err(error) => log::error!("license clock not saved: {error}"),
+    }
+}
+
+/// Called by `require` with no lock held. `try_lock` on the database: a busy
+/// connection just defers the write to the next command.
+fn persist_if_stale(state: &AppState, wm: DateTime<Utc>) {
+    let stale = state
+        .persisted
+        .lock()
+        .is_ok_and(|p| wm - *p > PERSIST_EVERY);
+    if stale && let Ok(db) = state.database.try_lock() {
+        mark_persisted(state, &db.conn, wm);
+    }
 }
 
 /// Session at app start from the stored ticket. The clock watermark is
@@ -391,5 +431,39 @@ mod tests {
         let (session, watermark) = startup_session(&db.conn, Utc::now());
         assert!(session.is_none());
         assert!(watermark <= Utc::now());
+    }
+
+    #[test]
+    fn the_watermark_is_saved_while_running_so_a_restart_sees_a_rollback() {
+        let (_d, s) = state(None);
+        let start = Utc::now();
+        let mut last = start;
+        for step in 0..9 {
+            last = start + Duration::seconds(90 * step);
+            let _ = require_at(&s, RunView, last);
+        }
+        // "Restart" with the machine clock wound back to the launch time.
+        let db = s.database.lock().unwrap();
+        let reading = license_store::observe_clock(&db.conn, start).unwrap();
+        assert!(reading.rolled_back);
+        assert!(
+            reading.now >= last - Duration::milliseconds(1),
+            "persisted {:?} < last command {last:?}",
+            reading.now
+        );
+        let (_, effective) = startup_session(&db.conn, start);
+        assert!(effective >= last - Duration::milliseconds(1));
+    }
+
+    #[test]
+    fn persisting_never_lowers_the_stored_clock() {
+        let (_d, s) = state(None);
+        let now = Utc::now();
+        let _ = require_at(&s, RunView, now + Duration::hours(1));
+        s.watermark.lock().map(|mut w| *w = now).unwrap();
+        persist_now(&s);
+        let db = s.database.lock().unwrap();
+        let stored = license_store::observe_clock(&db.conn, now).unwrap().now;
+        assert!(stored >= now + Duration::hours(1) - Duration::milliseconds(1));
     }
 }

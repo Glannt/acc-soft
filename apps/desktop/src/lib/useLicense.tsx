@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { LICENSE_DENIED_EVENT, licenseLogin, licenseLogout, licenseRefresh, licenseStatus } from "../api";
 import type { LicenseView } from "../types";
-import { can as hasPerm, licenseErrorText, type PermCode } from "./license";
+import { can as hasPerm, licenseErrorText, pollLicense, type PermCode } from "./license";
 
 interface LicenseApi {
   /** `null` until the first answer. */
@@ -24,7 +24,7 @@ export function LicenseProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
 
   const reread = useCallback(() => {
-    licenseStatus()
+    return licenseStatus()
       .then((next) => {
         setView(next);
         setError(null);
@@ -36,7 +36,11 @@ export function LicenseProvider({ children }: { children: ReactNode }) {
     reread();
     // A refused command (LICENSE_REQUIRED, PERMISSION_DENIED) means the session changed.
     window.addEventListener(LICENSE_DENIED_EVENT, reread);
-    return () => window.removeEventListener(LICENSE_DENIED_EVENT, reread);
+    const stopPolling = pollLicense(reread, window);
+    return () => {
+      window.removeEventListener(LICENSE_DENIED_EVENT, reread);
+      stopPolling();
+    };
   }, [reread]);
 
   const api = useMemo<LicenseApi>(

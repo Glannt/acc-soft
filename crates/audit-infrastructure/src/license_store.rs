@@ -239,29 +239,75 @@ pub fn unblock(conn: &Connection, account_id: &str) -> rusqlite::Result<()> {
     Ok(())
 }
 
-/// Installs a ticket in one transaction: save it and raise `max_issued_at`.
-/// With `server = true` (a 200 from the Worker) it also lifts the account's
-/// block and resets the clock watermark to `now`; an inbox install
-/// (`server = false`) touches neither. Any error rolls everything back.
+/// One ticket install, checked and written in a single transaction.
+#[derive(Debug, Clone, Copy)]
+pub struct Install<'a> {
+    pub ticket: &'a str,
+    pub account_id: &'a str,
+    pub source: TicketSource,
+    pub now: DateTime<Utc>,
+    pub issued_at: DateTime<Utc>,
+    /// A 200 from the Worker (login or refresh): lifts the account's block,
+    /// resets the clock to `now`, and needs `issued_at` strictly newer than
+    /// `max_issued_at`. An inbox install touches neither and needs `>=`.
+    pub server: bool,
+    /// For a refresh: the ticket text that was sent. The install is refused
+    /// when the stored ticket is no longer exactly this one (sign-out or
+    /// another sign-in happened while the request was in flight).
+    pub expected_prior: Option<&'a str>,
+}
+
+#[derive(Debug)]
+pub enum InstallError {
+    /// A guard failed (stale reply, replayed ticket); nothing was written.
+    Rejected,
+    Db(rusqlite::Error),
+}
+
+impl From<rusqlite::Error> for InstallError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Db(error)
+    }
+}
+
+/// Installs a ticket: re-reads the stored ticket and `max_issued_at`, applies
+/// the guards of [`Install`], then saves the ticket and raises `max_issued_at`
+/// (plus unblock and clock reset for a server install). All in one immediate
+/// transaction; any failure rolls everything back.
 ///
 /// # Errors
 ///
-/// Database errors; nothing is written then.
-pub fn install_ticket(
-    conn: &Connection,
-    ticket: &str,
-    account_id: &str,
-    source: TicketSource,
-    now: DateTime<Utc>,
-    issued_at: DateTime<Utc>,
-    server: bool,
-) -> rusqlite::Result<()> {
-    let tx = conn.unchecked_transaction()?;
-    save_ticket(&tx, ticket, account_id, source, now)?;
-    record_issued_at(&tx, issued_at)?;
-    if server {
-        unblock(&tx, account_id)?;
-        reset_clock(&tx, now)?;
+/// [`InstallError::Rejected`] when a guard fails, [`InstallError::Db`] on
+/// database errors; nothing is written in either case.
+pub fn install_ticket(conn: &Connection, install: &Install<'_>) -> Result<(), InstallError> {
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    if let Some(prior) = install.expected_prior {
+        let stored: Option<String> = tx
+            .query_row("SELECT ticket FROM license_ticket WHERE id = 1", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        if stored.as_deref() != Some(prior) {
+            return Err(InstallError::Rejected);
+        }
     }
-    tx.commit()
+    if let Some(floor) = max_issued_at(&tx)?
+        && (install.issued_at < floor || (install.server && install.issued_at == floor))
+    {
+        return Err(InstallError::Rejected);
+    }
+    save_ticket(
+        &tx,
+        install.ticket,
+        install.account_id,
+        install.source,
+        install.now,
+    )?;
+    record_issued_at(&tx, install.issued_at)?;
+    if install.server {
+        unblock(&tx, install.account_id)?;
+        reset_clock(&tx, install.now)?;
+    }
+    tx.commit()?;
+    Ok(())
 }
