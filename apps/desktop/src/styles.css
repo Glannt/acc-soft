@@ -2525,6 +2525,9 @@ tr.is-clickable:focus-visible {
 
 .wf-editor-title {
   overflow: hidden;
+  /* Basis 0: the name gives way (ellipsis) before the bar wraps. */
+  flex: 10 1 0;
+  min-width: 80px;
   max-width: 280px;
   margin: 0 8px 0 0;
   font-size: 16px;

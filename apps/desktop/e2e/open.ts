@@ -29,3 +29,9 @@ export async function makeNewVersion(page: Page) {
   await page.getByRole("button", { name: "Thao tác với quy trình" }).click();
   await page.getByRole("menuitem", { name: "Tạo phiên bản mới" }).click();
 }
+
+/** Lưu nháp, Tạo phiên bản mới and Bỏ bản nháp sit in the editor's ⋯ menu; returns the item. */
+export async function editorMenuItem(page: Page, name: string) {
+  await page.getByRole("button", { name: "Thao tác với bản đang sửa" }).click();
+  return page.getByRole("menuitem", { name, exact: true });
+}

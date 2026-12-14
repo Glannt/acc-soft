@@ -1,9 +1,29 @@
-import { zodResolver } from "@hookform/resolvers/zod";
-import { ChevronsLeft, ChevronsRight, CircleHelp, Pencil, Play, Redo2, Undo2, X } from "lucide-react";
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
-import { useForm } from "react-hook-form";
-import { z } from "zod";
+import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  ChevronsLeft,
+  ChevronsRight,
+  CircleHelp,
+  Ellipsis,
+  FilePlus2,
+  Pencil,
+  Save,
+  Trash2,
+  Play,
+  Redo2,
+  Undo2,
+  X,
+} from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import type { KeyboardEvent } from 'react';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
 
 import {
   checkWorkflow,
@@ -13,9 +33,14 @@ import {
   saveVersionDraft,
   overwriteWorkflowVersion,
   createWorkflowVersion,
-} from "../api";
-import { useLicense } from "../lib/useLicense";
-import { paramValueText, portLabel, problemText, stepName } from "../lib/plainWorkflow";
+} from '../api';
+import { useLicense } from '../lib/useLicense';
+import {
+  paramValueText,
+  portLabel,
+  problemText,
+  stepName,
+} from '../lib/plainWorkflow';
 import {
   addNode,
   compatibleTargets,
@@ -30,80 +55,103 @@ import {
   sameDefinition,
   setParam,
   specOf,
-} from "../lib/workflowEditor";
-import type { Definition, PortRef } from "../lib/workflowEditor";
-import type { CatalogNode, CatalogParam, WorkflowCatalog, WorkflowProblem } from "../types";
-import { SourceSchemaModal } from "./SourceSchemaModal";
-import { TableReconcileModal } from "./TableReconcileModal";
-import { CriteriaModal } from "./CriteriaModal";
-import { TableFilterPanel } from "./TableFilterPanel";
-import { TableGroupPanel } from "./TableGroupPanel";
-import { GROUP_KIND } from "../lib/tableGroup";
-import { FILTER_KIND, tableSource } from "../lib/tableFilter";
-import type { CheckSource } from "./CriteriaModal";
-import { TechnicalToggle } from "./TechnicalToggle";
-import { WorkflowCanvas } from "./WorkflowCanvas";
-import { ZoomControls } from "./ZoomControls";
-import type { Zoom } from "../lib/zoom";
-import type { Selection } from "./WorkflowCanvas";
-import { Select } from "./Select";
-import { Button } from "./ui/button";
-import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
-import { DialogFrame } from "./Modal";
-import { CheckState } from "./CheckState";
-import { RunWorkflowModal } from "./RunWorkflowModal";
-import { NODE_WIDTH } from "../lib/workflow";
-import { Input } from "./ui/input";
-import { Textarea } from "./ui/textarea";
-import { Field, FieldError, FieldGroup, FieldLabel } from "./ui/field";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+} from '../lib/workflowEditor';
+import type { Definition, PortRef } from '../lib/workflowEditor';
+import type {
+  CatalogNode,
+  CatalogParam,
+  WorkflowCatalog,
+  WorkflowProblem,
+} from '../types';
+import { SourceSchemaModal } from './SourceSchemaModal';
+import { TableReconcileModal } from './TableReconcileModal';
+import { CriteriaModal } from './CriteriaModal';
+import { TableFilterPanel } from './TableFilterPanel';
+import { TableGroupPanel } from './TableGroupPanel';
+import { GROUP_KIND } from '../lib/tableGroup';
+import { FILTER_KIND, tableSource } from '../lib/tableFilter';
+import type { CheckSource } from './CriteriaModal';
+import { TechnicalToggle } from './TechnicalToggle';
+import { WorkflowCanvas } from './WorkflowCanvas';
+import { ZoomControls } from './ZoomControls';
+import type { Zoom } from '../lib/zoom';
+import type { Selection } from './WorkflowCanvas';
+import { Select } from './Select';
+import { Button } from './ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu';
+import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
+import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from './StepBadge';
+import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
+import { DialogFrame } from './Modal';
+import { CheckState } from './CheckState';
+import { RunWorkflowModal } from './RunWorkflowModal';
+import { NODE_WIDTH } from '../lib/workflow';
+import { Input } from './ui/input';
+import { Textarea } from './ui/textarea';
+import { Field, FieldError, FieldGroup, FieldLabel } from './ui/field';
+import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 
 /** The step whose columns the user declares in a modal (WF-073). */
-const EXCEL_KIND = "source.excel";
+const EXCEL_KIND = 'source.excel';
 /** Parameters set by that modal, shown only in the technical view. */
-const SCHEMA_PARAMS = ["schema", "schema_version"];
+const SCHEMA_PARAMS = ['schema', 'schema_version'];
 /** The reconcile step between two Excel files (WF-077) and its modal-set parameters. */
-const TABLE_RECONCILE_KIND = "reconcile.tables";
-const SET_PARAMS = ["set", "set_version"];
+const TABLE_RECONCILE_KIND = 'reconcile.tables';
+const SET_PARAMS = ['set', 'set_version'];
 
 /** The schema key of the Excel file connected to an input port, through any "Lọc bảng" steps (CR-023). */
-function inputSchema(definition: Definition, node: string, port: string): string | null {
+function inputSchema(
+  definition: Definition,
+  node: string,
+  port: string,
+): string | null {
   const schema = tableSource(definition, node, port)?.source.params.schema;
-  return typeof schema === "string" && schema ? schema : null;
+  return typeof schema === 'string' && schema ? schema : null;
 }
 
-const textParam = (value: unknown) => (typeof value === "string" && value ? value : null);
+const textParam = (value: unknown) =>
+  typeof value === 'string' && value ? value : null;
 
 /** The check step (WF-075) and its modal-set parameters. */
-const CHECK_KIND = "check.criteria";
-const CRITERIA_PARAMS = ["criteria", "criteria_version"];
+const CHECK_KIND = 'check.criteria';
+const CRITERIA_PARAMS = ['criteria', 'criteria_version'];
 
 /** What a check step reads: one Excel file, or one reconcile step with its set and two files. */
 function checkSource(definition: Definition, node: string): CheckSource | null {
   const fromPort = (port: string) => {
-    const edge = definition.edges.find((e) => e.to.node === node && e.to.port === port);
-    return edge ? definition.nodes.find((n) => n.id === edge.from.node) : undefined;
+    const edge = definition.edges.find(
+      (e) => e.to.node === node && e.to.port === port,
+    );
+    return edge
+      ? definition.nodes.find((n) => n.id === edge.from.node)
+      : undefined;
   };
-  const file = fromPort("table");
-  const reconcile = fromPort("reconcile");
+  const file = fromPort('table');
+  const reconcile = fromPort('reconcile');
   if (file && !reconcile) {
-    const schemaKey = inputSchema(definition, node, "table");
-    const steps = tableSource(definition, node, "table")?.steps ?? [];
-    return schemaKey ? { kind: "FILE", schemaKey, steps } : null;
+    const schemaKey = inputSchema(definition, node, 'table');
+    const steps = tableSource(definition, node, 'table')?.steps ?? [];
+    return schemaKey ? { kind: 'FILE', schemaKey, steps } : null;
   }
   if (reconcile && !file && reconcile.type === TABLE_RECONCILE_KIND) {
     const setKey = textParam(reconcile.params.set);
-    const leftSchemaKey = inputSchema(definition, reconcile.id, "left");
-    const rightSchemaKey = inputSchema(definition, reconcile.id, "right");
+    const leftSchemaKey = inputSchema(definition, reconcile.id, 'left');
+    const rightSchemaKey = inputSchema(definition, reconcile.id, 'right');
     return setKey && leftSchemaKey && rightSchemaKey
       ? {
-          kind: "RECONCILE",
+          kind: 'RECONCILE',
           setKey,
           leftSchemaKey,
           rightSchemaKey,
-          leftSteps: tableSource(definition, reconcile.id, "left")?.steps ?? [],
-          rightSteps: tableSource(definition, reconcile.id, "right")?.steps ?? [],
+          leftSteps: tableSource(definition, reconcile.id, 'left')?.steps ?? [],
+          rightSteps:
+            tableSource(definition, reconcile.id, 'right')?.steps ?? [],
         }
       : null;
   }
@@ -133,15 +181,15 @@ interface WorkflowEditorProps {
 const HISTORY_LIMIT = 100;
 
 const familyLabels: Record<string, string> = {
-  trigger: "Kích hoạt",
-  source: "Nguồn dữ liệu",
-  import: "Nhập tệp",
-  reconcile: "Đối soát",
-  check: "Kiểm tra",
-  table: "Bảng",
-  rule: "Quy tắc",
-  flow: "Luồng",
-  output: "Kết quả",
+  trigger: 'Kích hoạt',
+  source: 'Nguồn dữ liệu',
+  import: 'Nhập tệp',
+  reconcile: 'Đối soát',
+  check: 'Kiểm tra',
+  table: 'Bảng',
+  rule: 'Quy tắc',
+  flow: 'Luồng',
+  output: 'Kết quả',
 };
 
 /**
@@ -164,7 +212,9 @@ export function WorkflowEditor({
   context,
 }: WorkflowEditorProps) {
   const { can } = useLicense();
-  const [definition, setDefinition] = useState<Definition>(() => repairWires(initial, catalog));
+  const [definition, setDefinition] = useState<Definition>(() =>
+    repairWires(initial, catalog),
+  );
   const [past, setPast] = useState<Definition[]>([]);
   const [future, setFuture] = useState<Definition[]>([]);
   const [selection, setSelection] = useState<Selection>(null);
@@ -178,7 +228,7 @@ export function WorkflowEditor({
   const [draftAt, setDraftAt] = useState<string | null>(draftSavedAt);
   const [draftStored, setDraftStored] = useState<Definition>(initial);
   const [error, setError] = useState<string | null>(null);
-  const [idDraft, setIdDraft] = useState("");
+  const [idDraft, setIdDraft] = useState('');
   const [zoom, setZoom] = useState<Zoom>(1);
   const [helpOpen, setHelpOpen] = useState(false);
   // WF-048: the step whose configuration is open over the canvas.
@@ -192,9 +242,17 @@ export function WorkflowEditor({
   const [problemsOpen, setProblemsOpen] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
   const centerRef = useRef<(() => { x: number; y: number }) | null>(null);
-  const dropRef = useRef<((clientX: number, clientY: number, kind: string) => boolean) | null>(null);
+  const dropRef = useRef<
+    ((clientX: number, clientY: number, kind: string) => boolean) | null
+  >(null);
   /** A step being dragged from the list, and where the pointer is. */
-  const [listDrag, setListDrag] = useState<{ kind: string; label: string; x: number; y: number; moved: boolean } | null>(null);
+  const [listDrag, setListDrag] = useState<{
+    kind: string;
+    label: string;
+    x: number;
+    y: number;
+    moved: boolean;
+  } | null>(null);
   const listDragRef = useRef(listDrag);
   listDragRef.current = listDrag;
   useEffect(() => {
@@ -202,8 +260,16 @@ export function WorkflowEditor({
       return;
     }
     const move = (event: globalThis.PointerEvent) =>
-      setListDrag((d) =>
-        d && { ...d, x: event.clientX, y: event.clientY, moved: d.moved || Math.hypot(event.clientX - d.x, event.clientY - d.y) > 4 },
+      setListDrag(
+        (d) =>
+          d && {
+            ...d,
+            x: event.clientX,
+            y: event.clientY,
+            moved:
+              d.moved ||
+              Math.hypot(event.clientX - d.x, event.clientY - d.y) > 4,
+          },
       );
     const up = (event: globalThis.PointerEvent) => {
       const d = listDragRef.current;
@@ -212,24 +278,32 @@ export function WorkflowEditor({
       }
       setListDrag(null);
     };
-    const cancel = (event: globalThis.KeyboardEvent) => event.key === "Escape" && setListDrag(null);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("keydown", cancel);
+    const cancel = (event: globalThis.KeyboardEvent) =>
+      event.key === 'Escape' && setListDrag(null);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('keydown', cancel);
     // A dark cursor everywhere while a step is carried from the list.
-    document.body.style.cursor = "move";
+    document.body.style.cursor = 'move';
     return () => {
-      document.body.style.cursor = "";
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("keydown", cancel);
+      document.body.style.cursor = '';
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('keydown', cancel);
     };
   }, [listDrag !== null]);
   // Names, not keys, of the saved definitions the steps use.
-  const stepNames = useStepNames(stepRefsKey(definition.nodes.map((node) => ({ kind: node.type, params: node.params }))));
-  const usedName = (node: Definition["nodes"][number]) => {
+  const stepNames = useStepNames(
+    stepRefsKey(
+      definition.nodes.map((node) => ({
+        kind: node.type,
+        params: node.params,
+      })),
+    ),
+  );
+  const usedName = (node: Definition['nodes'][number]) => {
     const ref = stepRefOf(node, node.type);
-    return ref ? stepRefName(ref, stepNames) : "";
+    return ref ? stepRefName(ref, stepNames) : '';
   };
   // A saved definition closes its modal and says so for 3 seconds (CR-003, WF-FR-007).
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
@@ -303,18 +377,28 @@ export function WorkflowEditor({
   }, [definition, workflowKey]);
 
   // The canvas handlers read the latest state through a ref, so their identity never changes.
-  const latest = useRef({ definition, connectPorts: (_f: PortRef, _t: PortRef) => {}, place: (_s: CatalogNode, _x?: number, _y?: number) => {}, deleteSelection: () => {} });
+  const latest = useRef({
+    definition,
+    connectPorts: (_f: PortRef, _t: PortRef) => {},
+    place: (_s: CatalogNode, _x?: number, _y?: number) => {},
+    deleteSelection: () => {},
+  });
   const canvasEvents = useMemo(
     () => ({
       onMoveStart: () => {
-        setPast((items) => [...items.slice(-HISTORY_LIMIT + 1), latest.current.definition]);
+        setPast((items) => [
+          ...items.slice(-HISTORY_LIMIT + 1),
+          latest.current.definition,
+        ]);
         setFuture([]);
       },
-      onMove: (id: string, x: number, y: number) => setDefinition((current) => moveNode(current, id, x, y)),
-      onConnect: (from: PortRef, to: PortRef) => latest.current.connectPorts(from, to),
+      onMove: (id: string, x: number, y: number) =>
+        setDefinition((current) => moveNode(current, id, x, y)),
+      onConnect: (from: PortRef, to: PortRef) =>
+        latest.current.connectPorts(from, to),
       onDropKind: (kind: string, x: number, y: number) => {
         const spec = specOf(catalog, kind);
-        if (spec && spec.status === "AVAILABLE") {
+        if (spec && spec.status === 'AVAILABLE') {
           latest.current.place(spec, x, y);
         }
       },
@@ -323,31 +407,38 @@ export function WorkflowEditor({
     [catalog],
   );
 
-  const problemNodes = useMemo(
-    () => {
-      // Each step with problems, and their messages (shown on the step and in its panel).
-      const byNode = new Map<string, string[]>();
-      for (const p of problems ?? []) {
-        if (p.node) {
-          byNode.set(p.node, [...(byNode.get(p.node) ?? []), p.message]);
-        }
+  const problemNodes = useMemo(() => {
+    // Each step with problems, and their messages (shown on the step and in its panel).
+    const byNode = new Map<string, string[]>();
+    for (const p of problems ?? []) {
+      if (p.node) {
+        byNode.set(p.node, [...(byNode.get(p.node) ?? []), p.message]);
       }
-      return byNode;
-    },
-    [problems],
-  );
+    }
+    return byNode;
+  }, [problems]);
   const problemEdges = useMemo(
-    () => new Set((problems ?? []).flatMap((p) => (p.edge !== null ? [p.edge] : []))),
+    () =>
+      new Set(
+        (problems ?? []).flatMap((p) => (p.edge !== null ? [p.edge] : [])),
+      ),
     [problems],
   );
 
   const selectedNode =
-    selection?.kind === "node" ? definition.nodes.find((n) => n.id === selection.id) ?? null : null;
-  const selectedSpec = selectedNode ? specOf(catalog, selectedNode.type) : undefined;
-  const selectedEdge = selection?.kind === "edge" ? definition.edges[selection.index] ?? null : null;
+    selection?.kind === 'node'
+      ? (definition.nodes.find((n) => n.id === selection.id) ?? null)
+      : null;
+  const selectedSpec = selectedNode
+    ? specOf(catalog, selectedNode.type)
+    : undefined;
+  const selectedEdge =
+    selection?.kind === 'edge'
+      ? (definition.edges[selection.index] ?? null)
+      : null;
 
   useEffect(() => {
-    setIdDraft(selectedNode?.id ?? "");
+    setIdDraft(selectedNode?.id ?? '');
   }, [selectedNode?.id]);
 
   // A step or connection picked on the canvas shows its properties.
@@ -359,21 +450,34 @@ export function WorkflowEditor({
 
   // A new workflow (WF-096) can be saved as it is: nothing is stored yet.
   const unchanged = workflowKey !== null && sameDefinition(definition, saved);
-  const canSave = !unchanged && problems !== null && problems.length === 0 && !checking && !saving;
-  const canCreateVersion = workflowKey !== null && problems !== null && problems.length === 0 && !checking && !saving;
+  const canSave =
+    !unchanged &&
+    problems !== null &&
+    problems.length === 0 &&
+    !checking &&
+    !saving;
+  const canCreateVersion =
+    workflowKey !== null &&
+    problems !== null &&
+    problems.length === 0 &&
+    !checking &&
+    !saving;
   // A draft may still have problems: it is work in progress (CR-007).
   const draftDirty = !sameDefinition(definition, draftStored);
   // CR-019: why "Lưu" is off, in words.
   const saveBlocked = saving
     ? null
     : checking || problems === null
-      ? "Đang kiểm tra sơ đồ…"
+      ? 'Đang kiểm tra sơ đồ…'
       : problems.length > 0
         ? `Còn ${problems.length} lỗi; xem ở nút trạng thái. Lưu nháp để làm tiếp sau.`
         : unchanged
           ? `Sơ đồ chưa khác v${baseVersion}. Cột, cấu hình đối soát và bộ tiêu chí lưu trong hộp thoại của bước đã ghi đè ngay.`
           : null;
-  const canSaveDraft = workflowKey !== null && !saving && (draftDirty || (draftAt === null && !sameDefinition(definition, saved)));
+  const canSaveDraft =
+    workflowKey !== null &&
+    !saving &&
+    (draftDirty || (draftAt === null && !sameDefinition(definition, saved)));
 
   const place = (spec: CatalogNode, x?: number, y?: number) => {
     let at = { x: x ?? 0, y: y ?? 0 };
@@ -382,7 +486,11 @@ export function WorkflowEditor({
       const center = centerRef.current?.() ?? { x: 0, y: 0 };
       at = { x: center.x - NODE_WIDTH / 2, y: center.y - 40 };
       const taken = (p: { x: number; y: number }) =>
-        definition.nodes.some((n) => Math.abs((n.position?.x ?? 0) - p.x) < 40 && Math.abs((n.position?.y ?? 0) - p.y) < 40);
+        definition.nodes.some(
+          (n) =>
+            Math.abs((n.position?.x ?? 0) - p.x) < 40 &&
+            Math.abs((n.position?.y ?? 0) - p.y) < 40,
+        );
       for (let tries = 0; tries < 20 && taken(at); tries += 1) {
         at = { x: at.x + 40, y: at.y + 40 };
       }
@@ -403,10 +511,10 @@ export function WorkflowEditor({
       next !== definition &&
       target?.type === TABLE_RECONCILE_KIND &&
       !textParam(target.params.set) &&
-      inputSchema(next, target.id, "left") &&
-      inputSchema(next, target.id, "right")
+      inputSchema(next, target.id, 'left') &&
+      inputSchema(next, target.id, 'right')
     ) {
-      setSelection({ kind: "node", id: target.id });
+      setSelection({ kind: 'node', id: target.id });
       setReconcileFor(target.id);
       return;
     }
@@ -417,15 +525,15 @@ export function WorkflowEditor({
       !textParam(target.params.criteria) &&
       checkSource(next, target.id)
     ) {
-      setSelection({ kind: "node", id: target.id });
+      setSelection({ kind: 'node', id: target.id });
       setCriteriaFor(target.id);
     }
   };
 
   const deleteSelection = () => {
-    if (selection?.kind === "node") {
+    if (selection?.kind === 'node') {
       apply(removeNode(definition, selection.id));
-    } else if (selection?.kind === "edge") {
+    } else if (selection?.kind === 'edge') {
       apply(removeEdge(definition, selection.index));
     }
     setSelection(null);
@@ -440,14 +548,14 @@ export function WorkflowEditor({
       setError(
         isValidId(idDraft.trim())
           ? `Mã bước “${idDraft.trim()}” đã có.`
-          : "Mã bước chỉ gồm a–z, 0–9, _ và -, tối đa 40 ký tự.",
+          : 'Mã bước chỉ gồm a–z, 0–9, _ và -, tối đa 40 ký tự.',
       );
       setIdDraft(selectedNode.id);
       return;
     }
     setError(null);
     apply(next);
-    setSelection({ kind: "node", id: idDraft.trim() });
+    setSelection({ kind: 'node', id: idDraft.trim() });
   };
 
   const save = async () => {
@@ -480,7 +588,12 @@ export function WorkflowEditor({
     setError(null);
     try {
       onSaved(
-        await createWorkflowVersion(workflowKey, baseVersion, definition, noteRef.current?.value.trim() || null),
+        await createWorkflowVersion(
+          workflowKey,
+          baseVersion,
+          definition,
+          noteRef.current?.value.trim() || null,
+        ),
         workflowKey,
       );
     } catch (cause) {
@@ -525,35 +638,75 @@ export function WorkflowEditor({
     }
   };
 
+  // Owner 14/12/2026: Ctrl+S = Lưu nháp, Ctrl+Shift+S = Lưu, also from the note box.
+  // Not inside a step's dialog: it saves its own settings.
+  const shortcuts = useRef({ save, saveDraft, canSave, canSaveDraft });
+  shortcuts.current = { save, saveDraft, canSave, canSaveDraft };
+  const mayEdit = can('workflow.edit');
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (
+        !(event.ctrlKey || event.metaKey) ||
+        event.altKey ||
+        event.code !== 'KeyS' ||
+        (event.target as HTMLElement | null)?.closest('[role="dialog"]')
+      ) {
+        return;
+      }
+      event.preventDefault();
+      const now = shortcuts.current;
+      if (!mayEdit) {
+        return;
+      }
+      if (event.shiftKey) {
+        if (now.canSave) {
+          void now.save();
+        }
+      } else if (now.canSaveDraft) {
+        void now.saveDraft();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mayEdit]);
+
   const handleKeys = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
-    if (target.closest("input, select, textarea")) {
+    if (target.closest('input, select, textarea')) {
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
       event.preventDefault();
       if (event.shiftKey) {
         redo();
       } else {
         undo();
       }
-    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "y") {
+    } else if (
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === 'y'
+    ) {
       event.preventDefault();
       redo();
-    } else if ((event.key === "Delete" || event.key === "Backspace") && selection?.kind === "edge") {
+    } else if (
+      (event.key === 'Delete' || event.key === 'Backspace') &&
+      selection?.kind === 'edge'
+    ) {
       event.preventDefault();
       deleteSelection();
     }
   };
 
   const dataLabel = (type: string | null) =>
-    type ? (catalog.dataTypes.find((item) => item.type === type)?.label ?? type) : "Dữ liệu theo loại tệp";
+    type
+      ? (catalog.dataTypes.find((item) => item.type === type)?.label ?? type)
+      : 'Dữ liệu theo loại tệp';
 
   const families = useMemo(() => {
     const groups = new Map<string, CatalogNode[]>();
     // CR-023: legacy steps (Gộp / Lưu) still open in old versions but are not offered.
-    for (const spec of catalog.nodes.filter((s) => s.status !== "LEGACY")) {
-      const family = spec.kind.split(".")[0] ?? "";
+    for (const spec of catalog.nodes.filter((s) => s.status !== 'LEGACY')) {
+      const family = spec.kind.split('.')[0] ?? '';
       groups.set(family, [...(groups.get(family) ?? []), spec]);
     }
     return [...groups.entries()];
@@ -570,39 +723,70 @@ export function WorkflowEditor({
     return found ? portLabel(found, ref.port, catalog) : ref.port;
   };
   /** One end of a connection, in words or in codes. */
-  const endText = (ref: PortRef) => (technical.on ? `${ref.node}.${ref.port}` : nameOf(ref.node));
+  const endText = (ref: PortRef) =>
+    technical.on ? `${ref.node}.${ref.port}` : nameOf(ref.node);
 
   return (
     <div
-      className="wf-editor"
+      className='wf-editor'
       onKeyDown={(event) => {
-        if (event.key === "Escape" && helpOpen) {
+        if (event.key === 'Escape' && helpOpen) {
           return;
         }
         handleKeys(event);
       }}
     >
       {savedNotice && (
-        <Alert className="mt-4 border-in-line bg-in-wash text-in-text" role="status">
+        <Alert
+          className='mt-4 border-in-line bg-in-wash text-in-text'
+          role='status'
+        >
           <AlertTitle>Đã lưu</AlertTitle>
           <AlertDescription>{savedNotice}</AlertDescription>
         </Alert>
       )}
       {/* WF-163 (CR-015 §5.4): one bar on top; palette, canvas, inspector below. */}
-      <div className="wf-detail-bar wf-save" role="group" aria-label="Lưu sơ đồ">
+      <div
+        className='wf-detail-bar wf-save'
+        role='group'
+        aria-label='Lưu sơ đồ'
+      >
         {/* CR-019: the workflow's name on the bar; name and description in a dialog. */}
-        <h2 id="wf-edit-title" className="wf-editor-title" title={definition.name}>
-          {definition.name || "Chưa đặt tên"}
+        <h2
+          id='wf-edit-title'
+          className='wf-editor-title'
+          title={definition.name}
+        >
+          {definition.name || 'Chưa đặt tên'}
         </h2>
-        <Button variant="outline" onClick={() => setNaming(true)} aria-label="Sửa tên và mô tả" title="Sửa tên và mô tả">
-          <Pencil size={16} aria-hidden />
+        <Button
+          variant='outline'
+          onClick={() => setNaming(true)}
+          aria-label='Sửa tên và mô tả'
+          title='Sửa tên và mô tả'
+        >
+          <Pencil
+            size={16}
+            aria-hidden
+          />
         </Button>
-        <span className="muted wf-editor-context">{context}</span>
-        <Popover open={problemsOpen} onOpenChange={setProblemsOpen}>
+        <span className='muted wf-editor-context'>{context}</span>
+        <Popover
+          open={problemsOpen}
+          onOpenChange={setProblemsOpen}
+        >
           <PopoverTrigger asChild>
-            <Button variant="ghost" className="h-auto rounded-full p-0 hover:bg-transparent" aria-label="Kiểm tra sơ đồ" title="Xem kết quả kiểm tra sơ đồ">
+            <Button
+              variant='ghost'
+              className='h-auto rounded-full p-0 hover:bg-transparent'
+              aria-label='Kiểm tra sơ đồ'
+              title='Xem kết quả kiểm tra sơ đồ'
+            >
               {checking || problems === null ? (
-                <span className="check-state" role="status">
+                <span
+                  className='check-state'
+                  role='status'
+                >
                   Đang kiểm tra…
                 </span>
               ) : (
@@ -610,29 +794,35 @@ export function WorkflowEditor({
               )}
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="wf-popover wf-problems" align="start" aria-labelledby="wf-problems-title">
-            <h3 id="wf-problems-title">Kiểm tra sơ đồ</h3>
+          <PopoverContent
+            className='wf-popover wf-problems'
+            align='start'
+            aria-labelledby='wf-problems-title'
+          >
+            <h3 id='wf-problems-title'>Kiểm tra sơ đồ</h3>
             {problems && problems.length > 0 ? (
               <ul>
                 {problems.map((problem, index) => {
-                  const text = technical.on ? problem.message : problemText(problem, definition.nodes, catalog);
+                  const text = technical.on
+                    ? problem.message
+                    : problemText(problem, definition.nodes, catalog);
                   return (
                     <li key={`${problem.code}-${index}`}>
                       {technical.on && (
                         <>
-                          <code>{problem.code}</code>{" "}
+                          <code>{problem.code}</code>{' '}
                         </>
                       )}
                       {problem.node || problem.edge !== null ? (
                         <button
-                          type="button"
-                          className="link-button"
+                          type='button'
+                          className='link-button'
                           onClick={() => {
                             setProblemsOpen(false);
                             setSelection(
                               problem.node
-                                ? { kind: "node", id: problem.node }
-                                : { kind: "edge", index: problem.edge ?? 0 },
+                                ? { kind: 'node', id: problem.node }
+                                : { kind: 'edge', index: problem.edge ?? 0 },
                             );
                           }}
                         >
@@ -646,487 +836,700 @@ export function WorkflowEditor({
                 })}
               </ul>
             ) : (
-              <p className="muted">Không có lỗi.{unchanged ? " Chưa có thay đổi nào." : ""}</p>
+              <p className='muted'>
+                Không có lỗi.{unchanged ? ' Chưa có thay đổi nào.' : ''}
+              </p>
             )}
           </PopoverContent>
         </Popover>
-        <Button variant="outline" onClick={undo} disabled={past.length === 0} aria-label="Hoàn tác" title="Hoàn tác (Ctrl+Z)">
-          <Undo2 size={16} aria-hidden />
+        <Button
+          variant='outline'
+          onClick={undo}
+          disabled={past.length === 0}
+          aria-label='Hoàn tác'
+          title='Hoàn tác (Ctrl+Z)'
+        >
+          <Undo2
+            size={16}
+            aria-hidden
+          />
         </Button>
-        <Button variant="outline" onClick={redo} disabled={future.length === 0} aria-label="Làm lại" title="Làm lại (Ctrl+Y)">
-          <Redo2 size={16} aria-hidden />
+        <Button
+          variant='outline'
+          onClick={redo}
+          disabled={future.length === 0}
+          aria-label='Làm lại'
+          title='Làm lại (Ctrl+Y)'
+        >
+          <Redo2
+            size={16}
+            aria-hidden
+          />
         </Button>
-        <Popover open={helpOpen} onOpenChange={setHelpOpen}>
+        <Popover
+          open={helpOpen}
+          onOpenChange={setHelpOpen}
+        >
           <PopoverTrigger asChild>
-            <Button variant="outline" aria-label="Giải thích" title="Giải thích">
-              <CircleHelp size={16} aria-hidden />
+            <Button
+              variant='outline'
+              aria-label='Giải thích'
+              title='Giải thích'
+            >
+              <CircleHelp
+                size={16}
+                aria-hidden
+              />
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="wf-popover" align="end" aria-labelledby="wf-help-title">
+          <PopoverContent
+            className='wf-popover'
+            align='end'
+            aria-labelledby='wf-help-title'
+          >
             <Button
-              variant="ghost"
-              size="icon-sm"
-              className="absolute top-2 right-2"
-              aria-label="Đóng giải thích"
+              variant='ghost'
+              size='icon-sm'
+              className='absolute top-2 right-2'
+              aria-label='Đóng giải thích'
               onClick={() => setHelpOpen(false)}
             >
               <X />
             </Button>
-            <h3 id="wf-help-title">Cách sửa sơ đồ</h3>
+            <h3 id='wf-help-title'>Cách sửa sơ đồ</h3>
             <ul>
               <li>
-                <strong>Thêm bước:</strong> kéo một bước từ “Danh mục bước” bên trái vào sơ đồ, hoặc bấm “Thêm” để đặt
-                bước vào giữa màn hình.
+                <strong>Thêm bước:</strong> kéo một bước từ “Danh mục bước” bên
+                trái vào sơ đồ, hoặc bấm “Thêm” để đặt bước vào giữa màn hình.
               </li>
               <li>
-                <strong>Di chuyển sơ đồ:</strong> kéo chỗ trống trên sơ đồ, hoặc cuộn bằng bàn di chuột.
+                <strong>Di chuyển sơ đồ:</strong> kéo chỗ trống trên sơ đồ, hoặc
+                cuộn bằng bàn di chuột.
               </li>
               <li>
-                <strong>Nối hai bước:</strong> kéo từ chấm bên phải của một bước tới chấm bên trái của bước
-                khác. Chỉ nối được khi cùng loại dữ liệu.
+                <strong>Nối hai bước:</strong> kéo từ chấm bên phải của một bước
+                tới chấm bên trái của bước khác. Chỉ nối được khi cùng loại dữ
+                liệu.
               </li>
               <li>
-                <strong>Xem và sửa một bước:</strong> bấm vào bước; khung thuộc tính hiện bên phải.
+                <strong>Xem và sửa một bước:</strong> bấm vào bước; khung thuộc
+                tính hiện bên phải.
               </li>
               <li>
-                <strong>Bàn phím:</strong> Tab để tới từng bước, phím mũi tên để dời (giữ Shift để dời xa
-                hơn), Delete để xóa, Ctrl+Z / Ctrl+Y để hoàn tác / làm lại.
+                <strong>Bàn phím:</strong> Tab để tới từng bước, phím mũi tên để
+                dời (giữ Shift để dời xa hơn), Delete để xóa, Ctrl+Z / Ctrl+Y để
+                hoàn tác / làm lại.
               </li>
               <li>
-                <strong>Nối bằng bàn phím:</strong> chọn bước, ở mục “Gửi dữ liệu” chọn bước nhận trong danh
-                sách “Nối tới…” rồi bấm “Nối”.
+                <strong>Nối bằng bàn phím:</strong> chọn bước, ở mục “Gửi dữ
+                liệu” chọn bước nhận trong danh sách “Nối tới…” rồi bấm “Nối”.
               </li>
               <li>
-                <strong>Chạy thử:</strong> chạy bản đang sửa trên tệp thật để xem kết quả; không lưu gì.
+                <strong>Chạy thử:</strong> chạy bản đang sửa trên tệp thật để
+                xem kết quả; không lưu gì.
               </li>
               <li>
-                <strong>Lưu:</strong> “Lưu nháp” giữ bản đang sửa (còn lỗi vẫn lưu được). “Lưu” ghi đè phiên bản đang sửa,
-                không tạo phiên bản. Chỉ “Tạo phiên bản mới” mới tạo phiên bản (kèm bản riêng của cột, đối soát, tiêu chí).
+                <strong>Lưu:</strong> “Lưu nháp” giữ bản đang sửa (còn lỗi vẫn
+                lưu được). “Lưu” ghi đè phiên bản đang sửa, không tạo phiên bản.
+                Chỉ “Tạo phiên bản mới” mới tạo phiên bản (kèm bản riêng của
+                cột, đối soát, tiêu chí).
               </li>
             </ul>
           </PopoverContent>
         </Popover>
-        <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
-        <span className="wf-tools-gap" />
-        <Field className="wf-note">
-          <FieldLabel htmlFor={`${id}-note`}>Ghi chú cho phiên bản</FieldLabel>
+        <TechnicalToggle
+          allowed={technical.allowed}
+          on={technical.on}
+          onChange={technical.setOn}
+        />
+        <span className='wf-tools-gap' />
+        <Field className='wf-note'>
+          {/*<FieldLabel htmlFor={`${id}-note`}>Ghi chú cho phiên bản</FieldLabel>*/}
           <Input
             id={`${id}-note`}
-            type="text"
+            aria-label='Ghi chú cho phiên bản'
+            type='text'
             ref={noteRef}
-            defaultValue=""
+            defaultValue=''
             maxLength={300}
-            placeholder="Ghi chú cho phiên bản"
+            placeholder='Ghi chú cho phiên bản'
           />
         </Field>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant='outline'
+              size='icon'
+              aria-label='Chạy thử'
+              disabled={checking || problems === null || !can('workflow.run')}
+              onClick={() => setTrialOpen(true)}
+            >
+              <Play aria-hidden />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>
+            Chạy thử: chạy bản đang sửa trên tệp thật; không lưu kết quả
+          </TooltipContent>
+        </Tooltip>
         <Button
-          variant="outline"
-          disabled={checking || problems === null || !can("workflow.run")}
-          title="Chạy bản đang sửa trên tệp thật; không lưu kết quả"
-          onClick={() => setTrialOpen(true)}
+          variant='default'
+          disabled={!canSave || !can('workflow.edit')}
+          title={saveBlocked ?? 'Lưu (Ctrl+Shift+S)'}
+          onClick={() => void save()}
         >
-          <Play size={16} aria-hidden />
-          Chạy thử
+          {saving ? 'Đang lưu…' : 'Lưu'}
         </Button>
         {workflowKey !== null && (
-          <Button variant="outline" disabled={!canSaveDraft || !can("workflow.edit")} onClick={() => void saveDraft()}>
-            Lưu nháp
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant='outline'
+                size='icon'
+                aria-label='Thao tác với bản đang sửa'
+                title='Lưu nháp, tạo phiên bản mới, bỏ bản nháp'
+              >
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align='end'
+              className='min-w-56'
+            >
+              <DropdownMenuItem
+                disabled={!canSaveDraft || !can('workflow.edit')}
+                aria-keyshortcuts='Control+S'
+                onSelect={() => void saveDraft()}
+              >
+                <Save /> Lưu nháp
+                <DropdownMenuShortcut aria-hidden>Ctrl+S</DropdownMenuShortcut>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!canSave || !can('workflow.edit')}
+                aria-keyshortcuts='Control+Shift+S'
+                onSelect={() => void save()}
+              >
+                <Save /> Lưu
+                <DropdownMenuShortcut aria-hidden>Ctrl+Shift+S</DropdownMenuShortcut>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!canCreateVersion}
+                title={`v${baseVersion} giữ nguyên cấu hình đang dùng; phiên bản mới có bản cấu hình riêng`}
+                onSelect={() => void createVersion()}
+              >
+                <FilePlus2 /> Tạo phiên bản mới
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={draftAt === null || saving}
+                onSelect={() => void discardDraft()}
+              >
+                <Trash2 /> Bỏ bản nháp
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
-        <Button variant="default" disabled={!canSave || !can("workflow.edit")} title={saveBlocked ?? undefined} onClick={() => void save()}>
-          {saving ? "Đang lưu…" : "Lưu"}
-        </Button>
-        {workflowKey !== null && (
-          <Button
-            variant="outline"
-            disabled={!canCreateVersion}
-            title={`v${baseVersion} giữ nguyên cấu hình đang dùng; phiên bản mới có bản cấu hình riêng`}
-            onClick={() => void createVersion()}
-          >
-            Tạo phiên bản mới
-          </Button>
-        )}
-        {draftAt !== null && (
-          <Button variant="outline" disabled={saving} onClick={() => void discardDraft()}>
-            Bỏ bản nháp
-          </Button>
-        )}
-        <Button variant="outline" onClick={onCancel}>
+        <Button
+          variant='outline'
+          onClick={onCancel}
+        >
           Hủy
         </Button>
       </div>
       {error && (
-        <Alert className="mt-4" variant="destructive" role="alert">
+        <Alert
+          className='mt-4'
+          variant='destructive'
+          role='alert'
+        >
           <AlertTitle>Chưa lưu được</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
 
       <div
-        className={`wf-stage wf-editor-stage${paletteOpen ? "" : " no-palette"}${inspectorOpen ? "" : " no-inspector"}`}
+        className={`wf-stage wf-editor-stage${paletteOpen ? '' : ' no-palette'}${inspectorOpen ? '' : ' no-inspector'}`}
       >
-          {listDrag?.moved && (
-            <div className="wf-palette-ghost" style={{ left: listDrag.x, top: listDrag.y }} aria-hidden="true">
-              {listDrag.label}
-            </div>
-          )}
-          <aside id="wf-palette" className="wf-palette" aria-label="Danh mục bước" hidden={!paletteOpen}>
-            <p className="wf-hint muted">Kéo một bước vào sơ đồ, hoặc bấm “Thêm”.</p>
-            {families.map(([family, specs]) => (
-              <section key={family}>
-                <h4>{familyLabels[family] ?? family}</h4>
-                <ul>
-                  {specs.map((spec) => {
-                    const available = spec.status === "AVAILABLE";
-                    return (
-                      <li
-                        key={spec.kind}
-                        className={`wf-palette-item${available ? "" : " is-reserved"}`}
-                        onPointerDown={(event) => {
-                          if (!available || event.button !== 0 || (event.target as Element).closest("button")) {
-                            return;
-                          }
-                          event.preventDefault();
-                          setListDrag({ kind: spec.kind, label: spec.label, x: event.clientX, y: event.clientY, moved: false });
-                        }}
-                        title={spec.description}
+        {listDrag?.moved && (
+          <div
+            className='wf-palette-ghost'
+            style={{ left: listDrag.x, top: listDrag.y }}
+            aria-hidden='true'
+          >
+            {listDrag.label}
+          </div>
+        )}
+        <aside
+          id='wf-palette'
+          className='wf-palette'
+          aria-label='Danh mục bước'
+          hidden={!paletteOpen}
+        >
+          <p className='wf-hint muted'>
+            Kéo một bước vào sơ đồ, hoặc bấm “Thêm”.
+          </p>
+          {families.map(([family, specs]) => (
+            <section key={family}>
+              <h4>{familyLabels[family] ?? family}</h4>
+              <ul>
+                {specs.map((spec) => {
+                  const available = spec.status === 'AVAILABLE';
+                  return (
+                    <li
+                      key={spec.kind}
+                      className={`wf-palette-item${available ? '' : ' is-reserved'}`}
+                      onPointerDown={(event) => {
+                        if (
+                          !available ||
+                          event.button !== 0 ||
+                          (event.target as Element).closest('button')
+                        ) {
+                          return;
+                        }
+                        event.preventDefault();
+                        setListDrag({
+                          kind: spec.kind,
+                          label: spec.label,
+                          x: event.clientX,
+                          y: event.clientY,
+                          moved: false,
+                        });
+                      }}
+                      title={spec.description}
+                    >
+                      <span>
+                        {spec.label}
+                        {!available && <small> · chưa dùng được</small>}
+                        {technical.on && (
+                          <code className='wf-palette-kind'>{spec.kind}</code>
+                        )}
+                      </span>
+                      <button
+                        type='button'
+                        className='link-button'
+                        disabled={!available}
+                        onClick={() => place(spec)}
+                        aria-label={`Thêm bước ${spec.label}`}
                       >
-                        <span>
-                          {spec.label}
-                          {!available && <small> · chưa dùng được</small>}
-                          {technical.on && <code className="wf-palette-kind">{spec.kind}</code>}
-                        </span>
-                        <button
-                          type="button"
-                          className="link-button"
-                          disabled={!available}
-                          onClick={() => place(spec)}
-                          aria-label={`Thêm bước ${spec.label}`}
-                        >
-                          Thêm
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            ))}
-          </aside>
+                        Thêm
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </aside>
 
-        <div className="wf-editor-canvas">
+        <div className='wf-editor-canvas'>
           {/* CR-019: the step list's tab sits on the canvas's top-left edge, so it rides along the list when open. */}
           <button
-            type="button"
-            className="wf-palette-tab"
+            type='button'
+            className='wf-palette-tab'
             onClick={() => setPaletteOpen((open) => !open)}
             aria-expanded={paletteOpen}
-            aria-controls="wf-palette"
-            aria-label={paletteOpen ? "Thu gọn danh mục bước" : "Mở danh mục bước"}
-            title={paletteOpen ? "Thu gọn danh mục bước" : "Mở danh mục bước"}
+            aria-controls='wf-palette'
+            aria-label={
+              paletteOpen ? 'Thu gọn danh mục bước' : 'Mở danh mục bước'
+            }
+            title={paletteOpen ? 'Thu gọn danh mục bước' : 'Mở danh mục bước'}
           >
-            {paletteOpen ? <ChevronsLeft size={16} aria-hidden /> : <ChevronsRight size={16} aria-hidden />}
+            {paletteOpen ? (
+              <ChevronsLeft
+                size={16}
+                aria-hidden
+              />
+            ) : (
+              <ChevronsRight
+                size={16}
+                aria-hidden
+              />
+            )}
           </button>
-        <WorkflowCanvas
-          definition={definition}
-          catalog={catalog}
-          selection={selection}
-          problemNodes={problemNodes}
-          problemEdges={problemEdges}
-          technical={technical.on}
-          onSelect={setSelection}
-          // One undo entry per drag (or per arrow-key nudge), taken at its start.
-          onMoveStart={canvasEvents.onMoveStart}
-          onMove={canvasEvents.onMove}
-          onConnect={canvasEvents.onConnect}
-          onDropKind={canvasEvents.onDropKind}
-          onDelete={canvasEvents.onDelete}
-          zoom={zoom}
-          onZoom={setZoom}
-          centerRef={centerRef}
-          dropRef={dropRef}
-        />
-          <ZoomControls zoom={zoom} onChange={setZoom} />
+          <WorkflowCanvas
+            definition={definition}
+            catalog={catalog}
+            selection={selection}
+            problemNodes={problemNodes}
+            problemEdges={problemEdges}
+            technical={technical.on}
+            onSelect={setSelection}
+            // One undo entry per drag (or per arrow-key nudge), taken at its start.
+            onMoveStart={canvasEvents.onMoveStart}
+            onMove={canvasEvents.onMove}
+            onConnect={canvasEvents.onConnect}
+            onDropKind={canvasEvents.onDropKind}
+            onDelete={canvasEvents.onDelete}
+            zoom={zoom}
+            onZoom={setZoom}
+            centerRef={centerRef}
+            dropRef={dropRef}
+          />
+          <ZoomControls
+            zoom={zoom}
+            onChange={setZoom}
+          />
         </div>
 
-        <aside id="wf-inspector" className="wf-inspector" aria-label="Thuộc tính" hidden={!inspectorOpen}>
-            {selectedNode || selectedEdge ? (
-          <div className="wf-inspector-part">
-            <button
-              type="button"
-              className="wf-close"
-              aria-label="Đóng thuộc tính"
-              onClick={() => {
-                setSelection(null);
-                setInspectorOpen(false);
-              }}
-            >
-              <X size={16} aria-hidden />
-            </button>
-            {selectedNode ? (
-              <>
-                <h3>{stepName(selectedNode, catalog)}</h3>
-                {technical.on && (
-                  <p className="wf-node-kind">
-                    <code>{selectedNode.type}</code>
-                  </p>
-                )}
-                {selectedSpec?.description && <p>{selectedSpec.description}</p>}
-                {problemNodes.has(selectedNode.id) && (
-                  <Alert className="wf-node-problems mt-4" variant="destructive" role="status">
-                    <AlertTitle>Bước này còn lỗi:</AlertTitle>
-                    <AlertDescription>
-                      <ul>
-                        {problemNodes.get(selectedNode.id)!.map((message) => (
-                          <li key={message}>{message}</li>
-                        ))}
-                      </ul>
-                    </AlertDescription>
-                  </Alert>
-                )}
-                {selectedNode.type === EXCEL_KIND && (
-                  <>
-                    <Button variant="outline" className="mt-1 mb-2.5" onClick={() => setSchemaFor(selectedNode.id)}>
-                      Khai báo cột…
-                    </Button>
-                    <p className="finding-sub">
-                      {typeof selectedNode.params.schema === "string" && selectedNode.params.schema
-                        ? `Dùng khai báo “${usedName(selectedNode)}”.`
-                        : "Chưa khai báo cột cho tệp này."}
+        <aside
+          id='wf-inspector'
+          className='wf-inspector'
+          aria-label='Thuộc tính'
+          hidden={!inspectorOpen}
+        >
+          {selectedNode || selectedEdge ? (
+            <div className='wf-inspector-part'>
+              <button
+                type='button'
+                className='wf-close'
+                aria-label='Đóng thuộc tính'
+                onClick={() => {
+                  setSelection(null);
+                  setInspectorOpen(false);
+                }}
+              >
+                <X
+                  size={16}
+                  aria-hidden
+                />
+              </button>
+              {selectedNode ? (
+                <>
+                  <h3>{stepName(selectedNode, catalog)}</h3>
+                  {technical.on && (
+                    <p className='wf-node-kind'>
+                      <code>{selectedNode.type}</code>
                     </p>
-                  </>
-                )}
-                {selectedNode.type === TABLE_RECONCILE_KIND && (
-                  <>
-                    <Button
-                      variant="outline"
-                      className="mt-1 mb-2.5"
-                      onClick={() => setReconcileFor(selectedNode.id)}
+                  )}
+                  {selectedSpec?.description && (
+                    <p>{selectedSpec.description}</p>
+                  )}
+                  {problemNodes.has(selectedNode.id) && (
+                    <Alert
+                      className='wf-node-problems mt-4'
+                      variant='destructive'
+                      role='status'
                     >
-                      Cấu hình đối soát…
-                    </Button>
-                    <p className="finding-sub">
-                      {!inputSchema(definition, selectedNode.id, "left") ||
-                      !inputSchema(definition, selectedNode.id, "right")
-                        ? "Nối hai bước Tệp Excel đã khai báo cột vào bước này."
-                        : textParam(selectedNode.params.set)
-                          ? `Dùng cấu hình “${usedName(selectedNode)}”.`
-                          : "Chưa có cấu hình đối soát."}
-                    </p>
-                  </>
-                )}
-                {selectedNode.type === FILTER_KIND && !technical.on && (
-                  <TableFilterPanel
-                    definition={definition}
-                    nodeId={selectedNode.id}
-                    technical={technical.on}
-                    onChange={(params) =>
-                      apply({
-                        ...definition,
-                        nodes: definition.nodes.map((n) => (n.id === selectedNode.id ? { ...n, params } : n)),
-                      })
-                    }
-                  />
-                )}
-                {selectedNode.type === GROUP_KIND && !technical.on && (
-                  <TableGroupPanel
-                    definition={definition}
-                    nodeId={selectedNode.id}
-                    technical={technical.on}
-                    onChange={(params) =>
-                      apply({
-                        ...definition,
-                        nodes: definition.nodes.map((n) => (n.id === selectedNode.id ? { ...n, params } : n)),
-                      })
-                    }
-                  />
-                )}
-                {selectedNode.type === CHECK_KIND && (
-                  <>
-                    <Button variant="outline" className="mt-1 mb-2.5" onClick={() => setCriteriaFor(selectedNode.id)}>
-                      Bộ tiêu chí…
-                    </Button>
-                    <p className="finding-sub">
-                      {!checkSource(definition, selectedNode.id)
-                        ? "Nối đúng một: Tệp Excel đã khai báo cột, hoặc bước Đối soát đã có cấu hình."
-                        : textParam(selectedNode.params.criteria)
-                          ? `Dùng bộ tiêu chí “${usedName(selectedNode)}”.`
-                          : "Chưa có bộ tiêu chí."}
-                    </p>
-                  </>
-                )}
-                {technical.on && (
-                  <Field>
-                    <FieldLabel htmlFor={`${id}-step-id`}>Mã bước</FieldLabel>
-                    <Input
-                      id={`${id}-step-id`}
-                      type="text"
-                      value={idDraft}
-                      maxLength={40}
-                      onChange={(event) => setIdDraft(event.target.value)}
-                      onBlur={commitId}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          commitId();
-                        }
-                      }}
+                      <AlertTitle>Bước này còn lỗi:</AlertTitle>
+                      <AlertDescription>
+                        <ul>
+                          {problemNodes.get(selectedNode.id)!.map((message) => (
+                            <li key={message}>{message}</li>
+                          ))}
+                        </ul>
+                      </AlertDescription>
+                    </Alert>
+                  )}
+                  {selectedNode.type === EXCEL_KIND && (
+                    <>
+                      <Button
+                        variant='outline'
+                        className='mt-1 mb-2.5'
+                        onClick={() => setSchemaFor(selectedNode.id)}
+                      >
+                        Khai báo cột…
+                      </Button>
+                      <p className='finding-sub'>
+                        {typeof selectedNode.params.schema === 'string' &&
+                        selectedNode.params.schema
+                          ? `Dùng khai báo “${usedName(selectedNode)}”.`
+                          : 'Chưa khai báo cột cho tệp này.'}
+                      </p>
+                    </>
+                  )}
+                  {selectedNode.type === TABLE_RECONCILE_KIND && (
+                    <>
+                      <Button
+                        variant='outline'
+                        className='mt-1 mb-2.5'
+                        onClick={() => setReconcileFor(selectedNode.id)}
+                      >
+                        Cấu hình đối soát…
+                      </Button>
+                      <p className='finding-sub'>
+                        {!inputSchema(definition, selectedNode.id, 'left') ||
+                        !inputSchema(definition, selectedNode.id, 'right')
+                          ? 'Nối hai bước Tệp Excel đã khai báo cột vào bước này.'
+                          : textParam(selectedNode.params.set)
+                            ? `Dùng cấu hình “${usedName(selectedNode)}”.`
+                            : 'Chưa có cấu hình đối soát.'}
+                      </p>
+                    </>
+                  )}
+                  {selectedNode.type === FILTER_KIND && !technical.on && (
+                    <TableFilterPanel
+                      definition={definition}
+                      nodeId={selectedNode.id}
+                      technical={technical.on}
+                      onChange={(params) =>
+                        apply({
+                          ...definition,
+                          nodes: definition.nodes.map((n) =>
+                            n.id === selectedNode.id ? { ...n, params } : n,
+                          ),
+                        })
+                      }
                     />
-                  </Field>
-                )}
-                {selectedSpec?.params
-                  .filter(
-                    (param) =>
-                      technical.on ||
-                      !(
-                        (selectedNode.type === EXCEL_KIND && SCHEMA_PARAMS.includes(param.name)) ||
-                        (selectedNode.type === TABLE_RECONCILE_KIND && SET_PARAMS.includes(param.name)) ||
-                        (selectedNode.type === CHECK_KIND && CRITERIA_PARAMS.includes(param.name)) ||
-                        selectedNode.type === FILTER_KIND ||
-                        selectedNode.type === GROUP_KIND
-                      ),
-                  )
-                  .map((param) => (
-                  <ParamField
-                    key={param.name}
-                    param={param}
-                    technical={technical.on}
-                    value={selectedNode.params[param.name]}
-                    onChange={(value) => apply(setParam(definition, selectedNode.id, param.name, value))}
-                  />
-                ))}
-
-                {selectedSpec && selectedSpec.inputs.length > 0 && (
-                  <div className="wf-ports">
-                    <h4>Nhận dữ liệu</h4>
-                    {selectedSpec.inputs.map((port) => {
-                      const incoming = definition.edges
-                        .map((edge, index) => ({ edge, index }))
-                        .filter(({ edge }) => edge.to.node === selectedNode.id && edge.to.port === port.name);
-                      return (
-                        <div key={port.name} className="wf-port-row">
-                          <span>
-                            {technical.on && (
-                              <>
-                                <code>{port.name}</code> ·{" "}
-                              </>
-                            )}
-                            {portLabel(selectedNode, port.name, catalog)}
-                            {port.required && " · bắt buộc"}
-                          </span>
-                          {incoming.length === 0 ? (
-                            <span className="muted">chưa nối</span>
-                          ) : (
-                            incoming.map(({ edge, index }) => (
-                              <span key={index} className="wf-link">
-                                từ {endText(edge.from)}{" "}
-                                <button
-                                  type="button"
-                                  className="link-button"
-                                  onClick={() => apply(removeEdge(definition, index))}
-                                >
-                                  Gỡ
-                                </button>
-                              </span>
-                            ))
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {selectedSpec && selectedSpec.outputs.length > 0 && (
-                  <div className="wf-ports">
-                    <h4>Gửi dữ liệu</h4>
-                    {selectedSpec.outputs.map((port) => (
-                      <OutputRow
-                        key={port.name}
-                        label={
-                          technical.on
-                            ? `${port.name} · ${dataLabel(portType(port, selectedNode.params))}`
-                            : dataLabel(portType(port, selectedNode.params))
+                  )}
+                  {selectedNode.type === GROUP_KIND && !technical.on && (
+                    <TableGroupPanel
+                      definition={definition}
+                      nodeId={selectedNode.id}
+                      technical={technical.on}
+                      onChange={(params) =>
+                        apply({
+                          ...definition,
+                          nodes: definition.nodes.map((n) =>
+                            n.id === selectedNode.id ? { ...n, params } : n,
+                          ),
+                        })
+                      }
+                    />
+                  )}
+                  {selectedNode.type === CHECK_KIND && (
+                    <>
+                      <Button
+                        variant='outline'
+                        className='mt-1 mb-2.5'
+                        onClick={() => setCriteriaFor(selectedNode.id)}
+                      >
+                        Bộ tiêu chí…
+                      </Button>
+                      <p className='finding-sub'>
+                        {!checkSource(definition, selectedNode.id)
+                          ? 'Nối đúng một: Tệp Excel đã khai báo cột, hoặc bước Đối soát đã có cấu hình.'
+                          : textParam(selectedNode.params.criteria)
+                            ? `Dùng bộ tiêu chí “${usedName(selectedNode)}”.`
+                            : 'Chưa có bộ tiêu chí.'}
+                      </p>
+                    </>
+                  )}
+                  {technical.on && (
+                    <Field>
+                      <FieldLabel htmlFor={`${id}-step-id`}>Mã bước</FieldLabel>
+                      <Input
+                        id={`${id}-step-id`}
+                        type='text'
+                        value={idDraft}
+                        maxLength={40}
+                        onChange={(event) => setIdDraft(event.target.value)}
+                        onBlur={commitId}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            commitId();
+                          }
+                        }}
+                      />
+                    </Field>
+                  )}
+                  {selectedSpec?.params
+                    .filter(
+                      (param) =>
+                        technical.on ||
+                        !(
+                          (selectedNode.type === EXCEL_KIND &&
+                            SCHEMA_PARAMS.includes(param.name)) ||
+                          (selectedNode.type === TABLE_RECONCILE_KIND &&
+                            SET_PARAMS.includes(param.name)) ||
+                          (selectedNode.type === CHECK_KIND &&
+                            CRITERIA_PARAMS.includes(param.name)) ||
+                          selectedNode.type === FILTER_KIND ||
+                          selectedNode.type === GROUP_KIND
+                        ),
+                    )
+                    .map((param) => (
+                      <ParamField
+                        key={param.name}
+                        param={param}
+                        technical={technical.on}
+                        value={selectedNode.params[param.name]}
+                        onChange={(value) =>
+                          apply(
+                            setParam(
+                              definition,
+                              selectedNode.id,
+                              param.name,
+                              value,
+                            ),
+                          )
                         }
-                        targets={compatibleTargets(definition, catalog, {
-                          node: selectedNode.id,
-                          port: port.name,
-                        }).map((target) => ({
-                          ...target,
-                          label: technical.on
-                            ? `${target.node}.${target.port}`
-                            : `${nameOf(target.node)} · ${portOf(target)}`,
-                        }))}
-                        connected={definition.edges
-                          .filter((edge) => edge.from.node === selectedNode.id && edge.from.port === port.name)
-                          .map((edge) => ({
-                            key: `${edge.to.node}.${edge.to.port}`,
-                            text: endText(edge.to),
-                          }))}
-                        onConnect={(to) => connectPorts({ node: selectedNode.id, port: port.name }, to)}
                       />
                     ))}
-                  </div>
-                )}
 
-                <Button variant="outline" className="mt-3.5 text-out-text" onClick={deleteSelection}>
-                  Xóa bước này
-                </Button>
-              </>
-            ) : selectedEdge ? (
-              <>
-                <h3>Đường nối</h3>
-                <p>
-                  Từ <strong>{nameOf(selectedEdge.from.node)}</strong> tới{" "}
-                  <strong>{nameOf(selectedEdge.to.node)}</strong>, mang dữ liệu “{portOf(selectedEdge.from)}”.
-                </p>
-                {technical.on && (
+                  {selectedSpec && selectedSpec.inputs.length > 0 && (
+                    <div className='wf-ports'>
+                      <h4>Nhận dữ liệu</h4>
+                      {selectedSpec.inputs.map((port) => {
+                        const incoming = definition.edges
+                          .map((edge, index) => ({ edge, index }))
+                          .filter(
+                            ({ edge }) =>
+                              edge.to.node === selectedNode.id &&
+                              edge.to.port === port.name,
+                          );
+                        return (
+                          <div
+                            key={port.name}
+                            className='wf-port-row'
+                          >
+                            <span>
+                              {technical.on && (
+                                <>
+                                  <code>{port.name}</code> ·{' '}
+                                </>
+                              )}
+                              {portLabel(selectedNode, port.name, catalog)}
+                              {port.required && ' · bắt buộc'}
+                            </span>
+                            {incoming.length === 0 ? (
+                              <span className='muted'>chưa nối</span>
+                            ) : (
+                              incoming.map(({ edge, index }) => (
+                                <span
+                                  key={index}
+                                  className='wf-link'
+                                >
+                                  từ {endText(edge.from)}{' '}
+                                  <button
+                                    type='button'
+                                    className='link-button'
+                                    onClick={() =>
+                                      apply(removeEdge(definition, index))
+                                    }
+                                  >
+                                    Gỡ
+                                  </button>
+                                </span>
+                              ))
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {selectedSpec && selectedSpec.outputs.length > 0 && (
+                    <div className='wf-ports'>
+                      <h4>Gửi dữ liệu</h4>
+                      {selectedSpec.outputs.map((port) => (
+                        <OutputRow
+                          key={port.name}
+                          label={
+                            technical.on
+                              ? `${port.name} · ${dataLabel(portType(port, selectedNode.params))}`
+                              : dataLabel(portType(port, selectedNode.params))
+                          }
+                          targets={compatibleTargets(definition, catalog, {
+                            node: selectedNode.id,
+                            port: port.name,
+                          }).map((target) => ({
+                            ...target,
+                            label: technical.on
+                              ? `${target.node}.${target.port}`
+                              : `${nameOf(target.node)} · ${portOf(target)}`,
+                          }))}
+                          connected={definition.edges
+                            .filter(
+                              (edge) =>
+                                edge.from.node === selectedNode.id &&
+                                edge.from.port === port.name,
+                            )
+                            .map((edge) => ({
+                              key: `${edge.to.node}.${edge.to.port}`,
+                              text: endText(edge.to),
+                            }))}
+                          onConnect={(to) =>
+                            connectPorts(
+                              { node: selectedNode.id, port: port.name },
+                              to,
+                            )
+                          }
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  <Button
+                    variant='outline'
+                    className='mt-3.5 text-out-text'
+                    onClick={deleteSelection}
+                  >
+                    Xóa bước này
+                  </Button>
+                </>
+              ) : selectedEdge ? (
+                <>
+                  <h3>Đường nối</h3>
                   <p>
-                    <code>
-                      {selectedEdge.from.node}.{selectedEdge.from.port} → {selectedEdge.to.node}.
-                      {selectedEdge.to.port}
-                    </code>
+                    Từ <strong>{nameOf(selectedEdge.from.node)}</strong> tới{' '}
+                    <strong>{nameOf(selectedEdge.to.node)}</strong>, mang dữ
+                    liệu “{portOf(selectedEdge.from)}”.
                   </p>
-                )}
-                <Button variant="outline" className="mt-3.5 text-out-text" onClick={deleteSelection}>
-                  Gỡ đường nối
-                </Button>
-              </>
-            ) : null}
-          </div>
-            ) : (
-              <section className="wf-inspector-part" aria-labelledby="wf-workflow-props">
-                <button
-                  type="button"
-                  className="wf-close"
-                  aria-label="Đóng khung thuộc tính"
-                  onClick={() => setInspectorOpen(false)}
-                >
-                  <X size={16} aria-hidden />
-                </button>
-                <h3 id="wf-workflow-props">Thuộc tính</h3>
-                <p className="muted">Bấm một bước hoặc một đường nối để xem và sửa.</p>
-                {saveBlocked && !checking && problems !== null && (
-                  <p className="finding-sub">
-                    <strong>Chưa lưu được:</strong> {saveBlocked}
-                  </p>
-                )}
-              </section>
-            )}
+                  {technical.on && (
+                    <p>
+                      <code>
+                        {selectedEdge.from.node}.{selectedEdge.from.port} →{' '}
+                        {selectedEdge.to.node}.{selectedEdge.to.port}
+                      </code>
+                    </p>
+                  )}
+                  <Button
+                    variant='outline'
+                    className='mt-3.5 text-out-text'
+                    onClick={deleteSelection}
+                  >
+                    Gỡ đường nối
+                  </Button>
+                </>
+              ) : null}
+            </div>
+          ) : (
+            <section
+              className='wf-inspector-part'
+              aria-labelledby='wf-workflow-props'
+            >
+              <button
+                type='button'
+                className='wf-close'
+                aria-label='Đóng khung thuộc tính'
+                onClick={() => setInspectorOpen(false)}
+              >
+                <X
+                  size={16}
+                  aria-hidden
+                />
+              </button>
+              <h3 id='wf-workflow-props'>Thuộc tính</h3>
+              <p className='muted'>
+                Bấm một bước hoặc một đường nối để xem và sửa.
+              </p>
+              {saveBlocked && !checking && problems !== null && (
+                <p className='finding-sub'>
+                  <strong>Chưa lưu được:</strong> {saveBlocked}
+                </p>
+              )}
+            </section>
+          )}
 
-          <p className="muted wf-hint wf-save-hint">
+          <p className='muted wf-hint wf-save-hint'>
             {workflowKey === null
-              ? "Quy trình mới: bấm Lưu để tạo v1; bấm Hủy thì không lưu gì."
+              ? 'Quy trình mới: bấm Lưu để tạo v1; bấm Hủy thì không lưu gì.'
               : `Sửa v${baseVersion}. Lưu nháp: giữ bản đang sửa, chưa dùng khi chạy. Lưu: ghi đè v${baseVersion}. Tạo phiên bản mới: v${baseVersion} giữ nguyên cấu hình đang dùng, bản mới có cấu hình riêng.`}
-            {draftAt !== null && ` Bản nháp lưu lúc ${new Date(draftAt).toLocaleString("vi-VN")}${draftDirty ? " · có thay đổi chưa lưu" : ""}.`}
+            {draftAt !== null &&
+              ` Bản nháp lưu lúc ${new Date(draftAt).toLocaleString('vi-VN')}${draftDirty ? ' · có thay đổi chưa lưu' : ''}.`}
           </p>
-          </aside>
+        </aside>
 
         {naming && (
           <NameDialog
             name={definition.name}
-            description={definition.description ?? ""}
+            description={definition.description ?? ''}
             onClose={() => setNaming(false)}
             onSave={(name, description) => {
               const { description: _old, ...rest } = definition;
-              apply(description ? { ...rest, name, description } : { ...rest, name });
+              apply(
+                description
+                  ? { ...rest, name, description }
+                  : { ...rest, name },
+              );
               setNaming(false);
             }}
           />
@@ -1134,14 +1537,14 @@ export function WorkflowEditor({
 
         {trialOpen && (
           <RunWorkflowModal
-            workflowKey={workflowKey ?? ""}
+            workflowKey={workflowKey ?? ''}
             version={baseVersion}
             draft={definition}
             nodes={definition.nodes.map((node) => ({
               id: node.id,
               kind: node.type,
               label: stepName(node, catalog),
-              description: "",
+              description: '',
               isRule: false,
               params: node.params,
               x: node.position?.x ?? null,
@@ -1152,61 +1555,84 @@ export function WorkflowEditor({
           />
         )}
 
-        {schemaFor && definition.nodes.some((node) => node.id === schemaFor) && (
-          <SourceSchemaModal
-            stepTitle={nameOf(schemaFor)}
-            schemaKey={(() => {
-              const value = definition.nodes.find((node) => node.id === schemaFor)?.params.schema;
-              return typeof value === "string" && value ? value : null;
-            })()}
-            onSaved={(saved) => {
-              apply(setParam(definition, schemaFor, "schema", saved.key));
-              setSchemaFor(null);
-              setSavedNotice(`Đã lưu khai báo cột “${saved.definition.name}” v${saved.version}; dùng ngay cho lần chạy sau.`);
-            }}
-            onClose={() => setSchemaFor(null)}
-          />
-        )}
+        {schemaFor &&
+          definition.nodes.some((node) => node.id === schemaFor) && (
+            <SourceSchemaModal
+              stepTitle={nameOf(schemaFor)}
+              schemaKey={(() => {
+                const value = definition.nodes.find(
+                  (node) => node.id === schemaFor,
+                )?.params.schema;
+                return typeof value === 'string' && value ? value : null;
+              })()}
+              onSaved={(saved) => {
+                apply(setParam(definition, schemaFor, 'schema', saved.key));
+                setSchemaFor(null);
+                setSavedNotice(
+                  `Đã lưu khai báo cột “${saved.definition.name}” v${saved.version}; dùng ngay cho lần chạy sau.`,
+                );
+              }}
+              onClose={() => setSchemaFor(null)}
+            />
+          )}
 
-        {reconcileFor && definition.nodes.some((node) => node.id === reconcileFor) && (
-          <TableReconcileModal
-            stepTitle={nameOf(reconcileFor)}
-            setKey={textParam(definition.nodes.find((node) => node.id === reconcileFor)?.params.set)}
-            leftSchemaKey={inputSchema(definition, reconcileFor, "left")}
-            rightSchemaKey={inputSchema(definition, reconcileFor, "right")}
-            leftSteps={tableSource(definition, reconcileFor, "left")?.steps ?? []}
-            rightSteps={tableSource(definition, reconcileFor, "right")?.steps ?? []}
-            onSaved={(saved) => {
-              apply(setParam(definition, reconcileFor, "set", saved.key));
-              setReconcileFor(null);
-              setSavedNotice(`Đã lưu cấu hình đối soát v${saved.version}; dùng ngay cho lần chạy sau.`);
-            }}
-            onOpenSchema={(schemaKey) => {
-              const source = definition.nodes.find(
-                (node) => node.type === "source.excel" && node.params.schema === schemaKey,
-              );
-              if (source) {
-                setReconcileFor(null);
-                setSchemaFor(source.id);
+        {reconcileFor &&
+          definition.nodes.some((node) => node.id === reconcileFor) && (
+            <TableReconcileModal
+              stepTitle={nameOf(reconcileFor)}
+              setKey={textParam(
+                definition.nodes.find((node) => node.id === reconcileFor)
+                  ?.params.set,
+              )}
+              leftSchemaKey={inputSchema(definition, reconcileFor, 'left')}
+              rightSchemaKey={inputSchema(definition, reconcileFor, 'right')}
+              leftSteps={
+                tableSource(definition, reconcileFor, 'left')?.steps ?? []
               }
-            }}
-            onClose={() => setReconcileFor(null)}
-          />
-        )}
+              rightSteps={
+                tableSource(definition, reconcileFor, 'right')?.steps ?? []
+              }
+              onSaved={(saved) => {
+                apply(setParam(definition, reconcileFor, 'set', saved.key));
+                setReconcileFor(null);
+                setSavedNotice(
+                  `Đã lưu cấu hình đối soát v${saved.version}; dùng ngay cho lần chạy sau.`,
+                );
+              }}
+              onOpenSchema={(schemaKey) => {
+                const source = definition.nodes.find(
+                  (node) =>
+                    node.type === 'source.excel' &&
+                    node.params.schema === schemaKey,
+                );
+                if (source) {
+                  setReconcileFor(null);
+                  setSchemaFor(source.id);
+                }
+              }}
+              onClose={() => setReconcileFor(null)}
+            />
+          )}
 
-        {criteriaFor && definition.nodes.some((node) => node.id === criteriaFor) && (
-          <CriteriaModal
-            stepTitle={nameOf(criteriaFor)}
-            criteriaKey={textParam(definition.nodes.find((node) => node.id === criteriaFor)?.params.criteria)}
-            source={checkSource(definition, criteriaFor)}
-            onSaved={(saved) => {
-              apply(setParam(definition, criteriaFor, "criteria", saved.key));
-              setCriteriaFor(null);
-              setSavedNotice(`Đã lưu bộ tiêu chí v${saved.version}; dùng ngay cho lần chạy sau.`);
-            }}
-            onClose={() => setCriteriaFor(null)}
-          />
-        )}
+        {criteriaFor &&
+          definition.nodes.some((node) => node.id === criteriaFor) && (
+            <CriteriaModal
+              stepTitle={nameOf(criteriaFor)}
+              criteriaKey={textParam(
+                definition.nodes.find((node) => node.id === criteriaFor)?.params
+                  .criteria,
+              )}
+              source={checkSource(definition, criteriaFor)}
+              onSaved={(saved) => {
+                apply(setParam(definition, criteriaFor, 'criteria', saved.key));
+                setCriteriaFor(null);
+                setSavedNotice(
+                  `Đã lưu bộ tiêu chí v${saved.version}; dùng ngay cho lần chạy sau.`,
+                );
+              }}
+              onClose={() => setCriteriaFor(null)}
+            />
+          )}
       </div>
     </div>
   );
@@ -1223,16 +1649,23 @@ function ParamField({
   technical: boolean;
   onChange: (value: unknown) => void;
 }) {
-  const label = `${param.label}${param.required ? " *" : ""}`;
+  const label = `${param.label}${param.required ? ' *' : ''}`;
   const id = useId();
-  if (param.kind.kind === "choice") {
+  if (param.kind.kind === 'choice') {
     return (
       <Field>
         <FieldLabel htmlFor={id}>{label}</FieldLabel>
-        <Select id={id} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value || undefined)}>
-          {!param.required && <option value="">(mặc định)</option>}
+        <Select
+          id={id}
+          value={typeof value === 'string' ? value : ''}
+          onChange={(event) => onChange(event.target.value || undefined)}
+        >
+          {!param.required && <option value=''>(mặc định)</option>}
           {param.kind.options.map((option) => (
-            <option key={option} value={option}>
+            <option
+              key={option}
+              value={option}
+            >
               {technical ? option : paramValueText(param.name, option)}
             </option>
           ))}
@@ -1240,38 +1673,45 @@ function ParamField({
       </Field>
     );
   }
-  if (param.kind.kind === "list") {
+  if (param.kind.kind === 'list') {
     // Technical view only ("Lọc bảng" has its own panel): one item per line.
-    const items = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+    const items = Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === 'string')
+      : [];
     return (
       <Field>
         <FieldLabel htmlFor={id}>{label}</FieldLabel>
         <Textarea
           id={id}
           rows={3}
-          defaultValue={items.join("\n")}
+          defaultValue={items.join('\n')}
           onBlur={(event) => {
-            const next = event.target.value.split("\n").map((v) => v.trim()).filter(Boolean);
+            const next = event.target.value
+              .split('\n')
+              .map((v) => v.trim())
+              .filter(Boolean);
             onChange(next.length > 0 ? next : undefined);
           }}
         />
       </Field>
     );
   }
-  if (param.kind.kind === "version") {
+  if (param.kind.kind === 'version') {
     return (
       <Field>
         <FieldLabel htmlFor={id}>{label}</FieldLabel>
         <Input
           id={id}
-          type="number"
+          type='number'
           min={1}
           step={1}
-          placeholder="Bản đang dùng"
-          value={typeof value === "number" ? value : ""}
+          placeholder='Bản đang dùng'
+          value={typeof value === 'number' ? value : ''}
           onChange={(event) => {
             const number = Number.parseInt(event.target.value, 10);
-            onChange(Number.isFinite(number) && number >= 1 ? number : undefined);
+            onChange(
+              Number.isFinite(number) && number >= 1 ? number : undefined,
+            );
           }}
         />
       </Field>
@@ -1282,9 +1722,9 @@ function ParamField({
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <Input
         id={id}
-        type="text"
+        type='text'
         maxLength={param.kind.max}
-        value={typeof value === "string" ? value : ""}
+        value={typeof value === 'string' ? value : ''}
         onChange={(event) => onChange(event.target.value || undefined)}
       />
     </Field>
@@ -1302,33 +1742,43 @@ function OutputRow({
   connected: { key: string; text: string }[];
   onConnect: (to: PortRef) => void;
 }) {
-  const [choice, setChoice] = useState("");
+  const [choice, setChoice] = useState('');
   return (
-    <div className="wf-port-row">
+    <div className='wf-port-row'>
       <span>{label}</span>
       {connected.map((item) => (
-        <span key={item.key} className="wf-link">
+        <span
+          key={item.key}
+          className='wf-link'
+        >
           tới {item.text}
         </span>
       ))}
-      <span className="wf-connect">
-        <Select value={choice} onChange={(event) => setChoice(event.target.value)} aria-label={`Nối ${label} tới`}>
-          <option value="">Nối tới…</option>
+      <span className='wf-connect'>
+        <Select
+          value={choice}
+          onChange={(event) => setChoice(event.target.value)}
+          aria-label={`Nối ${label} tới`}
+        >
+          <option value=''>Nối tới…</option>
           {targets.map((target) => (
-            <option key={`${target.node}.${target.port}`} value={`${target.node}\u0000${target.port}`}>
+            <option
+              key={`${target.node}.${target.port}`}
+              value={`${target.node}\u0000${target.port}`}
+            >
               {target.label}
             </option>
           ))}
         </Select>
         <button
-          type="button"
-          className="link-button"
+          type='button'
+          className='link-button'
           disabled={!choice}
           onClick={() => {
-            const [node, port] = choice.split("\u0000");
+            const [node, port] = choice.split('\u0000');
             if (node && port) {
               onConnect({ node, port });
-              setChoice("");
+              setChoice('');
             }
           }}
         >
@@ -1341,7 +1791,7 @@ function OutputRow({
 
 /** Form checks only (CR-032): the limits the inputs already had. */
 const nameSchema = z.object({
-  name: z.string().trim().min(1, "Nhập tên quy trình.").max(120),
+  name: z.string().trim().min(1, 'Nhập tên quy trình.').max(120),
   description: z.string().trim().max(500),
 });
 type NameValues = z.infer<typeof nameSchema>;
@@ -1364,21 +1814,31 @@ function NameDialog({
     defaultValues: { name, description },
   });
   const { errors } = form.formState;
-  const ready = form.watch("name").trim() !== "";
+  const ready = form.watch('name').trim() !== '';
   return (
     <DialogFrame
-      eyebrow="Quy trình"
-      title="Tên và mô tả"
-      closeLabel="Đóng"
+      eyebrow='Quy trình'
+      title='Tên và mô tả'
+      closeLabel='Đóng'
       onClose={onClose}
-      className="max-w-[560px]"
+      className='max-w-[560px]'
       footer={
         <>
-          <Button variant="outline" onClick={onClose}>
+          <Button
+            variant='outline'
+            onClick={onClose}
+          >
             Hủy
           </Button>
-          <span className="finding-sub dialog-foot-note">Lưu cùng sơ đồ khi bấm Lưu nháp hoặc Lưu.</span>
-          <Button type="submit" form={`${id}-form`} variant="default" disabled={!ready}>
+          <span className='finding-sub dialog-foot-note'>
+            Lưu cùng sơ đồ khi bấm Lưu nháp hoặc Lưu.
+          </span>
+          <Button
+            type='submit'
+            form={`${id}-form`}
+            variant='default'
+            disabled={!ready}
+          >
             Xong
           </Button>
         </>
@@ -1386,7 +1846,11 @@ function NameDialog({
     >
       <form
         id={`${id}-form`}
-        onSubmit={(event) => void form.handleSubmit((values) => onSave(values.name, values.description))(event)}
+        onSubmit={(event) =>
+          void form.handleSubmit((values) =>
+            onSave(values.name, values.description),
+          )(event)
+        }
         noValidate
       >
         <FieldGroup>
@@ -1394,11 +1858,11 @@ function NameDialog({
             <FieldLabel htmlFor={`${id}-name`}>Tên quy trình</FieldLabel>
             <Input
               id={`${id}-name`}
-              type="text"
+              type='text'
               maxLength={120}
               autoFocus
               aria-invalid={errors.name ? true : undefined}
-              {...form.register("name")}
+              {...form.register('name')}
             />
             <FieldError errors={[errors.name]} />
           </Field>
@@ -1409,7 +1873,7 @@ function NameDialog({
               rows={3}
               maxLength={500}
               aria-invalid={errors.description ? true : undefined}
-              {...form.register("description")}
+              {...form.register('description')}
             />
             <FieldError errors={[errors.description]} />
           </Field>
