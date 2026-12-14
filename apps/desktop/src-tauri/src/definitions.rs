@@ -7,7 +7,9 @@
 use std::path::PathBuf;
 
 use audit_core::criteria::{self, Combination, CriteriaSet, RecordResult, Rule};
-use audit_core::definition_store::{self, DefinitionError, DefinitionKind, StoredDefinition};
+use audit_core::definition_store::{
+    self, DefinitionError, DefinitionKind, LOCAL_USER, StoredDefinition,
+};
 use audit_core::reconcile_tables::{self, ReconcileSet, ReconcileTable, Side};
 use audit_core::user_steps::{self, TableGroup};
 use import_engine::persist::file_name_of;
@@ -91,9 +93,15 @@ fn save(
     let key = key.trim();
     let mut database = lock_database(state)?;
     // CR-023 §3.5: "Lưu" rewrites the newest version; no version is made.
-    let version =
-        definition_store::save_overwrite(&mut database.conn, kind, key, definition, reason)
-            .map_err(|error| store_error(&error))?;
+    let version = definition_store::save_overwrite(
+        &mut database.conn,
+        LOCAL_USER,
+        kind,
+        key,
+        definition,
+        reason,
+    )
+    .map_err(|error| store_error(&error))?;
     log::info!(
         "definition saved: kind={} key={key} version={version}",
         kind.as_str()

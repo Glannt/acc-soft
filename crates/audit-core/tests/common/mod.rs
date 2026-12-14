@@ -271,7 +271,7 @@ pub fn save_user_definitions(conn: &mut Connection) {
         ),
     ];
     for (kind, key, definition) in definitions {
-        definition_store::save_draft(conn, kind, key, &definition, None)
+        definition_store::save_draft(conn, "LOCAL_USER", kind, key, &definition, None)
             .unwrap_or_else(|error| panic!("{key}: {error}"));
     }
 }
@@ -312,6 +312,7 @@ pub fn user_workflow(conn: &mut Connection) -> String {
     save_user_definitions(conn);
     create_workflow(
         conn,
+        "LOCAL_USER",
         "Kiểm tra tệp Excel",
         &user_workflow_definition().to_string(),
     )

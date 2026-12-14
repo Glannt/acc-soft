@@ -2,6 +2,7 @@
 //! workflows, a version drawn as a diagram, the run log and one run's steps.
 //! Running again is `commands::rerun_workflow_run`.
 
+use audit_core::definition_store::LOCAL_USER;
 use audit_core::repository;
 use audit_core::workflow_store::{
     self, GraphEdge, GraphNode, NodeLog, RunInputs, RunLog, VersionInfo, WorkflowGraph,
@@ -370,6 +371,7 @@ pub fn create_workflow_version(
     let mut database = lock_database(&state)?;
     workflow_store::new_version(
         &mut database.conn,
+        LOCAL_USER,
         &key,
         version,
         &definition.to_string(),
@@ -434,8 +436,14 @@ pub fn create_workflow(
 ) -> Result<String, CommandError> {
     let database = lock_database(&state)?;
     let source = source_key.as_deref().zip(source_version);
-    workflow_store::create_workflow_from(&database.conn, &name, &definition.to_string(), source)
-        .map_err(|error| store_error(&error))
+    workflow_store::create_workflow_from(
+        &database.conn,
+        LOCAL_USER,
+        &name,
+        &definition.to_string(),
+        source,
+    )
+    .map_err(|error| store_error(&error))
 }
 
 /// "Đổi tên": only the display name; versions and runs stay (WF-086).
@@ -446,7 +454,7 @@ pub fn rename_workflow(
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
     let database = lock_database(&state)?;
-    workflow_store::rename_workflow(&database.conn, &key, &name)
+    workflow_store::rename_workflow(&database.conn, LOCAL_USER, &key, &name)
         .map_err(|error| store_error(&error))
 }
 
@@ -454,14 +462,16 @@ pub fn rename_workflow(
 #[tauri::command]
 pub fn archive_workflow(key: String, state: State<'_, AppState>) -> Result<(), CommandError> {
     let database = lock_database(&state)?;
-    workflow_store::archive_workflow(&database.conn, &key).map_err(|error| store_error(&error))
+    workflow_store::archive_workflow(&database.conn, LOCAL_USER, &key)
+        .map_err(|error| store_error(&error))
 }
 
 /// "Hiện lại" an archived workflow (WF-086).
 #[tauri::command]
 pub fn restore_workflow(key: String, state: State<'_, AppState>) -> Result<(), CommandError> {
     let database = lock_database(&state)?;
-    workflow_store::restore_workflow(&database.conn, &key).map_err(|error| store_error(&error))
+    workflow_store::restore_workflow(&database.conn, LOCAL_USER, &key)
+        .map_err(|error| store_error(&error))
 }
 
 // ---------------------------------------------------------------------------

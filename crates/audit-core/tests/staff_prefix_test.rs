@@ -365,9 +365,15 @@ fn table_problems_have_stable_codes() {
         let odd = with(path, json!("FATAL"));
         assert!(serde_json::from_value::<CriteriaSet>(odd.clone()).is_err());
         let mut conn = common::database();
-        let error =
-            definition_store::save_draft(&mut conn, DefinitionKind::CriteriaSet, "x", &odd, None)
-                .unwrap_err();
+        let error = definition_store::save_draft(
+            &mut conn,
+            "LOCAL_USER",
+            DefinitionKind::CriteriaSet,
+            "x",
+            &odd,
+            None,
+        )
+        .unwrap_err();
         assert!(
             format!("{error:?}").contains("DEFINITION_SHAPE_INVALID"),
             "{error:?}"
@@ -412,6 +418,7 @@ fn the_table_is_stored_as_a_table_and_older_sets_are_untouched() {
     let mut conn = common::database();
     definition_store::save_draft(
         &mut conn,
+        "LOCAL_USER",
         DefinitionKind::CriteriaSet,
         "loai-don",
         &raw,
@@ -506,6 +513,7 @@ fn a_daily_report_step_then_the_table_check_stores_traceable_findings() {
     let mut conn = common::database();
     definition_store::save_draft(
         &mut conn,
+        "LOCAL_USER",
         DefinitionKind::SourceSchema,
         "bc-ngay",
         &serde_json::to_value(daily_schema()).unwrap(),
@@ -514,6 +522,7 @@ fn a_daily_report_step_then_the_table_check_stores_traceable_findings() {
     .unwrap();
     definition_store::save_draft(
         &mut conn,
+        "LOCAL_USER",
         DefinitionKind::CriteriaSet,
         "loai-don",
         &table_set(true),
@@ -537,7 +546,7 @@ fn a_daily_report_step_then_the_table_check_stores_traceable_findings() {
             { "from": { "node": "merge", "port": "findings" }, "to": { "node": "save", "port": "findings" } }
         ]
     });
-    let key = create_workflow(&conn, "Loại đơn", &workflow.to_string()).unwrap();
+    let key = create_workflow(&conn, "LOCAL_USER", "Loại đơn", &workflow.to_string()).unwrap();
     let files = BTreeMap::from([("report".to_string(), report)]);
     let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);

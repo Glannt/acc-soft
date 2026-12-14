@@ -127,7 +127,7 @@ fn a_workflow_with_a_filter_step_is_saved_and_stored_like_any_other() {
     let mut conn = common::database();
     save_user_definitions(&mut conn);
     let definition = filtered(&json!({ "columns": ["invoice", "item"] }));
-    let key = create_workflow(&conn, "Có lọc", &definition.to_string()).unwrap();
+    let key = create_workflow(&conn, "LOCAL_USER", "Có lọc", &definition.to_string()).unwrap();
     let files: BTreeMap<_, _> = user_files(&left, &right);
     let run =
         audit_core::workflow_store::run_from_editor(&mut conn, &key, 1, DAY, &files, true).unwrap();

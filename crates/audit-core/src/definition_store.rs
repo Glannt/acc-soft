@@ -5,7 +5,8 @@
 //! lifecycle is a log of status events (`config_status_event`); the status of
 //! a version is its latest event. A production run only takes an `ACTIVE`
 //! version; a trial run may take a draft (ADR-012 §5). The user approves their
-//! own definitions (Q-1): the actor is [`LOCAL_USER`].
+//! own definitions (Q-1): the actor is passed by the caller ([`LOCAL_USER`] until
+//! sign-in supplies the account id).
 
 use std::fmt;
 
@@ -334,6 +335,7 @@ fn current_status(
 
 fn record(
     tx: &Transaction<'_>,
+    actor: &str,
     kind: DefinitionKind,
     key: &str,
     version: i64,
@@ -348,7 +350,7 @@ fn record(
             key,
             version,
             status.as_str(),
-            LOCAL_USER,
+            actor,
             reason,
             now_vietnam_iso()
         ],
@@ -363,6 +365,7 @@ fn record(
 /// Invalid key or definition, unchanged content, database errors.
 pub fn save_draft(
     conn: &mut Connection,
+    actor: &str,
     kind: DefinitionKind,
     key: &str,
     definition: &Value,
@@ -394,13 +397,14 @@ pub fn save_draft(
             version,
             text,
             hash,
-            LOCAL_USER,
+            actor,
             reason,
             now_vietnam_iso()
         ],
     )?;
     record(
         &tx,
+        actor,
         kind,
         key,
         version,
@@ -453,6 +457,7 @@ fn prepared(
 /// As [`save_draft`], except that unchanged content is not an error.
 pub fn save_overwrite(
     conn: &mut Connection,
+    actor: &str,
     kind: DefinitionKind,
     key: &str,
     definition: &Value,
@@ -467,7 +472,7 @@ pub fn save_overwrite(
         )
         .optional()?;
     let Some((version, _)) = newest else {
-        return save_draft(conn, kind, key, definition, reason);
+        return save_draft(conn, actor, kind, key, definition, reason);
     };
     let (text, hash, reason) = prepared(kind, key, definition, reason)?;
     let tx = conn.transaction()?;
@@ -479,6 +484,7 @@ pub fn save_overwrite(
     if changed > 0 {
         record(
             &tx,
+            actor,
             kind,
             key,
             version,
@@ -499,6 +505,7 @@ pub fn save_overwrite(
 /// Unknown version, database errors.
 pub fn copy_version(
     conn: &mut Connection,
+    actor: &str,
     kind: DefinitionKind,
     key: &str,
     version: i64,
@@ -523,12 +530,20 @@ pub fn copy_version(
             next,
             text,
             hash,
-            LOCAL_USER,
+            actor,
             reason,
             now_vietnam_iso()
         ],
     )?;
-    record(&tx, kind, key, next, DefinitionStatus::Draft, Some(&reason))?;
+    record(
+        &tx,
+        actor,
+        kind,
+        key,
+        next,
+        DefinitionStatus::Draft,
+        Some(&reason),
+    )?;
     tx.commit()?;
     Ok(next)
 }
@@ -543,6 +558,7 @@ pub fn copy_version(
 /// that no longer validates, database errors.
 pub fn transition(
     conn: &mut Connection,
+    actor: &str,
     kind: DefinitionKind,
     key: &str,
     version: i64,
@@ -563,6 +579,7 @@ pub fn transition(
         if let Some(active) = active_version(&tx, kind, key)? {
             record(
                 &tx,
+                actor,
                 kind,
                 key,
                 active,
@@ -571,7 +588,7 @@ pub fn transition(
             )?;
         }
     }
-    record(&tx, kind, key, version, to, reason.as_deref())?;
+    record(&tx, actor, kind, key, version, to, reason.as_deref())?;
     tx.commit()?;
     Ok(())
 }

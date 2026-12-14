@@ -1,0 +1,120 @@
+use audit_infrastructure::license_store::{
+    TicketSource, clear_ticket, load_ticket, mark_blocked, observe_clock, save_ticket,
+};
+use audit_infrastructure::{apply_migrations, open_at, open_in_memory};
+use chrono::{DateTime, Duration, Utc};
+use rusqlite::Connection;
+
+fn migrated() -> Connection {
+    let mut conn = open_in_memory().unwrap();
+    apply_migrations(&mut conn).unwrap();
+    conn
+}
+
+fn t(text: &str) -> DateTime<Utc> {
+    text.parse().unwrap()
+}
+
+#[test]
+fn no_ticket_at_first() {
+    assert_eq!(load_ticket(&migrated()).unwrap(), None);
+}
+
+#[test]
+fn save_then_load_round_trips() {
+    let conn = migrated();
+    let now = t("2026-12-14T03:00:00Z");
+    save_ticket(&conn, "tk.1", "acct-1", TicketSource::Login, now).unwrap();
+    let stored = load_ticket(&conn).unwrap().unwrap();
+    assert_eq!(stored.ticket, "tk.1");
+    assert_eq!(stored.account_id, "acct-1");
+    assert_eq!(stored.source, TicketSource::Login);
+    assert_eq!(stored.received_at, now);
+    assert!(!stored.blocked);
+}
+
+#[test]
+fn save_replaces_and_clears_blocked() {
+    let conn = migrated();
+    let now = t("2026-12-14T03:00:00Z");
+    save_ticket(&conn, "tk.1", "acct-1", TicketSource::Login, now).unwrap();
+    mark_blocked(&conn).unwrap();
+    assert!(load_ticket(&conn).unwrap().unwrap().blocked);
+    save_ticket(&conn, "tk.2", "acct-1", TicketSource::Refresh, now).unwrap();
+    let stored = load_ticket(&conn).unwrap().unwrap();
+    assert_eq!(stored.ticket, "tk.2");
+    assert_eq!(stored.source, TicketSource::Refresh);
+    assert!(!stored.blocked);
+}
+
+#[test]
+fn blocked_survives_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.db");
+    {
+        let mut conn = open_at(&path).unwrap();
+        apply_migrations(&mut conn).unwrap();
+        save_ticket(
+            &conn,
+            "tk",
+            "a",
+            TicketSource::Inbox,
+            t("2026-12-14T03:00:00Z"),
+        )
+        .unwrap();
+        mark_blocked(&conn).unwrap();
+    }
+    let conn = open_at(&path).unwrap();
+    assert!(load_ticket(&conn).unwrap().unwrap().blocked);
+}
+
+#[test]
+fn mark_blocked_without_ticket_is_harmless() {
+    let conn = migrated();
+    mark_blocked(&conn).unwrap();
+    assert_eq!(load_ticket(&conn).unwrap(), None);
+}
+
+#[test]
+fn clock_is_monotonic() {
+    let conn = migrated();
+    let t0 = t("2026-12-14T03:00:00Z");
+    let first = observe_clock(&conn, t0).unwrap();
+    assert_eq!((first.now, first.rolled_back), (t0, false));
+    let later = observe_clock(&conn, t0 + Duration::minutes(30)).unwrap();
+    assert_eq!(later.now, t0 + Duration::minutes(30));
+    let back = observe_clock(&conn, t0 + Duration::minutes(27)).unwrap();
+    assert_eq!(back.now, t0 + Duration::minutes(30));
+    assert!(!back.rolled_back, "3 minutes back is within tolerance");
+}
+
+#[test]
+fn clock_back_ten_minutes_flags_rollback() {
+    let conn = migrated();
+    let t0 = t("2026-12-14T03:00:00Z");
+    observe_clock(&conn, t0).unwrap();
+    let seen = observe_clock(&conn, t0 - Duration::minutes(10)).unwrap();
+    assert!(seen.rolled_back);
+    assert_eq!(seen.now, t0);
+    // exactly 5 minutes back is still tolerated
+    assert!(
+        !observe_clock(&conn, t0 - Duration::minutes(5))
+            .unwrap()
+            .rolled_back
+    );
+}
+
+#[test]
+fn sign_out_clears_ticket_not_clock() {
+    let conn = migrated();
+    let t0 = t("2026-12-14T03:00:00Z");
+    save_ticket(&conn, "tk", "a", TicketSource::Login, t0).unwrap();
+    observe_clock(&conn, t0).unwrap();
+    clear_ticket(&conn).unwrap();
+    assert_eq!(load_ticket(&conn).unwrap(), None);
+    assert!(
+        observe_clock(&conn, t0 - Duration::minutes(10))
+            .unwrap()
+            .rolled_back
+    );
+}

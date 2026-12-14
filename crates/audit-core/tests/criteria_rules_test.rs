@@ -468,6 +468,7 @@ fn a_set_saved_before_wf091_is_unchanged_and_reads_as_one_rule() {
     apply_migrations(&mut conn).unwrap();
     definition_store::save_draft(
         &mut conn,
+        "LOCAL_USER",
         DefinitionKind::CriteriaSet,
         "sale_r1",
         &old,

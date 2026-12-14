@@ -517,6 +517,7 @@ fn with_pins(definition: &mut Value, pins: &Pins) {
 /// As [`save_draft`] and [`overwrite_version`].
 pub fn new_version(
     conn: &mut Connection,
+    actor: &str,
     key: &str,
     version: i64,
     definition: &str,
@@ -545,7 +546,7 @@ pub fn new_version(
         if let std::collections::btree_map::Entry::Vacant(slot) =
             copies.entry((kind.as_str(), def_key))
         {
-            let made = definition_store::copy_version(conn, kind, &slot.key().1, current)
+            let made = definition_store::copy_version(conn, actor, kind, &slot.key().1, current)
                 .map_err(|error| WorkflowStoreError::Definition(error.code()))?;
             slot.insert(made);
         }
@@ -567,10 +568,11 @@ pub const MAX_WORKFLOW_NAME_CHARS: usize = 80;
 /// database error.
 pub fn create_workflow(
     conn: &Connection,
+    actor: &str,
     name: &str,
     definition: &str,
 ) -> Result<String, WorkflowStoreError> {
-    create_workflow_from(conn, name, definition, None)
+    create_workflow_from(conn, actor, name, definition, None)
 }
 
 /// [`create_workflow`], recording a clone of version `source.1` of the
@@ -581,6 +583,7 @@ pub fn create_workflow(
 /// As [`create_workflow`]; `WORKFLOW_NOT_FOUND` when the source is unknown.
 pub fn create_workflow_from(
     conn: &Connection,
+    actor: &str,
     name: &str,
     definition: &str,
     source: Option<(&str, i64)>,
@@ -619,8 +622,8 @@ pub fn create_workflow_from(
         None,
     )?;
     let event = match source {
-        Some(source) => WorkflowEventKind::ClonedFrom.with_source(source),
-        None => WorkflowEventKind::Created.event(),
+        Some(source) => WorkflowEventKind::ClonedFrom.with_source(actor, source),
+        None => WorkflowEventKind::Created.event(actor),
     };
     record_event(
         &tx,
@@ -665,23 +668,23 @@ impl WorkflowEventKind {
         }
     }
 
-    fn event(self) -> WorkflowEvent {
+    fn event(self, actor: &str) -> WorkflowEvent {
         WorkflowEvent {
             kind: self,
             old_name: None,
             new_name: None,
             source_key: None,
             source_version: None,
-            actor: definition_store::LOCAL_USER.to_string(),
+            actor: actor.to_string(),
             at: String::new(),
         }
     }
 
-    fn with_source(self, (key, version): (&str, i64)) -> WorkflowEvent {
+    fn with_source(self, actor: &str, (key, version): (&str, i64)) -> WorkflowEvent {
         WorkflowEvent {
             source_key: Some(key.to_string()),
             source_version: Some(version),
-            ..self.event()
+            ..self.event(actor)
         }
     }
 }
@@ -770,7 +773,12 @@ fn renamed_to(conn: &Connection, workflow_id: &str) -> rusqlite::Result<Option<S
 ///
 /// `WORKFLOW_NOT_FOUND`, `WORKFLOW_NAME_INVALID`, `WORKFLOW_NAME_TAKEN`, or a
 /// database error.
-pub fn rename_workflow(conn: &Connection, key: &str, name: &str) -> Result<(), WorkflowStoreError> {
+pub fn rename_workflow(
+    conn: &Connection,
+    actor: &str,
+    key: &str,
+    name: &str,
+) -> Result<(), WorkflowStoreError> {
     let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
     let name = checked_name(conn, name, Some(key))?;
     let old = list_workflows(conn)?
@@ -784,7 +792,7 @@ pub fn rename_workflow(conn: &Connection, key: &str, name: &str) -> Result<(), W
         &WorkflowEvent {
             old_name: old,
             new_name: Some(name),
-            ..WorkflowEventKind::Renamed.event()
+            ..WorkflowEventKind::Renamed.event(actor)
         },
     )?;
     tx.commit()?;
@@ -797,12 +805,16 @@ pub fn rename_workflow(conn: &Connection, key: &str, name: &str) -> Result<(), W
 /// # Errors
 ///
 /// `WORKFLOW_NOT_FOUND`, `WORKFLOW_ALREADY_ARCHIVED`, or a database error.
-pub fn archive_workflow(conn: &Connection, key: &str) -> Result<(), WorkflowStoreError> {
+pub fn archive_workflow(
+    conn: &Connection,
+    actor: &str,
+    key: &str,
+) -> Result<(), WorkflowStoreError> {
     let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
     if is_archived(conn, &id)? {
         return Err(WorkflowStoreError::AlreadyArchived);
     }
-    record_event(conn, &id, &WorkflowEventKind::Archived.event())?;
+    record_event(conn, &id, &WorkflowEventKind::Archived.event(actor))?;
     log::info!("workflow archived: key={key}");
     Ok(())
 }
@@ -814,7 +826,11 @@ pub fn archive_workflow(conn: &Connection, key: &str) -> Result<(), WorkflowStor
 ///
 /// `WORKFLOW_NOT_FOUND`, `WORKFLOW_NOT_ARCHIVED`, `WORKFLOW_NAME_TAKEN`, or a
 /// database error.
-pub fn restore_workflow(conn: &Connection, key: &str) -> Result<(), WorkflowStoreError> {
+pub fn restore_workflow(
+    conn: &Connection,
+    actor: &str,
+    key: &str,
+) -> Result<(), WorkflowStoreError> {
     let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
     if !is_archived(conn, &id)? {
         return Err(WorkflowStoreError::NotArchived);
@@ -824,7 +840,7 @@ pub fn restore_workflow(conn: &Connection, key: &str) -> Result<(), WorkflowStor
         .find(|w| w.key == key)
         .map_or_else(String::new, |w| w.name);
     checked_name(conn, &name, Some(key))?;
-    record_event(conn, &id, &WorkflowEventKind::Restored.event())?;
+    record_event(conn, &id, &WorkflowEventKind::Restored.event(actor))?;
     log::info!("workflow restored: key={key}");
     Ok(())
 }

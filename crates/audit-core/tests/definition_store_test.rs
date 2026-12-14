@@ -40,7 +40,7 @@ fn activate(conn: &mut Connection, key: &str, version: i64) {
         DefinitionStatus::Approved,
         DefinitionStatus::Active,
     ] {
-        transition(conn, KIND, key, version, to, None).unwrap();
+        transition(conn, "LOCAL_USER", KIND, key, version, to, None).unwrap();
     }
 }
 
@@ -49,6 +49,7 @@ fn drafts_get_increasing_versions_and_keep_provenance() {
     let mut conn = db();
     let v1 = save_draft(
         &mut conn,
+        "LOCAL_USER",
         KIND,
         "hdct",
         &schema("Hóa đơn chi tiết"),
@@ -57,6 +58,7 @@ fn drafts_get_increasing_versions_and_keep_provenance() {
     .unwrap();
     let v2 = save_draft(
         &mut conn,
+        "LOCAL_USER",
         KIND,
         "hdct",
         &schema("Hóa đơn chi tiết (sửa)"),
@@ -82,8 +84,8 @@ fn drafts_get_increasing_versions_and_keep_provenance() {
 #[test]
 fn same_content_is_not_saved_twice() {
     let mut conn = db();
-    save_draft(&mut conn, KIND, "hdct", &schema("A"), None).unwrap();
-    let error = save_draft(&mut conn, KIND, "hdct", &schema("A"), None).unwrap_err();
+    save_draft(&mut conn, "LOCAL_USER", KIND, "hdct", &schema("A"), None).unwrap();
+    let error = save_draft(&mut conn, "LOCAL_USER", KIND, "hdct", &schema("A"), None).unwrap_err();
     assert_eq!(error.code(), "DEFINITION_UNCHANGED");
     assert_eq!(versions(&conn, KIND, "hdct").unwrap().len(), 1);
 }
@@ -91,17 +93,26 @@ fn same_content_is_not_saved_twice() {
 #[test]
 fn invalid_key_or_definition_is_refused_with_codes() {
     let mut conn = db();
-    let error = save_draft(&mut conn, KIND, "Bad Key", &schema("A"), None).unwrap_err();
+    let error =
+        save_draft(&mut conn, "LOCAL_USER", KIND, "Bad Key", &schema("A"), None).unwrap_err();
     assert_eq!(error.code(), "DEFINITION_INVALID");
     assert_eq!(error.details()[0].code, "DEFINITION_KEY_INVALID");
 
     let mut broken = schema("A");
     broken["code"] = json!("hd ct");
-    let error = save_draft(&mut conn, KIND, "hdct", &broken, None).unwrap_err();
+    let error = save_draft(&mut conn, "LOCAL_USER", KIND, "hdct", &broken, None).unwrap_err();
     let codes: Vec<&str> = error.details().iter().map(|d| d.code).collect();
     assert!(codes.contains(&"SCHEMA_CODE_INVALID"), "{codes:?}");
 
-    let error = save_draft(&mut conn, KIND, "hdct", &json!({ "name": 1 }), None).unwrap_err();
+    let error = save_draft(
+        &mut conn,
+        "LOCAL_USER",
+        KIND,
+        "hdct",
+        &json!({ "name": 1 }),
+        None,
+    )
+    .unwrap_err();
     assert_eq!(error.details()[0].code, "DEFINITION_SHAPE_INVALID");
     assert_eq!(versions(&conn, KIND, "hdct").unwrap().len(), 0);
 }
@@ -110,7 +121,7 @@ fn invalid_key_or_definition_is_refused_with_codes() {
 fn reconcile_and_criteria_sets_are_validated_before_saving() {
     let mut conn = db();
     let reconcile = DefinitionKind::ReconcileSet;
-    let error = save_draft(&mut conn, reconcile, "x", &json!({}), None).unwrap_err();
+    let error = save_draft(&mut conn, "LOCAL_USER", reconcile, "x", &json!({}), None).unwrap_err();
     assert_eq!(error.details()[0].code, "DEFINITION_SHAPE_INVALID");
     let set = json!({
         "name": "HDCT ↔ BC",
@@ -120,12 +131,12 @@ fn reconcile_and_criteria_sets_are_validated_before_saving() {
         "comparisons": []
     });
     assert_eq!(
-        save_draft(&mut conn, reconcile, "hdct_bc", &set, None).unwrap(),
+        save_draft(&mut conn, "LOCAL_USER", reconcile, "hdct_bc", &set, None).unwrap(),
         1
     );
 
     let criteria = DefinitionKind::CriteriaSet;
-    let error = save_draft(&mut conn, criteria, "x", &json!({}), None).unwrap_err();
+    let error = save_draft(&mut conn, "LOCAL_USER", criteria, "x", &json!({}), None).unwrap_err();
     assert_eq!(error.details()[0].code, "DEFINITION_SHAPE_INVALID");
     let set = json!({
         "name": "Giảm giá SALE",
@@ -135,7 +146,7 @@ fn reconcile_and_criteria_sets_are_validated_before_saving() {
         "message": "Chênh lệch cần kiểm tra"
     });
     assert_eq!(
-        save_draft(&mut conn, criteria, "sale", &set, None).unwrap(),
+        save_draft(&mut conn, "LOCAL_USER", criteria, "sale", &set, None).unwrap(),
         1
     );
 }
@@ -143,14 +154,14 @@ fn reconcile_and_criteria_sets_are_validated_before_saving() {
 #[test]
 fn lifecycle_allows_only_listed_transitions() {
     let mut conn = db();
-    save_draft(&mut conn, KIND, "hdct", &schema("A"), None).unwrap();
+    save_draft(&mut conn, "LOCAL_USER", KIND, "hdct", &schema("A"), None).unwrap();
     for to in [
         DefinitionStatus::Approved,
         DefinitionStatus::Active,
         DefinitionStatus::Deprecated,
         DefinitionStatus::Draft,
     ] {
-        let error = transition(&mut conn, KIND, "hdct", 1, to, None).unwrap_err();
+        let error = transition(&mut conn, "LOCAL_USER", KIND, "hdct", 1, to, None).unwrap_err();
         assert_eq!(
             error.code(),
             "DEFINITION_TRANSITION_INVALID",
@@ -161,6 +172,7 @@ fn lifecycle_allows_only_listed_transitions() {
 
     transition(
         &mut conn,
+        "LOCAL_USER",
         KIND,
         "hdct",
         1,
@@ -170,6 +182,7 @@ fn lifecycle_allows_only_listed_transitions() {
     .unwrap();
     let error = transition(
         &mut conn,
+        "LOCAL_USER",
         KIND,
         "hdct",
         1,
@@ -178,11 +191,21 @@ fn lifecycle_allows_only_listed_transitions() {
     )
     .unwrap_err();
     assert_eq!(error.code(), "DEFINITION_TRANSITION_INVALID");
-    transition(&mut conn, KIND, "hdct", 1, DefinitionStatus::Archived, None).unwrap();
+    transition(
+        &mut conn,
+        "LOCAL_USER",
+        KIND,
+        "hdct",
+        1,
+        DefinitionStatus::Archived,
+        None,
+    )
+    .unwrap();
     assert_eq!(DefinitionStatus::Archived.next(), &[]);
 
     let error = transition(
         &mut conn,
+        "LOCAL_USER",
         KIND,
         "hdct",
         9,
@@ -196,8 +219,8 @@ fn lifecycle_allows_only_listed_transitions() {
 #[test]
 fn activating_retires_the_previous_active_version_and_rollback_works() {
     let mut conn = db();
-    save_draft(&mut conn, KIND, "hdct", &schema("A"), None).unwrap();
-    save_draft(&mut conn, KIND, "hdct", &schema("B"), None).unwrap();
+    save_draft(&mut conn, "LOCAL_USER", KIND, "hdct", &schema("A"), None).unwrap();
+    save_draft(&mut conn, "LOCAL_USER", KIND, "hdct", &schema("B"), None).unwrap();
     activate(&mut conn, "hdct", 1);
     assert_eq!(status(&conn, "hdct", 1), DefinitionStatus::Active);
 
@@ -208,6 +231,7 @@ fn activating_retires_the_previous_active_version_and_rollback_works() {
     // Rollback to the earlier approved version.
     transition(
         &mut conn,
+        "LOCAL_USER",
         KIND,
         "hdct",
         1,
@@ -228,7 +252,7 @@ fn activating_retires_the_previous_active_version_and_rollback_works() {
 #[test]
 fn production_runs_only_the_active_version_trial_may_run_drafts() {
     let mut conn = db();
-    save_draft(&mut conn, KIND, "hdct", &schema("A"), None).unwrap();
+    save_draft(&mut conn, "LOCAL_USER", KIND, "hdct", &schema("A"), None).unwrap();
 
     let error = resolve_for_run(&conn, KIND, "hdct", None, RunMode::Production).unwrap_err();
     assert_eq!(error.code(), "DEFINITION_NOT_RUNNABLE");
@@ -236,7 +260,7 @@ fn production_runs_only_the_active_version_trial_may_run_drafts() {
     assert_eq!((trial.version, trial.status), (1, DefinitionStatus::Draft));
 
     activate(&mut conn, "hdct", 1);
-    save_draft(&mut conn, KIND, "hdct", &schema("B"), None).unwrap();
+    save_draft(&mut conn, "LOCAL_USER", KIND, "hdct", &schema("B"), None).unwrap();
     let production = resolve_for_run(&conn, KIND, "hdct", None, RunMode::Production).unwrap();
     assert_eq!(production.version, 1);
     let trial = resolve_for_run(&conn, KIND, "hdct", None, RunMode::Trial).unwrap();
@@ -249,7 +273,16 @@ fn production_runs_only_the_active_version_trial_may_run_drafts() {
         "a pinned draft never runs in production"
     );
 
-    transition(&mut conn, KIND, "hdct", 2, DefinitionStatus::Rejected, None).unwrap();
+    transition(
+        &mut conn,
+        "LOCAL_USER",
+        KIND,
+        "hdct",
+        2,
+        DefinitionStatus::Rejected,
+        None,
+    )
+    .unwrap();
     let error = resolve_for_run(&conn, KIND, "hdct", Some(2), RunMode::Trial).unwrap_err();
     assert_eq!(error.code(), "DEFINITION_NOT_RUNNABLE");
 
@@ -260,7 +293,7 @@ fn production_runs_only_the_active_version_trial_may_run_drafts() {
 #[test]
 fn definitions_and_events_are_append_only() {
     let mut conn = db();
-    save_draft(&mut conn, KIND, "hdct", &schema("A"), None).unwrap();
+    save_draft(&mut conn, "LOCAL_USER", KIND, "hdct", &schema("A"), None).unwrap();
     for sql in [
         "UPDATE config_definition SET author = 'x'",
         "DELETE FROM config_definition",
@@ -286,7 +319,7 @@ fn definitions_and_events_are_append_only() {
 #[test]
 fn tampered_content_is_reported_corrupt() {
     let mut conn = db();
-    save_draft(&mut conn, KIND, "hdct", &schema("A"), None).unwrap();
+    save_draft(&mut conn, "LOCAL_USER", KIND, "hdct", &schema("A"), None).unwrap();
     // Bypass the append-only trigger only to simulate on-disk damage.
     conn.execute_batch(
         "DROP TRIGGER config_definition_no_update;
@@ -295,4 +328,27 @@ fn tampered_content_is_reported_corrupt() {
     .unwrap();
     let error = load(&conn, KIND, "hdct", 1).unwrap_err();
     assert_eq!(error.code(), "DEFINITION_CORRUPT");
+}
+
+#[test]
+fn the_actor_comes_from_the_caller() {
+    let mut conn = db();
+    save_draft(&mut conn, "acct-7", KIND, "hdct", &schema("A"), None).unwrap();
+    transition(
+        &mut conn,
+        "acct-8",
+        KIND,
+        "hdct",
+        1,
+        DefinitionStatus::Validated,
+        None,
+    )
+    .unwrap();
+    assert_eq!(load(&conn, KIND, "hdct", 1).unwrap().author, "acct-7");
+    let actors: Vec<String> = history(&conn, KIND, "hdct")
+        .unwrap()
+        .into_iter()
+        .map(|e| e.actor)
+        .collect();
+    assert_eq!(actors, ["acct-7", "acct-8"]);
 }
