@@ -210,7 +210,9 @@ impl From<CommandError> for ApplyError {
 
 /// `issuedAt` of a verified ticket (the format fixes the TTL).
 fn issued_at(session: &Session) -> DateTime<Utc> {
-    session.expires_at - license_format::TICKET_TTL
+    // Millisecond precision, the same the store keeps, so equal tickets compare equal.
+    use chrono::SubsecRound;
+    (session.expires_at - license_format::TICKET_TTL).trunc_subsecs(3)
 }
 
 /// How far a ticket's `issuedAt` may sit from the Worker's `Date` header.
@@ -235,7 +237,7 @@ fn apply_server_ticket(
     let probe = verify(ticket, server_date.unwrap_or_else(|| trusted_now(state)))
         .map_err(|_| ApplyError::Rejected)?;
     let issued = issued_at(&probe);
-    if floor.is_some_and(|f| issued < f)
+    if floor.is_some_and(|f| issued <= f)
         || server_date.is_some_and(|d| (issued - d).abs() > ISSUED_SKEW)
     {
         return Err(ApplyError::Rejected);
@@ -249,10 +251,16 @@ fn apply_server_ticket(
     }
     {
         let db = state.database.lock().map_err(|_| CommandError::busy())?;
-        license_store::save_ticket(&db.conn, ticket, &session.account_id, source, new_wm)
-            .map_err(|e| busy_or_db(&e))?;
-        license_store::record_issued_at(&db.conn, issued).map_err(|e| busy_or_db(&e))?;
-        license_store::reset_clock(&db.conn, new_wm).map_err(|e| busy_or_db(&e))?;
+        license_store::install_ticket(
+            &db.conn,
+            ticket,
+            &session.account_id,
+            source,
+            new_wm,
+            issued,
+            true,
+        )
+        .map_err(|e| busy_or_db(&e))?;
     }
     let mut current = state.session.lock().map_err(|_| unavailable())?;
     let mut wm = state.watermark.lock().map_err(|_| unavailable())?;
@@ -492,18 +500,19 @@ fn install_inbox_ticket(state: &AppState, verify: &Verify, ticket: &str) -> bool
         _ => return false,
     }
     let was_blocked = license_store::is_blocked(&db.conn, &session.account_id).unwrap_or(true);
-    if license_store::save_ticket(
+    if license_store::install_ticket(
         &db.conn,
         ticket,
         &session.account_id,
         TicketSource::Inbox,
         now,
+        issued,
+        false,
     )
     .is_err()
     {
         return false;
     }
-    let _ = license_store::record_issued_at(&db.conn, issued);
     if let Some(old) = current.as_ref()
         && old.account_id != session.account_id
     {
@@ -515,7 +524,6 @@ fn install_inbox_ticket(state: &AppState, verify: &Verify, ticket: &str) -> bool
     }
     let mut session = session;
     if was_blocked {
-        let _ = license_store::mark_blocked(&db.conn);
         session = licensing::force_read_only(session, ReadOnlyReason::Blocked);
     }
     *current = Some(session);
@@ -994,5 +1002,56 @@ mod tests {
             .expect("TLS request");
         assert!(matches!(reply.status, 400 | 401), "status {}", reply.status);
         assert!(reply.date.is_some());
+    }
+
+    #[test]
+    fn replaying_the_current_ticket_with_its_own_date_is_rejected() {
+        let (_d, s) = state();
+        let t = good(1);
+        login(&ok(&t), &s).unwrap();
+        refresh_with(&failing(403, "ACCOUNT_BLOCKED"), &verify, &s).unwrap();
+        let wm = watermark(&s);
+        let issued = issued_at(&verify(&t, Utc::now()).unwrap());
+        let outcome = refresh_with(&with_date(&t, issued), &verify, &s).unwrap();
+        assert_eq!(outcome, RefreshOutcome::Rejected);
+        assert!(watermark(&s) >= wm);
+        assert!(watermark(&s) - wm < Duration::seconds(5));
+        assert!(stored(&s).unwrap().blocked);
+        assert_eq!(view(&s).unwrap().reason, Some("BLOCKED"));
+        // Same through login.
+        assert_eq!(
+            login(&with_date(&t, issued), &s).unwrap_err().code,
+            "LOGIN_FAILED"
+        );
+        assert!(stored(&s).unwrap().blocked);
+    }
+
+    #[test]
+    fn an_inbox_install_never_touches_the_block_row() {
+        let (d, s) = state();
+        let inbox = d.path().join("inbox");
+        login(&ok(&good(3)), &s).unwrap();
+        refresh_with(&failing(403, "ACCOUNT_BLOCKED"), &verify, &s).unwrap();
+        {
+            let db = s.database.lock().unwrap();
+            db.conn
+                .execute_batch(
+                    "CREATE TABLE block_log (op TEXT);
+                     CREATE TRIGGER b_del AFTER DELETE ON license_blocked
+                       BEGIN INSERT INTO block_log VALUES ('delete'); END;
+                     CREATE TRIGGER b_ins AFTER INSERT ON license_blocked
+                       BEGIN INSERT INTO block_log VALUES ('insert'); END;",
+                )
+                .unwrap();
+        }
+        drop_file(&inbox, "new.key", &good(1));
+        assert_eq!(process_inbox(&s, &verify, &inbox).applied, 1);
+        let db = s.database.lock().unwrap();
+        let ops: i64 = db
+            .conn
+            .query_row("SELECT count(*) FROM block_log", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ops, 0, "inbox must not delete or re-insert the block");
+        assert!(license_store::is_blocked(&db.conn, "acc-1").unwrap());
     }
 }

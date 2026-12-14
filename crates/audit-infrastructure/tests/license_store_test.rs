@@ -1,6 +1,6 @@
 use audit_infrastructure::license_store::{
-    TicketSource, clear_ticket, is_blocked, load_ticket, mark_blocked, max_issued_at,
-    observe_clock, record_issued_at, reset_clock, save_ticket,
+    TicketSource, clear_ticket, install_ticket, is_blocked, load_ticket, mark_blocked,
+    max_issued_at, observe_clock, record_issued_at, reset_clock, save_ticket, unblock,
 };
 use audit_infrastructure::{apply_migrations, open_at, open_in_memory};
 use chrono::{DateTime, Duration, Utc};
@@ -35,7 +35,7 @@ fn save_then_load_round_trips() {
 }
 
 #[test]
-fn save_replaces_and_clears_blocked() {
+fn save_replaces_and_keeps_the_block_until_unblock() {
     let conn = migrated();
     let now = t("2026-12-14T03:00:00Z");
     save_ticket(&conn, "tk.1", "acct-1", TicketSource::Login, now).unwrap();
@@ -45,7 +45,9 @@ fn save_replaces_and_clears_blocked() {
     let stored = load_ticket(&conn).unwrap().unwrap();
     assert_eq!(stored.ticket, "tk.2");
     assert_eq!(stored.source, TicketSource::Refresh);
-    assert!(!stored.blocked);
+    assert!(stored.blocked, "save_ticket must not lift a block");
+    unblock(&conn, "acct-1").unwrap();
+    assert!(!load_ticket(&conn).unwrap().unwrap().blocked);
 }
 
 #[test]
@@ -175,5 +177,69 @@ fn a_block_survives_sign_out_until_save_for_that_account() {
     assert!(is_blocked(&conn, "acct-1").unwrap());
     assert!(!load_ticket(&conn).unwrap().unwrap().blocked);
     save_ticket(&conn, "tk.3", "acct-1", TicketSource::Refresh, now).unwrap();
+    assert!(is_blocked(&conn, "acct-1").unwrap());
+    unblock(&conn, "acct-1").unwrap();
     assert!(!is_blocked(&conn, "acct-1").unwrap());
+}
+
+#[test]
+fn install_ticket_is_atomic_and_server_installs_unblock_and_reset() {
+    let conn = migrated();
+    let now = t("2026-12-14T03:00:00Z");
+    save_ticket(&conn, "tk.0", "acct-1", TicketSource::Login, now).unwrap();
+    mark_blocked(&conn).unwrap();
+    // Inbox install: block row untouched, clock untouched.
+    install_ticket(
+        &conn,
+        "tk.1",
+        "acct-1",
+        TicketSource::Inbox,
+        now,
+        now,
+        false,
+    )
+    .unwrap();
+    assert!(is_blocked(&conn, "acct-1").unwrap());
+    assert_eq!(max_issued_at(&conn).unwrap(), Some(now));
+    // Server install: unblocks, resets the clock.
+    let later = now + Duration::hours(1);
+    install_ticket(
+        &conn,
+        "tk.2",
+        "acct-1",
+        TicketSource::Refresh,
+        later,
+        later,
+        true,
+    )
+    .unwrap();
+    assert!(!is_blocked(&conn, "acct-1").unwrap());
+    assert_eq!(load_ticket(&conn).unwrap().unwrap().ticket, "tk.2");
+    assert!(!observe_clock(&conn, later).unwrap().rolled_back);
+}
+
+#[test]
+fn a_failing_install_changes_nothing() {
+    let conn = migrated();
+    let now = t("2026-12-14T03:00:00Z");
+    save_ticket(&conn, "tk.0", "acct-1", TicketSource::Login, now).unwrap();
+    conn.execute_batch("DROP TABLE license_blocked;").unwrap();
+    assert!(
+        install_ticket(
+            &conn,
+            "tk.1",
+            "acct-1",
+            TicketSource::Refresh,
+            now,
+            now,
+            true
+        )
+        .is_err()
+    );
+    let ticket: String = conn
+        .query_row("SELECT ticket FROM license_ticket WHERE id = 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(ticket, "tk.0");
 }

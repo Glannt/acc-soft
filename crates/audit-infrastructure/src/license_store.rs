@@ -88,8 +88,8 @@ pub fn load_ticket(conn: &Connection) -> rusqlite::Result<Option<StoredTicket>> 
     .optional()
 }
 
-/// Replaces the ticket in use and lifts the block on `account_id` (callers that
-/// must keep a block, like the inbox, re-mark it with [`mark_blocked`]).
+/// Replaces the ticket in use. Never touches `license_blocked`; see [`unblock`] and
+/// [`install_ticket`].
 ///
 /// # Errors
 ///
@@ -102,10 +102,6 @@ pub fn save_ticket(
     now: DateTime<Utc>,
 ) -> rusqlite::Result<()> {
     conn.execute(
-        "DELETE FROM license_blocked WHERE account_id = ?1",
-        [account_id],
-    )?;
-    conn.execute(
         "INSERT INTO license_ticket (id, ticket, account_id, received_at, source, blocked)
          VALUES (1, ?1, ?2, ?3, ?4, 0)
          ON CONFLICT (id) DO UPDATE SET ticket = ?1, account_id = ?2, received_at = ?3,
@@ -116,7 +112,7 @@ pub fn save_ticket(
 }
 
 /// Keeps the ticket and records its account as blocked. The block outlives
-/// [`clear_ticket`]; only a [`save_ticket`] for that account lifts it.
+/// [`clear_ticket`]; only [`unblock`] lifts it.
 ///
 /// # Errors
 ///
@@ -227,4 +223,45 @@ pub fn record_issued_at(conn: &Connection, issued_at: DateTime<Utc>) -> rusqlite
         [stamp(issued_at)],
     )?;
     Ok(())
+}
+
+/// Lifts the block on `account_id`. Only a successful server login or refresh
+/// for that account may call this (through [`install_ticket`]).
+///
+/// # Errors
+///
+/// Database errors.
+pub fn unblock(conn: &Connection, account_id: &str) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM license_blocked WHERE account_id = ?1",
+        [account_id],
+    )?;
+    Ok(())
+}
+
+/// Installs a ticket in one transaction: save it and raise `max_issued_at`.
+/// With `server = true` (a 200 from the Worker) it also lifts the account's
+/// block and resets the clock watermark to `now`; an inbox install
+/// (`server = false`) touches neither. Any error rolls everything back.
+///
+/// # Errors
+///
+/// Database errors; nothing is written then.
+pub fn install_ticket(
+    conn: &Connection,
+    ticket: &str,
+    account_id: &str,
+    source: TicketSource,
+    now: DateTime<Utc>,
+    issued_at: DateTime<Utc>,
+    server: bool,
+) -> rusqlite::Result<()> {
+    let tx = conn.unchecked_transaction()?;
+    save_ticket(&tx, ticket, account_id, source, now)?;
+    record_issued_at(&tx, issued_at)?;
+    if server {
+        unblock(&tx, account_id)?;
+        reset_clock(&tx, now)?;
+    }
+    tx.commit()
 }
