@@ -1,5 +1,5 @@
 use audit_infrastructure::license_store::{
-    TicketSource, clear_ticket, load_ticket, mark_blocked, observe_clock, save_ticket,
+    TicketSource, clear_ticket, load_ticket, mark_blocked, observe_clock, reset_clock, save_ticket,
 };
 use audit_infrastructure::{apply_migrations, open_at, open_in_memory};
 use chrono::{DateTime, Duration, Utc};
@@ -114,6 +114,31 @@ fn sign_out_clears_ticket_not_clock() {
     assert_eq!(load_ticket(&conn).unwrap(), None);
     assert!(
         observe_clock(&conn, t0 - Duration::minutes(10))
+            .unwrap()
+            .rolled_back
+    );
+}
+
+#[test]
+fn reset_clock_sets_the_watermark_even_when_lower() {
+    let conn = migrated();
+    let high = t("2026-12-20T00:00:00Z");
+    observe_clock(&conn, high).unwrap();
+    let server = t("2026-12-14T00:00:00Z");
+    reset_clock(&conn, server).unwrap();
+    // After the reset an honest clock at server time is not a rollback.
+    let reading = observe_clock(&conn, server + Duration::minutes(1)).unwrap();
+    assert!(!reading.rolled_back);
+    assert_eq!(reading.now, server + Duration::minutes(1));
+}
+
+#[test]
+fn reset_clock_works_without_a_prior_row() {
+    let conn = migrated();
+    let server = t("2026-12-14T00:00:00Z");
+    reset_clock(&conn, server).unwrap();
+    assert!(
+        observe_clock(&conn, server - Duration::hours(1))
             .unwrap()
             .rolled_back
     );

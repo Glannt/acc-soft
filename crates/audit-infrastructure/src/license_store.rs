@@ -154,3 +154,19 @@ pub fn observe_clock(conn: &Connection, now: DateTime<Utc>) -> rusqlite::Result<
         rolled_back: max_seen.is_some_and(|m| now < m - ROLLBACK_TOLERANCE),
     })
 }
+
+/// Sets the watermark to `server_now` even when it is lower than the stored
+/// value. Only a trusted server time may call this; it is how a clock rollback
+/// is cleared after a successful sign-in or refresh.
+///
+/// # Errors
+///
+/// Database errors.
+pub fn reset_clock(conn: &Connection, server_now: DateTime<Utc>) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO license_clock (id, max_seen) VALUES (1, ?1)
+         ON CONFLICT (id) DO UPDATE SET max_seen = ?1",
+        [stamp(server_now)],
+    )?;
+    Ok(())
+}

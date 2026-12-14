@@ -21,9 +21,13 @@ use Perm::{
 ///
 /// `set_finding_status` -> `WorkflowRun` is pending owner confirmation.
 /// `RunExport` and `SettingsEdit` have no Rust command yet.
-#[cfg_attr(not(test), allow(dead_code))] // read by the table-coverage test; Task 4 may use it
+#[cfg_attr(not(test), allow(dead_code))] // read by the table-coverage test
 pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("app_status", None),
+    ("license_status", None),
+    ("license_login", None),
+    ("license_logout", None),
+    ("license_refresh", None),
     ("load_audit_run", Some(RunView)),
     ("get_finding_detail", Some(RunView)),
     ("list_workflow_runs", Some(RunView)),
@@ -118,6 +122,23 @@ fn require_at(
     perm: Perm,
     machine_now: DateTime<Utc>,
 ) -> Result<String, CommandError> {
+    let session = settled_session(state, machine_now)?;
+    licensing::require(session.as_ref(), perm)?;
+    session
+        .map(|s| s.account_id)
+        .ok_or_else(|| CommandError::from(LicensingError::LicenseRequired))
+}
+
+/// The session after the clock checks of [`require`] (expiry, rollback),
+/// without checking any permission. Used to report status to the UI.
+pub fn current_session(state: &AppState) -> Result<Option<Session>, CommandError> {
+    settled_session(state, Utc::now())
+}
+
+fn settled_session(
+    state: &AppState,
+    machine_now: DateTime<Utc>,
+) -> Result<Option<Session>, CommandError> {
     let mut session = state.session.lock().map_err(|_| unavailable())?;
     let mut watermark = state.watermark.lock().map_err(|_| unavailable())?;
     let rolled_back = machine_now < *watermark - ROLLBACK_TOLERANCE;
@@ -130,11 +151,7 @@ fn require_at(
             *current = licensing::force_read_only(current.clone(), ReadOnlyReason::Expired);
         }
     }
-    licensing::require(session.as_ref(), perm)?;
-    session
-        .as_ref()
-        .map(|s| s.account_id.clone())
-        .ok_or_else(|| CommandError::from(LicensingError::LicenseRequired))
+    Ok(session.clone())
 }
 
 /// Session at app start from the stored ticket. The clock watermark is
@@ -250,6 +267,7 @@ mod tests {
     #[test]
     fn every_command_body_calls_the_gate_for_its_row_permission() {
         let sources = [
+            include_str!("license_client.rs"),
             include_str!("commands.rs"),
             include_str!("workflows.rs"),
             include_str!("definitions.rs"),
@@ -258,8 +276,9 @@ mod tests {
         let mut seen = BTreeSet::new();
         for source in sources {
             for chunk in source.split(marker).skip(1) {
+                let chunk = chunk.replace("pub async fn ", "pub fn ");
                 let after = chunk.split("pub fn ").nth(1).expect("command fn");
-                let name = after.split('(').next().unwrap().trim();
+                let name = after.split(['(', '<']).next().unwrap().trim();
                 let (_, expected) = COMMAND_PERMS
                     .iter()
                     .find(|(n, _)| *n == name)
@@ -274,10 +293,11 @@ mod tests {
                     }
                     None => assert_eq!(calls, 0, "{name} must not call the gate"),
                 }
-                seen.insert(name);
+                seen.insert(name.to_string());
             }
         }
         let table: BTreeSet<&str> = COMMAND_PERMS.iter().map(|(n, _)| *n).collect();
+        let seen: BTreeSet<&str> = seen.iter().map(String::as_str).collect();
         assert_eq!(seen, table, "scanned commands differ from the table");
     }
 

@@ -6,6 +6,7 @@
 mod commands;
 mod db;
 mod definitions;
+mod license_client;
 mod license_gate;
 mod views;
 mod window;
@@ -53,6 +54,10 @@ impl AppState {
 fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     builder.invoke_handler(tauri::generate_handler![
         commands::app_status,
+        license_client::license_status,
+        license_client::license_login,
+        license_client::license_logout,
+        license_client::license_refresh,
         commands::load_audit_run,
         commands::get_finding_detail,
         commands::set_finding_status,
@@ -133,6 +138,10 @@ pub fn run() {
             let state = AppState::new(database, session);
             state.seed_watermark(watermark);
             app.manage(state);
+            license_client::start(
+                &app.handle().clone(),
+                &data_dir.join("licenses").join("inbox"),
+            );
             // Opened hidden (tauri.conf.json) so it appears once, already
             // sized for this screen and its scale factor.
             if let Some(main) = app.get_webview_window("main") {
