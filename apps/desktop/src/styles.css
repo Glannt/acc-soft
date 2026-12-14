@@ -2534,6 +2534,14 @@ tr.is-clickable:focus-visible {
   }
 }
 
+/* The side bar still slides open and shut (200 ms) when Windows turns animation effects off, like the stock shadcn Sidebar. */
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="sidebar-gap"],
+  [data-slot="sidebar-container"] {
+    transition-duration: 200ms !important;
+  }
+}
+
 /* WF-135 (CR-015 §3.3): dialogs. The check state by the title; Hủy left, the note, Lưu right. */
 .dialog-title-line {
   display: flex;

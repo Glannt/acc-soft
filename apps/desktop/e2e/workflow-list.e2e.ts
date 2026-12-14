@@ -70,3 +70,18 @@ test("the side bar folds to icons, stays folded after a reload, and opens again"
 });
 
 
+
+test("the side bar slides open and shut, also when Windows turns animation effects off", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const panel = page.locator('[data-slot="sidebar-container"]');
+  await expect(panel).toHaveCSS("transition-duration", "0.2s");
+  const full = (await panel.boundingBox())!.width;
+  await page.getByRole("button", { name: "Thu gọn thanh bên" }).click();
+  // Part way: narrower than open, wider than folded.
+  await page.waitForTimeout(80);
+  const mid = (await panel.boundingBox())!.width;
+  expect(mid).toBeLessThan(full);
+  expect(mid).toBeGreaterThan(60);
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBeLessThan(60);
+  await page.getByRole("button", { name: "Mở rộng thanh bên" }).click();
+});
