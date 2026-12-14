@@ -5,7 +5,8 @@ import { LicensePanel } from "./components/LicensePanel";
 import { LoginScreen } from "./components/LoginScreen";
 import { ReadOnlyBanner } from "./components/ReadOnlyBanner";
 import { SettingsModal } from "./components/SettingsModal";
-import { Sidebar } from "./components/Sidebar";
+import { Sidebar, SidebarToggle } from "./components/Sidebar";
+import { SidebarInset, SidebarProvider } from "./components/ui/sidebar";
 import { WorkflowList } from "./components/WorkflowList";
 import { WorkflowTab } from "./components/WorkflowTab";
 import { Button } from "./components/ui/button";
@@ -33,11 +34,10 @@ export default function App() {
   >({ kind: "list" });
   // Chủ dự án 09/12/2026: the bar folds to icons; remembered on this machine.
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "1");
-  const toggleSidebar = () =>
-    setSidebarCollapsed((value) => {
-      localStorage.setItem(SIDEBAR_KEY, value ? "0" : "1");
-      return !value;
-    });
+  const setSidebarOpen = (open: boolean) => {
+    localStorage.setItem(SIDEBAR_KEY, open ? "0" : "1");
+    setSidebarCollapsed(!open);
+  };
   // Remounts the workflow screen on each opening, so it starts from what was asked.
   const [opening, setOpening] = useState(0);
   const openWorkflow = (key: string, runId: string | null = null, creating = false) => {
@@ -72,18 +72,18 @@ export default function App() {
   }
 
   return (
-    <div className={`app-shell${sidebarCollapsed ? " is-collapsed" : ""}`}>
+    <SidebarProvider className="app-shell" open={!sidebarCollapsed} onOpenChange={setSidebarOpen}>
       <Sidebar
         status={status}
         onWorkflows
         onOpenWorkflows={() => setPage({ kind: "list" })}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenLicense={() => setLicenseOpen(true)}
-        collapsed={sidebarCollapsed}
-        onToggle={toggleSidebar}
       />
 
-      <main className={page.kind === "workflow" ? "is-full" : undefined}>
+      <SidebarInset className={page.kind === "workflow" ? "is-full" : undefined}>
+        {/* A narrow window shows the bar as a sheet; this opens it. */}
+        <SidebarToggle className="mt-2 md:hidden" />
         {!isDesktop && (
           <p className="preview-note">Bản xem trước trong trình duyệt dùng dữ liệu mẫu. Bản desktop mới ghi vào SQLite.</p>
         )}
@@ -120,10 +120,10 @@ export default function App() {
             <span>UTC+7 · VND · hợp đồng giao diện 0.11.0</span>
           </footer>
         )}
-      </main>
+      </SidebarInset>
 
       {licenseOpen && <LicensePanel onClose={() => setLicenseOpen(false)} />}
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
-    </div>
+    </SidebarProvider>
   );
 }

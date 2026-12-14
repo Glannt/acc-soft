@@ -7,7 +7,8 @@ import { expect, type Page } from "@playwright/test";
 export async function openWorkflowScreen(page: Page, name?: string) {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Quy trình", exact: true })).toBeVisible();
-  const card = name ? page.getByRole("listitem", { name, exact: true }) : page.getByRole("listitem").first();
+  const cards = page.getByRole("main").getByRole("listitem");
+  const card = name ? cards.and(page.getByRole("listitem", { name, exact: true })) : cards.first();
   await card.getByRole("button").click();
   await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
 }

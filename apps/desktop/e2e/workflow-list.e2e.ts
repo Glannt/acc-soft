@@ -35,7 +35,7 @@ test("a card opens its workflow; the back button and the bar come back to the li
   await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
   await expect(page.getByRole("searchbox", { name: "Tìm quy trình" })).toBeVisible();
 
-  await page.getByRole("listitem").first().getByRole("button").click();
+  await page.getByRole("main").getByRole("listitem").first().getByRole("button").click();
   await nav(page).getByRole("button", { name: "Quy trình" }).click();
   await expect(page.getByRole("searchbox", { name: "Tìm quy trình" })).toBeVisible();
 });
@@ -54,16 +54,19 @@ test("Quy trình mới opens on the name; the saved workflow is a new card, not 
 });
 
 test("the side bar folds to icons, stays folded after a reload, and opens again", async ({ page }) => {
-  const shell = page.locator(".app-shell");
-  const before = (await page.locator(".sidebar").boundingBox())!.width;
+  const bar = page.locator('[data-slot="sidebar"]');
+  const panel = page.locator('[data-slot="sidebar-container"]');
+  const before = (await panel.boundingBox())!.width;
   await page.getByRole("button", { name: "Thu gọn thanh bên" }).click();
-  await expect(shell).toHaveClass(/is-collapsed/);
-  expect((await page.locator(".sidebar").boundingBox())!.width).toBeLessThan(before / 2);
+  await expect(bar).toHaveAttribute("data-state", "collapsed");
+  await expect.poll(async () => (await panel.boundingBox())!.width).toBeLessThan(before / 2);
   // Folded, the links keep their names for screen readers and tooltips.
   await expect(nav(page).getByRole("button", { name: "Quy trình" })).toBeVisible();
 
   await page.reload();
-  await expect(shell).toHaveClass(/is-collapsed/);
+  await expect(bar).toHaveAttribute("data-state", "collapsed");
   await page.getByRole("button", { name: "Mở rộng thanh bên" }).click();
-  await expect(shell).not.toHaveClass(/is-collapsed/);
+  await expect(bar).toHaveAttribute("data-state", "expanded");
 });
+
+

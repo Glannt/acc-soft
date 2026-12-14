@@ -177,11 +177,6 @@ ol {
 /* WF-166 (CR-015 §5.4): a left bar beside the page; the page scrolls, the bar stays. */
 .app-shell {
   --gutter: 24px;
-  --sidebar: 240px;
-  display: grid;
-  grid-template-columns: var(--sidebar) minmax(0, 1fr);
-  width: 100%;
-  min-height: 100vh;
 }
 
 main {
@@ -443,165 +438,6 @@ main.is-full > .wf-panel {
 /* --------------------------------------------------------------------------
    Sidebar
    -------------------------------------------------------------------------- */
-
-.sidebar {
-  position: sticky;
-  top: 0;
-  /* Above the page (canvas, drawers, up to 30) so the account menu, wider
-     than the folded rail, is not covered; under dialogs (50+). */
-  z-index: 40;
-  display: flex;
-  height: 100vh;
-  flex-direction: column;
-  gap: 20px;
-  padding: 16px 12px;
-  border-right: 1px solid var(--line);
-  background: var(--surface);
-}
-
-.sidebar .brand {
-  padding: 0 6px;
-  padding-right: 34px;
-}
-
-.sidebar-toggle {
-  position: absolute;
-  top: 16px;
-  right: 10px;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--neutral);
-  cursor: pointer;
-}
-
-.sidebar-toggle:hover {
-  background: var(--surface-sunken);
-  color: var(--navy);
-}
-
-/* Folded: icons only; names come back as tooltips. */
-.app-shell.is-collapsed {
-  --sidebar: 64px;
-}
-
-.sidebar.is-collapsed {
-  align-items: center;
-  padding-top: 56px;
-}
-
-.sidebar.is-collapsed .sidebar-toggle {
-  right: 17px;
-}
-
-.sidebar.is-collapsed .brand {
-  padding: 0;
-}
-
-.sidebar.is-collapsed .brand-copy,
-.sidebar.is-collapsed .sidebar-label,
-.sidebar.is-collapsed .runtime-label,
-.sidebar.is-collapsed .runtime-path,
-.sidebar.is-collapsed .account-name {
-  display: none;
-}
-
-.sidebar.is-collapsed .sidebar-link {
-  justify-content: center;
-  width: 40px;
-  padding: 10px 0;
-}
-
-.sidebar.is-collapsed .sidebar-foot {
-  justify-items: center;
-  padding-inline: 0;
-}
-
-.sidebar-nav {
-  display: grid;
-  gap: 2px;
-}
-
-.sidebar-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 9px 10px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--navy-soft);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 550;
-  text-align: left;
-  cursor: pointer;
-}
-
-.sidebar-link:hover {
-  background: var(--surface-sunken);
-  color: var(--navy);
-}
-
-.sidebar-link[aria-current="page"] {
-  background: var(--blue-wash);
-  color: var(--blue);
-}
-
-.sidebar-foot {
-  display: grid;
-  gap: 12px;
-  margin-top: auto;
-  padding: 12px 6px 0;
-  border-top: 1px solid var(--line);
-}
-
-.sidebar-foot .runtime {
-  flex-wrap: wrap;
-}
-
-.sidebar-foot .runtime-path {
-  max-width: 100%;
-}
-
-/* In the foot the account menu opens upward. */
-.sidebar .account-menu {
-  top: auto;
-  bottom: calc(100% + 4px);
-  left: 0;
-  right: auto;
-}
-
-@media (max-width: 760px) {
-  .app-shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sidebar {
-    position: relative;
-    height: auto;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .sidebar-nav {
-    display: flex;
-  }
-
-  .sidebar-foot {
-    margin: 0 0 0 auto;
-    padding: 0;
-    border-top: 0;
-  }
-}
 
 .brand {
   display: inline-flex;
@@ -1220,10 +1056,6 @@ tr.is-clickable:focus-visible {
    -------------------------------------------------------------------------- */
 
 @media (max-height: 760px), (max-width: 980px) {
-  .sidebar {
-    padding-block: 10px;
-  }
-
   .preview-note {
     margin-top: 8px;
   }
@@ -2300,52 +2132,6 @@ tr.is-clickable:focus-visible {
 }
 
 /* Account menu and settings dialog (CR-006). */
-.account {
-  position: relative;
-}
-
-.account-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px 4px 4px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  font: inherit;
-  font-size: 13px;
-  color: var(--navy);
-  cursor: pointer;
-}
-
-.account-button:hover,
-.account-button[aria-expanded='true'] {
-  border-color: var(--line-strong);
-}
-
-.account-avatar {
-  display: inline-grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--blue-wash);
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.account-menu {
-  right: 0;
-  left: auto;
-  min-width: 190px;
-}
-
-.wf-new-menu-list .account-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .run-findings {
   margin-top: 18px;
 }
