@@ -6,6 +6,7 @@
 mod commands;
 mod db;
 mod definitions;
+mod license_gate;
 mod views;
 mod window;
 mod workflows;
@@ -17,18 +18,23 @@ use std::sync::Mutex;
 
 use tauri::Manager;
 
+use licensing::Session;
+
 use crate::db::Database;
 
 /// Process-wide desktop state. SQLite is single-writer, so one guarded
 /// connection is enough for the MVP.
 pub struct AppState {
     database: Mutex<Database>,
+    /// Signed-in license session; `None` until sign-in (LIC-005).
+    session: Mutex<Option<Session>>,
 }
 
 impl AppState {
-    fn new(database: Database) -> Self {
+    fn new(database: Database, session: Option<Session>) -> Self {
         Self {
             database: Mutex::new(database),
+            session: Mutex::new(session),
         }
     }
 }
@@ -113,7 +119,8 @@ pub fn run() {
                 Database::open(data_dir.join("audit.sqlite")).map_err(std::io::Error::other)?;
             // The path holds the Windows user name, so it is not logged.
             log::info!("database ready");
-            app.manage(AppState::new(database));
+            let session = license_gate::startup_session(&database.conn, chrono::Utc::now());
+            app.manage(AppState::new(database, session));
             // Opened hidden (tauri.conf.json) so it appears once, already
             // sized for this screen and its scale factor.
             if let Some(main) = app.get_webview_window("main") {

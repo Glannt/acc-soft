@@ -2,7 +2,6 @@
 //! workflows, a version drawn as a diagram, the run log and one run's steps.
 //! Running again is `commands::rerun_workflow_run`.
 
-use audit_core::definition_store::LOCAL_USER;
 use audit_core::repository;
 use audit_core::workflow_store::{
     self, GraphEdge, GraphNode, NodeLog, RunInputs, RunLog, VersionInfo, WorkflowGraph,
@@ -137,6 +136,7 @@ fn inputs_view(inputs: RunInputs) -> WorkflowInputsView {
 pub fn list_workflows(
     state: State<'_, AppState>,
 ) -> Result<Vec<WorkflowSummaryView>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     let database = lock_database(&state)?;
     workflow_store::list_workflows(&database.conn)
         .map(|workflows| {
@@ -161,6 +161,7 @@ pub fn get_workflow_graph(
     version: Option<i64>,
     state: State<'_, AppState>,
 ) -> Result<WorkflowGraphView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     let database = lock_database(&state)?;
     workflow_store::graph(&database.conn, &key, version)
         .map(graph_view)
@@ -174,6 +175,7 @@ pub fn list_workflow_runs(
     limit: Option<usize>,
     state: State<'_, AppState>,
 ) -> Result<Vec<WorkflowRunView>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::RunView)?;
     let database = lock_database(&state)?;
     let limit = limit.unwrap_or(50).clamp(1, MAX_RUNS);
     workflow_store::list_runs(&database.conn, &key, limit)
@@ -188,6 +190,7 @@ pub fn get_workflow_stats(
     key: String,
     state: State<'_, AppState>,
 ) -> Result<WorkflowStatsView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::RunView)?;
     let database = lock_database(&state)?;
     workflow_store::run_stats(&database.conn, &key)
         .map(|stats| WorkflowStatsView {
@@ -207,6 +210,7 @@ pub fn get_workflow_run(
     workflow_run_id: String,
     state: State<'_, AppState>,
 ) -> Result<WorkflowRunDetailView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::RunView)?;
     let database = lock_database(&state)?;
     workflow_store::run_detail(&database.conn, &workflow_run_id)
         .map(|detail| WorkflowRunDetailView {
@@ -260,6 +264,7 @@ pub struct WorkflowProblemView {
 pub fn get_workflow_catalog(
     state: State<'_, AppState>,
 ) -> Result<WorkflowCatalogView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     use workflow_engine::catalog::{CATALOG, DataType};
     let data_types = [
         DataType::SourceFile,
@@ -310,7 +315,9 @@ fn problems_view(problems: Vec<workflow_engine::WorkflowError>) -> Vec<WorkflowP
 #[tauri::command]
 pub fn check_workflow(
     definition: serde_json::Value,
+    state: State<'_, AppState>,
 ) -> Result<Vec<WorkflowProblemView>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     Ok(problems_view(workflow_store::check(
         &definition.to_string(),
     )))
@@ -326,6 +333,7 @@ pub fn save_workflow_draft(
     base_version: Option<i64>,
     state: State<'_, AppState>,
 ) -> Result<i64, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
     let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     let database = lock_database(&state)?;
     let saved = workflow_store::save_draft(
@@ -351,6 +359,7 @@ pub fn overwrite_workflow_version(
     definition: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
     let database = lock_database(&state)?;
     workflow_store::overwrite_version(&database.conn, &key, version, &definition.to_string())
         .map_err(|error| store_error(&error))
@@ -367,11 +376,13 @@ pub fn create_workflow_version(
     note: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<i64, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    let actor = crate::license_gate::actor(&state)?;
     let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     let mut database = lock_database(&state)?;
     workflow_store::new_version(
         &mut database.conn,
-        LOCAL_USER,
+        &actor,
         &key,
         version,
         &definition.to_string(),
@@ -387,6 +398,7 @@ pub fn get_version_draft(
     version: i64,
     state: State<'_, AppState>,
 ) -> Result<Option<VersionDraftView>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     let database = lock_database(&state)?;
     let draft = workflow_store::version_draft(&database.conn, &key, version)
         .map_err(|error| store_error(&error))?;
@@ -406,6 +418,7 @@ pub fn save_version_draft(
     definition: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
     let database = lock_database(&state)?;
     workflow_store::save_version_draft(&database.conn, &key, version, &definition.to_string())
         .map_err(|error| store_error(&error))
@@ -418,6 +431,7 @@ pub fn discard_version_draft(
     version: i64,
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
     let database = lock_database(&state)?;
     workflow_store::discard_version_draft(&database.conn, &key, version)
         .map_err(|error| store_error(&error))
@@ -434,11 +448,13 @@ pub fn create_workflow(
     source_version: Option<i64>,
     state: State<'_, AppState>,
 ) -> Result<String, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    let actor = crate::license_gate::actor(&state)?;
     let database = lock_database(&state)?;
     let source = source_key.as_deref().zip(source_version);
     workflow_store::create_workflow_from(
         &database.conn,
-        LOCAL_USER,
+        &actor,
         &name,
         &definition.to_string(),
         source,
@@ -453,24 +469,30 @@ pub fn rename_workflow(
     name: String,
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    let actor = crate::license_gate::actor(&state)?;
     let database = lock_database(&state)?;
-    workflow_store::rename_workflow(&database.conn, LOCAL_USER, &key, &name)
+    workflow_store::rename_workflow(&database.conn, &actor, &key, &name)
         .map_err(|error| store_error(&error))
 }
 
 /// "Lưu trữ": hidden from the default list, never deleted (WF-086).
 #[tauri::command]
 pub fn archive_workflow(key: String, state: State<'_, AppState>) -> Result<(), CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    let actor = crate::license_gate::actor(&state)?;
     let database = lock_database(&state)?;
-    workflow_store::archive_workflow(&database.conn, LOCAL_USER, &key)
+    workflow_store::archive_workflow(&database.conn, &actor, &key)
         .map_err(|error| store_error(&error))
 }
 
 /// "Hiện lại" an archived workflow (WF-086).
 #[tauri::command]
 pub fn restore_workflow(key: String, state: State<'_, AppState>) -> Result<(), CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    let actor = crate::license_gate::actor(&state)?;
     let database = lock_database(&state)?;
-    workflow_store::restore_workflow(&database.conn, LOCAL_USER, &key)
+    workflow_store::restore_workflow(&database.conn, &actor, &key)
         .map_err(|error| store_error(&error))
 }
 
@@ -618,6 +640,7 @@ pub fn run_workflow_from_editor(
     store: Option<bool>,
     state: State<'_, AppState>,
 ) -> Result<EditorRunView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
     let date = date.trim().to_string();
     if !crate::commands::is_iso_date(&date) {
         return Err(crate::commands::invalid_date(&date));
@@ -650,6 +673,7 @@ pub fn save_workflow_run(
     inputs: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<EditorRunView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
     let date = date.trim().to_string();
     if !crate::commands::is_iso_date(&date) {
         return Err(crate::commands::invalid_date(&date));
@@ -669,6 +693,7 @@ pub fn run_workflow_draft(
     files: std::collections::BTreeMap<String, String>,
     state: State<'_, AppState>,
 ) -> Result<EditorRunView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
     let date = date.trim().to_string();
     if !crate::commands::is_iso_date(&date) {
         return Err(crate::commands::invalid_date(&date));
@@ -853,6 +878,7 @@ pub fn load_run_results(
     run_id: String,
     state: State<'_, AppState>,
 ) -> Result<RunResultsView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::RunView)?;
     let database = lock_database(&state)?;
     let run = repository::load_run(&database.conn, &run_id)
         .map_err(|error| crate::commands::review_error(&error))?;

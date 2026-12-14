@@ -213,6 +213,19 @@ fn expires_at_of(
     Ok(t.issued_at + license_format::TICKET_TTL)
 }
 
+/// Drops a session to read-only for `reason` (e.g. a clock rollback seen at
+/// startup). A session that is already read-only keeps its original reason.
+#[must_use]
+pub fn force_read_only(mut session: Session, reason: ReadOnlyReason) -> Session {
+    if session.mode == Mode::Full {
+        session.mode = Mode::ReadOnly(reason);
+    }
+    session
+        .perms
+        .retain(|p| matches!(p, Perm::RunView | Perm::LicenseView));
+    session
+}
+
 /// Gate for a Tauri command.
 ///
 /// # Errors

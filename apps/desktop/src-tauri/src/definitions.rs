@@ -7,9 +7,7 @@
 use std::path::PathBuf;
 
 use audit_core::criteria::{self, Combination, CriteriaSet, RecordResult, Rule};
-use audit_core::definition_store::{
-    self, DefinitionError, DefinitionKind, LOCAL_USER, StoredDefinition,
-};
+use audit_core::definition_store::{self, DefinitionError, DefinitionKind, StoredDefinition};
 use audit_core::reconcile_tables::{self, ReconcileSet, ReconcileTable, Side};
 use audit_core::user_steps::{self, TableGroup};
 use import_engine::persist::file_name_of;
@@ -91,17 +89,12 @@ fn save(
     reason: Option<&str>,
 ) -> Result<DefinitionView, CommandError> {
     let key = key.trim();
+    let actor = crate::license_gate::actor(state)?;
     let mut database = lock_database(state)?;
     // CR-023 §3.5: "Lưu" rewrites the newest version; no version is made.
-    let version = definition_store::save_overwrite(
-        &mut database.conn,
-        LOCAL_USER,
-        kind,
-        key,
-        definition,
-        reason,
-    )
-    .map_err(|error| store_error(&error))?;
+    let version =
+        definition_store::save_overwrite(&mut database.conn, &actor, kind, key, definition, reason)
+            .map_err(|error| store_error(&error))?;
     log::info!(
         "definition saved: kind={} key={key} version={version}",
         kind.as_str()
@@ -138,7 +131,11 @@ pub struct WorkbookColumnsView {
 /// labels when it has a header row, else letters with example values; a
 /// suggested type per column. Logs only counts.
 #[tauri::command]
-pub fn inspect_workbook_columns(path: String) -> Result<WorkbookColumnsView, CommandError> {
+pub fn inspect_workbook_columns(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<WorkbookColumnsView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     let path = PathBuf::from(path);
     let file_name = file_name_of(&path);
     let (sheet, range) =
@@ -180,6 +177,7 @@ pub fn inspect_workbook_columns(path: String) -> Result<WorkbookColumnsView, Com
 pub fn list_source_schemas(
     state: State<'_, AppState>,
 ) -> Result<Vec<DefinitionView>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     list(&state, DefinitionKind::SourceSchema)
         .map(|all| all.into_iter().map(with_columns).collect())
 }
@@ -192,6 +190,7 @@ pub fn save_source_schema(
     reason: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<DefinitionView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
     save(
         &state,
         DefinitionKind::SourceSchema,
@@ -207,6 +206,7 @@ pub fn save_source_schema(
 pub fn list_reconcile_sets(
     state: State<'_, AppState>,
 ) -> Result<Vec<DefinitionView>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     list(&state, DefinitionKind::ReconcileSet)
 }
 
@@ -218,6 +218,7 @@ pub fn save_reconcile_set(
     reason: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<DefinitionView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::ConfigReconcileEdit)?;
     save(
         &state,
         DefinitionKind::ReconcileSet,
@@ -306,7 +307,11 @@ fn read_source(
 /// Reads one sample file through a schema, not stored: record count and
 /// issues (WF-087: e.g. end-of-day rows left out). Carries no cell values.
 #[tauri::command]
-pub fn preview_source_table(source: PreviewSource) -> Result<PreviewSide, CommandError> {
+pub fn preview_source_table(
+    source: PreviewSource,
+    state: State<'_, AppState>,
+) -> Result<PreviewSide, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     let (_, side, _) = read_source(&source)?;
     log::info!("source preview: records={}", side.records);
     Ok(side)
@@ -346,6 +351,7 @@ pub fn read_source_rows(
     query: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<SourceRows, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     let stored = {
         let database = lock_database(&state)?;
         definition_store::resolve_for_run(
@@ -467,21 +473,26 @@ pub fn preview_reconcile(
     left: PreviewSource,
     right: PreviewSource,
     definition: serde_json::Value,
+    state: State<'_, AppState>,
 ) -> Result<ReconcilePreview, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     build_reconcile(&left, &right, definition).map(|(_, _, preview)| preview)
 }
 
 /// The newest version of every criteria set (WF-075).
 #[tauri::command]
 pub fn list_criteria_sets(state: State<'_, AppState>) -> Result<Vec<DefinitionView>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     list(&state, DefinitionKind::CriteriaSet)
 }
 
 /// WF-113 (CR-010 §6.4): the operators a criteria set may use, from the enums.
 #[tauri::command]
-#[must_use]
-pub fn list_operators() -> Vec<audit_core::operators::OperatorInfo> {
-    audit_core::operators::catalog()
+pub fn list_operators(
+    state: State<'_, AppState>,
+) -> Result<Vec<audit_core::operators::OperatorInfo>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
+    Ok(audit_core::operators::catalog())
 }
 
 /// Saves a criteria set as a new draft version.
@@ -492,6 +503,7 @@ pub fn save_criteria_set(
     reason: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<DefinitionView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::ConfigCriteriaEdit)?;
     save(
         &state,
         DefinitionKind::CriteriaSet,
@@ -508,7 +520,9 @@ pub fn reconcile_table_columns(
     definition: serde_json::Value,
     left_schema: serde_json::Value,
     left_group: Option<TableGroup>,
+    state: State<'_, AppState>,
 ) -> Result<Vec<ColumnSpec>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     let set: ReconcileSet = parse(definition, "Cấu hình đối soát")?;
     let schema: SourceSchema = parse(left_schema, "Khai báo cột")?;
     let columns = schema.effective_columns();
@@ -589,7 +603,9 @@ fn prefix_rules(set: &CriteriaSet, columns: &[ColumnSpec]) -> Vec<Rule> {
 pub fn preview_criteria(
     input: CheckInput,
     definition: serde_json::Value,
+    state: State<'_, AppState>,
 ) -> Result<CheckPreview, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     let set: CriteriaSet = parse(definition, "Bộ tiêu chí")?;
     set.validate().map_err(invalid)?;
     let (sides, results, rules) = match input {

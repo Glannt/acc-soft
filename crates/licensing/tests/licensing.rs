@@ -183,3 +183,16 @@ fn root_key_decodes_to_32_bytes() {
     let key = ticket(&FULL, "2026-12-14T00:00:00Z");
     assert!(licensing::session_from_ticket(&key, t("2026-12-15T00:00:00Z"), false).is_err());
 }
+
+#[test]
+fn clock_rollback_forces_read_only() {
+    let key = ticket(&FULL, "2026-12-14T00:00:00Z");
+    let s = session(&key, "2026-12-15T00:00:00Z", false).unwrap();
+    let s = licensing::force_read_only(s, ReadOnlyReason::ClockRollback);
+    assert_eq!(s.mode, Mode::ReadOnly(ReadOnlyReason::ClockRollback));
+    assert_eq!(s.perms, BTreeSet::from([Perm::RunView, Perm::LicenseView]));
+    // Already-blocked stays blocked: the first reason wins.
+    let b = session(&key, "2026-12-15T00:00:00Z", true).unwrap();
+    let b = licensing::force_read_only(b, ReadOnlyReason::ClockRollback);
+    assert_eq!(b.mode, Mode::ReadOnly(ReadOnlyReason::Blocked));
+}

@@ -139,7 +139,9 @@ version = "0.2.0"
 dependencies = [
  "audit-core",
  "audit-infrastructure",
+ "chrono",
  "import-engine",
+ "licensing",
  "log",
  "rusqlite",
  "rust_xlsxwriter",
