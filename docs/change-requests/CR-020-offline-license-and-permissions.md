@@ -6,7 +6,7 @@
 | Ngày            | 2026-12-09 (bản 3: 2026-12-12)                                                                                                                                                                                                                                                           |
 | Người yêu cầu   | Chủ dự án                                                                                                                                                                                                                                                                                |
 | Người phê duyệt | Chủ dự án — **đã duyệt 12/12/2026** (bản 3)                                                                                                                                                                                                                                              |
-| Trạng thái      | `APPROVED` 12/12/2026 bản 3 — owner đã trả lời Q-20.1…Q-20.18; bước tiếp: PK-002b, PK-W1                                                                                                                                                                                                 |
+| Trạng thái      | `APPROVED` 12/12/2026 bản 3 — owner đã trả lời Q-20.1…Q-20.18; kế hoạch 3 (LIC-002…007) đã code, `IN_REVIEW` chờ owner thử tay (14/12/2026); bước tiếp: LIC-008 + PSH (kế hoạch 4)                                                                                                                                                                                                 |
 | Sửa đổi         | `spec.md` §11.4 "phân quyền theo permission; vai trò chỉ là mẫu gán sẵn" và Q-017 (đã sửa khi duyệt bản 2); ADR-015 sửa đổi 2; repo `Glannt/portal-kit` (crate `license-format` + crate `portal-worker`); repo PortableSoftwareHub (PSH) thành launcher có mô-đun "Quản lý tài khoản"       |
 | Không thay đổi  | Ngữ nghĩa đối soát, tiền, tiêu chí, golden fixtures; dữ liệu workbook không rời máy                                                                                                                                                                                                      |
 
@@ -157,23 +157,23 @@ Thêm một dòng vào bảng `products` (qua admin); app mới nhúng khóa cô
 | ------- | ------------------------------------------------------------------------------------------------------------------------- | ---------- |
 | PK-001  | Workspace, CI, JSON chuẩn hóa, ký                                                                                         | Xong       |
 | PK-002a | Quyền, chứng chỉ, kiểm key (commit 3cd3c76, 5624974)                                                                      | Xong       |
-| PK-002b | Hồ sơ vé: hạn 7 ngày bắt buộc; bỏ số phiên bản key và các trạng thái chặn/thay trong vé; danh mục ký bằng khóa Worker (không `seq`); manifest | Chưa làm   |
-| PK-W1   | Crate `portal-worker`: khung, migration schema D1, `/v1/login`, `/v1/refresh`, `/v1/catalog`                              | Chưa làm   |
-| PK-W2   | Chọn thuật toán băm mật khẩu bằng đo, dưới 10 ms CPU                                                                      | Chưa làm   |
-| PK-W3   | Endpoint admin + `audit`                                                                                                  | Chưa làm   |
+| PK-002b | Hồ sơ vé: hạn 7 ngày bắt buộc; bỏ số phiên bản key và các trạng thái chặn/thay trong vé; danh mục ký bằng khóa Worker (không `seq`); manifest | Xong (portal-kit) |
+| PK-W1   | Crate `portal-worker`: khung, migration schema D1, `/v1/login`, `/v1/refresh`, `/v1/catalog`                              | Xong (portal-kit) |
+| PK-W2   | Chọn thuật toán băm mật khẩu bằng đo, dưới 10 ms CPU                                                                      | Xong (portal-kit) |
+| PK-W3   | Endpoint admin + `audit`                                                                                                  | Xong (portal-kit) |
 
 ### acc-soft
 
 | Task    | Nội dung                                                      | Trạng thái |
 | ------- | ------------------------------------------------------------- | ---------- |
 | LIC-001 | ADR-015                                                       | Xong       |
-| LIC-002 | Dùng `license-format`, nhúng khóa công khai gốc               | Chưa làm   |
-| LIC-003 | Enum permission + mẫu vai trò                                 | Chưa làm   |
-| LIC-004 | Migration: kho vé, mốc đồng hồ, tài khoản trong nhật ký       | Chưa làm   |
-| LIC-005 | Kiểm permission trong mọi lệnh Tauri                          | Chưa làm   |
-| LIC-006 | UI: đăng nhập, chế độ chỉ xem, màn giấy phép                  | Chưa làm   |
-| LIC-007 | Hộp thư `inbox` + làm mới vé                                  | Chưa làm   |
-| LIC-008 | Phát hành kèm manifest ký                                     | Chưa làm   |
+| LIC-002 | Dùng `license-format`, nhúng khóa công khai gốc               | `IN_REVIEW` |
+| LIC-003 | Enum permission + mẫu vai trò                                 | `IN_REVIEW` |
+| LIC-004 | Migration: kho vé, mốc đồng hồ, tài khoản trong nhật ký       | `IN_REVIEW` |
+| LIC-005 | Kiểm permission trong mọi lệnh Tauri                          | `IN_REVIEW` |
+| LIC-006 | UI: đăng nhập, chế độ chỉ xem, màn giấy phép                  | `IN_REVIEW` |
+| LIC-007 | Hộp thư `inbox` + làm mới vé                                  | `IN_REVIEW` |
+| LIC-008 | Phát hành kèm manifest ký                                     | Kế hoạch 4 (cùng PSH; cần lệnh ký manifest trong `keytool`) |
 
 ### PortableSoftwareHub (repo riêng)
 
@@ -206,6 +206,17 @@ Thêm một dòng vào bảng `products` (qua admin); app mới nhúng khóa cô
 | Q-20.16 | Nhiều tài khoản trên một máy: dữ liệu chung hay riêng?                  | Chung cho cả máy (12/12/2026); quyền quyết định ai làm được gì; nhật ký ghi tài khoản                                          |
 | Q-20.17 | Vé dùng offline bao lâu?                                                | Tối đa 7 ngày (12/12/2026)                                                                                                    |
 | Q-20.18 | Kiểm giấy phép bằng gì?                                                 | Cloudflare D1 + Worker, PSH là launcher (12/12/2026)                                                                          |
+
+### Câu hỏi mở phát sinh khi làm LIC-002…007 (14/12/2026) — chờ owner
+
+| #       | Câu hỏi | Hiện trạng (agent tạm chọn) |
+| ------- | ------- | --------------------------- |
+| Q-20.19 | Chế độ chỉ xem (Q-20.15) chỉ giữ `run.view` + `license.view` nên người chỉ xem không mở được danh sách quy trình (cần `workflow.view`). Có thêm `workflow.view` vào chế độ chỉ xem không? | Giữ đúng văn bản CR-020; đổi một dòng ở mẫu vai trò nếu owner quyết khác |
+| Q-20.20 | `set_finding_status` (lưu xác minh kết quả) cần permission nào? | Tạm ánh xạ `workflow.run` |
+| Q-20.21 | `audit_finding_event` và `workflow_version_event` chưa có cột tài khoản thực hiện; có làm migration thêm cột để nhật ký ghi tài khoản cho cả hai bảng không? | Chưa; chỉ các bảng đã có cột actor ghi tài khoản (dòng cũ giữ nguyên) |
+| Q-20.22 | `settings.edit` và `run.export` chưa có lệnh Tauri tương ứng (chưa có màn Cài đặt có hiệu lực, chưa có xuất Excel). Gắn vào lệnh nào khi làm? | Permission đã có trong enum, chưa có lệnh dùng |
+| Q-20.23 | Chuỗi làm mới vé có cần giới hạn cứng từ lần đăng nhập (ví dụ 90 ngày phải nhập lại mật khẩu) không? | Chưa giới hạn; chỉ có giới hạn 30 ngày không dùng (ADR-015) |
+| Q-20.24 | Thêm `expires_at` vào `Grant` của `license-format` (v0.1.1)? | acc-soft tạm tính `issuedAt + 7 ngày` chỉ để hiển thị; quyết định chế độ dựa `Grant.status` |
 
 ## 6. Thay đổi so với bản 2
 

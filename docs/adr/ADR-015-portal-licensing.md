@@ -186,6 +186,21 @@ Do agent chốt trong lúc làm kế hoạch 2 (`docs/superpowers/plans/2026-12-
 - **Mã lỗi HTTP của Worker** (thân `{"code": "<MÃ>"}`, không kèm dữ liệu đầu vào): `BAD_REQUEST` 400, `LOGIN_FAILED` 401 (không phân biệt sai tài khoản hay sai mật khẩu), `ACCOUNT_BLOCKED` 403, `FORBIDDEN` 403, `NOT_FOUND` 404, `METHOD_NOT_ALLOWED` 405, `LOGIN_LOCKED` 429, `INTERNAL` 500.
 - **Dependency thêm:** `pbkdf2` 0.13.0, `hmac` 0.13.0, `sha2` 0.11.0 (MIT OR Apache-2.0), `subtle` 2.6.1 (BSD-3-Clause), `getrandom` 0.3/0.4 (MIT OR Apache-2.0, feature `wasm_js` trên Worker), `worker` 0.9 + `worker-build` 0.9.0, `wrangler` 4.x (npm, chỉ dev). Audit: chưa kiểm. `uuid` thực dùng 1.26.1 (bảng §9 ghi 1.29.3).
 
+## Quyết định khi làm LIC-002…007 (14/12/2026) — chờ owner xác nhận
+
+Do agent chốt khi làm kế hoạch 3 (acc-soft dùng vé). Chưa phải quyết định của owner; owner duyệt hoặc yêu cầu đổi.
+
+- **Lùi đồng hồ máy:** mốc đồng hồ lớn nhất từng thấy lưu bền (`license_clock`, SQLite) cộng mốc trong bộ nhớ của tiến trình đang chạy. `now` hiệu lực = max(đồng hồ máy, mốc). Máy sớm hơn mốc quá **5 phút** (đúng 5 phút vẫn chấp nhận) → chỉ xem, lý do "đồng hồ máy bị lùi". Mốc không bao giờ giảm.
+- **Đặt lại mốc:** chỉ khi nhận vé từ server **mới hơn hẳn** (`issuedAt` > `max_issued_at` đã lưu) và `issuedAt` lệch không quá ±5 phút so với header `Date` của phản hồi; mốc đặt về `Date` của server nhưng không thấp hơn `max_issued_at`. Hệ quả: hai lần đăng nhập trong cùng một giây thì lần sau nhận `LOGIN_FAILED`, thử lại được. Vé server cũ hơn, hoặc lệch quá ±5 phút, bị từ chối.
+- **Tài khoản bị chặn:** `ACCOUNT_BLOCKED` khi làm mới → chỉ xem ngay dù vé còn hạn. Id bị chặn lưu bền (bảng `license_blocked`), **giữ qua đăng xuất**; chỉ gỡ khi server trả 200 (đăng nhập hoặc làm mới thành công) cho chính tài khoản đó. Cài vé từ hộp thư không gỡ chặn.
+- **Hộp thư `inbox`:** tệp ≤ **64 KiB**, đuôi `.key`/`.txt`, bỏ qua symlink; vé phải có `issuedAt` ≥ mốc `max_issued_at`, **mới hơn** vé đang dùng, chưa hết hạn, thuộc `acc-soft`; vé sai chuyển `inbox\rejected\`, vé đã dùng chuyển `processed\`. Đổi sang tài khoản khác bằng hộp thư được ghi log theo **id** (không ghi tên hiển thị, không ghi vé).
+- **Hết hạn khi đang chạy:** phiên hạ xuống chỉ xem ngay khi `now` ≥ hạn (kiểm ở mỗi lệnh, không cần khởi động lại); trạng thái hết hạn / lùi đồng hồ giữ cho tới khi có vé mới.
+- **Làm mới vé:** luồng nền chạy khi mở app rồi mỗi **6 giờ**; mất mạng khi khởi động với vé còn hạn → chạy bình thường, không chờ mạng.
+- **HTTP client:** `reqwest` 0.13.5, `default-features = false`, `rustls` + `json` + `blocking`, mã hóa **ring** (không dùng aws-lc); timeout 10 giây, không theo redirect, chỉ HTTPS; **giữ hỗ trợ proxy** hệ thống (không `.no_proxy()`) để mạng công ty còn dùng được. Dependency mới: `reqwest` (MIT OR Apache-2.0), `ed25519-dalek`, `base64` (cùng bản chính với `license-format`). Audit dependency: chưa kiểm. `portal-kit` là repo private: `net.git-fetch-with-cli = true` trong `.cargo/config.toml`.
+- **Chặn lệnh:** bảng `COMMAND_PERMS` (lệnh → permission) ở `apps/desktop/src-tauri/src/license_gate.rs`. Test đọc `generate_handler!` (xuất hiện đúng một lần) và quét thân từng `#[tauri::command]`: lệnh thiếu dòng trong bảng, hoặc thân không gọi `require` đúng permission của dòng, làm test hỏng.
+- **Tài khoản trong nhật ký:** cột actor/author nay ghi **id tài khoản** của phiên (thay `LOCAL_USER`); dòng lịch sử cũ giữ nguyên, không sửa.
+- **Ánh xạ và điểm còn mở (CR-020 §5):** `set_finding_status` → `workflow.run` (Q-20.20); chế độ chỉ xem không có `workflow.view` nên không mở được danh sách quy trình (Q-20.19); `audit_finding_event`, `workflow_version_event` chưa có cột actor (Q-20.21); `settings.edit`, `run.export` chưa có lệnh dùng (Q-20.22); chưa có giới hạn cứng chuỗi làm mới (Q-20.23); `Grant` của `license-format` v0.1.0 không có `expires_at`, app tính `issuedAt + 7 ngày` chỉ để hiển thị, quyết định chế độ dùng `Grant.status` (Q-20.24, theo dõi: `license-format` v0.1.1).
+
 ## Thay đổi so với bản 2
 
 Bỏ vì owner (12/12/2026) chọn D1 + Worker (CR-020 bản 3):
