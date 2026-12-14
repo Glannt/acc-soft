@@ -59,7 +59,7 @@ export default function App() {
             <span className="notice-kicker">Không đọc được trạng thái giấy phép</span>
             <span className="notice-body">{licenseError}</span>
           </div>
-          <Button variant="primary" onClick={reload}>
+          <Button variant="default" onClick={reload}>
             Thử lại
           </Button>
         </div>

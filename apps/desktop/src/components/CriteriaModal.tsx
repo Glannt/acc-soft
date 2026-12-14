@@ -63,16 +63,8 @@ import type {
 } from '../types';
 import { Badge } from './Badge';
 import { Button } from './ui/button';
-import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogFooter,
-  DialogFrame,
-  DialogHeader,
-  DialogTitle,
-} from './ui/dialog';
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, DialogFrame, ModalHeader } from "./Modal";
 import { SortableCards } from './SortableCards';
 import { Select } from './Select';
 import { CellEditor } from './CellEditor';
@@ -377,7 +369,7 @@ export function CriteriaModal({
   const footer = (
     <>
       <Button
-        variant='secondary'
+        variant="outline"
         onClick={onClose}
       >
         Hủy
@@ -390,7 +382,7 @@ export function CriteriaModal({
             : 'Lưu sẽ ghi đè cấu hình này, không tạo phiên bản.'}
       </span>
       <Button
-        variant='primary'
+        variant="default"
         disabled={
           !can('config.criteria.edit') ||
           !!legacy ||
@@ -418,14 +410,14 @@ export function CriteriaModal({
           {fileLabels.map((label, index) => (
             <Button
               key={index}
-              variant='secondary'
+              variant="outline"
               onClick={() => choose(index)}
             >
               {paths[index] ? fileName(paths[index] ?? '') : label}
             </Button>
           ))}
           <Button
-            variant='secondary'
+            variant="outline"
             disabled={
               paths.slice(0, neededFiles).some((p) => !p) ||
               problems.length > 0 ||
@@ -639,7 +631,7 @@ export function CriteriaModal({
               )}
               {draft.criteria.length < MAX_CRITERIA && (
                 <Button
-                  variant='secondary'
+                  variant="outline"
                   className='mt-2 self-start'
                   onClick={() =>
                     setCriterion({ index: null, item: newCriterionItem(draft) })
@@ -699,7 +691,7 @@ export function CriteriaModal({
               )}
               {draft.rules.length < MAX_RULES && (
                 <Button
-                  variant='secondary'
+                  variant="outline"
                   className='mt-2 self-start'
                   disabled={draft.criteria.length === 0}
                   title={
@@ -1027,7 +1019,7 @@ function RuleCard({
         ))}
         {targets.length < MAX_TARGETS && (
           <Button
-            variant='secondary'
+            variant="outline"
             className='self-start'
             disabled={isElse && (rule.when.length === 0 || rule.otherwise)}
             onClick={() =>
@@ -1144,7 +1136,7 @@ function RuleCard({
         ))}
         {rule.when.length < MAX_CONDITIONS && (
           <Button
-            variant='secondary'
+            variant="outline"
             className='self-start'
             onClick={() =>
               onChange({ when: [...rule.when, newConditionItem(draft)] })
@@ -1293,7 +1285,7 @@ function LegacySummary({
         ))}
       </ul>
       <Button
-        variant='secondary'
+        variant="outline"
         onClick={onRewrite}
       >
         Tạo bản mới theo cách mới
@@ -1388,8 +1380,8 @@ function CriterionDialog({
       open
       onOpenChange={(open) => !open && onClose()}
     >
-      <DialogContent className='max-w-[960px]'>
-        <DialogHeader>
+      <ModalContent className='sm:max-w-[960px]'>
+        <ModalHeader>
           <div>
             <p className='eyebrow'>Bộ tiêu chí</p>
             <DialogTitle asChild>
@@ -1398,9 +1390,9 @@ function CriterionDialog({
               </h3>
             </DialogTitle>
           </div>
-          <DialogCloseButton label='Đóng' />
-        </DialogHeader>
-        <DialogBody>
+          <ModalCloseButton label='Đóng' />
+        </ModalHeader>
+        <ModalBody>
           <CriterionRow
             index={index}
             criterion={criterion.item}
@@ -1409,11 +1401,11 @@ function CriterionDialog({
             sides={sides}
             onChange={(patch) => onChange({ ...criterion.item, ...patch })}
           />
-        </DialogBody>
-        <DialogFooter>
+        </ModalBody>
+        <ModalFooter>
           {!isNew && (
             <Button
-              variant='secondary'
+              variant="outline"
               className='mr-auto text-out-text'
               onClick={onRemove}
             >
@@ -1421,19 +1413,19 @@ function CriterionDialog({
             </Button>
           )}
           <Button
-            variant='secondary'
+            variant="outline"
             onClick={onClose}
           >
             Hủy
           </Button>
           <Button
-            variant='primary'
+            variant="default"
             onClick={onDone}
           >
             {isNew ? 'Thêm' : 'Lưu'}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </ModalFooter>
+      </ModalContent>
     </Dialog>
   );
 }
@@ -1463,14 +1455,14 @@ function RuleDialog({
       open
       onOpenChange={(open) => !open && onClose()}
     >
-      <DialogContent className='max-w-[900px]'>
-        <DialogHeader>
+      <ModalContent className='sm:max-w-[900px]'>
+        <ModalHeader>
           <DialogTitle asChild>
             <h3 className='m-0'>{isNew ? 'Thêm quy tắc' : 'Sửa quy tắc'}</h3>
           </DialogTitle>
-          <DialogCloseButton label='Đóng' />
-        </DialogHeader>
-        <DialogBody>
+          <ModalCloseButton label='Đóng' />
+        </ModalHeader>
+        <ModalBody>
           <RuleCard
             rule={rule.item}
             compiled={
@@ -1482,11 +1474,11 @@ function RuleDialog({
             draft={whole}
             onChange={(patch) => onChange({ ...rule.item, ...patch })}
           />
-        </DialogBody>
-        <DialogFooter>
+        </ModalBody>
+        <ModalFooter>
           {!isNew && (
             <Button
-              variant='secondary'
+              variant="outline"
               className='mr-auto text-out-text'
               onClick={onRemove}
             >
@@ -1494,19 +1486,19 @@ function RuleDialog({
             </Button>
           )}
           <Button
-            variant='secondary'
+            variant="outline"
             onClick={onClose}
           >
             Hủy
           </Button>
           <Button
-            variant='primary'
+            variant="default"
             onClick={onDone}
           >
             {isNew ? 'Thêm' : 'Lưu'}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </ModalFooter>
+      </ModalContent>
     </Dialog>
   );
 }

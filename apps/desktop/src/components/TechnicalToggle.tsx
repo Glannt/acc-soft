@@ -2,8 +2,8 @@ import { CodeXml } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { canUseTechnicalView } from "../lib/plainWorkflow";
-import { Button } from "./ui/button";
-import { Tooltip } from "./ui/tooltip";
+import { Toggle } from "./ui/toggle";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
 const STORAGE_KEY = "acc.workflow.technical";
 
@@ -48,16 +48,14 @@ export function TechnicalToggle({
     return null;
   }
   return (
-    <Tooltip content={on ? "Ẩn mã bước, mã lỗi và các ký hiệu" : "Hiện mã bước, tên cổng, mã lỗi và các ký hiệu"}>
-      <Button
-        variant="secondary"
-        className={on ? "border-blue text-blue" : undefined}
-        aria-pressed={on}
-        onClick={() => onChange(!on)}
-      >
+    <Tooltip>
+      <TooltipTrigger asChild>
+      <Toggle variant="outline" pressed={on} onPressedChange={onChange}>
         <CodeXml size={15} aria-hidden />
         Kỹ thuật{on ? ": bật" : ""}
-      </Button>
+      </Toggle>
+      </TooltipTrigger>
+      <TooltipContent>{on ? "Ẩn mã bước, mã lỗi và các ký hiệu" : "Hiện mã bước, tên cổng, mã lỗi và các ký hiệu"}</TooltipContent>
     </Tooltip>
   );
 }

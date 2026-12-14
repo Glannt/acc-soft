@@ -5,7 +5,8 @@ import { formatDateTime } from "../lib/format";
 import { PERM_LABELS, readOnlyText, type PermCode } from "../lib/license";
 import { useLicense } from "../lib/useLicense";
 import { Button } from "./ui/button";
-import { Dialog, DialogCloseButton, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalCloseButton, ModalContent, ModalHeader } from "./Modal";
 
 /** LIC-006: who is signed in, until when, and what the ticket allows. No ticket text is shown. */
 export function LicensePanel({ onClose }: { onClose: () => void }) {
@@ -32,16 +33,16 @@ export function LicensePanel({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-[520px]">
-        <DialogHeader>
+      <ModalContent className="sm:max-w-[520px]">
+        <ModalHeader>
           <div>
             <p className="eyebrow">Giấy phép</p>
             <DialogTitle asChild>
               <h3 className="mt-0.5 mb-0">{view?.displayName ?? view?.accountId ?? "Chưa đăng nhập"}</h3>
             </DialogTitle>
           </div>
-          <DialogCloseButton label="Đóng giấy phép" />
-        </DialogHeader>
+          <ModalCloseButton label="Đóng giấy phép" />
+        </ModalHeader>
         <div className="grid gap-3 overflow-y-auto px-[18px] py-3">
           {view?.mode === "READ_ONLY" && (
             <div className="notice" role="status">
@@ -66,15 +67,15 @@ export function LicensePanel({ onClose }: { onClose: () => void }) {
             ))}
           </ul>
           <div className="flex justify-end gap-2">
-            <Button disabled={busy} onClick={() => void run(refresh)}>
+            <Button variant="outline" disabled={busy} onClick={() => void run(refresh)}>
               Làm mới
             </Button>
-            <Button disabled={busy} onClick={() => void run(logout, true)}>
+            <Button variant="outline" disabled={busy} onClick={() => void run(logout, true)}>
               Đăng xuất
             </Button>
           </div>
         </div>
-      </DialogContent>
+      </ModalContent>
     </Dialog>
   );
 }

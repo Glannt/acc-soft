@@ -6,7 +6,8 @@ import { openWorkflowScreen, startNewWorkflow } from "./open";
 // lists sample positions only.
 
 const excel = (page: Page) => page.getByRole("dialog", { name: /Tệp Excel/ });
-const section = (page: Page) => excel(page).getByRole("region", { name: "Bộ lọc dòng" });
+// CR-032: the funnel is a stock shadcn Popover, portalled outside the dialog.
+const section = (page: Page) => page.getByRole("region", { name: "Bộ lọc dòng" });
 // Owner 11/12/2026: the row filter sits in the funnel of the column table, a switch turns it on.
 const onOff = (page: Page) => section(page).getByRole("switch", { name: "Chỉ giữ một loại dòng" });
 async function openFilter(page: Page) {

@@ -59,7 +59,7 @@ export function LoginScreen() {
             <span className="notice-body">{error}</span>
           </div>
         )}
-        <Button variant="primary" type="submit" disabled={busy}>
+        <Button variant="default" type="submit" disabled={busy}>
           {busy ? "Đang đăng nhập…" : "Đăng nhập"}
         </Button>
       </form>

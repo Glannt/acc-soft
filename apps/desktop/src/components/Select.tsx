@@ -1,9 +1,10 @@
-import { Children, isValidElement, useEffect, useId, useRef, useState } from "react";
-import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
-import { Popover as PopoverPrimitive } from "radix-ui";
-import { Check, ChevronDown } from "lucide-react";
+import { Children, isValidElement, useState } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { cn } from "../lib/utils";
-import { Input } from "./ui/input";
+import { Button } from "./ui/button";
+import { CheckIcon, ChevronDownIcon } from "lucide-react";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "./ui/command";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 
 /** Options visible at once; the list scrolls past this (owner, 06/12/2026). */
 export const VISIBLE_OPTIONS = 5;
@@ -80,129 +81,76 @@ type SelectProps = Omit<ComponentProps<"button">, "onChange" | "value" | "childr
 };
 
 /**
- * A drop-in for `<select>` (CR-012, WF-119), searchable since CR-023: same
- * props and `<option>` children. The trigger is a `combobox`; the open list is
- * a `listbox` under a search box that keeps the options holding every typed
- * word (marks and case ignored). Arrows move, Enter picks, Esc closes. The
- * list shows at most {@link VISIBLE_OPTIONS} options and scrolls. The current
- * value is on `data-value` for tests.
+ * A drop-in for `<select>` (CR-012, WF-119), searchable since CR-023, composed
+ * as the stock shadcn Combobox (Popover + Command) since CR-032: same props and
+ * `<option>` children. The trigger is a `combobox`; the open list is a
+ * `listbox` under a search box that keeps the options holding every typed
+ * word (marks and case ignored). Arrows move, Enter picks, Esc closes. The list
+ * shows at most {@link VISIBLE_OPTIONS} options and scrolls. The current value
+ * is on `data-value` for tests.
  */
 export function Select({ value, onChange, children, disabled, className, ...rest }: SelectProps) {
   const options = optionsFrom(children);
   const current = String(value);
   const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [active, setActive] = useState(0);
-  const listRef = useRef<HTMLUListElement>(null);
-  const listId = useId();
-  const shown = filterOptions(options, query);
-  const label = options.find((o) => o.value === current)?.label ?? "";
-
-  const openWith = (next: boolean) => {
-    setOpen(next);
-    setQuery("");
-    const selected = options.findIndex((o) => o.value === current);
-    setActive(selected >= 0 ? selected : Math.max(0, nextEnabled(options, 0, 1)));
-  };
-  const pick = (option: SelectOption | undefined) => {
-    if (!option || option.disabled) {
-      return;
-    }
-    setOpen(false);
-    if (option.value !== current) {
-      onChange({ target: { value: option.value } });
-    }
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      const next = nextEnabled(shown, active + step, step);
-      if (next >= 0) {
-        setActive(next);
-      }
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      pick(shown[active]);
-    }
-  };
-  useEffect(() => {
-    listRef.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView?.({ block: "nearest" });
-  }, [active, open]);
+  const selected = options.findIndex((o) => o.value === current);
+  const label = options[selected]?.label ?? "";
 
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={openWith}>
-      <PopoverPrimitive.Trigger asChild>
-        <button
-          type="button"
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="outline"
           role="combobox"
-          aria-haspopup="listbox"
           aria-expanded={open}
-          aria-controls={open ? listId : undefined}
           {...rest}
           disabled={disabled}
           data-value={current}
-          className={cn("select-trigger", className)}
+          className={cn("w-full min-w-0 justify-between font-normal", className)}
           onKeyDown={(event) => {
             rest.onKeyDown?.(event);
             // As a native select: ↓ / ↑ on the closed control opens the list.
             if (!open && !disabled && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
               event.preventDefault();
-              openWith(true);
+              setOpen(true);
             }
           }}
         >
-          <span className="select-trigger-text">{label}</span>
-          <ChevronDown size={14} aria-hidden className="shrink-0 text-neutral" />
-        </button>
-      </PopoverPrimitive.Trigger>
-      <PopoverPrimitive.Portal>
-        <PopoverPrimitive.Content
-          align="start"
-          sideOffset={2}
-          collisionPadding={8}
-          className="z-100 min-w-(--radix-popover-trigger-width) overflow-hidden rounded-md border border-line bg-surface text-sm text-navy shadow-(--shadow)"
+          <span className="truncate">{label}</span>
+          <ChevronDownIcon className="opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-auto min-w-(--radix-popover-trigger-width) p-0 data-[state=closed]:animate-none!">
+        <Command
+          defaultValue={`o${Math.max(0, selected)}`}
+          filter={(_value, search, keywords) => (filterOptions([{ value: "", label: keywords?.[0] ?? "", disabled: false }], search).length > 0 ? 1 : 0)}
         >
-          <Input
-            autoFocus
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActive(Math.max(0, nextEnabled(filterOptions(options, event.target.value), 0, 1)));
-            }}
-            onKeyDown={onKeyDown}
-            placeholder="Tìm…"
-            aria-label="Tìm trong danh sách"
-            aria-controls={listId}
-            className="block h-8 w-full rounded-none border-0 border-b border-line bg-transparent px-3 text-sm shadow-none outline-none focus-visible:ring-0"
-          />
-          <ul
-            id={listId}
-            ref={listRef}
-            role="listbox"
-            className="overflow-y-auto py-1"
-            style={{ maxHeight: VISIBLE_OPTIONS * ROW_PX + LIST_PAD_PX }}
-          >
-            {shown.map((option, index) => (
-              <li
-                key={`${option.value}-${index}`}
-                role="option"
-                data-index={index}
-                aria-selected={option.value === current}
-                aria-disabled={option.disabled || undefined}
-                data-highlighted={index === active || undefined}
-                onPointerMove={() => !option.disabled && setActive(index)}
-                onClick={() => pick(option)}
-                className="relative flex h-8 cursor-default items-center gap-2 py-0 pr-3 pl-7 whitespace-nowrap select-none aria-disabled:text-neutral aria-selected:font-semibold data-highlighted:bg-blue-wash"
-              >
-                {option.value === current && <Check size={14} aria-hidden className="absolute left-2" />}
-                {option.label}
-              </li>
-            ))}
-          </ul>
-          {shown.length === 0 && <p className="px-3 py-2 text-neutral">Không có lựa chọn khớp</p>}
-        </PopoverPrimitive.Content>
-      </PopoverPrimitive.Portal>
-    </PopoverPrimitive.Root>
+          <CommandInput autoFocus placeholder="Tìm…" aria-label="Tìm trong danh sách" />
+          <CommandList style={{ maxHeight: VISIBLE_OPTIONS * ROW_PX + LIST_PAD_PX }}>
+            <CommandEmpty>Không có lựa chọn khớp</CommandEmpty>
+            <CommandGroup>
+              {options.map((option, index) => (
+                <CommandItem
+                  key={`${option.value}-${index}`}
+                  value={`o${index}`}
+                  keywords={[option.label]}
+                  disabled={option.disabled}
+                  data-checked={option.value === current || undefined}
+                  onSelect={() => {
+                    setOpen(false);
+                    if (option.value !== current) {
+                      onChange({ target: { value: option.value } });
+                    }
+                  }}
+                >
+                  {option.label}
+                  <CheckIcon className={cn("ml-auto", option.value === current ? "opacity-100" : "opacity-0")} />
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
   );
 }

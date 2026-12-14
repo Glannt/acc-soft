@@ -23,7 +23,7 @@ import type { CheckItem, Mark, ReconcileFilter } from "../lib/resultTable";
 import type { ReconcileTableData, RunResults } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
-import { Pagination } from "./ui/pagination";
+import { TablePager } from "./TablePager";
 import { SearchBox } from "./SearchBox";
 import { FilterField, FilterMenu, FilterSwitch } from "./FilterMenu";
 import { matchesSearch } from "../lib/search";
@@ -60,7 +60,7 @@ function usePagedRows(count: number) {
             ))}
           </Select>
         </label>
-        <Pagination page={current} pageCount={pageCount} onChange={setPage} />
+        <TablePager page={current} pageCount={pageCount} onChange={setPage} />
       </div>
     );
   return { items, footer };

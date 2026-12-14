@@ -22,15 +22,8 @@ import type {
 import { SearchBox } from './SearchBox';
 import { Select } from './Select';
 import { Button } from './ui/button';
-import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from './ui/dialog';
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
 
 const HOW_LABELS: Record<GroupHow, string> = {
   drop: 'Bỏ',
@@ -78,7 +71,7 @@ export function TableGroupPanel({
           : `Nhóm theo ${group.group_by.join(' + ')}; lấy ${taken} cột.`}
       </p>
       <Button
-        variant='secondary'
+        variant="outline"
         onClick={() => setOpen(true)}
       >
         Chọn cách gom…
@@ -164,8 +157,8 @@ function TableGroupModal({
       open
       onOpenChange={(open) => !open && onClose()}
     >
-      <DialogContent className='max-w-[900px]'>
-        <DialogHeader>
+      <ModalContent className='sm:max-w-[900px]'>
+        <ModalHeader>
           <div>
             <p className='eyebrow'>Gom nhóm</p>
             <DialogTitle asChild>
@@ -174,9 +167,9 @@ function TableGroupModal({
               </h3>
             </DialogTitle>
           </div>
-          <DialogCloseButton label='Đóng' />
-        </DialogHeader>
-        <DialogBody>
+          <ModalCloseButton label='Đóng' />
+        </ModalHeader>
+        <ModalBody>
           {error && (
             <p
               className='notice notice-error'
@@ -298,23 +291,23 @@ function TableGroupModal({
               )}
             </>
           )}
-        </DialogBody>
-        <DialogFooter>
+        </ModalBody>
+        <ModalFooter>
           <Button
-            variant='secondary'
+            variant="outline"
             onClick={onClose}
           >
             Hủy
           </Button>
           <Button
-            variant='primary'
+            variant="default"
             disabled={!schema || problems.length > 0}
             onClick={() => onSave(params)}
           >
             Lưu
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </ModalFooter>
+      </ModalContent>
     </Dialog>
   );
 }

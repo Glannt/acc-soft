@@ -7,9 +7,10 @@ import type { SchemaColumn, SourceRecord, SourceRows } from "../types";
 import type { Mark } from "../lib/resultTable";
 import { SearchBox } from "./SearchBox";
 import { TableIssues } from "./TableIssues";
-import { Pagination } from "./ui/pagination";
+import { TablePager } from "./TablePager";
 import { Select } from "./Select";
-import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalBody, ModalCloseButton, ModalContent, ModalHeader } from "./Modal";
 
 interface FileDetailModalProps {
   path: string;
@@ -119,7 +120,7 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
                 ))}
               </Select>
             </label>
-            <Pagination
+            <TablePager
               page={Math.floor(offset / size)}
               pageCount={Math.ceil(page.total / size)}
               disabled={loading}
@@ -137,20 +138,20 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
 export function FileDetailModal({ path, schema, schemaVersion, stepLabel, onClose }: FileDetailModalProps) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-[1180px]">
-        <DialogHeader>
+      <ModalContent className="sm:max-w-[1180px]">
+        <ModalHeader>
           <div>
             <p className="eyebrow">Chi tiết tệp · {stepLabel}</p>
             <DialogTitle asChild>
               <h3 className="mt-0.5 mb-0">{path.split(/[\/]/).pop()}</h3>
             </DialogTitle>
           </div>
-          <DialogCloseButton label="Đóng" />
-        </DialogHeader>
-        <DialogBody>
+          <ModalCloseButton label="Đóng" />
+        </ModalHeader>
+        <ModalBody>
           <SourceRowsView path={path} schema={schema} schemaVersion={schemaVersion} />
-        </DialogBody>
-      </DialogContent>
+        </ModalBody>
+      </ModalContent>
     </Dialog>
   );
 }

@@ -12,7 +12,8 @@ import type { Definition } from "../lib/workflowEditor";
 import type { DefinitionVersion, SchemaColumn, SourceRows, SourceSchemaDefinition } from "../types";
 import { Select } from "./Select";
 import { Button } from "./ui/button";
-import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
 import { Textarea } from "./ui/textarea";
 import { Checkbox } from "./ui/checkbox";
 
@@ -51,7 +52,7 @@ export function TableFilterPanel({
         {kept.length === 0 ? "Chưa chọn cột nào." : `Giữ ${kept.length} cột.`}{" "}
         {rowColumn && values.length > 0 ? `Chỉ giữ dòng có ${rowColumn} là ${values.join(", ")}.` : "Giữ mọi dòng."}
       </p>
-      <Button variant="secondary" onClick={() => setOpen(true)}>
+      <Button variant="outline" onClick={() => setOpen(true)}>
         Chọn cột và dòng…
       </Button>
       {open && (
@@ -141,17 +142,17 @@ function TableFilterModal({
   const keptCount = kept.filter((k) => all.some((c) => c.key === k)).length;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-[1180px]">
-        <DialogHeader>
+      <ModalContent className="sm:max-w-[1180px]">
+        <ModalHeader>
           <div>
             <p className="eyebrow">Lọc bảng</p>
             <DialogTitle asChild>
               <h3 className="mt-0.5 mb-0">Chọn cột và dòng giữ lại</h3>
             </DialogTitle>
           </div>
-          <DialogCloseButton label="Đóng" />
-        </DialogHeader>
-        <DialogBody>
+          <ModalCloseButton label="Đóng" />
+        </ModalHeader>
+        <ModalBody>
           {error && (
             <p className="notice notice-error" role="alert">
               {error}
@@ -165,13 +166,13 @@ function TableFilterModal({
                 <span className="aside-label">
                   Cột giữ lại: {keptCount}/{all.length}
                 </span>
-                <Button variant="secondary" onClick={() => setKept(all.map((c) => c.key))}>
+                <Button variant="outline" onClick={() => setKept(all.map((c) => c.key))}>
                   Chọn tất cả
                 </Button>
-                <Button variant="secondary" onClick={() => setKept([])}>
+                <Button variant="outline" onClick={() => setKept([])}>
                   Bỏ tất cả
                 </Button>
-                <Button variant="secondary" onClick={pickSample}>
+                <Button variant="outline" onClick={pickSample}>
                   {path ? `Tệp mẫu: ${fileName(path)}` : "Chọn tệp mẫu để xem dữ liệu…"}
                 </Button>
                 <span className="finding-sub">Tệp mẫu chỉ để xem, không lưu.</span>
@@ -258,13 +259,13 @@ function TableFilterModal({
               )}
             </>
           )}
-        </DialogBody>
-        <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="outline" onClick={onClose}>
             Hủy
           </Button>
           <Button
-            variant="primary"
+            variant="default"
             disabled={!schema || keptCount === 0}
             onClick={() =>
               onSave(filterParams(kept.filter((k) => all.some((c) => c.key === k)), rowColumn, parseValues(valuesText)))
@@ -272,8 +273,8 @@ function TableFilterModal({
           >
             Xong
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </ModalFooter>
+      </ModalContent>
     </Dialog>
   );
 }

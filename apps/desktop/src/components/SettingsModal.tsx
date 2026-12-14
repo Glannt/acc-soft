@@ -7,7 +7,8 @@ import { CriteriaModal } from "./CriteriaModal";
 import type { CheckSource } from "./CriteriaModal";
 import { Select } from "./Select";
 import { TableReconcileModal } from "./TableReconcileModal";
-import { Dialog, DialogCloseButton, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalCloseButton, ModalContent, ModalHeader } from "./Modal";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 
 type Section = "reconcile" | "criteria";
@@ -83,16 +84,16 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="h-[min(860px,100%)] max-w-[1180px]">
-        <DialogHeader>
+      <ModalContent className="h-[min(860px,100%)] sm:max-w-[1180px]">
+        <ModalHeader>
           <div>
             <p className="eyebrow">Cài đặt</p>
             <DialogTitle asChild>
               <h3 className="mt-0.5 mb-0">{SECTIONS.find((s) => s.id === section)?.label}</h3>
             </DialogTitle>
           </div>
-          <DialogCloseButton label="Đóng cài đặt" />
-        </DialogHeader>
+          <ModalCloseButton label="Đóng cài đặt" />
+        </ModalHeader>
 
         <div className="grid min-h-0 flex-1 grid-cols-[220px_minmax(0,1fr)]">
           <nav className="grid content-start gap-0.5 border-r border-line px-2 py-2.5" aria-label="Mục cài đặt">
@@ -219,7 +220,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
             )}
           </div>
         </div>
-      </DialogContent>
+      </ModalContent>
     </Dialog>
   );
 }

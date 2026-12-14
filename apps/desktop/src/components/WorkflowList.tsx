@@ -83,7 +83,7 @@ export function WorkflowList({ onOpen, onCreate }: WorkflowListProps) {
           <h2 id="wf-list-title">Quy trình</h2>
           <p className="panel-lede">Bấm một quy trình để xem sơ đồ, sửa, chạy và xem các lần chạy.</p>
         </div>
-        <Button variant="primary" onClick={onCreate} disabled={!can("workflow.edit")}>
+        <Button variant="default" onClick={onCreate} disabled={!can("workflow.edit")}>
           <Plus size={16} aria-hidden />
           Quy trình mới
         </Button>

@@ -46,8 +46,9 @@ import type { Selection } from "./WorkflowCanvas";
 import { Select } from "./Select";
 import { Button } from "./ui/button";
 import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
-import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "./ui/popover";
-import { DialogFrame } from "./ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Popover as PopoverPrimitive } from "radix-ui";
+import { DialogFrame } from "./Modal";
 import { CheckState } from "./CheckState";
 import { RunWorkflowModal } from "./RunWorkflowModal";
 import { NODE_WIDTH } from "../lib/workflow";
@@ -588,7 +589,7 @@ export function WorkflowEditor({
         <h2 id="wf-edit-title" className="wf-editor-title" title={definition.name}>
           {definition.name || "Chưa đặt tên"}
         </h2>
-        <Button variant="secondary" onClick={() => setNaming(true)} aria-label="Sửa tên và mô tả" title="Sửa tên và mô tả">
+        <Button variant="outline" onClick={() => setNaming(true)} aria-label="Sửa tên và mô tả" title="Sửa tên và mô tả">
           <Pencil size={16} aria-hidden />
         </Button>
         <span className="muted wf-editor-context">{context}</span>
@@ -644,22 +645,24 @@ export function WorkflowEditor({
             )}
           </PopoverContent>
         </Popover>
-        <Button variant="secondary" onClick={undo} disabled={past.length === 0} aria-label="Hoàn tác" title="Hoàn tác (Ctrl+Z)">
+        <Button variant="outline" onClick={undo} disabled={past.length === 0} aria-label="Hoàn tác" title="Hoàn tác (Ctrl+Z)">
           <Undo2 size={16} aria-hidden />
         </Button>
-        <Button variant="secondary" onClick={redo} disabled={future.length === 0} aria-label="Làm lại" title="Làm lại (Ctrl+Y)">
+        <Button variant="outline" onClick={redo} disabled={future.length === 0} aria-label="Làm lại" title="Làm lại (Ctrl+Y)">
           <Redo2 size={16} aria-hidden />
         </Button>
         <Popover open={helpOpen} onOpenChange={setHelpOpen}>
           <PopoverTrigger asChild>
-            <Button variant="secondary" aria-label="Giải thích" title="Giải thích">
+            <Button variant="outline" aria-label="Giải thích" title="Giải thích">
               <CircleHelp size={16} aria-hidden />
             </Button>
           </PopoverTrigger>
           <PopoverContent className="wf-popover" align="end" aria-labelledby="wf-help-title">
-            <PopoverClose className="wf-close" aria-label="Đóng giải thích">
-              <X size={16} aria-hidden />
-            </PopoverClose>
+            <PopoverPrimitive.Close asChild>
+              <Button variant="ghost" size="icon-sm" className="absolute top-2 right-2" aria-label="Đóng giải thích">
+                <X />
+              </Button>
+            </PopoverPrimitive.Close>
             <h3 id="wf-help-title">Cách sửa sơ đồ</h3>
             <ul>
               <li>
@@ -707,7 +710,7 @@ export function WorkflowEditor({
           />
         </label>
         <Button
-          variant="secondary"
+          variant="outline"
           disabled={checking || problems === null || !can("workflow.run")}
           title="Chạy bản đang sửa trên tệp thật; không lưu kết quả"
           onClick={() => setTrialOpen(true)}
@@ -716,16 +719,16 @@ export function WorkflowEditor({
           Chạy thử
         </Button>
         {workflowKey !== null && (
-          <Button variant="secondary" disabled={!canSaveDraft || !can("workflow.edit")} onClick={() => void saveDraft()}>
+          <Button variant="outline" disabled={!canSaveDraft || !can("workflow.edit")} onClick={() => void saveDraft()}>
             Lưu nháp
           </Button>
         )}
-        <Button variant="primary" disabled={!canSave || !can("workflow.edit")} title={saveBlocked ?? undefined} onClick={() => void save()}>
+        <Button variant="default" disabled={!canSave || !can("workflow.edit")} title={saveBlocked ?? undefined} onClick={() => void save()}>
           {saving ? "Đang lưu…" : "Lưu"}
         </Button>
         {workflowKey !== null && (
           <Button
-            variant="secondary"
+            variant="outline"
             disabled={!canCreateVersion}
             title={`v${baseVersion} giữ nguyên cấu hình đang dùng; phiên bản mới có bản cấu hình riêng`}
             onClick={() => void createVersion()}
@@ -734,11 +737,11 @@ export function WorkflowEditor({
           </Button>
         )}
         {draftAt !== null && (
-          <Button variant="secondary" disabled={saving} onClick={() => void discardDraft()}>
+          <Button variant="outline" disabled={saving} onClick={() => void discardDraft()}>
             Bỏ bản nháp
           </Button>
         )}
-        <Button variant="secondary" onClick={onCancel}>
+        <Button variant="outline" onClick={onCancel}>
           Hủy
         </Button>
       </div>
@@ -870,7 +873,7 @@ export function WorkflowEditor({
                 )}
                 {selectedNode.type === EXCEL_KIND && (
                   <>
-                    <Button variant="secondary" className="mt-1 mb-2.5" onClick={() => setSchemaFor(selectedNode.id)}>
+                    <Button variant="outline" className="mt-1 mb-2.5" onClick={() => setSchemaFor(selectedNode.id)}>
                       Khai báo cột…
                     </Button>
                     <p className="finding-sub">
@@ -883,7 +886,7 @@ export function WorkflowEditor({
                 {selectedNode.type === TABLE_RECONCILE_KIND && (
                   <>
                     <Button
-                      variant="secondary"
+                      variant="outline"
                       className="mt-1 mb-2.5"
                       onClick={() => setReconcileFor(selectedNode.id)}
                     >
@@ -927,7 +930,7 @@ export function WorkflowEditor({
                 )}
                 {selectedNode.type === CHECK_KIND && (
                   <>
-                    <Button variant="secondary" className="mt-1 mb-2.5" onClick={() => setCriteriaFor(selectedNode.id)}>
+                    <Button variant="outline" className="mt-1 mb-2.5" onClick={() => setCriteriaFor(selectedNode.id)}>
                       Bộ tiêu chí…
                     </Button>
                     <p className="finding-sub">
@@ -1050,7 +1053,7 @@ export function WorkflowEditor({
                   </div>
                 )}
 
-                <Button variant="secondary" className="mt-3.5 text-out-text" onClick={deleteSelection}>
+                <Button variant="outline" className="mt-3.5 text-out-text" onClick={deleteSelection}>
                   Xóa bước này
                 </Button>
               </>
@@ -1069,7 +1072,7 @@ export function WorkflowEditor({
                     </code>
                   </p>
                 )}
-                <Button variant="secondary" className="mt-3.5 text-out-text" onClick={deleteSelection}>
+                <Button variant="outline" className="mt-3.5 text-out-text" onClick={deleteSelection}>
                   Gỡ đường nối
                 </Button>
               </>
@@ -1343,11 +1346,11 @@ function NameDialog({
       className="max-w-[560px]"
       footer={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="outline" onClick={onClose}>
             Hủy
           </Button>
           <span className="finding-sub dialog-foot-note">Lưu cùng sơ đồ khi bấm Lưu nháp hoặc Lưu.</span>
-          <Button variant="primary" disabled={!ready} onClick={() => onSave(nameDraft.trim(), descriptionDraft.trim())}>
+          <Button variant="default" disabled={!ready} onClick={() => onSave(nameDraft.trim(), descriptionDraft.trim())}>
             Xong
           </Button>
         </>

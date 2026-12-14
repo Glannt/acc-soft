@@ -59,16 +59,8 @@ import { CheckState } from './CheckState';
 import { useLicense } from '../lib/useLicense';
 import { TableIssues } from './TableIssues';
 import { Button } from './ui/button';
-import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogFooter,
-  DialogFrame,
-  DialogHeader,
-  DialogTitle,
-} from './ui/dialog';
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, DialogFrame, ModalHeader } from "./Modal";
 import type { GroupDraft } from '../lib/reconcileSet';
 import { Separator } from 'radix-ui/separator';
 import { Input } from "./ui/input";
@@ -442,7 +434,7 @@ export function TableReconcileModal({
   const footer = (
     <>
       <Button
-        variant='secondary'
+        variant="outline"
         onClick={onClose}
       >
         Hủy
@@ -453,7 +445,7 @@ export function TableReconcileModal({
           : 'Lưu sẽ ghi đè cấu hình này, không tạo phiên bản.'}
       </span>
       <Button
-        variant='primary'
+        variant="default"
         disabled={
           !can('config.reconcile.edit') ||
           !ready ||
@@ -481,19 +473,19 @@ export function TableReconcileModal({
         </p>
         <div className='mapping-file-bar'>
           <Button
-            variant='secondary'
+            variant="outline"
             onClick={() => choose('left')}
           >
             {paths.left ? fileName(paths.left) : `Tệp mẫu ${leftCode}…`}
           </Button>
           <Button
-            variant='secondary'
+            variant="outline"
             onClick={() => choose('right')}
           >
             {paths.right ? fileName(paths.right) : `Tệp mẫu ${rightCode}…`}
           </Button>
           <Button
-            variant='secondary'
+            variant="outline"
             disabled={
               !paths.left ||
               !paths.right ||
@@ -609,7 +601,7 @@ export function TableReconcileModal({
                   <span className='notice-body'>{hint}</span>
                   {onOpenSchema && (
                     <Button
-                      variant='secondary'
+                      variant="outline"
                       onClick={() => onOpenSchema(schema.key)}
                     >
                       Cột của tệp {schema.definition.code}…
@@ -888,7 +880,7 @@ export function TableReconcileModal({
           {draft.comparisons.length < MAX_COMPARISONS && (
             <div className='mapping-file-bar'>
               <Button
-                variant='secondary'
+                variant="outline"
                 onClick={() =>
                   update({
                     comparisons: [
@@ -901,7 +893,7 @@ export function TableReconcileModal({
                 Thêm phép so
               </Button>
               <Button
-                variant='secondary'
+                variant="outline"
                 onClick={() =>
                   update({
                     comparisons: [
@@ -963,7 +955,7 @@ export function TableReconcileModal({
           )}
           {draft.groups.length < MAX_COMPARISONS && (
             <Button
-              variant='secondary'
+              variant="outline"
               className='self-start'
               disabled={draft.comparisons.length === 0}
               title={
@@ -1119,16 +1111,16 @@ function GroupDialog({
       open
       onOpenChange={(open) => !open && onClose()}
     >
-      <DialogContent className='max-w-[640px]'>
-        <DialogHeader>
+      <ModalContent className='sm:max-w-[640px]'>
+        <ModalHeader>
           <DialogTitle asChild>
             <h3 className='m-0'>
               {isNew ? 'Thêm nhóm phép so' : 'Sửa nhóm phép so'}
             </h3>
           </DialogTitle>
-          <DialogCloseButton label='Đóng' />
-        </DialogHeader>
-        <DialogBody>
+          <ModalCloseButton label='Đóng' />
+        </ModalHeader>
+        <ModalBody>
           <label className='audit-field'>
             <span className='aside-label'>Tên nhóm</span>
             <Input
@@ -1204,11 +1196,11 @@ function GroupDialog({
               </Select>
             )}
           </div>
-        </DialogBody>
-        <DialogFooter>
+        </ModalBody>
+        <ModalFooter>
           {!isNew && (
             <Button
-              variant='secondary'
+              variant="outline"
               className='mr-auto text-out-text'
               onClick={onRemove}
             >
@@ -1216,20 +1208,20 @@ function GroupDialog({
             </Button>
           )}
           <Button
-            variant='secondary'
+            variant="outline"
             onClick={onClose}
           >
             Hủy
           </Button>
           <Button
-            variant='primary'
+            variant="default"
             disabled={!item.name.trim() || item.comparisons.length === 0}
             onClick={onDone}
           >
             {isNew ? 'Thêm' : 'Lưu'}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </ModalFooter>
+      </ModalContent>
     </Dialog>
   );
 }

@@ -73,10 +73,10 @@ import { matchesSearch } from '../lib/search';
 import { Button } from './ui/button';
 import {
   Popover,
-  PopoverClose,
   PopoverContent,
   PopoverTrigger,
 } from './ui/popover';
+import { Popover as PopoverPrimitive } from "radix-ui";
 import { Input } from "./ui/input";
 
 /** WF-161 (CR-015 §5.4): the parts of a workflow page. */
@@ -977,7 +977,7 @@ export function WorkflowTab({
             )}
             {/*{viewedDraft && <Badge tone='warn'>Có bản nháp</Badge>}*/}
             <Button
-              variant='secondary'
+              variant="outline"
               onClick={() => void startEdit()}
               disabled={
                 !can('workflow.edit') ||
@@ -990,7 +990,7 @@ export function WorkflowTab({
               Sửa
             </Button>
             <Button
-              variant='secondary'
+              variant="outline"
               onClick={() => void startNewVersion()}
               disabled={
                 !can('workflow.edit') ||
@@ -1095,15 +1095,11 @@ export function WorkflowTab({
                 className='wf-popover w-[min(380px,calc(100vw-48px))]'
                 aria-labelledby='wf-runs-title'
               >
-                <PopoverClose
-                  className='wf-close'
-                  aria-label='Đóng danh sách lần chạy'
-                >
-                  <X
-                    size={16}
-                    aria-hidden
-                  />
-                </PopoverClose>
+                <PopoverPrimitive.Close asChild>
+              <Button variant="ghost" size="icon-sm" className="absolute top-2 right-2" aria-label="Đóng danh sách lần chạy">
+                <X />
+              </Button>
+            </PopoverPrimitive.Close>
                 <section
                   className='wf-pop-section'
                   aria-labelledby='wf-runs-title'
@@ -1213,13 +1209,13 @@ export function WorkflowTab({
             </label>
             <Button
               type='submit'
-              variant='primary'
+              variant="default"
               disabled={!newName.trim() || acting}
             >
               {acting ? 'Đang lưu…' : 'Tạo và mở sơ đồ'}
             </Button>
             <Button
-              variant='secondary'
+              variant="outline"
               onClick={() => (onBack ? onBack() : setNaming(null))}
             >
               Hủy
@@ -1258,7 +1254,7 @@ export function WorkflowTab({
       >
         <div className='wf-run-head'>
           <Button
-            variant='secondary'
+            variant="outline"
             onClick={() => chooseRun(null)}
           >
             ← Sơ đồ
@@ -1311,7 +1307,7 @@ export function WorkflowTab({
           />
           {selectedRun && (
             <Button
-              variant='secondary'
+              variant="outline"
               onClick={() => void rerun()}
               disabled={
                 !selectedRun.rerunnable || rerunning || !can('workflow.run')
@@ -1379,7 +1375,7 @@ export function WorkflowTab({
               />
             )}
             <Button
-              variant='secondary'
+              variant="outline"
               className='wf-run-full'
               aria-pressed={runFull}
               aria-label={runFull ? 'Thu nhỏ lại' : 'Phóng to toàn màn hình'}
@@ -1496,7 +1492,7 @@ export function WorkflowTab({
         >
           {onBack && (
             <Button
-              variant='secondary'
+              variant="outline"
               className='wf-back'
               onClick={onBack}
               aria-label='Về danh sách quy trình'
@@ -1541,7 +1537,7 @@ export function WorkflowTab({
           />
           {viewed && (
             <Button
-              variant='primary'
+              variant="default"
               onClick={() => setRunOpen(true)}
               disabled={removedStep || !can('workflow.run')}
             >
@@ -1599,7 +1595,7 @@ export function WorkflowTab({
             </label>
             <Button
               type='submit'
-              variant='primary'
+              variant="default"
               disabled={
                 !newName.trim() ||
                 acting ||
@@ -1613,7 +1609,7 @@ export function WorkflowTab({
                   : 'Nhân bản'}
             </Button>
             <Button
-              variant='secondary'
+              variant="outline"
               onClick={() => setNaming(null)}
             >
               Hủy
@@ -1828,14 +1824,14 @@ export function WorkflowTab({
               </span>
               <div className='wf-actions'>
                 <Button
-                  variant='primary'
+                  variant="default"
                   disabled={acting}
                   onClick={() => void restoreVersion(restoring)}
                 >
                   {acting ? 'Đang khôi phục…' : `Khôi phục v${restoring}`}
                 </Button>
                 <Button
-                  variant='secondary'
+                  variant="outline"
                   onClick={() => setRestoring(null)}
                 >
                   Hủy
@@ -1889,7 +1885,7 @@ export function WorkflowTab({
                     <td>{item.note ?? '—'}</td>
                     <td className='wf-table-actions'>
                       <Button
-                        variant='secondary'
+                        variant="outline"
                         aria-label={`Xem v${item.version}`}
                         onClick={() => {
                           setVersion(item.version);
@@ -1900,7 +1896,7 @@ export function WorkflowTab({
                       </Button>
                       {index === 0 ? (
                         <Button
-                          variant='secondary'
+                          variant="outline"
                           aria-label={`Sửa v${item.version}`}
                           disabled={!can('workflow.edit') || !catalog || acting}
                           onClick={() => void editVersion(item.version)}
@@ -1909,7 +1905,7 @@ export function WorkflowTab({
                         </Button>
                       ) : (
                         <Button
-                          variant='secondary'
+                          variant="outline"
                           aria-label={`Khôi phục v${item.version}`}
                           disabled={!can('workflow.edit') || !catalog || acting}
                           onClick={() => setRestoring(item.version)}
@@ -2019,7 +2015,7 @@ export function WorkflowTab({
                           </td>
                           <td className='wf-table-actions'>
                             <Button
-                              variant='secondary'
+                              variant="outline"
                               aria-label={`Mở lần chạy ${formatDateTime(item.startedAt)}`}
                               onClick={() => chooseRun(item.id)}
                             >

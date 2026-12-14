@@ -142,7 +142,7 @@ test("builds SALE R1–R2 as “Nếu – thì” rules, checks the scenario tab
   await s.getByRole("button", { name: "Thêm quy tắc" }).click();
   await added("Thêm quy tắc").getByRole("button", { name: "Đóng" }).click();
   await expect(rules.getByTestId("sortable-card")).toHaveCount(1);
-  await expect(s.locator("footer")).toContainText("R1: chưa nhập câu báo.");
+  await expect(s.locator("[data-slot=dialog-footer]")).toContainText("R1: chưa nhập câu báo.");
 
   // Opened again, the rule is edited and kept with "Lưu".
   await s.getByRole("button", { name: "Mở R1" }).click();
@@ -178,7 +178,7 @@ test("builds SALE R1–R2 as “Nếu – thì” rules, checks the scenario tab
   await s.getByRole("button", { name: "Đưa R2 lên" }).click();
   await expect(rules.getByTestId("sortable-card").first()).toContainText("R2");
   await s.getByRole("button", { name: "Đưa R2 xuống" }).click();
-  await expect(s.locator("footer")).toContainText("Lưu sẽ ghi đè cấu hình này, không tạo phiên bản.");
+  await expect(s.locator("[data-slot=dialog-footer]")).toContainText("Lưu sẽ ghi đè cấu hình này, không tạo phiên bản.");
 
   const sample = page.waitForEvent("filechooser");
   await s.getByRole("button", { name: /^Tệp mẫu HDS/ }).click();

@@ -1,10 +1,15 @@
 import { Archive, ArchiveRestore, Copy, Ellipsis, GitBranchPlus, Pencil } from "lucide-react";
-import { DropdownMenu } from "radix-ui";
 import { Button } from "./ui/button";
-import { Tooltip } from "./ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
-const item =
-  "flex cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-[13px] text-navy outline-none data-[highlighted]:bg-blue-wash data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40";
 
 /**
  * The "…" menu of the workflow on screen (WF-086, WF-FR-015; WF-161): rename,
@@ -33,41 +38,42 @@ export function WorkflowMenu({
   onRestore: () => void;
 }) {
   return (
-    <DropdownMenu.Root>
-      <Tooltip content="Đổi tên, nhân bản, tạo phiên bản, lưu trữ">
-        <DropdownMenu.Trigger asChild disabled={disabled}>
-          <Button variant="secondary" aria-label="Thao tác với quy trình">
-            <Ellipsis size={16} aria-hidden />
-          </Button>
-        </DropdownMenu.Trigger>
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DropdownMenuTrigger asChild disabled={disabled}>
+            <Button variant="outline" size="icon" aria-label="Thao tác với quy trình">
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+        </TooltipTrigger>
+        <TooltipContent>Đổi tên, nhân bản, tạo phiên bản, lưu trữ</TooltipContent>
       </Tooltip>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          sideOffset={4}
-          align="end"
-          className="z-50 min-w-48 rounded-md border border-line bg-surface p-1 shadow-lg"
-        >
-          <DropdownMenu.Item className={item} onSelect={onRename}>
-            <Pencil size={14} aria-hidden /> Đổi tên…
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className={item} disabled={!canCopy} onSelect={onClone}>
-            <Copy size={14} aria-hidden /> Nhân bản thành quy trình mới…
-          </DropdownMenu.Item>
-          <DropdownMenu.Item className={item} disabled={!canVersion} onSelect={onNewVersion}>
-            <GitBranchPlus size={14} aria-hidden /> Tạo phiên bản mới
-          </DropdownMenu.Item>
-          <DropdownMenu.Separator className="my-1 h-px bg-line" />
+      <DropdownMenuContent align="end" className="min-w-48">
+        <DropdownMenuGroup>
+          <DropdownMenuItem onSelect={onRename}>
+            <Pencil /> Đổi tên…
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!canCopy} onSelect={onClone}>
+            <Copy /> Nhân bản thành quy trình mới…
+          </DropdownMenuItem>
+          <DropdownMenuItem disabled={!canVersion} onSelect={onNewVersion}>
+            <GitBranchPlus /> Tạo phiên bản mới
+          </DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
+          <DropdownMenuGroup>
           {archived ? (
-            <DropdownMenu.Item className={item} onSelect={onRestore}>
-              <ArchiveRestore size={14} aria-hidden /> Hiện lại
-            </DropdownMenu.Item>
+            <DropdownMenuItem onSelect={onRestore}>
+              <ArchiveRestore /> Hiện lại
+            </DropdownMenuItem>
           ) : (
-            <DropdownMenu.Item className={item} onSelect={onArchive}>
-              <Archive size={14} aria-hidden /> Lưu trữ
-            </DropdownMenu.Item>
+            <DropdownMenuItem onSelect={onArchive}>
+              <Archive /> Lưu trữ
+            </DropdownMenuItem>
           )}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

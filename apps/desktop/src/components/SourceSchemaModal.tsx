@@ -46,15 +46,8 @@ import { CheckState } from './CheckState';
 import { TableIssues } from './TableIssues';
 import { Badge } from './Badge';
 import { Button } from './ui/button';
-import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from './ui/dialog';
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
 import { Input } from "./ui/input";
 
 type Saved = DefinitionVersion<SourceSchemaDefinition>;
@@ -241,8 +234,8 @@ export function SourceSchemaModal({
       open
       onOpenChange={(open) => !open && onClose()}
     >
-      <DialogContent>
-        <DialogHeader>
+      <ModalContent>
+        <ModalHeader>
           <div>
             <p className='eyebrow'>Khai báo cột</p>
             <div className='dialog-title-line'>
@@ -252,10 +245,10 @@ export function SourceSchemaModal({
               {schemas && <CheckState problems={problems.length} />}
             </div>
           </div>
-          <DialogCloseButton label='Đóng khai báo cột' />
-        </DialogHeader>
+          <ModalCloseButton label='Đóng khai báo cột' />
+        </ModalHeader>
 
-        <DialogBody>
+        <ModalBody>
           {!schemas && !errors && <p className='muted'>Đang tải…</p>}
 
           {schemas && (
@@ -327,7 +320,7 @@ export function SourceSchemaModal({
               {draft.mode === 'KIOTVIET_DAILY_REPORT' ? (
                 <div className='mapping-file-bar'>
                   <Button
-                    variant='secondary'
+                    variant="outline"
                     onClick={chooseFile}
                     disabled={busy !== null}
                   >
@@ -351,7 +344,7 @@ export function SourceSchemaModal({
               ) : (
                 <div className='mapping-file-bar'>
                   <Button
-                    variant='secondary'
+                    variant="outline"
                     onClick={chooseFile}
                     disabled={busy !== null}
                   >
@@ -387,7 +380,7 @@ export function SourceSchemaModal({
                   )}
                   {draft.mode === 'POSITION' && (
                     <Button
-                      variant='secondary'
+                      variant="outline"
                       onClick={() =>
                         update({ columns: [...draft.columns, blankColumn()] })
                       }
@@ -648,10 +641,10 @@ export function SourceSchemaModal({
               </ul>
             </div>
           )}
-        </DialogBody>
-        <DialogFooter>
+        </ModalBody>
+        <ModalFooter>
           <Button
-            variant='secondary'
+            variant="outline"
             onClick={onClose}
           >
             Hủy
@@ -662,7 +655,7 @@ export function SourceSchemaModal({
               : 'Lưu sẽ ghi đè cấu hình này, không tạo phiên bản.'}
           </span>
           <Button
-            variant='primary'
+            variant="default"
             disabled={
               problems.length > 0 ||
               busy !== null ||
@@ -673,8 +666,8 @@ export function SourceSchemaModal({
           >
             {busy === 'saving' ? 'Đang lưu…' : 'Lưu'}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </ModalFooter>
+      </ModalContent>
     </Dialog>
   );
 }
@@ -807,7 +800,7 @@ function RowFilterSection({
           </p>
           <div className='mapping-file-bar'>
             <Button
-              variant='secondary'
+              variant="outline"
               disabled={!samplePath || trying}
               title={
                 samplePath ? undefined : 'Chọn tệp Excel mẫu ở trên trước.'

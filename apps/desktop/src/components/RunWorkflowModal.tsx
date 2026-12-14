@@ -6,7 +6,7 @@ import { FileDetailModal, RowsTable, SourceRowsView } from "./FileDetailModal";
 import { PAGE_SIZE, pageLabel, sourceCellText } from "../lib/sourceRows";
 import { matchesSearch } from "../lib/search";
 import { SearchBox } from "./SearchBox";
-import { Pagination } from "./ui/pagination";
+import { TablePager } from "./TablePager";
 import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../lib/audit";
 import { formatDate, formatNumber } from "../lib/format";
 import { checkMark } from "../lib/resultTable";
@@ -20,7 +20,8 @@ import { TableIssues } from "./TableIssues";
 import { ZoomControls } from "./ZoomControls";
 import type { Zoom } from "../lib/zoom";
 import { Button } from "./ui/button";
-import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
 import { Input } from "./ui/input";
 import { Checkbox } from "./ui/checkbox";
 
@@ -128,18 +129,18 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-[1180px]">
-        <DialogHeader>
+      <ModalContent className="sm:max-w-[1180px]">
+        <ModalHeader>
           <div>
             <p className="eyebrow">{draft ? "Chạy thử" : "Chạy quy trình"}</p>
             <DialogTitle asChild>
               <h3 className="mt-0.5 mb-0">{draft ? "Bản đang sửa, chưa lưu" : `Bản v${version}`}</h3>
             </DialogTitle>
           </div>
-          <DialogCloseButton label="Đóng" />
-        </DialogHeader>
+          <ModalCloseButton label="Đóng" />
+        </ModalHeader>
 
-        <DialogBody>
+        <ModalBody>
           <label className="audit-field">
             <span className="aside-label">Ngày bán</span>
             <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
@@ -159,11 +160,11 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
                     {files[node.id] ? fileName(files[node.id]) : <span className="muted">Chưa chọn tệp</span>}
                   </span>
                   <span className="run-file-actions">
-                    <Button variant="secondary" onClick={() => void pick(node.id)}>
+                    <Button variant="outline" onClick={() => void pick(node.id)}>
                       Chọn tệp…
                     </Button>
                     {files[node.id] && node.kind === "source.excel" && typeof node.params.schema === "string" && (
-                      <Button variant="secondary" onClick={() => setDetailOf(node)}>
+                      <Button variant="outline" onClick={() => setDetailOf(node)}>
                         Xem chi tiết
                       </Button>
                     )}
@@ -195,7 +196,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
                   <span className="notice-body">
                     Kết quả chỉ nằm trong bộ nhớ; đóng hộp này là bỏ đi. Bấm “Lưu lần đối soát” để xem lại và xác minh sau.
                   </span>
-                  <Button variant="secondary" disabled={!result.inputs || saving} onClick={() => void save()}>
+                  <Button variant="outline" disabled={!result.inputs || saving} onClick={() => void save()}>
                     {saving ? "Đang lưu…" : "Lưu lần đối soát"}
                   </Button>
                 </div>
@@ -211,7 +212,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
                   </span>
                   {result.workflowRunId && (
                     <Button
-                      variant="secondary"
+                      variant="outline"
                       onClick={() => result.workflowRunId && onOpenRun(result.workflowRunId)}
                     >
                       Xem và xác minh kết quả
@@ -283,7 +284,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
               )}
             </section>
           )}
-        </DialogBody>
+        </ModalBody>
 
         {detailOf && files[detailOf.id] && (
           <FileDetailModal
@@ -295,8 +296,8 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
           />
         )}
 
-        <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+        <ModalFooter>
+          <Button variant="outline" onClick={onClose}>
             Hủy
           </Button>
           <span className="finding-sub dialog-foot-note">
@@ -310,11 +311,11 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
               Luôn lưu khi chạy
             </label>
           )}
-          <Button variant="primary" disabled={!ready || running} onClick={() => void run()}>
+          <Button variant="default" disabled={!ready || running} onClick={() => void run()}>
             {running ? "Đang chạy…" : draft ? "Chạy thử" : "Chạy"}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </ModalFooter>
+      </ModalContent>
     </Dialog>
   );
 }
@@ -406,17 +407,17 @@ function RunOnDiagram({
       <ResultTables results={tables} />
       {step && picked && (
         <Dialog open onOpenChange={(open) => !open && setSelected(null)}>
-          <DialogContent className="max-w-[1180px]" aria-label="Kết quả của bước">
-            <DialogHeader>
+          <ModalContent className="sm:max-w-[1180px]" aria-label="Kết quả của bước">
+            <ModalHeader>
               <div>
                 <p className="eyebrow">Chi tiết bước</p>
                 <DialogTitle asChild>
                   <h3 className="mt-0.5 mb-0">{label}</h3>
                 </DialogTitle>
               </div>
-              <DialogCloseButton label="Đóng" />
-            </DialogHeader>
-            <DialogBody>
+              <ModalCloseButton label="Đóng" />
+            </ModalHeader>
+            <ModalBody>
             <div className="step-detail">
             <StepSummary node={picked} nodes={nodes} edges={graph.edges} />
             <section className="step-detail-run" aria-label="Lần chạy thử">
@@ -481,8 +482,8 @@ function RunOnDiagram({
                 />
               </section>
             )}
-            </DialogBody>
-          </DialogContent>
+            </ModalBody>
+          </ModalContent>
         </Dialog>
       )}
     </>
@@ -578,7 +579,7 @@ function CheckRows({ check }: { check: CheckTable }) {
       )}
       <div className="table-pager">
         <span className="muted">{pageLabel(page * PAGE_SIZE, shown.length, found.length)}</span>
-        <Pagination page={page} pageCount={Math.ceil(found.length / PAGE_SIZE)} onChange={setPage} label="Phân trang dữ liệu vào" />
+        <TablePager page={page} pageCount={Math.ceil(found.length / PAGE_SIZE)} onChange={setPage} label="Phân trang dữ liệu vào" />
       </div>
     </section>
   );
@@ -631,7 +632,7 @@ function FilterRows({ table, grouped = false }: { table: FilterTable; grouped?: 
       />
       <div className="table-pager">
         <span className="muted">{pageLabel(page * PAGE_SIZE, shown.length, found.length)}</span>
-        <Pagination
+        <TablePager
           page={page}
           pageCount={Math.ceil(found.length / PAGE_SIZE)}
           onChange={setPage}

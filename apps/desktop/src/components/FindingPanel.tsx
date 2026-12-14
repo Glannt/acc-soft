@@ -19,7 +19,7 @@ import { Badge } from "./Badge";
 import { Select } from "./Select";
 import { useLicense } from "../lib/useLicense";
 import { Button } from "./ui/button";
-import { Dialog, DialogClose, DialogTitle, SheetContent } from "./ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "./ui/sheet";
 import { Textarea } from "./ui/textarea";
 
 interface FindingPanelProps {
@@ -129,19 +129,13 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
   const noteMissing = next !== "" && statusNeedsNote(next) && note.trim() === "";
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent>
-        <header className="mb-3.5 flex items-start justify-between gap-4">
-          <div>
-            <p className="eyebrow">
-              {finding ? `${finding.ruleCode} · ${detail?.run.policyVersion ?? ""}` : "Đang mở…"}
-            </p>
-            <DialogTitle asChild>
-              <h2>{finding ? ruleLabel(finding.ruleCode, finding.title) : "Kết quả đối soát"}</h2>
-            </DialogTitle>
-          </div>
-          <DialogClose className="link-button">Đóng ✕</DialogClose>
-        </header>
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-[860px]">
+        <SheetHeader>
+          <SheetDescription className="eyebrow">{finding ? `${finding.ruleCode} · ${detail?.run.policyVersion ?? ""}` : "Đang mở…"}</SheetDescription>
+          <SheetTitle>{finding ? ruleLabel(finding.ruleCode, finding.title) : "Kết quả đối soát"}</SheetTitle>
+        </SheetHeader>
+        <div className="px-4 pb-10">
 
         {error && (
           <div className="notice notice-error" role="alert">
@@ -222,7 +216,7 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
                   />
                 </label>
                 <Button
-                  variant="primary"
+                  variant="default"
                   onClick={save}
                   disabled={next === "" || noteMissing || saving || !can("workflow.run")}
                 >
@@ -248,7 +242,8 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
             </section>
           </div>
         )}
+        </div>
       </SheetContent>
-    </Dialog>
+    </Sheet>
   );
 }
