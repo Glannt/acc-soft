@@ -53,6 +53,12 @@ pub struct ReqwestHttp;
 
 impl Http for ReqwestHttp {
     fn post(&self, path: &str, body: &Value) -> Result<Reply, NetError> {
+        static PROVIDER: std::sync::Once = std::sync::Once::new();
+        PROVIDER.call_once(|| {
+            // Err means a provider is already installed; either is fine.
+            #[allow(deprecated)] // ring has no post-quantum suites; classical TLS is enough here
+            let _ = rustls::crypto::ring::default_provider().install_default();
+        });
         let client = reqwest::blocking::Client::builder()
             .timeout(StdDuration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
@@ -189,21 +195,63 @@ fn persist_watermark(state: &AppState) {
     }
 }
 
+/// A server ticket the app refuses to install (replayed, mismatched with the
+/// server clock, or not currently valid). The current state is left unchanged.
+enum ApplyError {
+    Rejected,
+    Failed(CommandError),
+}
+
+impl From<CommandError> for ApplyError {
+    fn from(error: CommandError) -> Self {
+        Self::Failed(error)
+    }
+}
+
+/// `issuedAt` of a verified ticket (the format fixes the TTL).
+fn issued_at(session: &Session) -> DateTime<Utc> {
+    session.expires_at - license_format::TICKET_TTL
+}
+
+/// How far a ticket's `issuedAt` may sit from the Worker's `Date` header.
+const ISSUED_SKEW: chrono::Duration = chrono::Duration::minutes(5);
+
 /// Verifies and installs a ticket from the Worker: replaces the session,
-/// persists the ticket and resets the clock watermark to the server's time.
+/// persists the ticket and resets the clock watermark to the server's time,
+/// never below the newest `issuedAt` ever accepted. A ticket older than that,
+/// not currently valid, or more than 5 minutes away from the `Date` header
+/// (a replay under a forged clock) is rejected.
 fn apply_server_ticket(
     state: &AppState,
     verify: &Verify,
     ticket: &str,
     source: TicketSource,
     server_date: Option<DateTime<Utc>>,
-) -> Result<(), CommandError> {
-    let new_wm = server_date.unwrap_or_else(|| trusted_now(state));
-    let session = verify(ticket, new_wm)?;
+) -> Result<(), ApplyError> {
+    let floor = {
+        let db = state.database.lock().map_err(|_| CommandError::busy())?;
+        license_store::max_issued_at(&db.conn).map_err(|e| busy_or_db(&e))?
+    };
+    let probe = verify(ticket, server_date.unwrap_or_else(|| trusted_now(state)))
+        .map_err(|_| ApplyError::Rejected)?;
+    let issued = issued_at(&probe);
+    if floor.is_some_and(|f| issued < f)
+        || server_date.is_some_and(|d| (issued - d).abs() > ISSUED_SKEW)
+    {
+        return Err(ApplyError::Rejected);
+    }
+    let new_wm = server_date
+        .unwrap_or_else(|| trusted_now(state))
+        .max(issued);
+    let session = verify(ticket, new_wm).map_err(|_| ApplyError::Rejected)?;
+    if session.mode != Mode::Full {
+        return Err(ApplyError::Rejected);
+    }
     {
         let db = state.database.lock().map_err(|_| CommandError::busy())?;
         license_store::save_ticket(&db.conn, ticket, &session.account_id, source, new_wm)
             .map_err(|e| busy_or_db(&e))?;
+        license_store::record_issued_at(&db.conn, issued).map_err(|e| busy_or_db(&e))?;
         license_store::reset_clock(&db.conn, new_wm).map_err(|e| busy_or_db(&e))?;
     }
     let mut current = state.session.lock().map_err(|_| unavailable())?;
@@ -247,7 +295,17 @@ fn login_with(
         return Err(login_error(&reply));
     }
     let ticket = ticket_of(&reply).ok_or_else(network_unavailable)?;
-    apply_server_ticket(state, verify, &ticket, TicketSource::Login, reply.date)?;
+    match apply_server_ticket(state, verify, &ticket, TicketSource::Login, reply.date) {
+        Ok(()) => {}
+        Err(ApplyError::Rejected) => {
+            return Err(login_error(&Reply {
+                status: 401,
+                body: String::new(),
+                date: None,
+            }));
+        }
+        Err(ApplyError::Failed(error)) => return Err(error),
+    }
     persist_watermark(state);
     view(state)
 }
@@ -293,8 +351,12 @@ fn refresh_with(
     let outcome = match reply.status {
         200 => match ticket_of(&reply) {
             Some(ticket) => {
-                apply_server_ticket(state, verify, &ticket, TicketSource::Refresh, reply.date)?;
-                RefreshOutcome::Renewed
+                match apply_server_ticket(state, verify, &ticket, TicketSource::Refresh, reply.date)
+                {
+                    Ok(()) => RefreshOutcome::Renewed,
+                    Err(ApplyError::Rejected) => RefreshOutcome::Rejected,
+                    Err(ApplyError::Failed(error)) => return Err(error),
+                }
             }
             None => RefreshOutcome::Offline,
         },
@@ -305,7 +367,6 @@ fn refresh_with(
             }
             let mut session = state.session.lock().map_err(|_| unavailable())?;
             if let Some(current) = session.as_mut() {
-                current.mode = Mode::ReadOnly(ReadOnlyReason::Blocked);
                 *current = licensing::force_read_only(current.clone(), ReadOnlyReason::Blocked);
             }
             RefreshOutcome::Blocked
@@ -375,9 +436,8 @@ fn process_inbox(state: &AppState, verify: &Verify, inbox: &Path) -> InboxSummar
         .collect();
     files.sort();
     for file in files {
-        let ok = fs::symlink_metadata(&file).is_ok_and(|m| m.len() <= INBOX_MAX_BYTES)
-            && fs::read_to_string(&file)
-                .is_ok_and(|text| install_inbox_ticket(state, verify, text.trim()));
+        let ok =
+            read_capped(&file).is_some_and(|text| install_inbox_ticket(state, verify, text.trim()));
         if ok {
             summary.applied += 1;
             move_to(&file, &processed);
@@ -394,6 +454,18 @@ fn process_inbox(state: &AppState, verify: &Verify, inbox: &Path) -> InboxSummar
     summary
 }
 
+/// Reads at most `INBOX_MAX_BYTES`; a longer file is refused, not truncated.
+fn read_capped(path: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    fs::File::open(path)
+        .ok()?
+        .take(INBOX_MAX_BYTES + 1)
+        .read_to_string(&mut text)
+        .ok()?;
+    (text.len() as u64 <= INBOX_MAX_BYTES).then_some(text)
+}
+
 fn install_inbox_ticket(state: &AppState, verify: &Verify, ticket: &str) -> bool {
     let now = trusted_now(state);
     let Ok(session) = verify(ticket, now) else {
@@ -402,9 +474,8 @@ fn install_inbox_ticket(state: &AppState, verify: &Verify, ticket: &str) -> bool
     if session.mode != Mode::Full {
         return false;
     }
-    let mut current = match state.session.lock() {
-        Ok(c) => c,
-        Err(_) => return false,
+    let Ok(mut current) = state.session.lock() else {
+        return false;
     };
     if current
         .as_ref()
@@ -415,10 +486,12 @@ fn install_inbox_ticket(state: &AppState, verify: &Verify, ticket: &str) -> bool
     let Ok(db) = state.database.lock() else {
         return false;
     };
-    let was_blocked = license_store::load_ticket(&db.conn)
-        .ok()
-        .flatten()
-        .is_some_and(|s| s.blocked && s.account_id == session.account_id);
+    let issued = issued_at(&session);
+    match license_store::max_issued_at(&db.conn) {
+        Ok(floor) if floor.is_none_or(|f| issued >= f) => {}
+        _ => return false,
+    }
+    let was_blocked = license_store::is_blocked(&db.conn, &session.account_id).unwrap_or(true);
     if license_store::save_ticket(
         &db.conn,
         ticket,
@@ -430,10 +503,19 @@ fn install_inbox_ticket(state: &AppState, verify: &Verify, ticket: &str) -> bool
     {
         return false;
     }
+    let _ = license_store::record_issued_at(&db.conn, issued);
+    if let Some(old) = current.as_ref()
+        && old.account_id != session.account_id
+    {
+        log::info!(
+            "inbox ticket switches account: from={} to={}",
+            old.account_id,
+            session.account_id
+        );
+    }
     let mut session = session;
     if was_blocked {
         let _ = license_store::mark_blocked(&db.conn);
-        session.mode = Mode::ReadOnly(ReadOnlyReason::Blocked);
         session = licensing::force_read_only(session, ReadOnlyReason::Blocked);
     }
     *current = Some(session);
@@ -447,9 +529,13 @@ pub fn start(app: &AppHandle, inbox: &Path) {
     let app = app.clone();
     std::thread::spawn(move || {
         loop {
-            match refresh_with(&ReqwestHttp, &verify_embedded, &app.state::<AppState>()) {
-                Ok(outcome) => log::info!("license refresh: code={}", outcome.code()),
-                Err(error) => log::warn!("license refresh failed: code={}", error.code),
+            let tick = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                refresh_with(&ReqwestHttp, &verify_embedded, &app.state::<AppState>())
+            }));
+            match tick {
+                Ok(Ok(outcome)) => log::info!("license refresh: code={}", outcome.code()),
+                Ok(Err(error)) => log::warn!("license refresh failed: code={}", error.code),
+                Err(_) => log::error!("license refresh failed: code=REFRESH_PANIC"),
             }
             std::thread::sleep(REFRESH_EVERY);
         }
@@ -640,7 +726,7 @@ mod tests {
         s.seed_watermark(far);
         license_store::observe_clock(&s.database.lock().unwrap().conn, far).unwrap();
         let server = Utc::now();
-        let t = good(1);
+        let t = good(0);
         let http = Fake(Some((
             200,
             json!({ "ticket": t }).to_string(),
@@ -807,5 +893,106 @@ mod tests {
         drop_file(&inbox, "t.txt", &good(1));
         assert_eq!(process_inbox(&s, &verify, &inbox).applied, 1);
         assert_eq!(view(&s).unwrap().mode, Some("FULL"));
+    }
+
+    fn with_date(ticket: &str, date: DateTime<Utc>) -> Fake {
+        Fake(Some((
+            200,
+            json!({ "ticket": ticket }).to_string(),
+            Some(date),
+        )))
+    }
+
+    fn watermark(s: &AppState) -> DateTime<Utc> {
+        *s.watermark.lock().unwrap()
+    }
+
+    #[test]
+    fn a_replayed_old_ticket_under_a_past_date_extends_nothing() {
+        let (_d, s) = state();
+        let current = good(1);
+        login(&ok(&current), &s).unwrap();
+        let wm = watermark(&s);
+        let old = good(72);
+        let past = Utc::now() - Duration::hours(72);
+        let outcome = refresh_with(&with_date(&old, past), &verify, &s).unwrap();
+        assert_eq!(outcome, RefreshOutcome::Rejected);
+        assert_eq!(stored(&s).unwrap().ticket, current);
+        assert!(watermark(&s) >= wm);
+        // Login refuses the same replay and keeps the session.
+        let err = login(&with_date(&old, past), &s).unwrap_err();
+        assert_eq!(err.code, "LOGIN_FAILED");
+        assert_eq!(stored(&s).unwrap().ticket, current);
+    }
+
+    #[test]
+    fn a_far_past_date_cannot_lower_the_watermark_below_max_issued_at() {
+        let (_d, s) = state();
+        let t = good(0);
+        // Date inside the 5 minute window but earlier than the ticket's issuedAt.
+        let date = Utc::now() - Duration::minutes(3);
+        login(&with_date(&t, date), &s).unwrap();
+        let issued = license_store::max_issued_at(&s.database.lock().unwrap().conn)
+            .unwrap()
+            .unwrap();
+        assert!(watermark(&s) >= issued);
+        // A Date far from issuedAt is refused outright.
+        let (_d2, s2) = state();
+        let far = Utc::now() - Duration::days(3);
+        assert_eq!(
+            login(&with_date(&good(0), far), &s2).unwrap_err().code,
+            "LOGIN_FAILED"
+        );
+        assert!(stored(&s2).is_none());
+    }
+
+    #[test]
+    fn a_login_ticket_that_is_not_currently_valid_is_refused() {
+        let (_d, s) = state();
+        assert_eq!(
+            login(&ok(&good(24 * 8)), &s).unwrap_err().code,
+            "LOGIN_FAILED"
+        );
+        assert!(stored(&s).is_none());
+    }
+
+    #[test]
+    fn a_block_survives_logout_and_an_offline_inbox_replay() {
+        let (d, s) = state();
+        let inbox = d.path().join("inbox");
+        let t = good(1);
+        login(&ok(&t), &s).unwrap();
+        refresh_with(&failing(403, "ACCOUNT_BLOCKED"), &verify, &s).unwrap();
+        logout_with(&s).unwrap();
+        drop_file(&inbox, "again.key", &t);
+        assert_eq!(process_inbox(&s, &verify, &inbox).applied, 1);
+        let v = view(&s).unwrap();
+        assert_eq!((v.mode, v.reason), (Some("READ_ONLY"), Some("BLOCKED")));
+        // A successful refresh for that account lifts the block.
+        refresh_with(&ok(&good(0)), &verify, &s).unwrap();
+        assert_eq!(view(&s).unwrap().mode, Some("FULL"));
+    }
+
+    #[test]
+    fn inbox_refuses_a_ticket_older_than_the_newest_ever_accepted() {
+        let (d, s) = state();
+        let inbox = d.path().join("inbox");
+        login(&ok(&good(1)), &s).unwrap();
+        logout_with(&s).unwrap();
+        drop_file(&inbox, "old.key", &good(48));
+        assert_eq!(process_inbox(&s, &verify, &inbox).rejected, 1);
+        assert!(!view(&s).unwrap().signed_in);
+    }
+
+    /// Manual: `cargo test -p audit-desktop -- --ignored live_tls`. Sends a
+    /// junk ticket (no account, no password) to prove the rustls/ring handshake.
+    #[test]
+    #[ignore = "needs network"]
+    fn live_tls_handshake_with_the_worker() {
+        let reply = ReqwestHttp
+            .post("/v1/refresh", &json!({ "ticket": "junk" }))
+            .expect("TLS request");
+        assert!(matches!(reply.status, 400 | 401), "status {}", reply.status);
+        assert!(reply.date.is_some());
     }
 }

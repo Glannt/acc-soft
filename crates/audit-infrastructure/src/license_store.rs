@@ -70,7 +70,9 @@ fn parse_stamp(text: &str) -> rusqlite::Result<DateTime<Utc>> {
 /// Database errors, or a stored row that is not valid.
 pub fn load_ticket(conn: &Connection) -> rusqlite::Result<Option<StoredTicket>> {
     conn.query_row(
-        "SELECT ticket, account_id, received_at, source, blocked FROM license_ticket WHERE id = 1",
+        "SELECT ticket, account_id, received_at, source,
+                blocked OR EXISTS (SELECT 1 FROM license_blocked b WHERE b.account_id = license_ticket.account_id)
+         FROM license_ticket WHERE id = 1",
         [],
         |row| {
             let source: String = row.get(3)?;
@@ -86,7 +88,8 @@ pub fn load_ticket(conn: &Connection) -> rusqlite::Result<Option<StoredTicket>> 
     .optional()
 }
 
-/// Replaces the ticket in use and clears `blocked`.
+/// Replaces the ticket in use and lifts the block on `account_id` (callers that
+/// must keep a block, like the inbox, re-mark it with [`mark_blocked`]).
 ///
 /// # Errors
 ///
@@ -99,6 +102,10 @@ pub fn save_ticket(
     now: DateTime<Utc>,
 ) -> rusqlite::Result<()> {
     conn.execute(
+        "DELETE FROM license_blocked WHERE account_id = ?1",
+        [account_id],
+    )?;
+    conn.execute(
         "INSERT INTO license_ticket (id, ticket, account_id, received_at, source, blocked)
          VALUES (1, ?1, ?2, ?3, ?4, 0)
          ON CONFLICT (id) DO UPDATE SET ticket = ?1, account_id = ?2, received_at = ?3,
@@ -108,13 +115,19 @@ pub fn save_ticket(
     Ok(())
 }
 
-/// Keeps the ticket but marks the account blocked, until the next [`save_ticket`].
+/// Keeps the ticket and records its account as blocked. The block outlives
+/// [`clear_ticket`]; only a [`save_ticket`] for that account lifts it.
 ///
 /// # Errors
 ///
 /// Database errors.
 pub fn mark_blocked(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute("UPDATE license_ticket SET blocked = 1 WHERE id = 1", [])?;
+    conn.execute(
+        "INSERT OR IGNORE INTO license_blocked (account_id, at)
+         SELECT account_id, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM license_ticket WHERE id = 1",
+        [],
+    )?;
     Ok(())
 }
 
@@ -167,6 +180,51 @@ pub fn reset_clock(conn: &Connection, server_now: DateTime<Utc>) -> rusqlite::Re
         "INSERT INTO license_clock (id, max_seen) VALUES (1, ?1)
          ON CONFLICT (id) DO UPDATE SET max_seen = ?1",
         [stamp(server_now)],
+    )?;
+    Ok(())
+}
+
+/// `true` when the Worker blocked this account and no login or refresh has
+/// succeeded for it since.
+///
+/// # Errors
+///
+/// Database errors.
+pub fn is_blocked(conn: &Connection, account_id: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM license_blocked WHERE account_id = ?1)",
+        [account_id],
+        |r| r.get(0),
+    )
+}
+
+/// Newest ticket `issuedAt` ever accepted on this machine.
+///
+/// # Errors
+///
+/// Database errors, or a stored value that is not valid.
+pub fn max_issued_at(conn: &Connection) -> rusqlite::Result<Option<DateTime<Utc>>> {
+    let text: Option<Option<String>> = conn
+        .query_row(
+            "SELECT max_issued_at FROM license_clock WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()?;
+    text.flatten().as_deref().map(parse_stamp).transpose()
+}
+
+/// Raises the newest accepted `issuedAt`; it never goes down.
+///
+/// # Errors
+///
+/// Database errors.
+pub fn record_issued_at(conn: &Connection, issued_at: DateTime<Utc>) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO license_clock (id, max_seen, max_issued_at) VALUES (1, ?1, ?1)
+         ON CONFLICT (id) DO UPDATE SET max_issued_at = CASE
+             WHEN max_issued_at IS NULL OR max_issued_at < ?1 THEN ?1 ELSE max_issued_at END",
+        [stamp(issued_at)],
     )?;
     Ok(())
 }

@@ -18,10 +18,13 @@ audit-core.workspace = true
 audit-infrastructure.workspace = true
 chrono.workspace = true
 licensing.workspace = true
+license-format.workspace = true
 import-engine.workspace = true
 log.workspace = true
 rusqlite.workspace = true
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "blocking"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "blocking"] }
+# ring provider only: avoids aws-lc-sys (needs cmake/NASM/C toolchain on Windows).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde.workspace = true
 serde_json = "1"
 tauri = { version = "2", features = [] }
@@ -35,7 +38,6 @@ tauri = { version = "2", features = ["test"] }
 serde_json = "1"
 tempfile = "3"
 ed25519-dalek = "3"
-license-format.workspace = true
 uuid.workspace = true
 
 [lints.cargo]

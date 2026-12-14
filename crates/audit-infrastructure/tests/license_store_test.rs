@@ -1,5 +1,6 @@
 use audit_infrastructure::license_store::{
-    TicketSource, clear_ticket, load_ticket, mark_blocked, observe_clock, reset_clock, save_ticket,
+    TicketSource, clear_ticket, is_blocked, load_ticket, mark_blocked, max_issued_at,
+    observe_clock, record_issued_at, reset_clock, save_ticket,
 };
 use audit_infrastructure::{apply_migrations, open_at, open_in_memory};
 use chrono::{DateTime, Duration, Utc};
@@ -142,4 +143,37 @@ fn reset_clock_works_without_a_prior_row() {
             .unwrap()
             .rolled_back
     );
+}
+
+#[test]
+fn max_issued_at_only_grows() {
+    let conn = migrated();
+    assert_eq!(max_issued_at(&conn).unwrap(), None);
+    record_issued_at(&conn, t("2026-12-14T00:00:00Z")).unwrap();
+    record_issued_at(&conn, t("2026-12-10T00:00:00Z")).unwrap();
+    assert_eq!(
+        max_issued_at(&conn).unwrap(),
+        Some(t("2026-12-14T00:00:00Z"))
+    );
+    record_issued_at(&conn, t("2026-12-15T00:00:00Z")).unwrap();
+    assert_eq!(
+        max_issued_at(&conn).unwrap(),
+        Some(t("2026-12-15T00:00:00Z"))
+    );
+}
+
+#[test]
+fn a_block_survives_sign_out_until_save_for_that_account() {
+    let conn = migrated();
+    let now = t("2026-12-14T03:00:00Z");
+    save_ticket(&conn, "tk.1", "acct-1", TicketSource::Login, now).unwrap();
+    mark_blocked(&conn).unwrap();
+    clear_ticket(&conn).unwrap();
+    assert!(is_blocked(&conn, "acct-1").unwrap());
+    assert!(!is_blocked(&conn, "acct-2").unwrap());
+    save_ticket(&conn, "tk.2", "acct-2", TicketSource::Login, now).unwrap();
+    assert!(is_blocked(&conn, "acct-1").unwrap());
+    assert!(!load_ticket(&conn).unwrap().unwrap().blocked);
+    save_ticket(&conn, "tk.3", "acct-1", TicketSource::Refresh, now).unwrap();
+    assert!(!is_blocked(&conn, "acct-1").unwrap());
 }
