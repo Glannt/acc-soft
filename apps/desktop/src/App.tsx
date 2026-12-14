@@ -8,6 +8,7 @@ import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { WorkflowList } from "./components/WorkflowList";
 import { WorkflowTab } from "./components/WorkflowTab";
+import { Button } from "./components/ui/button";
 import { useLicense } from "./lib/useLicense";
 import type { AppStatus } from "./types";
 
@@ -24,7 +25,7 @@ export default function App() {
   const [fatal, setFatal] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [licenseOpen, setLicenseOpen] = useState(false);
-  const { view, can } = useLicense();
+  const { view, can, error: licenseError, reload } = useLicense();
   // WF-166 (CR-015 §5.3): the workflow list first; a card opens its workflow.
   const [page, setPage] = useState<
     { kind: "list" } | { kind: "workflow"; key: string; runId: string | null; creating: boolean }
@@ -51,7 +52,19 @@ export default function App() {
 
   // LIC-006: no valid ticket, no app; the first answer is awaited so nothing flashes.
   if (!view) {
-    return null;
+    return licenseError ? (
+      <main className="grid min-h-screen place-items-center">
+        <div className="grid max-w-[420px] gap-3">
+          <div className="notice notice-error" role="alert">
+            <span className="notice-kicker">Không đọc được trạng thái giấy phép</span>
+            <span className="notice-body">{licenseError}</span>
+          </div>
+          <Button variant="primary" onClick={reload}>
+            Thử lại
+          </Button>
+        </div>
+      </main>
+    ) : null;
   }
   if (!view.signedIn) {
     return <LoginScreen />;

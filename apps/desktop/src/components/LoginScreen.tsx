@@ -36,6 +36,7 @@ export function LoginScreen() {
       <form
         onSubmit={(event) => void submit(event)}
         aria-labelledby="login-title"
+        aria-describedby={error ? "login-error" : undefined}
         className="grid w-[360px] gap-3 rounded-xl border border-line bg-surface p-6 shadow-paper"
       >
         <div>
@@ -53,7 +54,7 @@ export function LoginScreen() {
           <input ref={password} name="password" type="password" autoComplete="current-password" required />
         </label>
         {error && (
-          <div className="notice notice-error" role="alert">
+          <div id="login-error" className="notice notice-error" role="alert">
             <span className="notice-body">{error}</span>
           </div>
         )}

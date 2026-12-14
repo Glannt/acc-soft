@@ -61,7 +61,8 @@ async function invoke<T>(command: string, args?: Record<string, unknown>): Promi
 }
 
 export function licenseStatus(): Promise<LicenseView> {
-  return isDesktop ? invoke<LicenseView>("license_status") : mock.licenseStatus();
+  return isDesktop ? rawInvoke<LicenseView>("license_status") : // raw: a failing status read must not re-trigger itself
+     mock.licenseStatus();
 }
 
 /** The password is passed through once and never kept. */

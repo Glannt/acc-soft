@@ -11,6 +11,7 @@ import {
   overwriteWorkflowVersion,
   createWorkflowVersion,
 } from "../api";
+import { useLicense } from "../lib/useLicense";
 import { paramValueText, portLabel, problemText, stepName } from "../lib/plainWorkflow";
 import {
   addNode,
@@ -155,6 +156,7 @@ export function WorkflowEditor({
   onCancel,
   context,
 }: WorkflowEditorProps) {
+  const { can } = useLicense();
   const [definition, setDefinition] = useState<Definition>(() => repairWires(initial, catalog));
   const [past, setPast] = useState<Definition[]>([]);
   const [future, setFuture] = useState<Definition[]>([]);
@@ -704,7 +706,7 @@ export function WorkflowEditor({
         </label>
         <Button
           variant="secondary"
-          disabled={checking || problems === null}
+          disabled={checking || problems === null || !can("workflow.run")}
           title="Chạy bản đang sửa trên tệp thật; không lưu kết quả"
           onClick={() => setTrialOpen(true)}
         >
@@ -712,11 +714,11 @@ export function WorkflowEditor({
           Chạy thử
         </Button>
         {workflowKey !== null && (
-          <Button variant="secondary" disabled={!canSaveDraft} onClick={() => void saveDraft()}>
+          <Button variant="secondary" disabled={!canSaveDraft || !can("workflow.edit")} onClick={() => void saveDraft()}>
             Lưu nháp
           </Button>
         )}
-        <Button variant="primary" disabled={!canSave} title={saveBlocked ?? undefined} onClick={() => void save()}>
+        <Button variant="primary" disabled={!canSave || !can("workflow.edit")} title={saveBlocked ?? undefined} onClick={() => void save()}>
           {saving ? "Đang lưu…" : "Lưu"}
         </Button>
         {workflowKey !== null && (

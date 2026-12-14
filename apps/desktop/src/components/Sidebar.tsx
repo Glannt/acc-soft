@@ -1,7 +1,7 @@
 import { KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { isDesktop } from "../api";
+import { errorMessage, isDesktop } from "../api";
 import { useLicense } from "../lib/useLicense";
 import type { AppStatus } from "../types";
 
@@ -25,6 +25,7 @@ function compressPath(path: string): string {
 /** The account button and its menu: name, license panel, settings, sign out (LIC-006). */
 function AccountMenu({ onOpenSettings, onOpenLicense }: { onOpenSettings: () => void; onOpenLicense: () => void }) {
   const { view, logout } = useLicense();
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   const name = view?.displayName ?? view?.accountId ?? "Người dùng";
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -71,6 +72,11 @@ function AccountMenu({ onOpenSettings, onOpenLicense }: { onOpenSettings: () => 
         <span className="account-name">{name}</span>
         <span aria-hidden="true">{open ? "▴" : "▾"}</span>
       </button>
+      {logoutError && (
+        <div className="notice notice-error" role="alert">
+          <span className="notice-body">{logoutError}</span>
+        </div>
+      )}
       {open && (
         <div className="wf-new-menu-list account-menu" role="menu">
           <button
@@ -104,7 +110,8 @@ function AccountMenu({ onOpenSettings, onOpenLicense }: { onOpenSettings: () => 
             className="account-item"
             onClick={() => {
               setOpen(false);
-              void logout().catch(() => undefined);
+              setLogoutError(null);
+              void logout().catch((cause) => setLogoutError(errorMessage(cause)));
             }}
           >
             <LogOut size={16} aria-hidden />

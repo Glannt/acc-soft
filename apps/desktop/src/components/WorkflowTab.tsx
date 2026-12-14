@@ -1483,7 +1483,7 @@ export function WorkflowTab({ onBack, initialKey = "", initialRunId = null, star
                         <Button
                           variant="secondary"
                           aria-label={`Sửa v${item.version}`}
-                          disabled={!catalog || acting}
+                          disabled={!can("workflow.edit") || !catalog || acting}
                           onClick={() => void editVersion(item.version)}
                         >
                           Sửa

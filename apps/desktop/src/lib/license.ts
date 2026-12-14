@@ -54,6 +54,18 @@ const LOGIN_ERRORS: Record<string, string> = {
   NETWORK_UNAVAILABLE: "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.",
 };
 
+const STATE_ERRORS: Record<string, string> = {
+  LICENSE_REQUIRED: "Chưa có vé hợp lệ. Đăng nhập để tiếp tục.",
+  PERMISSION_DENIED: "Tài khoản không có quyền thực hiện thao tác này.",
+  LICENSE_STATE_UNAVAILABLE: "Chưa đọc được trạng thái giấy phép trên máy này. Thử lại sau.",
+};
+
+/** Message for a failed status read or a refused command. */
+export function licenseErrorText(error: unknown): string {
+  const code = errorCode(error);
+  return (code && STATE_ERRORS[code]) || errorMessage(error);
+}
+
 export function loginErrorText(error: unknown): string {
   const code = errorCode(error);
   return (code && LOGIN_ERRORS[code]) || errorMessage(error);
