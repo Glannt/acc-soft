@@ -17,3 +17,15 @@ export async function startNewWorkflow(page: Page) {
   await page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("button", { name: "Quy trình" }).click();
   await page.getByRole("button", { name: "Quy trình mới", exact: true }).click();
 }
+
+/** Sửa sits in the ⋯ menu of the workflow (CR-032). */
+export async function startEditing(page: Page) {
+  await page.getByRole("button", { name: "Thao tác với quy trình" }).click();
+  await page.getByRole("menuitem", { name: "Sửa", exact: true }).click();
+}
+
+/** Tạo phiên bản mới sits in the ⋯ menu of the workflow. */
+export async function makeNewVersion(page: Page) {
+  await page.getByRole("button", { name: "Thao tác với quy trình" }).click();
+  await page.getByRole("menuitem", { name: "Tạo phiên bản mới" }).click();
+}

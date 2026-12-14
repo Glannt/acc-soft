@@ -7,6 +7,7 @@ import { useLicense } from "../lib/useLicense";
 import { Button } from "./ui/button";
 import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalCloseButton, ModalContent, ModalHeader } from "./Modal";
+import { Alert, AlertDescription } from "./ui/alert";
 
 /** LIC-006: who is signed in, until when, and what the ticket allows. No ticket text is shown. */
 export function LicensePanel({ onClose }: { onClose: () => void }) {
@@ -45,14 +46,14 @@ export function LicensePanel({ onClose }: { onClose: () => void }) {
         </ModalHeader>
         <div className="grid gap-3 overflow-y-auto px-[18px] py-3">
           {view?.mode === "READ_ONLY" && (
-            <div className="notice" role="status">
-              <span className="notice-body">{readOnlyText(view.reason)}</span>
-            </div>
+            <Alert className="mt-4" role="status">
+              <AlertDescription>{readOnlyText(view.reason)}</AlertDescription>
+            </Alert>
           )}
           {error && (
-            <div className="notice notice-error" role="alert">
-              <span className="notice-body">{error}</span>
-            </div>
+            <Alert className="mt-4" variant="destructive" role="alert">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
           <p className="m-0">
             Tài khoản: <strong>{view?.accountId}</strong>

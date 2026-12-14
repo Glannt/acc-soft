@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openWorkflowScreen, startNewWorkflow } from "./open";
+import { makeNewVersion, openWorkflowScreen, startEditing, startNewWorkflow } from "./open";
 import { optionTexts } from "./select";
 
 // CR-007 (WF-101, WF-102, WF-103) on the browser preview. The preview keeps
@@ -49,7 +49,6 @@ test.beforeEach(async ({ page }) => {
 test("one header line, then the version bar, then the canvas down to the bottom of the window", async ({ page }) => {
   await createWorkflow(page, "Bố cục");
   const header = page.getByRole("group", { name: "Quản lý quy trình" });
-  const versionBar = page.getByRole("group", { name: "Phiên bản và thao tác" });
   const at = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!;
   const back = await at(header.getByRole("button", { name: "Về danh sách quy trình" }));
   const tabs = await at(header.getByRole("tablist", { name: "Phần của quy trình" }));
@@ -61,26 +60,31 @@ test("one header line, then the version bar, then the canvas down to the bottom 
   expect(back.x).toBeLessThan(tabs.x);
   expect(tabs.x).toBeLessThan(run.x);
   await expect(page.getByRole("tab", { name: "Sơ đồ" })).toHaveAttribute("aria-selected", "true");
-  // Sửa and Tạo phiên bản mới belong to the diagram, under the header.
-  const edit = await at(versionBar.getByRole("button", { name: "Sửa" }));
-  expect(edit.y).toBeGreaterThan(run.y + run.height - 1);
-  await expect(versionBar.getByRole("button", { name: "Tạo phiên bản mới" })).toBeVisible();
+  // CR-032: the version picker sits on the header, Chạy (icon only) right of it.
+  const picker = await at(header.getByRole("combobox", { name: "Phiên bản sơ đồ" }));
+  expect(Math.abs(picker.y + picker.height / 2 - (run.y + run.height / 2))).toBeLessThan(4);
+  expect(picker.x).toBeLessThan(run.x);
+  await expect(header.getByRole("button", { name: "Chạy v1…" })).toHaveText("");
+  await expect(page.getByRole("button", { name: "Sửa", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Tạo phiên bản mới" })).toHaveCount(0);
   const stage = await at(page.locator(".wf-view-stage"));
-  expect(stage.y).toBeGreaterThan(edit.y + edit.height - 1);
+  expect(stage.y).toBeGreaterThan(run.y + run.height - 1);
   expect(stage.y + stage.height).toBeGreaterThan(page.viewportSize()!.height - 4);
 });
 
 test("a version with removed steps is view-only", async ({ page }) => {
   // The sample workflow of the preview still uses the CR-005 removed steps.
-  await expect(page.getByRole("button", { name: "Sửa" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Tạo phiên bản mới" })).toBeDisabled();
   await expect(page.getByRole("button", { name: /^Chạy v\d+…$/ })).toBeDisabled();
+  await page.getByRole("button", { name: "Thao tác với quy trình" }).click();
+  await expect(page.getByRole("menuitem", { name: "Sửa", exact: true })).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name: "Tạo phiên bản mới" })).toBeDisabled();
+  await page.keyboard.press("Escape");
   await expect(page.getByText("chỉ xem được sơ đồ và các lần chạy cũ")).toBeVisible();
 });
 
 test("Lưu, Hủy and the note stay in view while editing", async ({ page }) => {
   await createWorkflow(page, "Thanh lưu");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await expect(saveVersion(page)).toBeInViewport();
   await expect(page.getByLabel("Ghi chú cho phiên bản")).toBeInViewport();
   await page.mouse.wheel(0, 3000);
@@ -91,7 +95,7 @@ test("Lưu, Hủy and the note stay in view while editing", async ({ page }) => 
 
 test("Lưu nháp keeps a draft of the version without making a version", async ({ page }) => {
   await createWorkflow(page, "Bản nháp");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await expect(page.getByRole("button", { name: "Lưu nháp" })).toBeDisabled();
   await setDescription(page, "đang sửa dở");
   await page.getByRole("button", { name: "Lưu nháp" }).click();
@@ -102,7 +106,7 @@ test("Lưu nháp keeps a draft of the version without making a version", async (
   expect(await versionsListed(page)).toHaveLength(1);
 
   // Sửa opens the draft.
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await expectDescription(page, "đang sửa dở");
   // Bỏ bản nháp goes back to the version.
   await page.getByRole("button", { name: "Bỏ bản nháp" }).click();
@@ -114,7 +118,7 @@ test("Lưu nháp keeps a draft of the version without making a version", async (
 
 test("CR-023: Lưu overwrites the version and clears the draft", async ({ page }) => {
   await createWorkflow(page, "Phiên bản");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await expect(saveVersion(page)).toBeDisabled(); // no change yet
   await setDescription(page, "đổi theo quy định mới");
   await page.getByRole("button", { name: "Lưu nháp" }).click();
@@ -123,13 +127,13 @@ test("CR-023: Lưu overwrites the version and clears the draft", async ({ page }
   await expect(versionSelect(page)).toHaveAttribute("data-value", "1");
   expect(await versionsListed(page)).toEqual(["v1"]);
   await expect(page.getByText("Có bản nháp")).toHaveCount(0);
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await expectDescription(page, "đổi theo quy định mới");
 });
 
 test("CR-023: Tạo phiên bản mới makes the next version at once", async ({ page }) => {
   await createWorkflow(page, "Sao chép");
-  await page.getByRole("button", { name: "Tạo phiên bản mới" }).click();
+  await makeNewVersion(page);
   await expect(versionSelect(page)).toHaveAttribute("data-value", "2");
   await expect(page.getByText("Đã tạo v2 từ v1")).toBeVisible();
   expect(await versionsListed(page)).toEqual(["v2", "v1"]);
@@ -144,7 +148,7 @@ test("So sánh với shows only in the technical view", async ({ page }) => {
 
 test("Sửa: step list, canvas and inspector side by side under one bar", async ({ page }) => {
   await createWorkflow(page, "Ba vùng");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   const at = async (name: string) => (await page.getByRole("complementary", { name }).boundingBox())!;
   const palette = await at("Danh mục bước");
   const inspector = await at("Thuộc tính");
@@ -172,7 +176,7 @@ test("Sửa: step list, canvas and inspector side by side under one bar", async 
 
 test("CR-019: the step list folds from a tab on the canvas edge; the inspector from its close button", async ({ page }) => {
   await createWorkflow(page, "Gấp");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   const bar = page.getByRole("group", { name: "Lưu sơ đồ" });
   // No fold buttons on the bar.
   await expect(bar.getByRole("button", { name: /Thu gọn|Mở danh mục/ })).toHaveCount(0);
@@ -212,7 +216,7 @@ test("CR-019: the step list folds from a tab on the canvas edge; the inspector f
 
 test("CR-019: the check state on the bar lists the problems", async ({ page }) => {
   await createWorkflow(page, "Trạng thái");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await page.getByRole("button", { name: "Thêm bước Kiểm tra" }).click();
   const check = page.getByRole("button", { name: "Kiểm tra sơ đồ" });
   await expect(check).toContainText(/lỗi/);
@@ -223,7 +227,7 @@ test("CR-019: the check state on the bar lists the problems", async ({ page }) =
 
 test("CR-019: Thêm puts the step in the middle of the screen; its dialog waits for the user", async ({ page }) => {
   await createWorkflow(page, "Giữa");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   const frame = (await page.locator(".wf-editor-canvas").boundingBox())!;
   await page.getByRole("button", { name: "Thêm bước Kiểm tra" }).click();
   await expect(page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /^Kiểm tra/ })).toBeVisible();
@@ -237,7 +241,7 @@ test("CR-019: Thêm puts the step in the middle of the screen; its dialog waits 
 
 test("CR-019: dragging empty space moves the view; the drawing reaches past the frame", async ({ page }) => {
   await createWorkflow(page, "Kéo");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   const frame = page.locator(".wf-canvas-edit");
   const box = (await frame.boundingBox())!;
   // At least one frame of room on each side of the steps.
@@ -258,7 +262,7 @@ test("CR-019: dragging empty space moves the view; the drawing reaches past the 
 
 test("CR-019: Chạy thử runs the draft and says nothing is stored", async ({ page }) => {
   await createWorkflow(page, "Chạy thử");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await page.getByRole("button", { name: "Chạy thử" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("heading", { name: "Bản đang sửa, chưa lưu" })).toBeVisible();
@@ -278,7 +282,7 @@ test("CR-019: Chạy thử runs the draft and says nothing is stored", async ({ 
 
 test("CR-019: why Lưu thành phiên bản is off, in words", async ({ page }) => {
   await createWorkflow(page, "Lý do");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await expect(saveVersion(page)).toBeDisabled();
   await expect(page.getByText(/Sơ đồ chưa khác v1. Cột, cấu hình đối soát và bộ tiêu chí/)).toBeVisible();
 });
@@ -296,7 +300,7 @@ test("the canvas zooms in steps and fits its frame, viewing and editing", async 
   await expect(zoom).toContainText("Vừa khung");
   await expect(zoom.getByRole("button", { name: "Vừa khung" })).toHaveAttribute("aria-pressed", "true");
 
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await expect(page.getByRole("group", { name: "Lưu sơ đồ" })).toBeVisible();
   const editZoom = page.getByRole("group", { name: "Thu phóng sơ đồ" });
   await editZoom.getByRole("button", { name: "Thu nhỏ" }).click();
@@ -305,10 +309,10 @@ test("the canvas zooms in steps and fits its frame, viewing and editing", async 
 
 test("Phiên bản: Khôi phục v1 makes v3 the same as v1; nothing is overwritten", async ({ page }) => {
   await createWorkflow(page, "Khôi phục");
-  await page.getByRole("button", { name: "Tạo phiên bản mới" }).click();
+  await makeNewVersion(page);
   await expect(versionSelect(page)).toHaveAttribute("data-value", "2");
   await expect(page.getByRole("button", { name: "Chạy v2…" })).toBeVisible();
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await setDescription(page, "bản 2");
   await saveVersion(page).click();
   await expect(versionSelect(page)).toHaveAttribute("data-value", "2");
@@ -379,7 +383,7 @@ test("CR-019: the diagram opens showing every step, without scrollbars; Ctrl + w
 
 test("CR-019: the editor opens with the steps in the middle of the canvas", async ({ page }) => {
   await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   const frame = page.locator(".wf-canvas-edit");
   await expect(frame.locator(".wf-node").first()).toBeVisible();
   const box = (await frame.boundingBox())!;
@@ -400,7 +404,7 @@ test("CR-019: the editor opens with the steps in the middle of the canvas", asyn
 
 test("a step dialog: check state by the title, form left, preview right, Hủy left of Lưu", async ({ page }) => {
   await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /Đối soát/ }).first().focus();
   await page.getByRole("button", { name: "Cấu hình đối soát…" }).click();
 
@@ -432,7 +436,7 @@ test("CR-019: a step's drawer says what it does; the runs badge stays left of it
 
 test("CR-019: the line between a dialog's form and its preview drags, and moves with ← / →", async ({ page }) => {
   await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /Đối soát/ }).first().click();
   await page.getByRole("button", { name: "Cấu hình đối soát…" }).click();
   const dialog = page.getByRole("dialog");
@@ -457,7 +461,7 @@ test("CR-019: the line between a dialog's form and its preview drags, and moves 
 
 test("CR-019: a wire dropped anywhere on a step connects to it; the step lights up first", async ({ page }) => {
   await createWorkflow(page, "Thả dây");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   await page.getByRole("button", { name: "Thêm bước Tệp Excel" }).click();
   await page.getByRole("button", { name: "Thêm bước Kiểm tra" }).click();
   const diagram = page.getByRole("group", { name: "Sơ đồ đang sửa" });
@@ -479,7 +483,7 @@ test("CR-019: a wire dropped anywhere on a step connects to it; the step lights 
 
 test("CR-019: a step drags from the list onto the canvas with the pointer", async ({ page }) => {
   await createWorkflow(page, "Kéo từ danh mục");
-  await page.getByRole("button", { name: "Sửa" }).click();
+  await startEditing(page);
   const diagram = page.getByRole("group", { name: "Sơ đồ đang sửa" });
   await expect(diagram.locator(".wf-node").first()).toBeVisible();
   const before = await diagram.locator(".wf-node").count();

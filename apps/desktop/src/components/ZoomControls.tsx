@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 
 import { zoomStep } from "../lib/zoom";
+import { Button } from "./ui/button";
 import type { Zoom } from "../lib/zoom";
 
 /** WF-163: −, scale, +, fit; floats over the corner of a canvas. */
@@ -11,24 +12,26 @@ export function ZoomControls({ zoom, onChange }: { zoom: Zoom; onChange: (zoom: 
   const into = zoomStep(zoom, 1);
   return (
     <div className="wf-zoom" role="group" aria-label="Thu phóng sơ đồ">
-      <button type="button" aria-label="Thu nhỏ" title="Thu nhỏ" disabled={out === null} onClick={() => out && onChange(out)}>
-        <Minus size={15} aria-hidden />
-      </button>
+      <Button variant="ghost" size="icon-sm" aria-label="Thu nhỏ" title="Thu nhỏ" disabled={out === null} onClick={() => out && onChange(out)}>
+        <Minus aria-hidden />
+      </Button>
       <span className="wf-zoom-level" aria-live="polite">
         {zoom === "fit" ? "Vừa khung" : `${Math.round(zoom * 100)} %`}
       </span>
-      <button type="button" aria-label="Phóng to" title="Phóng to" disabled={into === null} onClick={() => into && onChange(into)}>
-        <Plus size={15} aria-hidden />
-      </button>
-      <button
-        type="button"
+      <Button variant="ghost" size="icon-sm" aria-label="Phóng to" title="Phóng to" disabled={into === null} onClick={() => into && onChange(into)}>
+        <Plus aria-hidden />
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="aria-pressed:bg-accent aria-pressed:text-primary"
         aria-label="Vừa khung"
         title="Vừa khung"
         aria-pressed={zoom === "fit"}
         onClick={() => onChange(zoom === "fit" ? 1 : "fit")}
       >
-        <Maximize size={15} aria-hidden />
-      </button>
+        <Maximize aria-hidden />
+      </Button>
     </div>
   );
 }

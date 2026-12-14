@@ -85,9 +85,10 @@ test("Lịch sử opens a run; coming back lands on Lịch sử again", async ({
   await expect(page.getByRole("tab", { name: "Lịch sử" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("⋯ holds rename, copy, new version and archive; Tạo phiên bản mới makes v2", async ({ page }) => {
+test("⋯ holds edit, rename, copy, new version and archive; Tạo phiên bản mới makes v2", async ({ page }) => {
   await page.getByRole("button", { name: "Thao tác với quy trình" }).click();
   await expect(page.getByRole("menuitem")).toHaveText([
+    "Sửa",
     "Đổi tên…",
     "Nhân bản thành quy trình mới…",
     "Tạo phiên bản mới",

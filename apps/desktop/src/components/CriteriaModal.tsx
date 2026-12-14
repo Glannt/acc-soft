@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import {
   chooseWorkbook,
@@ -73,6 +73,9 @@ import { CheckState } from './CheckState';
 import { useLicense } from '../lib/useLicense';
 import { TableIssues } from './TableIssues';
 import { Input } from "./ui/input";
+import { Checkbox } from './ui/checkbox';
+import { Field, FieldGroup, FieldLabel } from './ui/field';
+import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
 
@@ -145,6 +148,7 @@ export function CriteriaModal({
   embedded = false,
 }: CriteriaModalProps) {
   const { can } = useLicense();
+  const fieldId = useId();
   const [sets, setSets] = useState<Saved[] | null>(null);
   const [columns, setColumns] = useState<SchemaColumn[] | null>(null);
   const [schemas, setSchemas] = useState<{
@@ -455,13 +459,17 @@ export function CriteriaModal({
       {!columns && !errors && <p className='muted'>Đang tải…</p>}
 
       {columns && !ready && (
-        <div
-          className='notice'
+        <Alert
+          className='mt-4'
           role='status'
         >
-          Nối bước này với <strong>một</strong> Tệp Excel đã khai báo cột, hoặc
-          với một bước Đối soát đã có cấu hình, trước.
-        </div>
+          <AlertDescription>
+            <p>
+              Nối bước này với <strong>một</strong> Tệp Excel đã khai báo cột,
+              hoặc với một bước Đối soát đã có cấu hình, trước.
+            </p>
+          </AlertDescription>
+        </Alert>
       )}
 
       {sets && ready && (
@@ -471,10 +479,11 @@ export function CriteriaModal({
               ? `Đọc bảng đối soát ${schemas.set?.name ?? ''} (chỉ đọc, không sửa bảng).`
               : `Đọc tệp ${schemas.file?.name ?? ''} (${schemas.file?.code ?? ''}).`}
           </p>
-          <div className='schema-grid'>
-            <label className='audit-field'>
-              <span className='aside-label text-sm text-navy'>Bộ tiêu chí</span>
+          <FieldGroup className='grid grid-cols-[2fr_1fr_1fr] gap-3'>
+            <Field>
+              <FieldLabel htmlFor={`${fieldId}-set`}>Bộ tiêu chí</FieldLabel>
               <Select
+                id={`${fieldId}-set`}
                 value={existingKey ?? ''}
                 onChange={(event) => pick(event.target.value)}
               >
@@ -488,12 +497,11 @@ export function CriteriaModal({
                   </option>
                 ))}
               </Select>
-            </label>
-            <label className='audit-field'>
-              <span className='aside-label text-sm text-navy'>
-                Tên bộ tiêu chí
-              </span>
+            </Field>
+            <Field data-disabled={legacy ? true : undefined}>
+              <FieldLabel htmlFor={`${fieldId}-name`}>Tên bộ tiêu chí</FieldLabel>
               <Input
+                id={`${fieldId}-name`}
                 type='text'
                 value={draft.name}
                 maxLength={80}
@@ -508,10 +516,11 @@ export function CriteriaModal({
                   );
                 }}
               />
-            </label>
-            <label className='audit-field'>
-              <span className='aside-label'>Mã lưu</span>
+            </Field>
+            <Field data-disabled={existingKey !== null ? true : undefined}>
+              <FieldLabel htmlFor={`${fieldId}-key`}>Mã lưu</FieldLabel>
               <Input
+                id={`${fieldId}-key`}
                 type='text'
                 value={draft.key}
                 maxLength={64}
@@ -522,8 +531,8 @@ export function CriteriaModal({
                   update({ key: event.target.value.toLowerCase() });
                 }}
               />
-            </label>
-          </div>
+            </Field>
+          </FieldGroup>
 
           {legacy ? (
             <LegacySummary
@@ -775,17 +784,19 @@ export function CriteriaModal({
       )}
 
       {errors && (
-        <div
-          className='notice notice-error'
+        <Alert
+          className='mt-4' variant='destructive'
           role='alert'
         >
-          <span className='notice-kicker'>Chưa làm được</span>
-          <ul className='mapping-errors'>
-            {errors.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        </div>
+          <AlertTitle>Chưa làm được</AlertTitle>
+          <AlertDescription>
+            <ul className='mapping-errors'>
+              {errors.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
       )}
     </DialogFrame>
   );
@@ -810,14 +821,16 @@ function CriterionRow({
   const column = columns.find((col) => col.key === c.column);
   const choicesOf = (key: string) => (sides ? codeChoices(key, sides.left, sides.right) : null);
   const name = c.label || `Tiêu chí ${index + 1}`;
+  const id = useId();
   return (
     <div
       className='reconcile-comparison criteria-row'
       data-testid='criterion'
     >
-      <label className='audit-field'>
-        <span className='aside-label'>Tên tiêu chí</span>
+      <Field>
+        <FieldLabel htmlFor={`${id}-label`}>Tên tiêu chí</FieldLabel>
         <Input
+          id={`${id}-label`}
           type='text'
           aria-label={`Tên tiêu chí ${index + 1}`}
           value={c.label}
@@ -825,7 +838,7 @@ function CriterionRow({
           placeholder='Ví dụ: Sản phẩm SALE'
           onChange={(event) => onChange({ label: event.target.value })}
         />
-      </label>
+      </Field>
       <CellEditor
         cell={c}
         type={column?.type}
@@ -857,9 +870,10 @@ function CriterionRow({
         onChange={(cell) => onChange(cell)}
       />
       {c.op !== 'HAS_VALUE' && c.op !== 'IS_EMPTY' && (
-        <label className='audit-field'>
-          <span className='aside-label'>Ô trống</span>
+        <Field>
+          <FieldLabel htmlFor={`${id}-missing`}>Ô trống</FieldLabel>
           <Select
+            id={`${id}-missing`}
             aria-label={`Ô trống của ${name}`}
             value={c.onMissing}
             onChange={(event) =>
@@ -870,7 +884,7 @@ function CriterionRow({
             <option value='FALSE'>tính là sai</option>
             <option value='TRUE'>tính là đúng</option>
           </Select>
-        </label>
+        </Field>
       )}
     </div>
   );
@@ -890,6 +904,7 @@ function RuleCard({
   onChange: (patch: Partial<RuleItem>) => void;
 }) {
   const title = rule.name || `Quy tắc ${index + 1}`;
+  const id = useId();
   const byId = (id: string) => draft.criteria.find((c) => c.id === id);
   const labelOf = (id: string) => byId(id)?.label || id;
   const criterionPicker = (
@@ -1039,10 +1054,11 @@ function RuleCard({
       data-testid='rule'
       aria-label={title}
     >
-      <div className='flex flex-wrap items-end gap-3'>
-        <label className='audit-field grow'>
-          <span className='aside-label'>Tên quy tắc</span>
+      <FieldGroup className='flex-row flex-wrap items-end gap-3'>
+        <Field className='w-auto grow'>
+          <FieldLabel htmlFor={`${id}-name`}>Tên quy tắc</FieldLabel>
           <Input
+            id={`${id}-name`}
             type='text'
             aria-label={`Tên quy tắc ${index + 1}`}
             value={rule.name}
@@ -1050,10 +1066,11 @@ function RuleCard({
             placeholder='Ví dụ: SALE không giảm giá sản phẩm'
             onChange={(event) => onChange({ name: event.target.value })}
           />
-        </label>
-        <label className='audit-field'>
-          <span className='aside-label'>Mức độ khi không đạt</span>
+        </Field>
+        <Field className='w-auto'>
+          <FieldLabel htmlFor={`${id}-severity`}>Mức độ khi không đạt</FieldLabel>
           <Select
+            id={`${id}-severity`}
             aria-label={`Mức độ của ${title}`}
             value={rule.severity}
             onChange={(event) =>
@@ -1070,8 +1087,8 @@ function RuleCard({
               </option>
             ))}
           </Select>
-        </label>
-      </div>
+        </Field>
+      </FieldGroup>
 
       <div className='flex flex-col gap-2'>
         <strong>Nếu</strong>
@@ -1151,15 +1168,17 @@ function RuleCard({
       {branch('elseThen')}
 
       {rule.otherwise && (
-        <label className='reconcile-check'>
-          <Input
-            type='checkbox'
+        <Field orientation='horizontal'>
+          <Checkbox
+            id={`${id}-otherwise`}
             checked
-            onChange={() => onChange({ otherwise: false })}
+            onCheckedChange={() => onChange({ otherwise: false })}
           />
-          Ngược lại (kiểu cũ): khi “Nếu” không đúng thì đổi phải đúng ↔ phải sai
-          trên cùng tiêu chí. Bỏ chọn để dùng “Ngược lại thì”.
-        </label>
+          <FieldLabel htmlFor={`${id}-otherwise`}>
+            Ngược lại (kiểu cũ): khi “Nếu” không đúng thì đổi phải đúng ↔ phải
+            sai trên cùng tiêu chí. Bỏ chọn để dùng “Ngược lại thì”.
+          </FieldLabel>
+        </Field>
       )}
 
       <ScenarioTables
@@ -1266,15 +1285,16 @@ function LegacySummary({
               (x) => `${x.id}: ${x.column} · ${x.test.op}`,
             );
   return (
-    <div
-      className='notice'
+    <Alert
+      className='mt-4'
       role='status'
       data-testid='legacy-set'
     >
-      <span className='notice-kicker'>
+      <AlertTitle>
         Bộ dạng cũ ({LEGACY_KINDS[c.kind] ?? c.kind}) · v{saved.version} — chỉ
         xem
-      </span>
+      </AlertTitle>
+      <AlertDescription>
       <p className='finding-sub'>
         Vẫn chạy được trong các quy trình đã ghim phiên bản này. Muốn sửa thì
         tạo bản mới theo cách “Nếu – thì” (giữ tên và mã lưu, bắt đầu từ trống).
@@ -1290,7 +1310,8 @@ function LegacySummary({
       >
         Tạo bản mới theo cách mới
       </Button>
-    </div>
+      </AlertDescription>
+    </Alert>
   );
 }
 
@@ -1320,9 +1341,9 @@ function CheckPreviewTable({
       </p>
       <TableIssues issues={issues} />
       {!results ? (
-        <p className='notice notice-error'>
+        <Alert className='mt-4' variant='destructive'><AlertDescription>
           Tệp mẫu có lỗi chặn nên chưa kiểm tra được.
-        </p>
+        </AlertDescription></Alert>
       ) : (
         <>
           <p className='reconcile-counts'>

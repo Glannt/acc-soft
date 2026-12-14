@@ -24,6 +24,7 @@ import { Select } from './Select';
 import { Button } from './ui/button';
 import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
+import { Alert, AlertDescription } from './ui/alert';
 
 const HOW_LABELS: Record<GroupHow, string> = {
   drop: 'Bỏ',
@@ -171,12 +172,12 @@ function TableGroupModal({
         </ModalHeader>
         <ModalBody>
           {error && (
-            <p
-              className='notice notice-error'
+            <Alert
+              className='mt-4' variant='destructive'
               role='alert'
-            >
+            ><AlertDescription>
               {error}
-            </p>
+            </AlertDescription></Alert>
           )}
           {!schemas && !error && (
             <p className='muted'>Đang đọc khai báo cột…</p>

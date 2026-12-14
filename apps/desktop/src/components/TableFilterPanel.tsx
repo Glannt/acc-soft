@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { matchesSearch } from "../lib/search";
 import { SearchBox } from "./SearchBox";
@@ -16,6 +16,8 @@ import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
 import { Textarea } from "./ui/textarea";
 import { Checkbox } from "./ui/checkbox";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "./ui/field";
+import { Alert, AlertDescription } from "./ui/alert";
 
 /** Sample lines shown under the column heads. */
 const SAMPLE_ROWS = 20;
@@ -91,6 +93,7 @@ function TableFilterModal({
   onClose: () => void;
 }) {
   const node = definition.nodes.find((n) => n.id === nodeId);
+  const id = useId();
   const [kept, setKept] = useState(() => textList(node?.params.columns));
   const [rowColumn, setRowColumn] = useState(() => (typeof node?.params.row_column === "string" ? node.params.row_column : ""));
   const [valuesText, setValuesText] = useState(() => textList(node?.params.row_values).join("\n"));
@@ -154,9 +157,9 @@ function TableFilterModal({
         </ModalHeader>
         <ModalBody>
           {error && (
-            <p className="notice notice-error" role="alert">
+            <Alert className="mt-4" variant="destructive" role="alert"><AlertDescription>
               {error}
-            </p>
+            </AlertDescription></Alert>
           )}
           {!schemas && !error && <p className="muted">Đang đọc khai báo cột…</p>}
           {schemas && !schema && <p className="finding-sub">Tệp Excel nối vào chưa có khai báo cột.</p>}
@@ -231,32 +234,35 @@ function TableFilterModal({
               )}
               {keptCount === 0 && <p className="finding-sub">Chọn ít nhất một cột.</p>}
 
-              <label className="audit-field mt-3">
-                <span className="aside-label">Lọc dòng theo cột (không bắt buộc)</span>
-                <Select value={rowColumn} onChange={(event) => setRowColumn(event.target.value)} aria-label="Lọc dòng theo cột">
-                  <option value="">(giữ mọi dòng)</option>
-                  {lines.map((column) => (
-                    <option key={column.key} value={column.key}>
-                      {column.label ?? column.key}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-              {rowColumn && (
-                <label className="audit-field">
-                  <span className="aside-label">Giữ dòng có giá trị (mỗi dòng một giá trị)</span>
-                  <Textarea
-                    rows={3}
-                    value={valuesText}
-                    placeholder={"Hóa đơn\nTrả hàng"}
-                    onChange={(event) => setValuesText(event.target.value)}
-                  />
-                  <span className="finding-sub">
-                    So đúng chữ như trong tệp, không phân biệt hoa thường và khoảng trắng hai đầu. Để tách một bảng thành
-                    nhiều bảng (ví dụ Hóa đơn và Trả hàng), dùng nhiều bước Lọc bảng nối từ cùng một bảng.
-                  </span>
-                </label>
-              )}
+              <FieldGroup className="mt-3 gap-3">
+                <Field>
+                  <FieldLabel htmlFor={`${id}-column`}>Lọc dòng theo cột (không bắt buộc)</FieldLabel>
+                  <Select id={`${id}-column`} value={rowColumn} onChange={(event) => setRowColumn(event.target.value)} aria-label="Lọc dòng theo cột">
+                    <option value="">(giữ mọi dòng)</option>
+                    {lines.map((column) => (
+                      <option key={column.key} value={column.key}>
+                        {column.label ?? column.key}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                {rowColumn && (
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-values`}>Giữ dòng có giá trị (mỗi dòng một giá trị)</FieldLabel>
+                    <Textarea
+                      id={`${id}-values`}
+                      rows={3}
+                      value={valuesText}
+                      placeholder={"Hóa đơn\nTrả hàng"}
+                      onChange={(event) => setValuesText(event.target.value)}
+                    />
+                    <FieldDescription>
+                      So đúng chữ như trong tệp, không phân biệt hoa thường và khoảng trắng hai đầu. Để tách một bảng thành
+                      nhiều bảng (ví dụ Hóa đơn và Trả hàng), dùng nhiều bước Lọc bảng nối từ cùng một bảng.
+                    </FieldDescription>
+                  </Field>
+                )}
+              </FieldGroup>
             </>
           )}
         </ModalBody>

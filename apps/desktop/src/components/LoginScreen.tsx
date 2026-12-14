@@ -1,68 +1,100 @@
-import { useRef, useState, type FormEvent } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 
 import { loginErrorText } from "../lib/license";
 import { useLicense } from "../lib/useLicense";
+import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "./ui/card";
+import { Field, FieldError, FieldGroup, FieldLabel } from "./ui/field";
 import { Input } from "./ui/input";
+
+/** Format checks only (CR-032); the account and password are checked by the server. */
+const loginSchema = z.object({
+  accountId: z.string().trim().min(1, "Nhập mã tài khoản."),
+  password: z.string().min(1, "Nhập mật khẩu."),
+});
+type LoginValues = z.infer<typeof loginSchema>;
 
 /** LIC-006: with no valid ticket nothing else opens; this is the only screen. */
 export function LoginScreen() {
   const { login } = useLicense();
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const password = useRef<HTMLInputElement>(null);
+  const form = useForm<LoginValues>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: { accountId: "", password: "" },
+  });
+  const { errors, isSubmitting } = form.formState;
 
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const accountId = String(new FormData(event.currentTarget).get("accountId") ?? "").trim();
-    // The password is read once, handed over and wiped; it is never kept in state.
-    const secret = password.current?.value ?? "";
-    if (password.current) {
-      password.current.value = "";
-    }
-    setBusy(true);
+  const submit = async ({ accountId, password }: LoginValues) => {
+    // The password is read once, handed over and wiped from the form at once.
+    form.resetField("password");
     setError(null);
     try {
-      await login(accountId, secret);
+      await login(accountId, password);
     } catch (cause) {
       setError(loginErrorText(cause));
-      password.current?.focus();
-    } finally {
-      setBusy(false);
+      form.setFocus("password");
     }
   };
 
   return (
     <main className="grid min-h-screen place-items-center">
-      <form
-        onSubmit={(event) => void submit(event)}
-        aria-labelledby="login-title"
-        aria-describedby={error ? "login-error" : undefined}
-        className="grid w-[360px] gap-3 rounded-xl border border-line bg-surface p-6 shadow-paper"
-      >
-        <div>
-          <p className="eyebrow">KiotViet · đối soát nội bộ</p>
-          <h2 id="login-title" className="mt-0.5 mb-0">
-            Đăng nhập
-          </h2>
-        </div>
-        <label className="audit-field">
-          <span className="aside-label">Mã tài khoản</span>
-          <Input name="accountId" type="text" autoComplete="username" required autoFocus />
-        </label>
-        <label className="audit-field">
-          <span className="aside-label">Mật khẩu</span>
-          <Input ref={password} name="password" type="password" autoComplete="current-password" required />
-        </label>
-        {error && (
-          <div id="login-error" className="notice notice-error" role="alert">
-            <span className="notice-body">{error}</span>
-          </div>
-        )}
-        <Button variant="default" type="submit" disabled={busy}>
-          {busy ? "Đang đăng nhập…" : "Đăng nhập"}
-        </Button>
-      </form>
+      <Card className="w-[360px]">
+        <form
+          onSubmit={(event) => void form.handleSubmit(submit)(event)}
+          aria-labelledby="login-title"
+          aria-describedby={error ? "login-error" : undefined}
+          noValidate
+          className="flex flex-col gap-6"
+        >
+          <CardHeader>
+            <CardDescription className="eyebrow">KiotViet · đối soát nội bộ</CardDescription>
+            <CardTitle id="login-title" role="heading" aria-level={2}>
+              Đăng nhập
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <FieldGroup>
+              <Field data-invalid={errors.accountId ? true : undefined}>
+                <FieldLabel htmlFor="login-account">Mã tài khoản</FieldLabel>
+                <Input
+                  id="login-account"
+                  type="text"
+                  autoComplete="username"
+                  autoFocus
+                  aria-invalid={errors.accountId ? true : undefined}
+                  {...form.register("accountId")}
+                />
+                <FieldError errors={[errors.accountId]} />
+              </Field>
+              <Field data-invalid={errors.password ? true : undefined}>
+                <FieldLabel htmlFor="login-password">Mật khẩu</FieldLabel>
+                <Input
+                  id="login-password"
+                  type="password"
+                  autoComplete="current-password"
+                  aria-invalid={errors.password ? true : undefined}
+                  {...form.register("password")}
+                />
+                <FieldError errors={[errors.password]} />
+              </Field>
+              {error && (
+                <Alert variant="destructive" id="login-error">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
+            </FieldGroup>
+          </CardContent>
+          <CardFooter>
+            <Button type="submit" className="w-full" disabled={isSubmitting}>
+              {isSubmitting ? "Đang đăng nhập…" : "Đăng nhập"}
+            </Button>
+          </CardFooter>
+        </form>
+      </Card>
     </main>
   );
 }

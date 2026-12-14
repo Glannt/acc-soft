@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { chooseWorkbook, errorMessage, runWorkflowDraft, runWorkflowFromEditor, saveWorkflowRun } from "../api";
 import { Badge } from "./Badge";
@@ -24,6 +24,8 @@ import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
 import { Input } from "./ui/input";
 import { Checkbox } from "./ui/checkbox";
+import { Field, FieldLabel } from "./ui/field";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 
 /** Steps that read a file the user picks for the run. */
 const FILE_STEPS = new Set(["source.excel", "source.daily_report", "source.invoice_detail"]);
@@ -72,6 +74,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
     return ref ? stepRefName(ref, names) : "";
   };
   const [date, setDate] = useState(vietnamToday);
+  const id = useId();
   const [files, setFiles] = useState<Record<string, string>>({});
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<EditorRun | null>(null);
@@ -141,10 +144,10 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
         </ModalHeader>
 
         <ModalBody>
-          <label className="audit-field">
-            <span className="aside-label">Ngày bán</span>
-            <Input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-          </label>
+          <Field>
+            <FieldLabel htmlFor={`${id}-date`}>Ngày bán</FieldLabel>
+            <Input id={`${id}-date`} type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+          </Field>
 
           {fileSteps.length === 0 ? (
             <p className="muted">Quy trình này không có bước nào cần chọn tệp.</p>
@@ -175,60 +178,59 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
           )}
 
           {error && (
-            <div className="notice notice-error" role="alert">
-              <span className="notice-kicker">Không chạy được</span>
-              <span className="notice-body">{error}</span>
-            </div>
+            <Alert className="mt-4" variant="destructive" role="alert">
+              <AlertTitle>Không chạy được</AlertTitle>
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
           )}
 
           {result && (
             <section aria-live="polite">
               {draft ? (
-                <div className="notice" role="status">
-                  <span className="notice-kicker">Chạy thử — không lưu kết quả</span>
-                  <span className="notice-body">
+                <Alert className="mt-4" role="status">
+                  <AlertTitle>Chạy thử — không lưu kết quả</AlertTitle>
+                  <AlertDescription>
                     {result.trialReasons.join(" ")} Bấm Lưu rồi chạy từ phiên bản đó để lưu lần chạy.
-                  </span>
-                </div>
+                  </AlertDescription>
+                </Alert>
               ) : !result.workflowRunId ? (
-                <div className="notice" role="status">
-                  <span className="notice-kicker">Chưa lưu</span>
-                  <span className="notice-body">
+                <Alert className="mt-4" role="status">
+                  <AlertTitle>Chưa lưu</AlertTitle>
+                  <AlertDescription>
                     Kết quả chỉ nằm trong bộ nhớ; đóng hộp này là bỏ đi. Bấm “Lưu lần đối soát” để xem lại và xác minh sau.
-                  </span>
-                  <Button variant="outline" disabled={!result.inputs || saving} onClick={() => void save()}>
+                  </AlertDescription>
+                  <Button variant="outline" className="col-start-2 mt-2 justify-self-start" disabled={!result.inputs || saving} onClick={() => void save()}>
                     {saving ? "Đang lưu…" : "Lưu lần đối soát"}
                   </Button>
-                </div>
+                </Alert>
               ) : (
-                <div className="notice" role="status">
-                  <span className="notice-kicker">
+                <Alert className="mt-4" role="status">
+                  <AlertTitle>
                     {result.auditRunId ? "Đã lưu" : "Chưa lưu được"}
-                  </span>
-                  <span className="notice-body">
+                  </AlertTitle>
+                  <AlertDescription>
                     {result.auditRunId
                       ? `Đã lưu lần chạy ngày ${formatDate(date)}; xem và xác minh dưới sơ đồ quy trình.`
                       : "Lần chạy đã ghi vào nhật ký nhưng không có kết quả nào được lưu."}
-                  </span>
+                  </AlertDescription>
                   {result.workflowRunId && (
                     <Button
                       variant="outline"
+                      className="col-start-2 mt-2 justify-self-start"
                       onClick={() => result.workflowRunId && onOpenRun(result.workflowRunId)}
                     >
                       Xem và xác minh kết quả
                     </Button>
                   )}
-                </div>
+                </Alert>
               )}
               {result.status === "COMPLETED" && stopped.length === 0 && result.findings.length === 0 ? (
-                <div className="notice notice-success" role="status">
-                  <div>
-                    <span className="notice-kicker">✓ Không phát hiện sai sót</span>
-                    <span className="notice-body">
-                      Mọi bước chạy xong, không có chênh lệch nào theo quy tắc đã cấu hình.
-                    </span>
-                  </div>
-                </div>
+                <Alert className="mt-4 border-in-line bg-in-wash text-in-text" role="status">
+                  <AlertTitle>✓ Không phát hiện sai sót</AlertTitle>
+                  <AlertDescription>
+                    Mọi bước chạy xong, không có chênh lệch nào theo quy tắc đã cấu hình.
+                  </AlertDescription>
+                </Alert>
               ) : (
                 <p className="finding-sub">
                   {runStatusLabels[result.status]} · {formatNumber(result.findings.length)} kết quả
@@ -306,10 +308,14 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
               : "Tệp chỉ được đọc, không bị sửa. Lần chạy được lưu ghi lại mã SHA-256 của từng tệp; lưu khi tệp đã đổi thì bị từ chối."}
           </span>
           {!draft && (
-            <label className="flex items-center gap-1.5 text-sm">
-              <Checkbox checked={alwaysSave} onCheckedChange={(checked) => toggleAlwaysSave(checked === true)} />
-              Luôn lưu khi chạy
-            </label>
+            <Field orientation="horizontal" className="w-auto">
+              <Checkbox
+                id={`${id}-always-save`}
+                checked={alwaysSave}
+                onCheckedChange={(checked) => toggleAlwaysSave(checked === true)}
+              />
+              <FieldLabel htmlFor={`${id}-always-save`}>Luôn lưu khi chạy</FieldLabel>
+            </Field>
           )}
           <Button variant="default" disabled={!ready || running} onClick={() => void run()}>
             {running ? "Đang chạy…" : draft ? "Chạy thử" : "Chạy"}

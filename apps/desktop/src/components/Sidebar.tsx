@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { errorMessage, isDesktop } from "../api";
 import { useLicense } from "../lib/useLicense";
 import type { AppStatus } from "../types";
+import { Alert, AlertDescription } from "./ui/alert";
 
 interface SidebarProps {
   status: AppStatus | null;
@@ -73,9 +74,9 @@ function AccountMenu({ onOpenSettings, onOpenLicense }: { onOpenSettings: () => 
         <span aria-hidden="true">{open ? "▴" : "▾"}</span>
       </button>
       {logoutError && (
-        <div className="notice notice-error" role="alert">
-          <span className="notice-body">{logoutError}</span>
-        </div>
+        <Alert className="mt-4" variant="destructive" role="alert">
+          <AlertDescription>{logoutError}</AlertDescription>
+        </Alert>
       )}
       {open && (
         <div className="wf-new-menu-list account-menu" role="menu">

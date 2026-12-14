@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import type { Tone } from "../lib/format";
 import { cn } from "@/lib/utils";
+import { Badge as UiBadge } from "./ui/badge";
 
 // CR-015 §2.1: tones by meaning; text colours use the darker -text shade for 4.5:1.
 const tones: Record<Tone, string> = {
@@ -21,20 +22,13 @@ interface BadgeProps {
   children: ReactNode;
 }
 
-/** A small status pill (CR-012, WF-117; CR-015, WF-131). */
+/** A status pill (CR-012, WF-117; CR-015, WF-131) on the stock shadcn Badge (CR-032): tones by meaning. */
 export function Badge({ tone = "neutral", className, title, children }: BadgeProps) {
   return (
-    <span
-      title={title}
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-px text-[11.5px] font-semibold leading-[1.6]",
-        tones[tone],
-        className,
-      )}
-    >
+    <UiBadge variant="outline" title={title} className={cn("text-[11.5px] font-semibold", tones[tone], className)}>
       {/* CR-015 §2.1: an error is never told by red alone. */}
       {tone === "error" && <CircleX size={11} strokeWidth={2.5} aria-hidden className="shrink-0" />}
       {children}
-    </span>
+    </UiBadge>
   );
 }

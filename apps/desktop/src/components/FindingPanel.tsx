@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useCallback, useEffect, useId, useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 
 import { errorMessage, getFindingDetail, setFindingStatus } from "../api";
 import {
@@ -19,8 +22,20 @@ import { Badge } from "./Badge";
 import { Select } from "./Select";
 import { useLicense } from "../lib/useLicense";
 import { Button } from "./ui/button";
+import { Field, FieldError, FieldGroup, FieldLabel } from "./ui/field";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "./ui/sheet";
 import { Textarea } from "./ui/textarea";
+import { Alert, AlertDescription } from "./ui/alert";
+
+/** Form checks only (CR-032); the status transitions are enforced by the Rust core. */
+const reviewSchema = z
+  .object({ status: z.string(), note: z.string() })
+  .superRefine((value, ctx) => {
+    if (value.status !== "" && statusNeedsNote(value.status as ReviewStatus) && value.note.trim() === "") {
+      ctx.addIssue({ code: "custom", path: ["note"], message: "Nhập ghi chú cho trạng thái này." });
+    }
+  });
+type ReviewValues = z.infer<typeof reviewSchema>;
 
 interface FindingPanelProps {
   findingId: string;
@@ -85,9 +100,14 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
   const { can } = useLicense();
   const [detail, setDetail] = useState<FindingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [next, setNext] = useState<ReviewStatus | "">("");
-  const [note, setNote] = useState("");
-  const [saving, setSaving] = useState(false);
+  const form = useForm<ReviewValues>({
+    resolver: zodResolver(reviewSchema),
+    defaultValues: { status: "", note: "" },
+  });
+  const { errors, isSubmitting: saving } = form.formState;
+  const next = form.watch("status") as ReviewStatus | "";
+  const note = form.watch("note");
+  const id = useId();
 
   const load = useCallback(async () => {
     try {
@@ -100,26 +120,21 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
 
   useEffect(() => {
     setDetail(null);
-    setNext("");
-    setNote("");
+    form.reset();
     void load();
-  }, [load]);
+  }, [load, form]);
 
-  const save = async () => {
-    if (!next || saving) {
+  const save = async (values: ReviewValues) => {
+    if (!values.status) {
       return;
     }
-    setSaving(true);
     try {
-      const updated = await setFindingStatus(findingId, next, note.trim() || null);
+      const updated = await setFindingStatus(findingId, values.status as ReviewStatus, values.note.trim() || null);
       onChanged(updated);
-      setNext("");
-      setNote("");
+      form.reset();
       await load();
     } catch (cause) {
       setError(errorMessage(cause));
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -138,9 +153,9 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
         <div className="px-4 pb-10">
 
         {error && (
-          <div className="notice notice-error" role="alert">
-            <span className="notice-body">{error}</span>
-          </div>
+          <Alert className="mt-4" variant="destructive" role="alert">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
 
         {finding && detail && (
@@ -192,37 +207,45 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
 
             <section className="finding-block">
               <h3>Xác minh</h3>
-              <div className="review-form">
-                <label>
-                  <span className="aside-label">Chuyển trạng thái</span>
-                  <Select value={next} onChange={(event) => setNext(event.target.value as ReviewStatus | "")}>
-                    <option value="">— Giữ “{reviewStatusLabels[finding.status]}” —</option>
-                    {nextStatuses(finding.status).map((status) => (
-                      <option key={status} value={status}>
-                        {reviewStatusLabels[status]}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <label>
-                  <span className="aside-label">
-                    Ghi chú{next !== "" && statusNeedsNote(next) ? " (bắt buộc)" : ""}
-                  </span>
-                  <Textarea
-                    rows={3}
-                    value={note}
-                    onChange={(event) => setNote(event.target.value)}
-                    placeholder="Lý do xác minh, kết quả xử lý trên KiotViet…"
-                  />
-                </label>
-                <Button
-                  variant="default"
-                  onClick={save}
-                  disabled={next === "" || noteMissing || saving || !can("workflow.run")}
-                >
-                  {saving ? "Đang lưu…" : "Lưu xác minh"}
-                </Button>
-              </div>
+              <form className="review-form" onSubmit={(event) => void form.handleSubmit(save)(event)} noValidate>
+                <FieldGroup className="gap-2.5">
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-status`}>Chuyển trạng thái</FieldLabel>
+                    <Select
+                      id={`${id}-status`}
+                      value={next}
+                      onChange={(event) => form.setValue("status", event.target.value, { shouldValidate: form.formState.isSubmitted })}
+                    >
+                      <option value="">— Giữ “{reviewStatusLabels[finding.status]}” —</option>
+                      {nextStatuses(finding.status).map((status) => (
+                        <option key={status} value={status}>
+                          {reviewStatusLabels[status]}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field data-invalid={errors.note ? true : undefined}>
+                    <FieldLabel htmlFor={`${id}-note`}>
+                      Ghi chú{next !== "" && statusNeedsNote(next) ? " (bắt buộc)" : ""}
+                    </FieldLabel>
+                    <Textarea
+                      id={`${id}-note`}
+                      rows={3}
+                      aria-invalid={errors.note ? true : undefined}
+                      placeholder="Lý do xác minh, kết quả xử lý trên KiotViet…"
+                      {...form.register("note")}
+                    />
+                    <FieldError errors={[errors.note]} />
+                  </Field>
+                  <Button
+                    type="submit"
+                    variant="default"
+                    disabled={next === "" || noteMissing || saving || !can("workflow.run")}
+                  >
+                    {saving ? "Đang lưu…" : "Lưu xác minh"}
+                  </Button>
+                </FieldGroup>
+              </form>
 
               {detail.events.length > 0 ? (
                 <ol className="review-history">

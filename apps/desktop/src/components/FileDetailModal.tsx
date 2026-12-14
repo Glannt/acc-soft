@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { errorMessage, readSourceRows } from "../api";
 import { formatNumber } from "../lib/format";
@@ -9,8 +9,10 @@ import { SearchBox } from "./SearchBox";
 import { TableIssues } from "./TableIssues";
 import { TablePager } from "./TablePager";
 import { Select } from "./Select";
+import { Field, FieldLabel } from "./ui/field";
 import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalHeader } from "./Modal";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 
 interface FileDetailModalProps {
   path: string;
@@ -31,6 +33,7 @@ const PAGE_SIZES = [5, 10, 20, 50, 100];
 export function SourceRowsView({ path, schema, schemaVersion }: { path: string; schema: string; schemaVersion: number | null }) {
   const [offset, setOffset] = useState(0);
   const [size, setSize] = useState(PAGE_SIZE);
+  const sizeId = useId();
   const [page, setPage] = useState<SourceRows | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,10 +76,10 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
   return (
     <>
       {error && (
-        <div className="notice notice-error" role="alert">
-          <span className="notice-kicker">Không đọc được tệp</span>
-          <span className="notice-body">{error}</span>
-        </div>
+        <Alert className="mt-4" variant="destructive" role="alert">
+          <AlertTitle>Không đọc được tệp</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
       {!page && loading && <p className="muted">Đang đọc tệp…</p>}
       {page && (
@@ -103,9 +106,10 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
           <RowsTable columns={page.columns} rows={page.rows} caption={`Các dòng của tệp ${page.fileName}`} />
           <div className="table-pager">
             <span className="muted">{pageLabel(page.offset, page.rows.length, page.total)}</span>
-            <label className="table-pager-size">
-              Số dòng
+            <Field orientation="horizontal" className="w-auto">
+              <FieldLabel htmlFor={sizeId}>Số dòng</FieldLabel>
               <Select
+                id={sizeId}
                 aria-label="Số dòng mỗi trang"
                 value={String(size)}
                 onChange={(event) => {
@@ -119,7 +123,7 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
                   </option>
                 ))}
               </Select>
-            </label>
+            </Field>
             <TablePager
               page={Math.floor(offset / size)}
               pageCount={Math.ceil(page.total / size)}

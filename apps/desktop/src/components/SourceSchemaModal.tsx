@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import {
   chooseWorkbook,
@@ -49,6 +49,18 @@ import { Button } from './ui/button';
 import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
 import { Input } from "./ui/input";
+import { Checkbox } from "./ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "./ui/field";
+import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 
 type Saved = DefinitionVersion<SourceSchemaDefinition>;
 
@@ -103,6 +115,7 @@ export function SourceSchemaModal({
   const [samplePath, setSamplePath] = useState<string | null>(null);
   const [busy, setBusy] = useState<'reading' | 'saving' | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
+  const uid = useId();
   useEffect(() => {
     listSourceSchemas()
       .then((all) => {
@@ -253,9 +266,10 @@ export function SourceSchemaModal({
 
           {schemas && (
             <>
-              <label className='audit-field'>
-                <span className='aside-label'>Khai báo</span>
+              <Field>
+                <FieldLabel htmlFor={`${uid}-schema`}>Khai báo</FieldLabel>
                 <Select
+                  id={`${uid}-schema`}
                   value={existingKey ?? ''}
                   onChange={(event) => pick(event.target.value)}
                 >
@@ -269,12 +283,13 @@ export function SourceSchemaModal({
                     </option>
                   ))}
                 </Select>
-              </label>
+              </Field>
 
-              <div className='schema-grid mb-2'>
-                <label className='audit-field'>
-                  <span className='aside-label'>Tên tệp</span>
+              <FieldGroup className='mb-2 grid grid-cols-[2fr_1fr_1fr] gap-3'>
+                <Field>
+                  <FieldLabel htmlFor={`${uid}-name`}>Tên tệp</FieldLabel>
                   <Input
+                    id={`${uid}-name`}
                     type='text'
                     value={draft.name}
                     maxLength={80}
@@ -288,10 +303,11 @@ export function SourceSchemaModal({
                       );
                     }}
                   />
-                </label>
-                <label className='audit-field'>
-                  <span className='aside-label'>Mã ngắn</span>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${uid}-code`}>Mã ngắn</FieldLabel>
                   <Input
+                    id={`${uid}-code`}
                     type='text'
                     value={draft.code}
                     maxLength={10}
@@ -300,10 +316,11 @@ export function SourceSchemaModal({
                       update({ code: event.target.value.toUpperCase() })
                     }
                   />
-                </label>
-                <label className='audit-field'>
-                  <span className='aside-label'>Mã lưu</span>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${uid}-key`}>Mã lưu</FieldLabel>
                   <Input
+                    id={`${uid}-key`}
                     type='text'
                     value={draft.key}
                     maxLength={64}
@@ -314,8 +331,8 @@ export function SourceSchemaModal({
                       update({ key: event.target.value.toLowerCase() });
                     }}
                   />
-                </label>
-              </div>
+                </Field>
+              </FieldGroup>
 
               {draft.mode === 'KIOTVIET_DAILY_REPORT' ? (
                 <div className='mapping-file-bar'>
@@ -391,26 +408,31 @@ export function SourceSchemaModal({
                 </div>
               )}
 
-              <fieldset className='schema-modes'>
-                <legend className='aside-label'>Cách đọc tệp</legend>
-                {MODES.map((m) => (
-                  <label
-                    key={m.mode}
-                    className='schema-mode'
-                  >
-                    <Input
-                      type='radio'
-                      name='schema-mode'
-                      checked={draft.mode === m.mode}
-                      onChange={() => update({ mode: m.mode })}
-                    />
-                    <span>
-                      <strong>{m.label}</strong>
-                      <span className='finding-sub'>{m.hint}</span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
+              <FieldSet>
+                <FieldLegend variant='label'>Cách đọc tệp</FieldLegend>
+                <RadioGroup
+                  value={draft.mode}
+                  onValueChange={(mode) => update({ mode: mode as ReadMode })}
+                >
+                  {MODES.map((m) => (
+                    <Field
+                      key={m.mode}
+                      orientation='horizontal'
+                    >
+                      <RadioGroupItem
+                        id={`${uid}-mode-${m.mode}`}
+                        value={m.mode}
+                      />
+                      <FieldContent>
+                        <FieldLabel htmlFor={`${uid}-mode-${m.mode}`}>
+                          {m.label}
+                        </FieldLabel>
+                        <FieldDescription>{m.hint}</FieldDescription>
+                      </FieldContent>
+                    </Field>
+                  ))}
+                </RadioGroup>
+              </FieldSet>
 
               {draft.mode === 'KIOTVIET_DAILY_REPORT' && (
                 <div className='table-tools'>
@@ -431,11 +453,12 @@ export function SourceSchemaModal({
               {draft.mode !== 'KIOTVIET_DAILY_REPORT' && (
                 <>
                   {draft.mode === 'POSITION' && (
-                    <label className='audit-field schema-row-field'>
-                      <span className='aside-label'>
+                    <Field className='max-w-[220px]'>
+                      <FieldLabel htmlFor={`${uid}-first-row`}>
                         Số liệu bắt đầu từ dòng
-                      </span>
+                      </FieldLabel>
                       <Input
+                        id={`${uid}-first-row`}
                         type='number'
                         min={1}
                         value={draft.firstDataRow}
@@ -448,7 +471,7 @@ export function SourceSchemaModal({
                           })
                         }
                       />
-                    </label>
+                    </Field>
                   )}
 
                   {draft.columns.length > 0 && (
@@ -495,13 +518,12 @@ export function SourceSchemaModal({
                               className={c.include ? undefined : 'is-muted'}
                             >
                               <td>
-                                <Input
-                                  type='checkbox'
+                                <Checkbox
                                   aria-label={`Dùng cột ${c.label || c.letter}`}
                                   checked={c.include}
-                                  onChange={(event) =>
+                                  onCheckedChange={(on) =>
                                     setColumn(index, {
-                                      include: event.target.checked,
+                                      include: on === true,
                                     })
                                   }
                                 />
@@ -600,13 +622,12 @@ export function SourceSchemaModal({
                                 )}
                               </td>
                               <td>
-                                <Input
-                                  type='checkbox'
+                                <Checkbox
                                   aria-label='Bắt buộc'
                                   checked={c.required}
-                                  onChange={(event) =>
+                                  onCheckedChange={(on) =>
                                     setColumn(index, {
-                                      required: event.target.checked,
+                                      required: on === true,
                                     })
                                   }
                                 />
@@ -629,17 +650,19 @@ export function SourceSchemaModal({
           )}
 
           {errors && (
-            <div
-              className='notice notice-error'
+            <Alert
+              className='mt-4' variant='destructive'
               role='alert'
             >
-              <span className='notice-kicker'>Chưa lưu được</span>
-              <ul className='mapping-errors'>
-                {errors.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            </div>
+              <AlertTitle>Chưa lưu được</AlertTitle>
+              <AlertDescription>
+                <ul className='mapping-errors'>
+                  {errors.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
           )}
         </ModalBody>
         <ModalFooter>
@@ -833,23 +856,15 @@ function SelectAll({
   state: 'all' | 'none' | 'some';
   onChange: (include: boolean) => void;
 }) {
-  const box = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (box.current) {
-      box.current.indeterminate = state === 'some';
-    }
-  }, [state]);
   return (
     <label
       className='schema-select-all'
       title='Chọn tất cả / bỏ chọn tất cả'
     >
-      <Input
-        ref={box}
-        type='checkbox'
+      <Checkbox
         aria-label='Chọn tất cả cột'
-        checked={state === 'all'}
-        onChange={() => onChange(state !== 'all')}
+        checked={state === 'all' ? true : state === 'some' ? 'indeterminate' : false}
+        onCheckedChange={() => onChange(state !== 'all')}
       />
       Dùng
     </label>

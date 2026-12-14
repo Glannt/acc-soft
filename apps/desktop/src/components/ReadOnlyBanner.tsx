@@ -1,5 +1,6 @@
 import { readOnlyText } from "../lib/license";
 import { useLicense } from "../lib/useLicense";
+import { Alert, AlertDescription } from "./ui/alert";
 
 /** LIC-006: shown while the session may only look (expired, blocked, clock set back). */
 export function ReadOnlyBanner() {
@@ -8,8 +9,8 @@ export function ReadOnlyBanner() {
     return null;
   }
   return (
-    <div className="notice page-notice" role="status" data-testid="read-only-banner">
-      <span className="notice-body">{readOnlyText(view.reason)}</span>
-    </div>
+    <Alert className="mb-5" role="status" data-testid="read-only-banner">
+      <AlertDescription>{readOnlyText(view.reason)}</AlertDescription>
+    </Alert>
   );
 }

@@ -11,6 +11,7 @@ import { WorkflowTab } from "./components/WorkflowTab";
 import { Button } from "./components/ui/button";
 import { useLicense } from "./lib/useLicense";
 import type { AppStatus } from "./types";
+import { Alert, AlertDescription, AlertTitle } from "./components/ui/alert";
 
 /**
  * CR-005 / WF-099: the app is the Workflow screen only. The old tabs (end-of-day
@@ -55,10 +56,10 @@ export default function App() {
     return licenseError ? (
       <main className="grid min-h-screen place-items-center">
         <div className="grid max-w-[420px] gap-3">
-          <div className="notice notice-error" role="alert">
-            <span className="notice-kicker">Không đọc được trạng thái giấy phép</span>
-            <span className="notice-body">{licenseError}</span>
-          </div>
+          <Alert className="mt-4" variant="destructive" role="alert">
+            <AlertTitle>Không đọc được trạng thái giấy phép</AlertTitle>
+            <AlertDescription>{licenseError}</AlertDescription>
+          </Alert>
           <Button variant="default" onClick={reload}>
             Thử lại
           </Button>
@@ -90,16 +91,16 @@ export default function App() {
         <ReadOnlyBanner />
 
         {fatal && (
-          <div className="notice notice-error page-notice" role="alert">
-            <span className="notice-kicker">Không mở được sổ dữ liệu</span>
-            <span className="notice-body">{fatal}</span>
-          </div>
+          <Alert className="mb-5" variant="destructive" role="alert">
+            <AlertTitle>Không mở được sổ dữ liệu</AlertTitle>
+            <AlertDescription>{fatal}</AlertDescription>
+          </Alert>
         )}
 
         {!can("workflow.view") ? (
-          <div className="notice page-notice" role="status">
-            <span className="notice-body">Tài khoản chưa có quyền xem danh sách quy trình.</span>
-          </div>
+          <Alert className="mb-5" role="status">
+            <AlertDescription>Tài khoản chưa có quyền xem danh sách quy trình.</AlertDescription>
+          </Alert>
         ) : page.kind === "list" ? (
           <WorkflowList onOpen={(key) => openWorkflow(key)} onCreate={() => openWorkflow("", null, true)} />
         ) : (

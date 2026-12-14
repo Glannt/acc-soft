@@ -1,6 +1,8 @@
+import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowLeft, Maximize2, Minimize2, Play, X } from 'lucide-react';
-import { Tabs } from 'radix-ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
 
 import {
   archiveWorkflow,
@@ -59,6 +61,7 @@ import type {
   WorkflowVersion,
 } from '../types';
 import { Badge } from './Badge';
+import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { WorkflowMenu } from './WorkflowMenu';
 import { TechnicalToggle, useTechnicalView } from './TechnicalToggle';
 import { WorkflowDiagram } from './WorkflowDiagram';
@@ -71,13 +74,11 @@ import { SearchBox } from './SearchBox';
 import { FilterField, FilterMenu } from './FilterMenu';
 import { matchesSearch } from '../lib/search';
 import { Button } from './ui/button';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from './ui/popover';
-import { Popover as PopoverPrimitive } from "radix-ui";
-import { Input } from "./ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
+import { Input } from './ui/input';
+import { Field, FieldError, FieldLabel } from './ui/field';
+import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 
 /** WF-161 (CR-015 §5.4): the parts of a workflow page. */
 type DetailTab = 'overview' | 'diagram' | 'versions' | 'history';
@@ -119,6 +120,12 @@ interface WorkflowTabProps {
   /** WF-166: "Quy trình mới" on the list opens straight on the name field. */
   startCreating?: boolean;
 }
+
+/** Form checks only (CR-032); the name rules are enforced by the Rust core. */
+const nameSchema = z.object({
+  name: z.string().trim().min(1, 'Nhập tên quy trình.').max(80),
+});
+type NameValues = z.infer<typeof nameSchema>;
 
 export function WorkflowTab({
   onBack,
@@ -173,8 +180,13 @@ export function WorkflowTab({
   const [naming, setNaming] = useState<'new' | 'clone' | 'rename' | null>(
     startCreating ? 'new' : null,
   );
-  const [newName, setNewName] = useState('');
-  const nameInput = useRef<HTMLInputElement>(null);
+  const nameForm = useForm<NameValues>({
+    resolver: zodResolver(nameSchema),
+    defaultValues: { name: '' },
+  });
+  const newName = nameForm.watch('name');
+  const nameError = nameForm.formState.errors.name;
+  const id = useId();
   const technical = useTechnicalView();
   // WF-162: counts by status and the mean duration, from the core.
   const [stats, setStats] = useState<WorkflowStats | null>(null);
@@ -630,19 +642,20 @@ export function WorkflowTab({
 
   useEffect(() => {
     if (naming) {
-      nameInput.current?.focus();
+      nameForm.setFocus('name');
     }
-  }, [naming]);
+  }, [naming, nameForm]);
 
   const startNaming = (mode: 'new' | 'clone' | 'rename') => {
     setNaming(mode);
-    setNewName(
-      mode === 'clone' && viewed
-        ? `${viewed.name} (bản sao)`
-        : mode === 'rename'
-          ? workflowName
-          : '',
-    );
+    nameForm.reset({
+      name:
+        mode === 'clone' && viewed
+          ? `${viewed.name} (bản sao)`
+          : mode === 'rename'
+            ? workflowName
+            : '',
+    });
     setError(null);
     setNotice(null);
   };
@@ -658,11 +671,10 @@ export function WorkflowTab({
     reload();
   };
 
-  const create = async () => {
+  const create = async ({ name }: NameValues) => {
     if (!naming || acting) {
       return;
     }
-    const name = newName.trim();
     if (naming === 'rename') {
       setActing(true);
       setError(null);
@@ -941,67 +953,18 @@ export function WorkflowTab({
   const diagramView = (
     <div className='wf-view'>
       <div className='wf-main'>
-        {!runView && (
+        {!runView &&
+          ((technical.on && viewed) || viewedDraft || removedStep) && (
           <div
             className='wf-stage-bar'
             role='group'
             aria-label='Phiên bản và thao tác'
           >
-            <label className='audit-field'>
-              <span className='aside-label'>Phiên bản sơ đồ</span>
-              <Select
-                value={version ?? ''}
-                onChange={(event) => {
-                  setVersion(
-                    event.target.value ? Number(event.target.value) : null,
-                  );
-                  chooseRun(null);
-                }}
-                disabled={loading || versions.length === 0}
-              >
-                {versions.map((item) => (
-                  <option
-                    key={item.version}
-                    value={item.version}
-                  >
-                    v{item.version}
-                    {item.note ? ` · ${item.note}` : ''}
-                  </option>
-                ))}
-              </Select>
-            </label>
             {currentVersion && technical.on && (
               <code title={currentVersion.sha256}>
                 {shortHash(currentVersion.sha256)}
               </code>
             )}
-            {/*{viewedDraft && <Badge tone='warn'>Có bản nháp</Badge>}*/}
-            <Button
-              variant="outline"
-              onClick={() => void startEdit()}
-              disabled={
-                !can('workflow.edit') ||
-                !viewed ||
-                !catalog ||
-                removedStep ||
-                acting
-              }
-            >
-              Sửa
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => void startNewVersion()}
-              disabled={
-                !can('workflow.edit') ||
-                !viewed ||
-                !catalog ||
-                removedStep ||
-                acting
-              }
-            >
-              Tạo phiên bản mới
-            </Button>
             {viewedDraft && <Badge tone='warn'>Có bản nháp</Badge>}
             {removedStep && (
               <span className='finding-sub'>
@@ -1010,9 +973,10 @@ export function WorkflowTab({
               </span>
             )}
             {viewed && technical.on && (
-              <label className='audit-field wf-compare'>
-                <span className='aside-label'>So sánh với</span>
+              <Field className='wf-compare w-auto'>
+                <FieldLabel htmlFor={`${id}-compare`}>So sánh với</FieldLabel>
                 <Select
+                  id={`${id}-compare`}
                   value={compareWith ?? ''}
                   onChange={(event) =>
                     setCompareWith(
@@ -1032,7 +996,7 @@ export function WorkflowTab({
                       </option>
                     ))}
                 </Select>
-              </label>
+              </Field>
             )}
           </div>
         )}
@@ -1095,11 +1059,15 @@ export function WorkflowTab({
                 className='wf-popover w-[min(380px,calc(100vw-48px))]'
                 aria-labelledby='wf-runs-title'
               >
-                <PopoverPrimitive.Close asChild>
-              <Button variant="ghost" size="icon-sm" className="absolute top-2 right-2" aria-label="Đóng danh sách lần chạy">
-                <X />
-              </Button>
-            </PopoverPrimitive.Close>
+                <Button
+                  variant='ghost'
+                  size='icon-sm'
+                  className='absolute top-2 right-2'
+                  aria-label='Đóng danh sách lần chạy'
+                  onClick={() => setRunsOpen(false)}
+                >
+                  <X />
+                </Button>
                 <section
                   className='wf-pop-section'
                   aria-labelledby='wf-runs-title'
@@ -1173,7 +1141,7 @@ export function WorkflowTab({
   if (naming === 'new') {
     return (
       <section
-        className='panel wf-panel'
+        className='panel wf-panel m-5'
         aria-labelledby='wf-title'
       >
         <div className='panel-heading'>
@@ -1184,11 +1152,9 @@ export function WorkflowTab({
         </div>
         {
           <form
-            className='wf-confirm wf-new-name'
-            onSubmit={(event) => {
-              event.preventDefault();
-              void create();
-            }}
+            className='wf-confirm wf-new-name p-5 bg-accent'
+            onSubmit={(event) => void nameForm.handleSubmit(create)(event)}
+            noValidate
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
                 event.preventDefault();
@@ -1196,26 +1162,31 @@ export function WorkflowTab({
               }
             }}
           >
-            <label className='audit-field wf-grow'>
-              <span className='aside-label'>Tên quy trình mới</span>
+            <Field
+              className='wf-grow'
+              data-invalid={nameError ? true : undefined}
+            >
+              <FieldLabel htmlFor={`${id}-name`}>Tên quy trình mới</FieldLabel>
               <Input
-                ref={nameInput}
+                id={`${id}-name`}
                 type='text'
-                value={newName}
                 maxLength={80}
                 placeholder='Ví dụ: Đối soát trả hàng'
-                onChange={(event) => setNewName(event.target.value)}
+                aria-invalid={nameError ? true : undefined}
+                {...nameForm.register('name')}
               />
-            </label>
+              <FieldError errors={[nameError]} />
+            </Field>
             <Button
               type='submit'
-              variant="default"
+              variant='default'
               disabled={!newName.trim() || acting}
             >
               {acting ? 'Đang lưu…' : 'Tạo và mở sơ đồ'}
             </Button>
             <Button
-              variant="outline"
+              type='button'
+              variant='outline'
               onClick={() => (onBack ? onBack() : setNaming(null))}
             >
               Hủy
@@ -1224,22 +1195,23 @@ export function WorkflowTab({
         }
 
         {error && (
-          <div
-            className='notice notice-error'
+          <Alert
+            className='mt-4'
+            variant='destructive'
             role='alert'
           >
-            <span className='notice-kicker'>Không đọc được quy trình</span>
-            <span className='notice-body'>{error}</span>
-          </div>
+            <AlertTitle>Không đọc được quy trình</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         {notice && (
-          <div
-            className='notice notice-success'
+          <Alert
+            className='mt-4 border-in-line bg-in-wash text-in-text'
             role='status'
           >
-            <span className='notice-kicker'>{notice.title}</span>
-            <span className='notice-body'>{notice.text}</span>
-          </div>
+            <AlertTitle>{notice.title}</AlertTitle>
+            <AlertDescription>{notice.text}</AlertDescription>
+          </Alert>
         )}
       </section>
     );
@@ -1254,7 +1226,7 @@ export function WorkflowTab({
       >
         <div className='wf-run-head'>
           <Button
-            variant="outline"
+            variant='outline'
             onClick={() => chooseRun(null)}
           >
             ← Sơ đồ
@@ -1307,7 +1279,7 @@ export function WorkflowTab({
           />
           {selectedRun && (
             <Button
-              variant="outline"
+              variant='outline'
               onClick={() => void rerun()}
               disabled={
                 !selectedRun.rerunnable || rerunning || !can('workflow.run')
@@ -1323,22 +1295,23 @@ export function WorkflowTab({
           )}
         </div>
         {error && (
-          <div
-            className='notice notice-error'
+          <Alert
+            className='mt-4'
+            variant='destructive'
             role='alert'
           >
-            <span className='notice-kicker'>Không đọc được quy trình</span>
-            <span className='notice-body'>{error}</span>
-          </div>
+            <AlertTitle>Không đọc được quy trình</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         {notice && (
-          <div
-            className='notice notice-success'
+          <Alert
+            className='mt-4 border-in-line bg-in-wash text-in-text'
             role='status'
           >
-            <span className='notice-kicker'>{notice.title}</span>
-            <span className='notice-body'>{notice.text}</span>
-          </div>
+            <AlertTitle>{notice.title}</AlertTitle>
+            <AlertDescription>{notice.text}</AlertDescription>
+          </Alert>
         )}
 
         {/* CR-022: the run on its diagram; a step's result opens in the panel on the right. */}
@@ -1375,7 +1348,7 @@ export function WorkflowTab({
               />
             )}
             <Button
-              variant="outline"
+              variant='outline'
               className='wf-run-full'
               aria-pressed={runFull}
               aria-label={runFull ? 'Thu nhỏ lại' : 'Phóng to toàn màn hình'}
@@ -1479,10 +1452,10 @@ export function WorkflowTab({
       className='panel wf-panel wf-detail'
       aria-label={workflowName || 'Quy trình'}
     >
-      <Tabs.Root
+      <Tabs
         value={tab}
         onValueChange={(value) => setTab(value as DetailTab)}
-        className='wf-tabs-root'
+        className='wf-tabs-root gap-0'
       >
         {/* WF-161 (CR-015 §5.4): one header line; the canvas keeps the rest of the window. */}
         <div
@@ -1492,7 +1465,7 @@ export function WorkflowTab({
         >
           {onBack && (
             <Button
-              variant="outline"
+              variant='outline'
               className='wf-back'
               onClick={onBack}
               aria-label='Về danh sách quy trình'
@@ -1513,46 +1486,92 @@ export function WorkflowTab({
             </h2>
             {current && (
               <span className='wf-detail-sub'>
-                Mã {key}
+                <span
+                  className='truncate'
+                  title={key}
+                >
+                  Mã {key}
+                </span>
                 <Badge tone={current.archived ? 'muted' : 'ok'}>
                   {current.archived ? 'Đã lưu trữ' : 'Đang dùng'}
                 </Badge>
               </span>
             )}
           </div>
-          <Tabs.List
+          <TabsList
+            variant='line'
             className='wf-tabs'
             aria-label='Phần của quy trình'
           >
-            <Tabs.Trigger value='overview'>Tổng quan</Tabs.Trigger>
-            <Tabs.Trigger value='diagram'>Sơ đồ</Tabs.Trigger>
-            <Tabs.Trigger value='versions'>Phiên bản</Tabs.Trigger>
-            <Tabs.Trigger value='history'>Lịch sử</Tabs.Trigger>
-          </Tabs.List>
+            <TabsTrigger value='overview'>Tổng quan</TabsTrigger>
+            <TabsTrigger value='diagram'>Sơ đồ</TabsTrigger>
+            <TabsTrigger value='versions'>Phiên bản</TabsTrigger>
+            <TabsTrigger value='history'>Lịch sử</TabsTrigger>
+          </TabsList>
           <span className='wf-tools-gap' />
           <TechnicalToggle
             allowed={technical.allowed}
             on={technical.on}
             onChange={technical.setOn}
           />
-          {viewed && (
-            <Button
-              variant="default"
-              onClick={() => setRunOpen(true)}
-              disabled={removedStep || !can('workflow.run')}
+          {/* The version on screen, then Chạy for it, icon only. */}
+          <Field className='w-auto'>
+            <FieldLabel
+              className='sr-only'
+              htmlFor={`${id}-version`}
             >
-              <Play
-                size={15}
-                aria-hidden
-              />
-              Chạy v{viewed.version.version}…
-            </Button>
+              Phiên bản sơ đồ
+            </FieldLabel>
+            <Select
+              id={`${id}-version`}
+              value={version ?? ''}
+              onChange={(event) => {
+                setVersion(
+                  event.target.value ? Number(event.target.value) : null,
+                );
+                chooseRun(null);
+              }}
+              disabled={loading || versions.length === 0}
+            >
+              {versions.map((item) => (
+                <option
+                  key={item.version}
+                  value={item.version}
+                >
+                  v{item.version}
+                  {item.note ? ` · ${item.note}` : ''}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          {viewed && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant='default'
+                  size='icon'
+                  aria-label={`Chạy v${viewed.version.version}…`}
+                  onClick={() => setRunOpen(true)}
+                  disabled={removedStep || !can('workflow.run')}
+                >
+                  <Play aria-hidden />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Chạy v{viewed.version.version}</TooltipContent>
+            </Tooltip>
           )}
           <WorkflowMenu
             disabled={!can('workflow.edit') || !current || loading || acting}
             archived={current?.archived ?? false}
+            canEdit={
+              viewed !== null && catalog !== null && !removedStep && !acting
+            }
             canCopy={viewed !== null}
             canVersion={viewed !== null && catalog !== null && !removedStep}
+            onEdit={() => {
+              setTab('diagram');
+              void startEdit();
+            }}
             onRename={() => startNaming('rename')}
             onClone={() => startNaming('clone')}
             onNewVersion={() => {
@@ -1566,11 +1585,9 @@ export function WorkflowTab({
 
         {naming && (
           <form
-            className='wf-confirm wf-new-name'
-            onSubmit={(event) => {
-              event.preventDefault();
-              void create();
-            }}
+            className='wf-confirm wf-new-name m-auto'
+            onSubmit={(event) => void nameForm.handleSubmit(create)(event)}
+            noValidate
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
                 event.preventDefault();
@@ -1578,24 +1595,28 @@ export function WorkflowTab({
               }
             }}
           >
-            <label className='audit-field wf-grow'>
-              <span className='aside-label'>
+            <Field
+              className='wf-grow'
+              data-invalid={nameError ? true : undefined}
+            >
+              <FieldLabel htmlFor={`${id}-name`}>
                 {naming === 'rename'
                   ? 'Tên mới của quy trình'
                   : `Tên quy trình mới, sao chép từ v${viewed?.version.version ?? ''}`}
-              </span>
+              </FieldLabel>
               <Input
-                ref={nameInput}
+                id={`${id}-name`}
                 type='text'
-                value={newName}
                 maxLength={80}
                 placeholder='Ví dụ: Đối soát trả hàng'
-                onChange={(event) => setNewName(event.target.value)}
+                aria-invalid={nameError ? true : undefined}
+                {...nameForm.register('name')}
               />
-            </label>
+              <FieldError errors={[nameError]} />
+            </Field>
             <Button
               type='submit'
-              variant="default"
+              variant='default'
               disabled={
                 !newName.trim() ||
                 acting ||
@@ -1609,7 +1630,8 @@ export function WorkflowTab({
                   : 'Nhân bản'}
             </Button>
             <Button
-              variant="outline"
+              type='button'
+              variant='outline'
               onClick={() => setNaming(null)}
             >
               Hủy
@@ -1631,25 +1653,26 @@ export function WorkflowTab({
         )}
 
         {error && (
-          <div
-            className='notice notice-error'
+          <Alert
+            className='mt-4'
+            variant='destructive'
             role='alert'
           >
-            <span className='notice-kicker'>Không đọc được quy trình</span>
-            <span className='notice-body'>{error}</span>
-          </div>
+            <AlertTitle>Không đọc được quy trình</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
         )}
         {notice && (
-          <div
-            className='notice notice-success'
+          <Alert
+            className='mt-4 border-in-line bg-in-wash text-in-text'
             role='status'
           >
-            <span className='notice-kicker'>{notice.title}</span>
-            <span className='notice-body'>{notice.text}</span>
-          </div>
+            <AlertTitle>{notice.title}</AlertTitle>
+            <AlertDescription>{notice.text}</AlertDescription>
+          </Alert>
         )}
 
-        <Tabs.Content
+        <TabsContent
           value='overview'
           className='wf-tab-page'
         >
@@ -1765,9 +1788,9 @@ export function WorkflowTab({
               )}
             </section>
           </div>
-        </Tabs.Content>
+        </TabsContent>
 
-        <Tabs.Content
+        <TabsContent
           value='diagram'
           className='wf-tab-diagram'
         >
@@ -1802,9 +1825,9 @@ export function WorkflowTab({
           )}
 
           {diagramView}
-        </Tabs.Content>
+        </TabsContent>
 
-        <Tabs.Content
+        <TabsContent
           value='versions'
           className='wf-tab-page'
         >
@@ -1824,14 +1847,14 @@ export function WorkflowTab({
               </span>
               <div className='wf-actions'>
                 <Button
-                  variant="default"
+                  variant='default'
                   disabled={acting}
                   onClick={() => void restoreVersion(restoring)}
                 >
                   {acting ? 'Đang khôi phục…' : `Khôi phục v${restoring}`}
                 </Button>
                 <Button
-                  variant="outline"
+                  variant='outline'
                   onClick={() => setRestoring(null)}
                 >
                   Hủy
@@ -1885,7 +1908,7 @@ export function WorkflowTab({
                     <td>{item.note ?? '—'}</td>
                     <td className='wf-table-actions'>
                       <Button
-                        variant="outline"
+                        variant='outline'
                         aria-label={`Xem v${item.version}`}
                         onClick={() => {
                           setVersion(item.version);
@@ -1896,7 +1919,7 @@ export function WorkflowTab({
                       </Button>
                       {index === 0 ? (
                         <Button
-                          variant="outline"
+                          variant='outline'
                           aria-label={`Sửa v${item.version}`}
                           disabled={!can('workflow.edit') || !catalog || acting}
                           onClick={() => void editVersion(item.version)}
@@ -1905,7 +1928,7 @@ export function WorkflowTab({
                         </Button>
                       ) : (
                         <Button
-                          variant="outline"
+                          variant='outline'
                           aria-label={`Khôi phục v${item.version}`}
                           disabled={!can('workflow.edit') || !catalog || acting}
                           onClick={() => setRestoring(item.version)}
@@ -1919,9 +1942,9 @@ export function WorkflowTab({
               </tbody>
             </table>
           </div>
-        </Tabs.Content>
+        </TabsContent>
 
-        <Tabs.Content
+        <TabsContent
           value='history'
           className='wf-tab-page'
         >
@@ -2015,7 +2038,7 @@ export function WorkflowTab({
                           </td>
                           <td className='wf-table-actions'>
                             <Button
-                              variant="outline"
+                              variant='outline'
                               aria-label={`Mở lần chạy ${formatDateTime(item.startedAt)}`}
                               onClick={() => chooseRun(item.id)}
                             >
@@ -2029,8 +2052,8 @@ export function WorkflowTab({
               </div>
             </>
           )}
-        </Tabs.Content>
-      </Tabs.Root>
+        </TabsContent>
+      </Tabs>
     </section>
   );
 }

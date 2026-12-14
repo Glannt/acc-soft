@@ -1,6 +1,9 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronsLeft, ChevronsRight, CircleHelp, Pencil, Play, Redo2, Undo2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 
 import {
   checkWorkflow,
@@ -47,13 +50,14 @@ import { Select } from "./Select";
 import { Button } from "./ui/button";
 import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
-import { Popover as PopoverPrimitive } from "radix-ui";
 import { DialogFrame } from "./Modal";
 import { CheckState } from "./CheckState";
 import { RunWorkflowModal } from "./RunWorkflowModal";
 import { NODE_WIDTH } from "../lib/workflow";
 import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
+import { Field, FieldError, FieldGroup, FieldLabel } from "./ui/field";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 
 /** The step whose columns the user declares in a modal (WF-073). */
 const EXCEL_KIND = "source.excel";
@@ -168,6 +172,7 @@ export function WorkflowEditor({
   const [checking, setChecking] = useState(false);
   // Uncontrolled: typing the note must not redraw the whole editor (10/12/2026).
   const noteRef = useRef<HTMLInputElement>(null);
+  const id = useId();
   const [saving, setSaving] = useState(false);
   // CR-007: the draft as last stored, to tell whether "Lưu nháp" has anything to save.
   const [draftAt, setDraftAt] = useState<string | null>(draftSavedAt);
@@ -578,10 +583,10 @@ export function WorkflowEditor({
       }}
     >
       {savedNotice && (
-        <div className="notice notice-success" role="status">
-          <span className="notice-kicker">Đã lưu</span>
-          <span className="notice-body">{savedNotice}</span>
-        </div>
+        <Alert className="mt-4 border-in-line bg-in-wash text-in-text" role="status">
+          <AlertTitle>Đã lưu</AlertTitle>
+          <AlertDescription>{savedNotice}</AlertDescription>
+        </Alert>
       )}
       {/* WF-163 (CR-015 §5.4): one bar on top; palette, canvas, inspector below. */}
       <div className="wf-detail-bar wf-save" role="group" aria-label="Lưu sơ đồ">
@@ -595,7 +600,7 @@ export function WorkflowEditor({
         <span className="muted wf-editor-context">{context}</span>
         <Popover open={problemsOpen} onOpenChange={setProblemsOpen}>
           <PopoverTrigger asChild>
-            <button type="button" className="wf-check-trigger" aria-label="Kiểm tra sơ đồ" title="Xem kết quả kiểm tra sơ đồ">
+            <Button variant="ghost" className="h-auto rounded-full p-0 hover:bg-transparent" aria-label="Kiểm tra sơ đồ" title="Xem kết quả kiểm tra sơ đồ">
               {checking || problems === null ? (
                 <span className="check-state" role="status">
                   Đang kiểm tra…
@@ -603,7 +608,7 @@ export function WorkflowEditor({
               ) : (
                 <CheckState problems={problems.length} />
               )}
-            </button>
+            </Button>
           </PopoverTrigger>
           <PopoverContent className="wf-popover wf-problems" align="start" aria-labelledby="wf-problems-title">
             <h3 id="wf-problems-title">Kiểm tra sơ đồ</h3>
@@ -658,11 +663,15 @@ export function WorkflowEditor({
             </Button>
           </PopoverTrigger>
           <PopoverContent className="wf-popover" align="end" aria-labelledby="wf-help-title">
-            <PopoverPrimitive.Close asChild>
-              <Button variant="ghost" size="icon-sm" className="absolute top-2 right-2" aria-label="Đóng giải thích">
-                <X />
-              </Button>
-            </PopoverPrimitive.Close>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="absolute top-2 right-2"
+              aria-label="Đóng giải thích"
+              onClick={() => setHelpOpen(false)}
+            >
+              <X />
+            </Button>
             <h3 id="wf-help-title">Cách sửa sơ đồ</h3>
             <ul>
               <li>
@@ -699,16 +708,17 @@ export function WorkflowEditor({
         </Popover>
         <TechnicalToggle allowed={technical.allowed} on={technical.on} onChange={technical.setOn} />
         <span className="wf-tools-gap" />
-        <label className="audit-field wf-note">
-          <span className="aside-label">Ghi chú cho phiên bản</span>
+        <Field className="wf-note">
+          <FieldLabel htmlFor={`${id}-note`}>Ghi chú cho phiên bản</FieldLabel>
           <Input
+            id={`${id}-note`}
             type="text"
             ref={noteRef}
             defaultValue=""
             maxLength={300}
             placeholder="Ghi chú cho phiên bản"
           />
-        </label>
+        </Field>
         <Button
           variant="outline"
           disabled={checking || problems === null || !can("workflow.run")}
@@ -746,10 +756,10 @@ export function WorkflowEditor({
         </Button>
       </div>
       {error && (
-        <div className="notice notice-error" role="alert">
-          <span className="notice-kicker">Chưa lưu được</span>
-          <span className="notice-body">{error}</span>
-        </div>
+        <Alert className="mt-4" variant="destructive" role="alert">
+          <AlertTitle>Chưa lưu được</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
       )}
 
       <div
@@ -862,14 +872,16 @@ export function WorkflowEditor({
                 )}
                 {selectedSpec?.description && <p>{selectedSpec.description}</p>}
                 {problemNodes.has(selectedNode.id) && (
-                  <div className="notice notice-error wf-node-problems" role="status">
-                    <strong>Bước này còn lỗi:</strong>
-                    <ul>
-                      {problemNodes.get(selectedNode.id)!.map((message) => (
-                        <li key={message}>{message}</li>
-                      ))}
-                    </ul>
-                  </div>
+                  <Alert className="wf-node-problems mt-4" variant="destructive" role="status">
+                    <AlertTitle>Bước này còn lỗi:</AlertTitle>
+                    <AlertDescription>
+                      <ul>
+                        {problemNodes.get(selectedNode.id)!.map((message) => (
+                          <li key={message}>{message}</li>
+                        ))}
+                      </ul>
+                    </AlertDescription>
+                  </Alert>
                 )}
                 {selectedNode.type === EXCEL_KIND && (
                   <>
@@ -943,9 +955,10 @@ export function WorkflowEditor({
                   </>
                 )}
                 {technical.on && (
-                  <label className="audit-field">
-                    <span className="aside-label">Mã bước</span>
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-step-id`}>Mã bước</FieldLabel>
                     <Input
+                      id={`${id}-step-id`}
                       type="text"
                       value={idDraft}
                       maxLength={40}
@@ -957,7 +970,7 @@ export function WorkflowEditor({
                         }
                       }}
                     />
-                  </label>
+                  </Field>
                 )}
                 {selectedSpec?.params
                   .filter(
@@ -1211,11 +1224,12 @@ function ParamField({
   onChange: (value: unknown) => void;
 }) {
   const label = `${param.label}${param.required ? " *" : ""}`;
+  const id = useId();
   if (param.kind.kind === "choice") {
     return (
-      <label className="audit-field">
-        <span className="aside-label">{label}</span>
-        <Select value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value || undefined)}>
+      <Field>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        <Select id={id} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value || undefined)}>
           {!param.required && <option value="">(mặc định)</option>}
           {param.kind.options.map((option) => (
             <option key={option} value={option}>
@@ -1223,16 +1237,17 @@ function ParamField({
             </option>
           ))}
         </Select>
-      </label>
+      </Field>
     );
   }
   if (param.kind.kind === "list") {
     // Technical view only ("Lọc bảng" has its own panel): one item per line.
     const items = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
     return (
-      <label className="audit-field">
-        <span className="aside-label">{label}</span>
+      <Field>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
         <Textarea
+          id={id}
           rows={3}
           defaultValue={items.join("\n")}
           onBlur={(event) => {
@@ -1240,14 +1255,15 @@ function ParamField({
             onChange(next.length > 0 ? next : undefined);
           }}
         />
-      </label>
+      </Field>
     );
   }
   if (param.kind.kind === "version") {
     return (
-      <label className="audit-field">
-        <span className="aside-label">{label}</span>
+      <Field>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
         <Input
+          id={id}
           type="number"
           min={1}
           step={1}
@@ -1258,19 +1274,20 @@ function ParamField({
             onChange(Number.isFinite(number) && number >= 1 ? number : undefined);
           }}
         />
-      </label>
+      </Field>
     );
   }
   return (
-    <label className="audit-field">
-      <span className="aside-label">{label}</span>
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <Input
+        id={id}
         type="text"
         maxLength={param.kind.max}
         value={typeof value === "string" ? value : ""}
         onChange={(event) => onChange(event.target.value || undefined)}
       />
-    </label>
+    </Field>
   );
 }
 
@@ -1322,6 +1339,13 @@ function OutputRow({
   );
 }
 
+/** Form checks only (CR-032): the limits the inputs already had. */
+const nameSchema = z.object({
+  name: z.string().trim().min(1, "Nhập tên quy trình.").max(120),
+  description: z.string().trim().max(500),
+});
+type NameValues = z.infer<typeof nameSchema>;
+
 /** CR-019: the workflow's name and description, from the pencil on the bar. */
 function NameDialog({
   name,
@@ -1334,9 +1358,13 @@ function NameDialog({
   onSave: (name: string, description: string) => void;
   onClose: () => void;
 }) {
-  const [nameDraft, setNameDraft] = useState(name);
-  const [descriptionDraft, setDescriptionDraft] = useState(description);
-  const ready = nameDraft.trim() !== "";
+  const id = useId();
+  const form = useForm<NameValues>({
+    resolver: zodResolver(nameSchema),
+    defaultValues: { name, description },
+  });
+  const { errors } = form.formState;
+  const ready = form.watch("name").trim() !== "";
   return (
     <DialogFrame
       eyebrow="Quy trình"
@@ -1350,20 +1378,43 @@ function NameDialog({
             Hủy
           </Button>
           <span className="finding-sub dialog-foot-note">Lưu cùng sơ đồ khi bấm Lưu nháp hoặc Lưu.</span>
-          <Button variant="default" disabled={!ready} onClick={() => onSave(nameDraft.trim(), descriptionDraft.trim())}>
+          <Button type="submit" form={`${id}-form`} variant="default" disabled={!ready}>
             Xong
           </Button>
         </>
       }
     >
-      <label className="audit-field">
-        <span className="aside-label">Tên quy trình</span>
-        <Input type="text" value={nameDraft} maxLength={120} autoFocus onChange={(event) => setNameDraft(event.target.value)} />
-      </label>
-      <label className="audit-field">
-        <span className="aside-label">Mô tả</span>
-        <Textarea rows={3} value={descriptionDraft} maxLength={500} onChange={(event) => setDescriptionDraft(event.target.value)} />
-      </label>
+      <form
+        id={`${id}-form`}
+        onSubmit={(event) => void form.handleSubmit((values) => onSave(values.name, values.description))(event)}
+        noValidate
+      >
+        <FieldGroup>
+          <Field data-invalid={errors.name ? true : undefined}>
+            <FieldLabel htmlFor={`${id}-name`}>Tên quy trình</FieldLabel>
+            <Input
+              id={`${id}-name`}
+              type="text"
+              maxLength={120}
+              autoFocus
+              aria-invalid={errors.name ? true : undefined}
+              {...form.register("name")}
+            />
+            <FieldError errors={[errors.name]} />
+          </Field>
+          <Field data-invalid={errors.description ? true : undefined}>
+            <FieldLabel htmlFor={`${id}-description`}>Mô tả</FieldLabel>
+            <Textarea
+              id={`${id}-description`}
+              rows={3}
+              maxLength={500}
+              aria-invalid={errors.description ? true : undefined}
+              {...form.register("description")}
+            />
+            <FieldError errors={[errors.description]} />
+          </Field>
+        </FieldGroup>
+      </form>
     </DialogFrame>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import {
   chooseWorkbook,
@@ -62,8 +62,19 @@ import { Button } from './ui/button';
 import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, DialogFrame, ModalHeader } from "./Modal";
 import type { GroupDraft } from '../lib/reconcileSet';
-import { Separator } from 'radix-ui/separator';
+import { Separator } from './ui/separator';
 import { Input } from "./ui/input";
+import { Checkbox } from './ui/checkbox';
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from './ui/field';
+import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 
 type Saved = DefinitionVersion<ReconcileSetDefinition>;
 type Schema = DefinitionVersion<SourceSchemaDefinition>;
@@ -104,6 +115,7 @@ export function TableReconcileModal({
   embedded = false,
 }: TableReconcileModalProps) {
   const { can } = useLicense();
+  const uid = useId();
   const [schemas, setSchemas] = useState<Schema[] | null>(null);
   const [sets, setSets] = useState<Saved[] | null>(null);
   const [draft, setDraft] = useState<SetDraft>(emptySetDraft);
@@ -300,23 +312,24 @@ export function TableReconcileModal({
       );
     const choice = (
       name: string,
-      checked: boolean,
-      onPick: () => void,
+      option: Aggregation,
       label: string,
       hint: string,
     ) => (
-      <label className='reconcile-choice'>
-        <Input
+      // Native radio kept: e2e picks it by input[name="aggregation-*"].
+      <Field orientation='horizontal'>
+        <input
           type='radio'
+          id={`${uid}-${name}-${option}`}
           name={name}
-          checked={checked}
-          onChange={onPick}
+          checked={value === option}
+          onChange={() => set(option)}
         />
-        <span>
-          {label}
-          <span className='finding-sub'>{hint}</span>
-        </span>
-      </label>
+        <FieldContent>
+          <FieldLabel htmlFor={`${uid}-${name}-${option}`}>{label}</FieldLabel>
+          <FieldDescription>{hint}</FieldDescription>
+        </FieldContent>
+      </Field>
     );
     return (
       <fieldset className='reconcile-grain'>
@@ -324,24 +337,22 @@ export function TableReconcileModal({
           {schema.definition.name}{' '}
           <span className='finding-sub'>({schema.definition.code})</span>
         </legend>
-        <div className='reconcile-grain-question'>
-          <span className='aside-label'>Khi một mã có nhiều dòng</span>
+        <FieldSet>
+          <FieldLegend variant='label'>Khi một mã có nhiều dòng</FieldLegend>
           {choice(
             `aggregation-${side}`,
-            value === 'NONE',
-            () => set('NONE'),
+            'NONE',
             'Báo mã lặp, không cộng',
             'Mỗi mã phải chỉ có một dòng; mã lặp lại được báo để kiểm tra.',
           )}
           <Separator />
           {choice(
             `aggregation-${side}`,
-            value === 'SUM_BY_KEY',
-            () => set('SUM_BY_KEY'),
+            'SUM_BY_KEY',
             'Cộng các dòng cùng mã',
             'Cộng cột tiền / số lượng của các dòng cùng mã rồi mới so. Số của cả đơn lặp lại trên mọi dòng (tổng tiền hàng…) sẽ bị cộng nhiều lần: lấy nó một lần bằng bước Gom nhóm trước bước này, rồi chọn “Báo mã lặp, không cộng”.',
           )}
-        </div>
+        </FieldSet>
       </fieldset>
     );
   };
@@ -523,20 +534,25 @@ export function TableReconcileModal({
       {!schemas && !errors && <p className='muted'>Đang tải…</p>}
 
       {schemas && !ready && (
-        <div
-          className='notice'
+        <Alert
+          className='mt-4'
           role='status'
         >
-          Nối hai bước <strong>Tệp Excel</strong> đã khai báo cột vào bên trái
-          và bên phải của bước này trước.
-        </div>
+          <AlertDescription>
+            <p>
+              Nối hai bước <strong>Tệp Excel</strong> đã khai báo cột vào bên
+              trái và bên phải của bước này trước.
+            </p>
+          </AlertDescription>
+        </Alert>
       )}
 
       {sets && left && right && (
         <>
-          <label className='audit-field'>
-            <span className='aside-label'>Cấu hình</span>
+          <Field>
+            <FieldLabel htmlFor={`${uid}-set`}>Cấu hình</FieldLabel>
             <Select
+              id={`${uid}-set`}
               value={existingKey ?? ''}
               onChange={(event) => pick(event.target.value)}
             >
@@ -550,12 +566,13 @@ export function TableReconcileModal({
                 </option>
               ))}
             </Select>
-          </label>
+          </Field>
 
-          <div className='schema-grid'>
-            <label className='audit-field'>
-              <span className='aside-label'>Tên cấu hình</span>
+          <FieldGroup className='grid grid-cols-[2fr_1fr_1fr] gap-3'>
+            <Field>
+              <FieldLabel htmlFor={`${uid}-name`}>Tên cấu hình</FieldLabel>
               <Input
+                id={`${uid}-name`}
                 type='text'
                 value={draft.name}
                 maxLength={80}
@@ -569,10 +586,11 @@ export function TableReconcileModal({
                   );
                 }}
               />
-            </label>
-            <label className='audit-field'>
-              <span className='aside-label'>Mã lưu</span>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor={`${uid}-key`}>Mã lưu</FieldLabel>
               <Input
+                id={`${uid}-key`}
                 type='text'
                 value={draft.key}
                 maxLength={64}
@@ -583,8 +601,8 @@ export function TableReconcileModal({
                   update({ key: event.target.value.toLowerCase() });
                 }}
               />
-            </label>
-          </div>
+            </Field>
+          </FieldGroup>
 
           {[
             { schema: left, columns: leftColumns },
@@ -593,12 +611,12 @@ export function TableReconcileModal({
             const hint = missingColumnsHint(schema.definition.code, columns);
             return (
               hint && (
-                <div
+                <Alert
                   key={side}
-                  className='notice reconcile-missing'
+                  className='reconcile-missing mt-4'
                   role='status'
                 >
-                  <span className='notice-body'>{hint}</span>
+                  <AlertDescription>{hint}</AlertDescription>
                   {onOpenSchema && (
                     <Button
                       variant="outline"
@@ -607,7 +625,7 @@ export function TableReconcileModal({
                       Cột của tệp {schema.definition.code}…
                     </Button>
                   )}
-                </div>
+                </Alert>
               )
             );
           })}
@@ -653,26 +671,20 @@ export function TableReconcileModal({
                   </option>
                 ))}
               </Select>
-              <label className='reconcile-check'>
-                <Input
-                  type='checkbox'
-                  checked={pair.trim}
-                  onChange={(event) =>
-                    setKeyPair(index, { trim: event.target.checked })
-                  }
-                />
-                Bỏ khoảng trắng hai đầu
-              </label>
-              <label className='reconcile-check'>
-                <Input
-                  type='checkbox'
-                  checked={pair.ignoreCase}
-                  onChange={(event) =>
-                    setKeyPair(index, { ignoreCase: event.target.checked })
-                  }
-                />
-                Không phân biệt hoa thường
-              </label>
+              <CheckField
+                id={`${uid}-key-${index}-trim`}
+                label='Bỏ khoảng trắng hai đầu'
+                checked={pair.trim}
+                onChange={(checked) => setKeyPair(index, { trim: checked })}
+              />
+              <CheckField
+                id={`${uid}-key-${index}-case`}
+                label='Không phân biệt hoa thường'
+                checked={pair.ignoreCase}
+                onChange={(checked) =>
+                  setKeyPair(index, { ignoreCase: checked })
+                }
+              />
               {draft.keys.length > 1 && (
                 <button
                   type='button'
@@ -727,9 +739,12 @@ export function TableReconcileModal({
               data-testid='reconcile-comparison'
             >
               <div className='reconcile-comparison-head'>
-                <label className='reconcile-comparison-id'>
-                  <span className='aside-label'>Mã phép so</span>
+                <Field className='w-[200px]'>
+                  <FieldLabel htmlFor={`${uid}-cmp-${index}-id`}>
+                    Mã phép so
+                  </FieldLabel>
                   <Input
+                    id={`${uid}-cmp-${index}-id`}
                     type='text'
                     value={c.id}
                     maxLength={20}
@@ -743,10 +758,13 @@ export function TableReconcileModal({
                       )
                     }
                   />
-                </label>
-                <label className='reconcile-comparison-id'>
-                  <span className='aside-label'>Tên phép so</span>
+                </Field>
+                <Field className='w-[200px]'>
+                  <FieldLabel htmlFor={`${uid}-cmp-${index}-label`}>
+                    Tên phép so
+                  </FieldLabel>
                   <Input
+                    id={`${uid}-cmp-${index}-label`}
                     type='text'
                     value={c.label}
                     maxLength={80}
@@ -755,7 +773,7 @@ export function TableReconcileModal({
                       setComparison(index, { label: event.target.value })
                     }
                   />
-                </label>
+                </Field>
                 <span className='finding-sub'>
                   {c.text
                     ? 'Phép so chữ: Trái = Phải'
@@ -796,62 +814,47 @@ export function TableReconcileModal({
               <div className='reconcile-comparison-options'>
                 {c.text ? (
                   <>
-                    <label className='reconcile-check'>
-                      <Input
-                        type='checkbox'
-                        checked={c.text.trim}
-                        onChange={(event) =>
-                          setComparison(index, {
-                            text: { ...c.text!, trim: event.target.checked },
-                          })
-                        }
-                      />
-                      Bỏ khoảng trắng hai đầu
-                    </label>
-                    <label className='reconcile-check'>
-                      <Input
-                        type='checkbox'
-                        checked={c.text.ignoreCase}
-                        onChange={(event) =>
-                          setComparison(index, {
-                            text: {
-                              ...c.text!,
-                              ignoreCase: event.target.checked,
-                            },
-                          })
-                        }
-                      />
-                      Không phân biệt hoa thường
-                    </label>
-                  </>
-                ) : (
-                  <label className='reconcile-check'>
-                    <Input
-                      type='checkbox'
-                      checked={c.blankAsZero}
-                      onChange={(event) =>
+                    <CheckField
+                      id={`${uid}-cmp-${index}-trim`}
+                      label='Bỏ khoảng trắng hai đầu'
+                      checked={c.text.trim}
+                      onChange={(checked) =>
                         setComparison(index, {
-                          blankAsZero: event.target.checked,
+                          text: { ...c.text!, trim: checked },
                         })
                       }
                     />
-                    Ô trống tính là 0
-                  </label>
-                )}
-                <label className='reconcile-check'>
-                  <Input
-                    type='checkbox'
-                    checked={c.report !== null}
-                    onChange={(event) =>
-                      setComparison(index, {
-                        report: event.target.checked
-                          ? DEFAULT_MISSING_SEVERITY
-                          : null,
-                      })
+                    <CheckField
+                      id={`${uid}-cmp-${index}-case`}
+                      label='Không phân biệt hoa thường'
+                      checked={c.text.ignoreCase}
+                      onChange={(checked) =>
+                        setComparison(index, {
+                          text: { ...c.text!, ignoreCase: checked },
+                        })
+                      }
+                    />
+                  </>
+                ) : (
+                  <CheckField
+                    id={`${uid}-cmp-${index}-blank`}
+                    label='Ô trống tính là 0'
+                    checked={c.blankAsZero}
+                    onChange={(checked) =>
+                      setComparison(index, { blankAsZero: checked })
                     }
                   />
-                  Khi không khớp thì báo
-                </label>
+                )}
+                <CheckField
+                  id={`${uid}-cmp-${index}-report`}
+                  label='Khi không khớp thì báo'
+                  checked={c.report !== null}
+                  onChange={(checked) =>
+                    setComparison(index, {
+                      report: checked ? DEFAULT_MISSING_SEVERITY : null,
+                    })
+                  }
+                />
                 {c.report && (
                   <Select
                     aria-label={`Mức độ khi phép so ${c.id} không khớp`}
@@ -1018,18 +1021,14 @@ export function TableReconcileModal({
                 className='reconcile-key-row'
                 data-testid={`missing-${side}`}
               >
-                <label className='reconcile-check'>
-                  <Input
-                    type='checkbox'
-                    checked={severity !== null}
-                    onChange={(event) =>
-                      setSeverity(
-                        event.target.checked ? DEFAULT_MISSING_SEVERITY : null,
-                      )
-                    }
-                  />
-                  Báo đơn có ở {found} nhưng không có ở {absent}
-                </label>
+                <CheckField
+                  id={`${uid}-missing-${side}`}
+                  label={`Báo đơn có ở ${found} nhưng không có ở ${absent}`}
+                  checked={severity !== null}
+                  onChange={(checked) =>
+                    setSeverity(checked ? DEFAULT_MISSING_SEVERITY : null)
+                  }
+                />
                 {severity && (
                   <Select
                     aria-label={`Mức độ khi đơn chỉ có ở ${found}`}
@@ -1057,17 +1056,19 @@ export function TableReconcileModal({
       )}
 
       {errors && (
-        <div
-          className='notice notice-error'
+        <Alert
+          className='mt-4' variant='destructive'
           role='alert'
         >
-          <span className='notice-kicker'>Chưa làm được</span>
-          <ul className='mapping-errors'>
-            {errors.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ul>
-        </div>
+          <AlertTitle>Chưa làm được</AlertTitle>
+          <AlertDescription>
+            <ul className='mapping-errors'>
+              {errors.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
       )}
     </DialogFrame>
   );
@@ -1077,6 +1078,33 @@ interface PreviewTableProps {
   preview: ReconcilePreview;
   leftCode: string;
   rightCode: string;
+}
+
+/** One checkbox with its label beside it, inline in a row of options. */
+function CheckField({
+  id,
+  label,
+  checked,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <Field
+      orientation='horizontal'
+      className='w-auto'
+    >
+      <Checkbox
+        id={id}
+        checked={checked}
+        onCheckedChange={(next) => onChange(next === true)}
+      />
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+    </Field>
+  );
 }
 
 /** CR-029: one group of comparisons: its name, its comparisons and whether it reports. */
@@ -1095,6 +1123,7 @@ function GroupDialog({
   onDone: () => void;
   onRemove: () => void;
 }) {
+  const uid = useId();
   const isNew = group.index === null;
   const item = group.item;
   const toggle = (id: string, on: boolean) =>
@@ -1121,9 +1150,10 @@ function GroupDialog({
           <ModalCloseButton label='Đóng' />
         </ModalHeader>
         <ModalBody>
-          <label className='audit-field'>
-            <span className='aside-label'>Tên nhóm</span>
+          <Field>
+            <FieldLabel htmlFor={`${uid}-name`}>Tên nhóm</FieldLabel>
             <Input
+              id={`${uid}-name`}
               type='text'
               value={item.name}
               maxLength={80}
@@ -1131,47 +1161,48 @@ function GroupDialog({
                 onChange({ ...item, name: event.target.value })
               }
             />
-          </label>
-          <fieldset className='mt-4'>
-            <legend className='aside-label mb-2'>
+          </Field>
+          <FieldSet className='mt-4'>
+            <FieldLegend variant='label'>
               Phép so trong nhóm ({item.comparisons.length}/{comparisons.length}
               )
-            </legend>
+            </FieldLegend>
             <div className='flex flex-col divide-y divide-line rounded-md border border-line'>
               {comparisons.map((c) => (
-                <label
+                <Field
                   key={c.id}
-                  className='flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-surface-sunken'
+                  orientation='horizontal'
+                  className='px-3 py-2'
                 >
-                  <Input
-                    type='checkbox'
+                  <Checkbox
+                    id={`${uid}-cmp-${c.id}`}
                     checked={item.comparisons.includes(c.id)}
-                    onChange={(event) => toggle(c.id, event.target.checked)}
+                    onCheckedChange={(checked) =>
+                      toggle(c.id, checked === true)
+                    }
                   />
-                  <span className='flex-1'>{c.label.trim() || c.id}</span>
+                  <FieldLabel htmlFor={`${uid}-cmp-${c.id}`}>
+                    {c.label.trim() || c.id}
+                  </FieldLabel>
                   {c.label.trim() && (
                     <span className='muted text-sm'>{c.id}</span>
                   )}
-                </label>
+                </Field>
               ))}
             </div>
-          </fieldset>
+          </FieldSet>
           <div className='mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4'>
-            <label className='reconcile-check'>
-              <Input
-                type='checkbox'
-                checked={item.report !== null}
-                onChange={(event) =>
-                  onChange({
-                    ...item,
-                    report: event.target.checked
-                      ? DEFAULT_MISSING_SEVERITY
-                      : null,
-                  })
-                }
-              />
-              Khi nhóm không khớp hết thì báo
-            </label>
+            <CheckField
+              id={`${uid}-report`}
+              label='Khi nhóm không khớp hết thì báo'
+              checked={item.report !== null}
+              onChange={(checked) =>
+                onChange({
+                  ...item,
+                  report: checked ? DEFAULT_MISSING_SEVERITY : null,
+                })
+              }
+            />
             {item.report && (
               <Select
                 aria-label='Mức độ khi nhóm không khớp'
@@ -1246,9 +1277,9 @@ function PreviewTable({ preview, leftCode, rightCode }: PreviewTableProps) {
       </p>
       <TableIssues issues={issues} />
       {!table ? (
-        <p className='notice notice-error'>
+        <Alert className='mt-4' variant='destructive'><AlertDescription>
           Tệp mẫu có lỗi chặn nên chưa dựng được bảng đối soát.
-        </p>
+        </AlertDescription></Alert>
       ) : (
         <>
           <p className='reconcile-counts'>
