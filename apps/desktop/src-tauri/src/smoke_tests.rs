@@ -34,7 +34,7 @@ fn full_session() -> licensing::Session {
         account_id: "acc-test".into(),
         display_name: "Test".into(),
         perms: licensing::Perm::ALL.into_iter().collect(),
-        expires_at: chrono::Utc::now(),
+        expires_at: chrono::Utc::now() + chrono::Duration::days(7),
         mode: licensing::Mode::Full,
     }
 }
@@ -1621,6 +1621,85 @@ fn commands_need_a_session_and_the_right_permission_through_ipc() {
             &webview,
             "run_workflow_draft",
             json!({ "definition": {}, "date": "2026-12-01", "files": {} })
+        )),
+        "PERMISSION_DENIED"
+    );
+}
+
+#[test]
+fn write_and_config_commands_are_gated_by_group_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let denied_args = [
+        (
+            "run_workflow_draft",
+            json!({ "definition": {}, "date": "2026-12-01", "files": {} }),
+        ),
+        ("create_workflow", json!({ "name": "n", "definition": {} })),
+        (
+            "save_reconcile_set",
+            json!({ "key": "k", "definition": {} }),
+        ),
+        ("save_criteria_set", json!({ "key": "k", "definition": {} })),
+    ];
+
+    let (_app, webview) = app_with_session(dir.path(), None);
+    for (cmd, args) in &denied_args {
+        assert_eq!(
+            code_of(invoke(&webview, cmd, args.clone())),
+            "LICENSE_REQUIRED",
+            "{cmd}"
+        );
+    }
+    drop((_app, webview));
+
+    // A viewer holds neither edit nor config permissions.
+    let mut viewer = full_session();
+    viewer.perms = [licensing::Perm::WorkflowView, licensing::Perm::RunView]
+        .into_iter()
+        .collect();
+    let (_app, webview) = app_with_session(dir.path(), Some(viewer));
+    for (cmd, args) in &denied_args {
+        assert_eq!(
+            code_of(invoke(&webview, cmd, args.clone())),
+            "PERMISSION_DENIED",
+            "{cmd}"
+        );
+    }
+    drop((_app, webview));
+
+    // Config permissions are separate: reconcile edit does not unlock criteria edit.
+    let mut reconcile_only = full_session();
+    reconcile_only.perms = [licensing::Perm::ConfigReconcileEdit].into_iter().collect();
+    let (_app, webview) = app_with_session(dir.path(), Some(reconcile_only));
+    assert_eq!(
+        code_of(invoke(
+            &webview,
+            "save_criteria_set",
+            json!({ "key": "k", "definition": {} })
+        )),
+        "PERMISSION_DENIED"
+    );
+    // Past the gate: the empty definition is rejected as input, not as a permission.
+    assert_ne!(
+        code_of(invoke(
+            &webview,
+            "save_reconcile_set",
+            json!({ "key": "k", "definition": {} })
+        )),
+        "PERMISSION_DENIED"
+    );
+    drop((_app, webview));
+
+    // Full permissions: view, edit and run groups all work.
+    let (_app, webview) = app_with_session(dir.path(), Some(full_session()));
+    assert!(invoke(&webview, "list_workflows", json!({})).is_ok());
+    let key = create_file_check_workflow(&webview);
+    assert!(!key.is_empty());
+    assert_ne!(
+        code_of(invoke(
+            &webview,
+            "run_workflow_draft",
+            json!({ "definition": {}, "date": "bad", "files": {} })
         )),
         "PERMISSION_DENIED"
     );

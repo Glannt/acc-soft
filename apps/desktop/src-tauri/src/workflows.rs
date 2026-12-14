@@ -376,8 +376,7 @@ pub fn create_workflow_version(
     note: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<i64, CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
-    let actor = crate::license_gate::actor(&state)?;
+    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
     let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     let mut database = lock_database(&state)?;
     workflow_store::new_version(
@@ -448,8 +447,7 @@ pub fn create_workflow(
     source_version: Option<i64>,
     state: State<'_, AppState>,
 ) -> Result<String, CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
-    let actor = crate::license_gate::actor(&state)?;
+    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
     let database = lock_database(&state)?;
     let source = source_key.as_deref().zip(source_version);
     workflow_store::create_workflow_from(
@@ -469,8 +467,7 @@ pub fn rename_workflow(
     name: String,
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
-    let actor = crate::license_gate::actor(&state)?;
+    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
     let database = lock_database(&state)?;
     workflow_store::rename_workflow(&database.conn, &actor, &key, &name)
         .map_err(|error| store_error(&error))
@@ -479,8 +476,7 @@ pub fn rename_workflow(
 /// "Lưu trữ": hidden from the default list, never deleted (WF-086).
 #[tauri::command]
 pub fn archive_workflow(key: String, state: State<'_, AppState>) -> Result<(), CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
-    let actor = crate::license_gate::actor(&state)?;
+    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
     let database = lock_database(&state)?;
     workflow_store::archive_workflow(&database.conn, &actor, &key)
         .map_err(|error| store_error(&error))
@@ -489,8 +485,7 @@ pub fn archive_workflow(key: String, state: State<'_, AppState>) -> Result<(), C
 /// "Hiện lại" an archived workflow (WF-086).
 #[tauri::command]
 pub fn restore_workflow(key: String, state: State<'_, AppState>) -> Result<(), CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
-    let actor = crate::license_gate::actor(&state)?;
+    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
     let database = lock_database(&state)?;
     workflow_store::restore_workflow(&database.conn, &actor, &key)
         .map_err(|error| store_error(&error))

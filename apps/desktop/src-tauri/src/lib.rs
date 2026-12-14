@@ -28,13 +28,22 @@ pub struct AppState {
     database: Mutex<Database>,
     /// Signed-in license session; `None` until sign-in (LIC-005).
     session: Mutex<Option<Session>>,
+    /// Largest time seen this run, seeded from the stored clock watermark.
+    watermark: Mutex<chrono::DateTime<chrono::Utc>>,
 }
 
 impl AppState {
+    fn seed_watermark(&self, at: chrono::DateTime<chrono::Utc>) {
+        if let Ok(mut watermark) = self.watermark.lock() {
+            *watermark = (*watermark).max(at);
+        }
+    }
+
     fn new(database: Database, session: Option<Session>) -> Self {
         Self {
             database: Mutex::new(database),
             session: Mutex::new(session),
+            watermark: Mutex::new(chrono::Utc::now()),
         }
     }
 }
@@ -119,8 +128,11 @@ pub fn run() {
                 Database::open(data_dir.join("audit.sqlite")).map_err(std::io::Error::other)?;
             // The path holds the Windows user name, so it is not logged.
             log::info!("database ready");
-            let session = license_gate::startup_session(&database.conn, chrono::Utc::now());
-            app.manage(AppState::new(database, session));
+            let (session, watermark) =
+                license_gate::startup_session(&database.conn, chrono::Utc::now());
+            let state = AppState::new(database, session);
+            state.seed_watermark(watermark);
+            app.manage(state);
             // Opened hidden (tauri.conf.json) so it appears once, already
             // sized for this screen and its scale factor.
             if let Some(main) = app.get_webview_window("main") {

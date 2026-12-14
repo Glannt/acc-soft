@@ -4,7 +4,7 @@
 //! does any work. The UI may hide buttons, but this is the deciding layer.
 
 use audit_infrastructure::license_store;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use licensing::{LicensingError, Perm, ReadOnlyReason, Session};
 use rusqlite::Connection;
 
@@ -83,23 +83,54 @@ impl From<LicensingError> for CommandError {
     }
 }
 
-/// Checks the signed-in session holds `perm`.
-///
-/// # Errors
-///
-/// `LICENSE_REQUIRED` without a session, `PERMISSION_DENIED` without the permission.
-pub fn require(state: &AppState, perm: Perm) -> Result<(), CommandError> {
-    let session = state.session.lock().map_err(|_| CommandError::busy())?;
-    licensing::require(session.as_ref(), perm).map_err(CommandError::from)
+/// How far the machine clock may sit behind the largest time seen before the
+/// session is treated as a clock rollback (same tolerance as the stored watermark).
+const ROLLBACK_TOLERANCE: Duration = Duration::minutes(5);
+
+fn unavailable() -> CommandError {
+    CommandError {
+        code: "LICENSE_STATE_UNAVAILABLE",
+        message: "Không đọc được trạng thái giấy phép. Vui lòng khởi động lại ứng dụng."
+            .to_string(),
+    }
 }
 
-/// The signed-in account id, recorded as the actor of writes.
+/// Checks the signed-in session holds `perm` and returns its account id (the
+/// actor of any write the command makes).
+///
+/// Time used is `max(machine clock, in-memory watermark)`. A session past its
+/// expiry is downgraded to read-only before the check, and a machine clock more
+/// than 5 minutes behind the watermark downgrades it for a rollback; both are
+/// sticky until the next sign-in replaces the session. The watermark is kept in
+/// memory only; it is persisted by `observe_clock` at startup (and by sign-in
+/// in Task 4), not on every command.
 ///
 /// # Errors
 ///
-/// `LICENSE_REQUIRED` without a session.
-pub fn actor(state: &AppState) -> Result<String, CommandError> {
-    let session = state.session.lock().map_err(|_| CommandError::busy())?;
+/// `LICENSE_REQUIRED` without a session, `PERMISSION_DENIED` without the
+/// permission, `LICENSE_STATE_UNAVAILABLE` if the session state is poisoned.
+pub fn require(state: &AppState, perm: Perm) -> Result<String, CommandError> {
+    require_at(state, perm, Utc::now())
+}
+
+fn require_at(
+    state: &AppState,
+    perm: Perm,
+    machine_now: DateTime<Utc>,
+) -> Result<String, CommandError> {
+    let mut session = state.session.lock().map_err(|_| unavailable())?;
+    let mut watermark = state.watermark.lock().map_err(|_| unavailable())?;
+    let rolled_back = machine_now < *watermark - ROLLBACK_TOLERANCE;
+    *watermark = (*watermark).max(machine_now);
+    if let Some(current) = session.as_mut() {
+        if rolled_back {
+            *current = licensing::force_read_only(current.clone(), ReadOnlyReason::ClockRollback);
+        }
+        if *watermark >= current.expires_at {
+            *current = licensing::force_read_only(current.clone(), ReadOnlyReason::Expired);
+        }
+    }
+    licensing::require(session.as_ref(), perm)?;
     session
         .as_ref()
         .map(|s| s.account_id.clone())
@@ -110,33 +141,38 @@ pub fn actor(state: &AppState) -> Result<String, CommandError> {
 /// observed first; a rolled-back clock forces read-only. No ticket, or a
 /// ticket that fails verification, gives `None` (sign-in screen).
 #[must_use]
-pub fn startup_session(conn: &Connection, machine_now: DateTime<Utc>) -> Option<Session> {
+pub fn startup_session(
+    conn: &Connection,
+    machine_now: DateTime<Utc>,
+) -> (Option<Session>, DateTime<Utc>) {
     let reading = match license_store::observe_clock(conn, machine_now) {
         Ok(reading) => reading,
         Err(error) => {
             log::error!("license clock unreadable: {error}");
-            return None;
+            return (None, machine_now);
         }
     };
-    let stored = match license_store::load_ticket(conn) {
-        Ok(Some(stored)) => stored,
-        Ok(None) => return None,
+    let session = match license_store::load_ticket(conn) {
+        Ok(Some(stored)) => {
+            match licensing::session_from_ticket(&stored.ticket, reading.now, stored.blocked) {
+                Ok(session) if reading.rolled_back => Some(licensing::force_read_only(
+                    session,
+                    ReadOnlyReason::ClockRollback,
+                )),
+                Ok(session) => Some(session),
+                Err(error) => {
+                    log::warn!("stored ticket rejected: code={}", error.code());
+                    None
+                }
+            }
+        }
+        Ok(None) => None,
         Err(error) => {
             log::error!("stored ticket unreadable: {error}");
-            return None;
-        }
-    };
-    match licensing::session_from_ticket(&stored.ticket, reading.now, stored.blocked) {
-        Ok(session) if reading.rolled_back => Some(licensing::force_read_only(
-            session,
-            ReadOnlyReason::ClockRollback,
-        )),
-        Ok(session) => Some(session),
-        Err(error) => {
-            log::warn!("stored ticket rejected: code={}", error.code());
             None
         }
-    }
+    };
+    (session, reading.now)
 }
 
 #[cfg(test)]
@@ -153,10 +189,12 @@ mod tests {
             account_id: "acc-1".into(),
             display_name: "An".into(),
             perms: perms.iter().copied().collect(),
-            expires_at: Utc::now(),
+            expires_at: Utc::now() + Duration::days(7),
             mode: Mode::Full,
         }
     }
+
+    const HANDLER_MACRO: &str = concat!("generate_handler", "![");
 
     fn state(session: Option<Session>) -> (tempfile::TempDir, AppState) {
         let dir = tempfile::tempdir().unwrap();
@@ -167,7 +205,7 @@ mod tests {
     #[test]
     fn every_registered_command_has_exactly_one_permission_row() {
         let source = include_str!("lib.rs");
-        let start = source.find("generate_handler![").expect("handler list") + 18;
+        let start = source.find(HANDLER_MACRO).expect("handler list") + HANDLER_MACRO.len();
         let end = start + source[start..].find(']').expect("list end");
         let registered: Vec<&str> = source[start..end]
             .lines()
@@ -191,27 +229,147 @@ mod tests {
     }
 
     #[test]
+    fn the_handler_list_exists_once_in_the_sources() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let total: usize = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.extension().is_some_and(|x| x == "rs"))
+            .map(|p| {
+                std::fs::read_to_string(p)
+                    .unwrap()
+                    .matches(HANDLER_MACRO)
+                    .count()
+            })
+            .sum();
+        assert_eq!(total, 1, "commands must be registered in one list only");
+    }
+
+    /// The table is only trustworthy if each command body really calls the gate
+    /// for the permission in its row (and `None` rows never call it).
+    #[test]
+    fn every_command_body_calls_the_gate_for_its_row_permission() {
+        let sources = [
+            include_str!("commands.rs"),
+            include_str!("workflows.rs"),
+            include_str!("definitions.rs"),
+        ];
+        let marker = concat!("#[tauri::", "command]");
+        let mut seen = BTreeSet::new();
+        for source in sources {
+            for chunk in source.split(marker).skip(1) {
+                let after = chunk.split("pub fn ").nth(1).expect("command fn");
+                let name = after.split('(').next().unwrap().trim();
+                let (_, expected) = COMMAND_PERMS
+                    .iter()
+                    .find(|(n, _)| *n == name)
+                    .unwrap_or_else(|| panic!("command {name} has no COMMAND_PERMS row"));
+                // The chunk may run on into plain helper fns, which hold no gate calls.
+                let calls = chunk.matches("license_gate::require(").count();
+                match expected {
+                    Some(perm) => {
+                        assert_eq!(calls, 1, "{name} must call the gate exactly once");
+                        let wanted = format!("licensing::Perm::{perm:?})");
+                        assert!(chunk.contains(&wanted), "{name} must require {perm:?}");
+                    }
+                    None => assert_eq!(calls, 0, "{name} must not call the gate"),
+                }
+                seen.insert(name);
+            }
+        }
+        let table: BTreeSet<&str> = COMMAND_PERMS.iter().map(|(n, _)| *n).collect();
+        assert_eq!(seen, table, "scanned commands differ from the table");
+    }
+
+    #[test]
     fn no_session_is_license_required() {
         let (_d, s) = state(None);
         assert_eq!(require(&s, RunView).unwrap_err().code, "LICENSE_REQUIRED");
-        assert_eq!(actor(&s).unwrap_err().code, "LICENSE_REQUIRED");
     }
 
     #[test]
     fn missing_permission_is_denied_and_present_one_passes() {
         let (_d, s) = state(Some(session(&[RunView])));
-        assert!(require(&s, RunView).is_ok());
+        assert_eq!(require(&s, RunView).unwrap(), "acc-1");
         assert_eq!(
             require(&s, WorkflowRun).unwrap_err().code,
             "PERMISSION_DENIED"
         );
-        assert_eq!(actor(&s).unwrap(), "acc-1");
+    }
+
+    #[test]
+    fn a_session_past_its_expiry_is_downgraded_to_read_only() {
+        let mut full = session(&[RunView, WorkflowRun, Perm::LicenseView]);
+        let now = Utc::now();
+        full.expires_at = now + Duration::hours(1);
+        let (_d, s) = state(Some(full));
+        assert!(require_at(&s, WorkflowRun, now).is_ok());
+        // Exactly at expiry is already expired; run.view survives, the rest goes.
+        let at_expiry = now + Duration::hours(1);
+        assert_eq!(
+            require_at(&s, WorkflowRun, at_expiry).unwrap_err().code,
+            "PERMISSION_DENIED"
+        );
+        assert!(require_at(&s, RunView, at_expiry).is_ok());
+        let kept = s.session.lock().unwrap();
+        assert_eq!(
+            kept.as_ref().unwrap().mode,
+            Mode::ReadOnly(ReadOnlyReason::Expired)
+        );
+    }
+
+    #[test]
+    fn winding_the_clock_back_downgrades_the_session() {
+        let (_d, s) = state(Some(session(&[RunView, WorkflowRun])));
+        let now = Utc::now();
+        assert!(require_at(&s, WorkflowRun, now).is_ok());
+        // Within tolerance: still full.
+        assert!(require_at(&s, WorkflowRun, now - Duration::minutes(4)).is_ok());
+        // Beyond tolerance: read-only, and it stays so when the clock recovers.
+        assert_eq!(
+            require_at(&s, WorkflowRun, now - Duration::minutes(6))
+                .unwrap_err()
+                .code,
+            "PERMISSION_DENIED"
+        );
+        assert!(require_at(&s, WorkflowRun, now + Duration::minutes(1)).is_err());
+        let kept = s.session.lock().unwrap();
+        assert_eq!(
+            kept.as_ref().unwrap().mode,
+            Mode::ReadOnly(ReadOnlyReason::ClockRollback)
+        );
+    }
+
+    #[test]
+    fn a_rolled_back_clock_cannot_revive_an_expired_session() {
+        let mut full = session(&[RunView, WorkflowRun]);
+        let now = Utc::now();
+        full.expires_at = now + Duration::hours(1);
+        let (_d, s) = state(Some(full));
+        s.seed_watermark(now + Duration::hours(2));
+        // Machine clock says "before expiry", the watermark says "after".
+        assert!(require_at(&s, WorkflowRun, now).is_err());
+    }
+
+    #[test]
+    fn a_poisoned_session_lock_denies_with_its_own_code() {
+        let (_d, s) = state(Some(session(&[RunView])));
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = s.session.lock().unwrap();
+            panic!("poison");
+        }));
+        assert_eq!(
+            require(&s, RunView).unwrap_err().code,
+            "LICENSE_STATE_UNAVAILABLE"
+        );
     }
 
     #[test]
     fn no_stored_ticket_means_no_session() {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path().join("a.sqlite")).unwrap();
-        assert!(startup_session(&db.conn, Utc::now()).is_none());
+        let (session, watermark) = startup_session(&db.conn, Utc::now());
+        assert!(session.is_none());
+        assert!(watermark <= Utc::now());
     }
 }

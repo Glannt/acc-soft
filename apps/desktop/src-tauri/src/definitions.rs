@@ -83,17 +83,17 @@ fn list(
 /// returns it (CR-023 §3.5).
 fn save(
     state: &State<'_, AppState>,
+    actor: &str,
     kind: DefinitionKind,
     key: &str,
     definition: &serde_json::Value,
     reason: Option<&str>,
 ) -> Result<DefinitionView, CommandError> {
     let key = key.trim();
-    let actor = crate::license_gate::actor(state)?;
     let mut database = lock_database(state)?;
     // CR-023 §3.5: "Lưu" rewrites the newest version; no version is made.
     let version =
-        definition_store::save_overwrite(&mut database.conn, &actor, kind, key, definition, reason)
+        definition_store::save_overwrite(&mut database.conn, actor, kind, key, definition, reason)
             .map_err(|error| store_error(&error))?;
     log::info!(
         "definition saved: kind={} key={key} version={version}",
@@ -190,9 +190,10 @@ pub fn save_source_schema(
     reason: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<DefinitionView, CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
     save(
         &state,
+        &actor,
         DefinitionKind::SourceSchema,
         &key,
         &definition,
@@ -218,9 +219,10 @@ pub fn save_reconcile_set(
     reason: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<DefinitionView, CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::ConfigReconcileEdit)?;
+    let actor = crate::license_gate::require(&state, licensing::Perm::ConfigReconcileEdit)?;
     save(
         &state,
+        &actor,
         DefinitionKind::ReconcileSet,
         &key,
         &definition,
@@ -503,9 +505,10 @@ pub fn save_criteria_set(
     reason: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<DefinitionView, CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::ConfigCriteriaEdit)?;
+    let actor = crate::license_gate::require(&state, licensing::Perm::ConfigCriteriaEdit)?;
     save(
         &state,
+        &actor,
         DefinitionKind::CriteriaSet,
         &key,
         &definition,
