@@ -741,7 +741,8 @@ main.is-full > .wf-panel {
   background: var(--surface);
   box-shadow: var(--shadow);
   overflow: auto;
-  max-height: 520px;
+  /* Follows the screen: 1920×1080 at 100 % and at 150 % (1280×720 CSS) alike. */
+  max-height: 65vh;
 }
 
 .table-frame table {
@@ -2917,7 +2918,8 @@ tr.is-clickable:focus-visible {
 
 /* Owner 15/12/2026: in a table only the data scrolls. Every header row stays on
    top together, and the first (identifying) column stays on the left; a table
-   with a result column first also keeps its row column (.sticky-col-2). */
+   with a result column first also keeps its row column (.sticky-col-2).
+   Sticky only shows when the table scrolls; no column has a set width. */
 .table-frame thead {
   position: sticky;
   top: 0;
@@ -2934,16 +2936,6 @@ tr.is-clickable:focus-visible {
   position: sticky;
   left: 0;
   z-index: 1;
-}
-
-.table-frame tr > .mark-col {
-  width: 150px;
-  min-width: 150px;
-  max-width: 150px;
-}
-
-.table-frame tr > .sticky-col-2 {
-  left: 150px;
 }
 
 .table-frame :where(th:first-child, td:first-child, .sticky-col-2) {

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { errorMessage, readSourceRows } from "../api";
 import { formatNumber } from "../lib/format";
@@ -181,14 +181,35 @@ export function RowsTable({
 }) {
   // CR-027: a grouped record names every source row of its group.
   const grouped = rows.some((record) => (record.group_rows?.length ?? 0) > 0);
+  // The row column sticks right after the result column, as wide as it really is.
+  // Set on the cells, not as a CSS variable on the table: Chromium does not
+  // re-resolve an inherited variable in a sticky cell's `left` after a layout read.
+  const markHead = useRef<HTMLTableCellElement>(null);
+  const [rowLeft, setRowLeft] = useState(0);
+  useLayoutEffect(() => {
+    const head = markHead.current;
+    if (!head) {
+      return;
+    }
+    const set = () => setRowLeft(head.offsetWidth);
+    set();
+    const watch = new ResizeObserver(set);
+    watch.observe(head);
+    return () => watch.disconnect();
+  }, [marks]);
+  const rowStyle = marks ? { left: rowLeft } : undefined;
   return (
     <div className="table-frame">
       <table>
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
-            {marks && <th scope="col" className="mark-col">Kết quả</th>}
-            <th scope="col" className={marks ? "sticky-col-2" : undefined}>
+            {marks && (
+              <th ref={markHead} scope="col" className="mark-col">
+                Kết quả
+              </th>
+            )}
+            <th scope="col" className={marks ? "sticky-col-2" : undefined} style={rowStyle}>
               {grouped ? "Dòng nguồn" : "Dòng"}
             </th>
             {columns.map((column) => (
@@ -206,7 +227,9 @@ export function RowsTable({
                   {marks[index] ? `${marks[index].symbol} ${marks[index].label}` : "—"}
                 </td>
               )}
-              <td className={marks ? "sticky-col-2" : undefined}>{grouped ? sourceRowsText(record) : record.row}</td>
+              <td className={marks ? "sticky-col-2" : undefined} style={rowStyle}>
+                {grouped ? sourceRowsText(record) : record.row}
+              </td>
               {columns.map((column) => (
                 <td key={column.key}>{sourceCellText(record.cells[column.key])}</td>
               ))}

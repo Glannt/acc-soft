@@ -4,14 +4,22 @@ import { openWorkflowScreen } from "./open";
 // Owner 15/12/2026: in a table only the data scrolls; the header rows and the
 // first (identifying) column stay where they are.
 
-test("scrolling a result table moves the data, not its header rows or first column", async ({ page }) => {
-  await page.setViewportSize({ width: 1100, height: 800 });
+// 1920×1080 at 100 %, and the same screen at the recommended 150 % (1280×720 CSS px).
+for (const [width, height] of [
+  [1920, 1080],
+  [1280, 720],
+]) {
+test(`at ${width}×${height}, scrolling a result table moves the data, not its header rows or first column`, async ({ page }) => {
+  await page.setViewportSize({ width, height });
   await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
   await page.getByRole("tab", { name: "Lịch sử" }).click();
   await page.getByRole("button", { name: /^Mở lần chạy/ }).first().click();
 
   const frame = page.locator(".table-frame").first();
   await expect(frame).toBeVisible();
+  // The frame follows the screen height instead of a fixed size.
+  const frameHeight = await frame.evaluate((el) => el.getBoundingClientRect().height);
+  expect(frameHeight).toBeLessThanOrEqual(height * 0.65 + 1);
   const at = (selector: string) =>
     frame.locator(selector).first().evaluate((el) => {
       const r = el.getBoundingClientRect();
@@ -45,3 +53,4 @@ test("scrolling a result table moves the data, not its header rows or first colu
   // Something did scroll, so the check means something.
   expect(scrolled.top + scrolled.left).toBeGreaterThan(0);
 });
+}
