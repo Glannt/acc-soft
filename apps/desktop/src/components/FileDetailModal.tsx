@@ -187,8 +187,10 @@ export function RowsTable({
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
-            {marks && <th scope="col">Kết quả</th>}
-            <th scope="col">{grouped ? "Dòng nguồn" : "Dòng"}</th>
+            {marks && <th scope="col" className="mark-col">Kết quả</th>}
+            <th scope="col" className={marks ? "sticky-col-2" : undefined}>
+              {grouped ? "Dòng nguồn" : "Dòng"}
+            </th>
             {columns.map((column) => (
               <th key={column.key} scope="col">
                 {column.label ?? column.key}
@@ -200,11 +202,11 @@ export function RowsTable({
           {rows.map((record, index) => (
             <tr key={record.row}>
               {marks && (
-                <td className={marks[index] ? `result-cell result-${marks[index].tone}` : undefined}>
+                <td className={marks[index] ? `mark-col result-cell result-${marks[index].tone}` : "mark-col"}>
                   {marks[index] ? `${marks[index].symbol} ${marks[index].label}` : "—"}
                 </td>
               )}
-              <td>{grouped ? sourceRowsText(record) : record.row}</td>
+              <td className={marks ? "sticky-col-2" : undefined}>{grouped ? sourceRowsText(record) : record.row}</td>
               {columns.map((column) => (
                 <td key={column.key}>{sourceCellText(record.cells[column.key])}</td>
               ))}

@@ -1,0 +1,47 @@
+import { expect, test } from "@playwright/test";
+import { openWorkflowScreen } from "./open";
+
+// Owner 15/12/2026: in a table only the data scrolls; the header rows and the
+// first (identifying) column stay where they are.
+
+test("scrolling a result table moves the data, not its header rows or first column", async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
+  await page.getByRole("tab", { name: "Lịch sử" }).click();
+  await page.getByRole("button", { name: /^Mở lần chạy/ }).first().click();
+
+  const frame = page.locator(".table-frame").first();
+  await expect(frame).toBeVisible();
+  const at = (selector: string) =>
+    frame.locator(selector).first().evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.x), y: Math.round(r.y) };
+    });
+  const heads = frame.locator("thead tr");
+  const lastHead = heads.last().locator("th").first();
+  const firstCell = "tbody tr td:first-child";
+
+  const before = { head: await at("thead tr:first-child th:first-child"), sub: await lastHead.evaluate((el) => Math.round(el.getBoundingClientRect().y)), cell: await at(firstCell) };
+  await frame.evaluate((el) => {
+    el.scrollTop = 200;
+    el.scrollLeft = 400;
+  });
+  const scrolled = await frame.evaluate((el) => ({ top: el.scrollTop, left: el.scrollLeft }));
+  const after = { head: await at("thead tr:first-child th:first-child"), sub: await lastHead.evaluate((el) => Math.round(el.getBoundingClientRect().y)), cell: await at(firstCell) };
+
+  // The header rows keep their place (and every header row stays below the one before).
+  // Within 1 px: collapsed borders round.
+  const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+  near(after.head.x, before.head.x);
+  near(after.head.y, before.head.y);
+  near(after.sub, before.sub);
+  if ((await heads.count()) > 1) {
+    expect(after.sub).toBeGreaterThan(after.head.y);
+  }
+  // The first column keeps its x when the table scrolls sideways.
+  if (scrolled.left > 0) {
+    near(after.cell.x, before.cell.x);
+  }
+  // Something did scroll, so the check means something.
+  expect(scrolled.top + scrolled.left).toBeGreaterThan(0);
+});
