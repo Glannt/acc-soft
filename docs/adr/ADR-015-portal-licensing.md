@@ -176,7 +176,7 @@ Kiểm soát truy cập thông thường, không chống bẻ khóa:
 
 ## Quyết định khi làm PK-002b, PK-W1…W3 (12/12/2026) — chờ owner xác nhận
 
-Do agent chốt trong lúc làm kế hoạch 2 (`docs/superpowers/plans/2026-12-12-cr-020-worker-tickets.md`). Chưa phải quyết định của owner; owner duyệt hoặc yêu cầu đổi.
+Do agent chốt trong lúc làm kế hoạch 2 (kế hoạch đã làm xong, gộp vào `docs/history.md` §7). Chưa phải quyết định của owner; owner duyệt hoặc yêu cầu đổi.
 
 - **Mật khẩu:** PBKDF2-HMAC-SHA256, khóa = HMAC-SHA256(pepper, mật khẩu), 10.000 vòng (đo native 1,2–2 ms; trên Worker thật chưa đo), pepper là secret Worker. Thấp hơn nhiều khuyến nghị OWASP (600.000); bù bằng pepper và khóa đăng nhập. Chuỗi băm ghi số vòng; số vòng > 100.000 bị từ chối (chống tốn CPU).
 - **Khóa đăng nhập:** 5 lần sai liên tiếp → khóa 15 phút (`LOGIN_LOCKED`), kể cả khi lần sau đúng; hết khóa thì đếm lại từ 0. Rủi ro chấp nhận: mã 429 cho biết tài khoản có tồn tại; người biết id có thể cố tình làm khóa tài khoản.

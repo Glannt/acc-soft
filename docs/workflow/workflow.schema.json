@@ -60,6 +60,7 @@
             "check.criteria",
             "table.filter",
             "table.group",
+            "table.totals",
             "flow.merge_findings",
             "output.store_run"
           ]
