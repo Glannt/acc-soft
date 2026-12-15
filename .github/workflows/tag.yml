@@ -1,0 +1,93 @@
+# Tạo tag `v<version>` khi một commit vào main đã qua CI.
+#
+# - Chạy sau workflow "CI" (workflow_run), chỉ khi CI của lần push vào main xanh:
+#   merge một pull request vào main là một lần push như vậy.
+# - Version đọc từ apps/desktop/src-tauri/tauri.conf.json; Cargo.toml (workspace)
+#   và apps/desktop/package.json phải cùng version, không thì báo lỗi.
+# - Tag đã có: không tạo lại, không ghi đè (cảnh báo nếu tag đang trỏ commit khác,
+#   nghĩa là quên tăng version).
+# - Không tạo GitHub Release, không build bộ cài: việc đó vẫn theo
+#   docs/operations/release.md (`gh release create v<version>` dùng tag này).
+#
+# Checkout làm tay như ci.yml: repo dùng object id SHA-256, actions/checkout không hỗ trợ.
+# Lưu ý: workflow_run chỉ chạy khi file này đã có trên nhánh mặc định (main).
+
+name: Tag release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tag-main
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag v<version> on main
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout the commit CI checked (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+          REPO_URL: https://github.com/${{ github.repository }}.git
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          git init --quiet --object-format=sha256 .
+          git remote add origin "$REPO_URL"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
+          # main may have moved on since CI started: fetch enough history to find the commit.
+          git fetch --quiet --prune --depth=200 origin "+refs/heads/main:refs/remotes/origin/main"
+          git fetch --quiet --tags origin
+          if ! git cat-file -e "${SHA}^{commit}" 2>/dev/null; then
+            echo "::error::Commit $SHA không có trong 200 commit gần nhất của main."
+            exit 1
+          fi
+          git checkout --quiet --detach "$SHA"
+          git log --oneline -1
+
+      - name: Create and push the tag
+        shell: bash
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
+          npm_version=$(node -p "require('./apps/desktop/package.json').version")
+          cargo_version=$(sed -n '/^\[workspace.package\]/,/^\[/{s/^version *= *"\(.*\)"/\1/p}' Cargo.toml | head -1)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Version “$version” trong tauri.conf.json không đúng dạng X.Y.Z[-pre]."
+            exit 1
+          fi
+          if [[ "$npm_version" != "$version" || "$cargo_version" != "$version" ]]; then
+            echo "::error::Version lệch: tauri.conf.json=$version, package.json=$npm_version, Cargo.toml=$cargo_version."
+            exit 1
+          fi
+
+          tag="v$version"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            tagged=$(git rev-list -n 1 "refs/tags/$tag")
+            if [[ "$tagged" == "$SHA" ]]; then
+              echo "Tag $tag đã trỏ đúng commit này; không làm gì."
+            else
+              echo "::warning::Tag $tag đã có ở commit khác ($tagged). Tăng version để có tag mới; tag cũ không bị ghi đè."
+            fi
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "Release $tag" "$SHA"
+          git push origin "refs/tags/$tag"
+          echo "Đã tạo tag $tag tại $SHA." >> "$GITHUB_STEP_SUMMARY"
