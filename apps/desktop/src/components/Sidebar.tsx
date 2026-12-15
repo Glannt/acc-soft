@@ -1,6 +1,6 @@
 import { KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from "lucide-react";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 
 import { cn } from "@/lib/utils";
 import { errorMessage, isDesktop } from "../api";
@@ -33,6 +33,15 @@ function compressPath(path: string): string {
   return parts.length > 2 ? `…\\${parts.slice(-2).join("\\")}` : path;
 }
 
+/** What the account menu opens; App provides it, so a page bar can show the menu too. */
+export const AccountActions = createContext<{ onOpenSettings: () => void; onOpenLicense: () => void } | null>(null);
+
+/** The account avatar and its menu, for a page that hides the side bar (owner, 15/12/2026). */
+export function AccountButton() {
+  const actions = useContext(AccountActions);
+  return actions ? <AccountMenu compact {...actions} /> : null;
+}
+
 /** A rail button: the icon, its name as a tooltip on the right. */
 function RailTip({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -59,7 +68,7 @@ function AccountMenu({
   onOpenSettings,
   onOpenLicense,
 }: {
-  /** On the rail: the initials only. */
+  /** On the rail or a page bar: the initials only. */
   compact: boolean;
   onOpenSettings: () => void;
   onOpenLicense: () => void;
@@ -91,7 +100,7 @@ function AccountMenu({
             </Button>
           )}
         </DropdownMenuTrigger>
-        <DropdownMenuContent side={compact ? "right" : "top"} align={compact ? "end" : "start"} className="min-w-48">
+        <DropdownMenuContent align="end" className="min-w-48">
           <DropdownMenuLabel className="truncate">{name}</DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={onOpenSettings}>

@@ -29,15 +29,20 @@ test("search keeps the cards whose name or code matches, accents ignored", async
   await expect(page.getByText("Không có quy trình nào khớp")).toBeVisible();
 });
 
-test("a card opens its workflow; the back button and the bar come back to the list", async ({ page }) => {
+test("a card opens its workflow without the side bar; the back button comes back to the list", async ({ page }) => {
   await page.getByRole("listitem", { name: "Đối soát theo đơn (HDCT ↔ BC)" }).getByRole("button").click();
   await expect(page.getByRole("heading", { name: "Đối soát theo đơn (HDCT ↔ BC)", level: 2 })).toBeVisible();
   await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
   await expect(page.getByRole("searchbox", { name: "Tìm quy trình" })).toBeVisible();
 
+  // The page of a workflow hides the side bar; its bar keeps the account menu.
   await page.getByRole("main").getByRole("listitem").first().getByRole("button").click();
-  await nav(page).getByRole("button", { name: "Quy trình" }).click();
-  await expect(page.getByRole("searchbox", { name: "Tìm quy trình" })).toBeVisible();
+  await expect(page.locator('[data-slot="app-rail"]')).toHaveCount(0);
+  await page.getByRole("group", { name: "Quản lý quy trình" }).getByRole("button", { name: /Người dùng cục bộ/ }).click();
+  await expect(page.getByRole("menuitem", { name: "Giấy phép" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
+  await expect(nav(page).getByRole("button", { name: "Quy trình" })).toBeVisible();
 });
 
 test("Quy trình mới opens on the name; the saved workflow is a new card, not run yet", async ({ page }) => {

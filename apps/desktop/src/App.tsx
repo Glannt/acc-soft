@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { errorMessage, getStatus, isDesktop } from "./api";
 import { LicensePanel } from "./components/LicensePanel";
 import { LoginScreen } from "./components/LoginScreen";
 import { ReadOnlyBanner } from "./components/ReadOnlyBanner";
 import { SettingsModal } from "./components/SettingsModal";
-import { Sidebar } from "./components/Sidebar";
+import { AccountActions, Sidebar } from "./components/Sidebar";
 import { WorkflowList } from "./components/WorkflowList";
 import { WorkflowTab } from "./components/WorkflowTab";
 import { Button } from "./components/ui/button";
@@ -30,6 +30,10 @@ export default function App() {
   const [page, setPage] = useState<
     { kind: "list" } | { kind: "workflow"; key: string; runId: string | null; creating: boolean }
   >({ kind: "list" });
+  const account = useMemo(
+    () => ({ onOpenSettings: () => setSettingsOpen(true), onOpenLicense: () => setLicenseOpen(true) }),
+    [],
+  );
   // Remounts the workflow screen on each opening, so it starts from what was asked.
   const [opening, setOpening] = useState(0);
   const openWorkflow = (key: string, runId: string | null = null, creating = false) => {
@@ -64,14 +68,17 @@ export default function App() {
   }
 
   return (
+    <AccountActions.Provider value={account}>
     <div className="app-shell flex min-h-svh">
-      <Sidebar
-        status={status}
-        onWorkflows
-        onOpenWorkflows={() => setPage({ kind: "list" })}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenLicense={() => setLicenseOpen(true)}
-      />
+      {/* Owner 15/12/2026: a workflow's page hides the bar; its own bar keeps the account avatar. */}
+      {page.kind !== "workflow" && (
+        <Sidebar
+          status={status}
+          onWorkflows
+          onOpenWorkflows={() => setPage({ kind: "list" })}
+          {...account}
+        />
+      )}
 
       <main className={page.kind === "workflow" ? "is-full flex-1" : "flex-1"}>
         {!isDesktop && (
@@ -115,5 +122,6 @@ export default function App() {
       {licenseOpen && <LicensePanel onClose={() => setLicenseOpen(false)} />}
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
     </div>
+    </AccountActions.Provider>
   );
 }

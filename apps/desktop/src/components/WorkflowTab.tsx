@@ -63,6 +63,7 @@ import type {
 import { Badge } from './Badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { WorkflowMenu } from './WorkflowMenu';
+import { AccountButton } from './Sidebar';
 import { TechnicalToggle, useTechnicalView } from './TechnicalToggle';
 import { WorkflowDiagram } from './WorkflowDiagram';
 import { WorkflowEditor } from './WorkflowEditor';
@@ -1293,6 +1294,7 @@ export function WorkflowTab({
               {rerunning ? 'Đang chạy lại…' : 'Chạy lại'}
             </Button>
           )}
+          <AccountButton />
         </div>
         {error && (
           <Alert
@@ -1581,6 +1583,7 @@ export function WorkflowTab({
             onArchive={() => void setArchived(true)}
             onRestore={() => void setArchived(false)}
           />
+          <AccountButton />
         </div>
 
         {naming && (

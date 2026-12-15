@@ -15,7 +15,13 @@ export async function openWorkflowScreen(page: Page, name?: string) {
 
 /** WF-161: a new workflow starts from the list, on its name. */
 export async function startNewWorkflow(page: Page) {
-  await page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("button", { name: "Quy trình" }).click();
+  // A workflow's page hides the side bar (owner, 15/12/2026): go back first.
+  const back = page.getByRole("button", { name: "Về danh sách quy trình" });
+  if (await back.isVisible()) {
+    await back.click();
+  } else {
+    await page.getByRole("navigation", { name: "Điều hướng chính" }).getByRole("button", { name: "Quy trình" }).click();
+  }
   await page.getByRole("button", { name: "Quy trình mới", exact: true }).click();
 }
 

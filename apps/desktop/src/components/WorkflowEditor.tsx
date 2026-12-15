@@ -77,6 +77,7 @@ import { ZoomControls } from './ZoomControls';
 import type { Zoom } from '../lib/zoom';
 import type { Selection } from './WorkflowCanvas';
 import { Select } from './Select';
+import { AccountButton } from './Sidebar';
 import { Button } from './ui/button';
 import {
   DropdownMenu,
@@ -1026,6 +1027,7 @@ export function WorkflowEditor({
         >
           Hủy
         </Button>
+        <AccountButton />
       </div>
       {error && (
         <Alert
