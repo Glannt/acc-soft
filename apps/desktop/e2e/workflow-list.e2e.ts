@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { saveInEditor } from "./open";
 
 // WF-166 (CR-015 §5.3, §5.4): the app opens on the workflow list; a card
 // opens its workflow (chủ dự án 09/12/2026: no Mở / Chạy buttons on cards).
@@ -49,7 +50,7 @@ test("Quy trình mới opens on the name; the saved workflow is a new card, not 
   await page.getByRole("button", { name: "Quy trình mới", exact: true }).click();
   await page.getByLabel("Tên quy trình mới").fill("Đối soát thẻ");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
-  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await saveInEditor(page);
   await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
 
   await page.getByRole("button", { name: "Về danh sách quy trình" }).click();

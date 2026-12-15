@@ -5,6 +5,8 @@ import {
   openWorkflowScreen,
   startEditing,
   startNewWorkflow,
+  saveInEditor,
+  cancelEditor,
 } from './open';
 import { optionTexts } from './select';
 
@@ -12,8 +14,8 @@ import { optionTexts } from './select';
 // its data in memory: every test starts from the sample workflow only.
 
 const versionSelect = (page: Page) => page.getByLabel('Phiên bản sơ đồ');
-const saveVersion = (page: Page) =>
-  page.getByRole('button', { name: 'Lưu', exact: true });
+// Lưu sits in the editor's ⋯ menu (owner, 15/12/2026): opens the menu, gives the item.
+const saveVersion = (page: Page) => editorMenuItem(page, 'Lưu');
 
 /** CR-019: name and description sit in a dialog behind the pencil on the bar. */
 async function setDescription(page: Page, text: string) {
@@ -32,7 +34,7 @@ async function createWorkflow(page: Page, name: string) {
   await startNewWorkflow(page);
   await page.getByLabel('Tên quy trình mới').fill(name);
   await page.getByRole('button', { name: 'Tạo và mở sơ đồ' }).click();
-  await page.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await saveInEditor(page);
   await expect(
     page.getByRole('group', { name: 'Quản lý quy trình' }),
   ).toBeVisible();
@@ -129,15 +131,56 @@ test('a version with removed steps is view-only', async ({ page }) => {
   ).toBeVisible();
 });
 
-test('Lưu, Hủy and the note stay in view while editing', async ({ page }) => {
+test('the ⋯ menu (Lưu, Hủy) and the note stay in view while editing', async ({ page }) => {
   await createWorkflow(page, 'Thanh lưu');
   await startEditing(page);
-  await expect(saveVersion(page)).toBeInViewport();
+  const menu = page.getByRole('button', { name: 'Thao tác với bản đang sửa' });
+  await expect(menu).toBeInViewport();
   await expect(page.getByLabel('Ghi chú cho phiên bản')).toBeInViewport();
   await page.mouse.wheel(0, 3000);
   await page.waitForTimeout(200);
-  await expect(saveVersion(page)).toBeInViewport();
-  await expect(page.getByRole('button', { name: 'Hủy' })).toBeInViewport();
+  await expect(menu).toBeInViewport();
+  // No Lưu or Hủy button on the bar any more.
+  const bar = page.getByRole('group', { name: 'Lưu sơ đồ' });
+  await expect(bar.getByRole('button', { name: 'Lưu', exact: true })).toHaveCount(0);
+  await expect(bar.getByRole('button', { name: 'Hủy', exact: true })).toHaveCount(0);
+});
+
+test('Hủy asks first when there are unsaved changes; Esc and Ctrl+W are Hủy', async ({ page }) => {
+  await createWorkflow(page, 'Hủy sửa');
+  const menu = page.getByRole('button', { name: 'Thao tác với bản đang sửa' });
+  // Nothing changed: Esc leaves at once.
+  await startEditing(page);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  await startEditing(page);
+  await setDescription(page, 'chưa lưu');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  const confirm = page.getByRole('alertdialog', { name: 'Hủy các thay đổi chưa lưu?' });
+  await expect(confirm).toBeVisible();
+  // The red Hủy and Đóng together at the end, Đóng on the right.
+  const yes = confirm.getByRole('button', { name: 'Hủy', exact: true });
+  const no = confirm.getByRole('button', { name: 'Đóng', exact: true });
+  expect((await yes.boundingBox())!.x).toBeLessThan((await no.boundingBox())!.x);
+  await no.click();
+  await expect(confirm).toHaveCount(0);
+  await expect(menu).toBeVisible();
+
+  await page.keyboard.press('Control+w');
+  await expect(confirm).toBeVisible();
+  await yes.click();
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByText('Có bản nháp')).toHaveCount(0);
+
+  // From the menu, likewise.
+  await startEditing(page);
+  await setDescription(page, 'lại chưa lưu');
+  await cancelEditor(page);
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: 'Hủy', exact: true }).click();
+  await expect(menu).toHaveCount(0);
 });
 
 test('Lưu nháp keeps a draft of the version without making a version', async ({
@@ -150,7 +193,7 @@ test('Lưu nháp keeps a draft of the version without making a version', async (
   await setDescription(page, 'đang sửa dở');
   await (await editorMenuItem(page, 'Lưu nháp')).click();
   await expect(page.getByText(/Bản nháp lưu lúc/)).toBeVisible();
-  await page.getByRole('button', { name: 'Hủy' }).click();
+  await cancelEditor(page);
 
   await expect(page.getByText('Có bản nháp')).toBeVisible();
   expect(await versionsListed(page)).toHaveLength(1);
@@ -163,7 +206,7 @@ test('Lưu nháp keeps a draft of the version without making a version', async (
   await expectDescription(page, '');
   await expect(await editorMenuItem(page, 'Bỏ bản nháp')).toBeDisabled();
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Hủy' }).click();
+  await cancelEditor(page);
   await expect(page.getByText('Có bản nháp')).toHaveCount(0);
 });
 
@@ -176,7 +219,8 @@ test('Ctrl+S keeps a draft; Ctrl+Shift+S saves the version', async ({
   await page.getByLabel('Ghi chú cho phiên bản').click();
   await page.keyboard.press('Control+s');
   await expect(page.getByText(/Bản nháp lưu lúc/)).toBeVisible();
-  await expect(saveVersion(page)).toBeEnabled();
+  await expect(await saveVersion(page)).toBeEnabled();
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Control+Shift+s');
   await expect(
     page.getByRole('button', { name: 'Thao tác với bản đang sửa' }),
@@ -190,10 +234,11 @@ test('CR-023: Lưu overwrites the version and clears the draft', async ({
 }) => {
   await createWorkflow(page, 'Phiên bản');
   await startEditing(page);
-  await expect(saveVersion(page)).toBeDisabled(); // no change yet
+  await expect(await saveVersion(page)).toBeDisabled(); // no change yet
+  await page.keyboard.press('Escape');
   await setDescription(page, 'đổi theo quy định mới');
   await (await editorMenuItem(page, 'Lưu nháp')).click();
-  await saveVersion(page).click();
+  await (await saveVersion(page)).click();
 
   await expect(versionSelect(page)).toHaveAttribute('data-value', '1');
   expect(await versionsListed(page)).toEqual(['v1']);
@@ -431,7 +476,8 @@ test('CR-019: Chạy thử runs the draft and says nothing is stored', async ({
 test('CR-019: why Lưu thành phiên bản is off, in words', async ({ page }) => {
   await createWorkflow(page, 'Lý do');
   await startEditing(page);
-  await expect(saveVersion(page)).toBeDisabled();
+  await expect(await saveVersion(page)).toBeDisabled();
+  await page.keyboard.press('Escape');
   await expect(
     page.getByText(/Sơ đồ chưa khác v1. Cột, cấu hình đối soát và bộ tiêu chí/),
   ).toBeVisible();
@@ -471,7 +517,7 @@ test('Phiên bản: Khôi phục v1 makes v3 the same as v1; nothing is overwrit
   await expect(page.getByRole('button', { name: 'Chạy v2…' })).toBeVisible();
   await startEditing(page);
   await setDescription(page, 'bản 2');
-  await saveVersion(page).click();
+  await (await saveVersion(page)).click();
   await expect(versionSelect(page)).toHaveAttribute('data-value', '2');
 
   await page.getByRole('tab', { name: 'Phiên bản' }).click();

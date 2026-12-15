@@ -2518,6 +2518,16 @@ tr.is-clickable:focus-visible {
   }
 }
 
+/* Dialogs and confirmations open and close with their fade and zoom (200 ms), likewise (owner, 15/12/2026). */
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="dialog-content"],
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-content"],
+  [data-slot="alert-dialog-overlay"] {
+    animation-duration: 200ms !important;
+  }
+}
+
 /* WF-135 (CR-015 §3.3): dialogs. The check state by the title; Hủy left, the note, Lưu right. */
 .dialog-title-line {
   display: flex;

@@ -42,3 +42,12 @@ export async function editorMenuItem(page: Page, name: string) {
   await page.getByRole("button", { name: "Thao tác với bản đang sửa" }).click();
   return page.getByRole("menuitem", { name, exact: true });
 }
+
+/** Lưu and Hủy of the editor are in its ⋯ menu only (owner, 15/12/2026). */
+export async function saveInEditor(page: Page) {
+  await (await editorMenuItem(page, "Lưu")).click();
+}
+
+export async function cancelEditor(page: Page) {
+  await (await editorMenuItem(page, "Hủy")).click();
+}

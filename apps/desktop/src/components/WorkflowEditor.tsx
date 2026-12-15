@@ -83,9 +83,11 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
+import { ConfirmDialog } from './ConfirmDialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from './StepBadge';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
@@ -632,13 +634,41 @@ export function WorkflowEditor({
     }
   };
 
+  // Owner 15/12/2026: Hủy with unsaved changes asks first (Lưu nháp keeps them).
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const requestCancel = () => {
+    if (draftDirty) {
+      setConfirmCancel(true);
+    } else {
+      onCancel();
+    }
+  };
+
   // Owner 14/12/2026: Ctrl+S = Lưu nháp, Ctrl+Shift+S = Lưu, also from the note box.
-  // Not inside a step's dialog: it saves its own settings.
-  const shortcuts = useRef({ save, saveDraft, canSave, canSaveDraft });
-  shortcuts.current = { save, saveDraft, canSave, canSaveDraft };
+  // Owner 15/12/2026: Esc or Ctrl+W = Hủy. Not inside a step's dialog, a menu or a
+  // list: those keep their own keys (Esc closes them first).
+  const shortcuts = useRef({ save, saveDraft, canSave, canSaveDraft, requestCancel });
+  shortcuts.current = { save, saveDraft, canSave, canSaveDraft, requestCancel };
   const mayEdit = can('workflow.edit');
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
+      const cancelKey =
+        event.key === 'Escape' ||
+        ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'KeyW');
+      if (cancelKey) {
+        if (
+          event.defaultPrevented ||
+          // A layer still fading out (data-state closed) no longer holds the keys.
+          document.querySelector(
+            ':is([role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]):not([data-state="closed"])',
+          )
+        ) {
+          return;
+        }
+        event.preventDefault();
+        shortcuts.current.requestCancel();
+        return;
+      }
       if (
         !(event.ctrlKey || event.metaKey) ||
         event.altKey ||
@@ -965,22 +995,14 @@ export function WorkflowEditor({
             Chạy thử: chạy bản đang sửa trên tệp thật; không lưu kết quả
           </TooltipContent>
         </Tooltip>
-        <Button
-          variant='default'
-          disabled={!canSave || !can('workflow.edit')}
-          title={saveBlocked ?? 'Lưu (Ctrl+Shift+S)'}
-          onClick={() => void save()}
-        >
-          {saving ? 'Đang lưu…' : 'Lưu'}
-        </Button>
-        {workflowKey !== null && (
-          <DropdownMenu>
+        {/* Owner 15/12/2026: Lưu and Hủy live in this menu only, with their keys. */}
+        <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 variant='outline'
                 size='icon'
                 aria-label='Thao tác với bản đang sửa'
-                title='Lưu nháp, tạo phiên bản mới, bỏ bản nháp'
+                title={saving ? 'Đang lưu…' : (saveBlocked ?? 'Lưu, lưu nháp, tạo phiên bản mới, hủy')}
               >
                 <Ellipsis />
               </Button>
@@ -990,20 +1012,24 @@ export function WorkflowEditor({
               className='min-w-56'
             >
               <DropdownMenuItem
+                disabled={!canSave || !can('workflow.edit')}
+                aria-keyshortcuts='Control+Shift+S'
+                onSelect={() => void save()}
+              >
+                <Save /> Lưu
+                <DropdownMenuShortcut aria-hidden>
+                  Ctrl+Shift+S
+                </DropdownMenuShortcut>
+              </DropdownMenuItem>
+              {workflowKey !== null && (
+                <>
+              <DropdownMenuItem
                 disabled={!canSaveDraft || !can('workflow.edit')}
                 aria-keyshortcuts='Control+S'
                 onSelect={() => void saveDraft()}
               >
                 <Save /> Lưu nháp
                 <DropdownMenuShortcut aria-hidden>Ctrl+S</DropdownMenuShortcut>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={!canSave || !can('workflow.edit')}
-                aria-keyshortcuts='Control+Shift+S'
-                onSelect={() => void save()}
-              >
-                <Save /> Lưu
-                <DropdownMenuShortcut aria-hidden>Ctrl+Shift+S</DropdownMenuShortcut>
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={!canCreateVersion}
@@ -1018,15 +1044,29 @@ export function WorkflowEditor({
               >
                 <Trash2 /> Bỏ bản nháp
               </DropdownMenuItem>
+                </>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant='destructive'
+                aria-keyshortcuts='Escape Control+W'
+                onSelect={requestCancel}
+              >
+                <X /> Hủy
+                <DropdownMenuShortcut aria-hidden>Esc · Ctrl+W</DropdownMenuShortcut>
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        )}
-        <Button
-          variant='outline'
-          onClick={onCancel}
+        <ConfirmDialog
+          open={confirmCancel}
+          onOpenChange={setConfirmCancel}
+          title='Hủy các thay đổi chưa lưu?'
+          confirmLabel='Hủy'
+          onConfirm={onCancel}
         >
-          Hủy
-        </Button>
+          Sơ đồ có thay đổi chưa lưu. Hủy thì các thay đổi đó mất; muốn giữ
+          để làm tiếp thì Đóng rồi chọn Lưu nháp (Ctrl+S).
+        </ConfirmDialog>
         <AccountButton />
       </div>
       {error && (
