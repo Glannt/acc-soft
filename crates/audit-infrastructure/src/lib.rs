@@ -9,6 +9,8 @@ use std::path::Path;
 
 use rusqlite::{Connection, params};
 
+pub mod license_store;
+
 /// One immutable, ordered database migration.
 #[derive(Debug, Clone, Copy)]
 pub struct Migration {
@@ -93,6 +95,21 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 15,
         name: "0015_overwrite_on_save",
         sql: include_str!("../migrations/0015_overwrite_on_save.sql"),
+    },
+    Migration {
+        version: 16,
+        name: "0016_license",
+        sql: include_str!("../migrations/0016_license.sql"),
+    },
+    Migration {
+        version: 17,
+        name: "0017_license_issued_and_blocked",
+        sql: include_str!("../migrations/0017_license_issued_and_blocked.sql"),
+    },
+    Migration {
+        version: 18,
+        name: "0018_criterion_library",
+        sql: include_str!("../migrations/0018_criterion_library.sql"),
     },
 ];
 

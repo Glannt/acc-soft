@@ -414,6 +414,7 @@ fn the_catalog_lists_exactly_the_dynamic_kinds() {
             "check.criteria",
             "table.filter",
             "table.group",
+            "table.totals",
             "flow.merge_findings",
             "output.store_run",
         ]
@@ -497,4 +498,62 @@ fn a_filter_step_needs_a_list_of_columns() {
     assert_eq!(filter(json!("ma_hd")), vec!["PARAM_INVALID"]);
     let too_many: Vec<String> = (0..201).map(|i| format!("c{i}")).collect();
     assert_eq!(filter(json!(too_many)), vec!["PARAM_INVALID"]);
+}
+
+/// CR-034: "Tính tổng" takes a list of totals, each with an id, a name and
+/// 1–20 columns from the left or right table; ids and names do not repeat.
+#[test]
+fn a_totals_step_needs_well_formed_totals() {
+    let totals = |totals: Value| {
+        let mut workflow = base();
+        workflow["nodes"].as_array_mut().unwrap().push(json!({
+            "id": "sum", "type": "table.totals", "params": { "totals": totals },
+            "position": { "x": 0, "y": 0 }
+        }));
+        push_edge(&mut workflow, ("f1", "table"), ("sum", "left"));
+        validate_json(&workflow.to_string())
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|e| e.node.as_deref() == Some("sum"))
+            .map(|e| e.code)
+            .collect::<Vec<_>>()
+    };
+    let one = |id: &str, name: &str, side: &str| json!({ "id": id, "name": name, "columns": [{ "side": side, "column": "tong" }] });
+    // One table only: the right input is optional.
+    assert_eq!(
+        totals(json!([
+            one("a", "Tổng A", "left"),
+            one("b", "Tổng B", "right")
+        ])),
+        Vec::<&str>::new()
+    );
+    assert_eq!(totals(json!([])), vec!["PARAM_INVALID"]);
+    assert_eq!(
+        totals(json!([one("a", "A", "left"), one("a", "B", "left")])),
+        vec!["PARAM_INVALID"]
+    );
+    assert_eq!(
+        totals(json!([one("a", "Tổng", "left"), one("b", "tổng", "left")])),
+        vec!["PARAM_INVALID"]
+    );
+    assert_eq!(
+        totals(json!([one("a", "A", "middle")])),
+        vec!["PARAM_INVALID"]
+    );
+    assert_eq!(
+        totals(json!([{ "id": "a", "name": "A", "columns": [] }])),
+        vec!["PARAM_INVALID"]
+    );
+    let wide: Vec<Value> = (0..21)
+        .map(|i| json!({ "side": "left", "column": format!("c{i}") }))
+        .collect();
+    assert_eq!(
+        totals(json!([{ "id": "a", "name": "A", "columns": wide }])),
+        vec!["PARAM_INVALID"]
+    );
+    let many: Vec<Value> = (0..51)
+        .map(|i| one(&format!("t{i}"), &format!("T{i}"), "left"))
+        .collect();
+    assert_eq!(totals(json!(many)), vec!["PARAM_INVALID"]);
 }

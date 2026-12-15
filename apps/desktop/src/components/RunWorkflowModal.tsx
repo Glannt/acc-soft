@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { chooseWorkbook, errorMessage, runWorkflowDraft, runWorkflowFromEditor, saveWorkflowRun } from "../api";
 import { Badge } from "./Badge";
@@ -6,7 +6,7 @@ import { FileDetailModal, RowsTable, SourceRowsView } from "./FileDetailModal";
 import { PAGE_SIZE, pageLabel, sourceCellText } from "../lib/sourceRows";
 import { matchesSearch } from "../lib/search";
 import { SearchBox } from "./SearchBox";
-import { Pagination } from "./ui/pagination";
+import { TablePager } from "./TablePager";
 import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../lib/audit";
 import { formatDate, formatNumber } from "../lib/format";
 import { checkMark } from "../lib/resultTable";
@@ -20,7 +20,13 @@ import { TableIssues } from "./TableIssues";
 import { ZoomControls } from "./ZoomControls";
 import type { Zoom } from "../lib/zoom";
 import { Button } from "./ui/button";
-import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
+import { Input } from "./ui/input";
+import { Checkbox } from "./ui/checkbox";
+import { Field, FieldLabel } from "./ui/field";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { useToast } from "../lib/toast";
 
 /** Steps that read a file the user picks for the run. */
 const FILE_STEPS = new Set(["source.excel", "source.daily_report", "source.invoice_detail"]);
@@ -69,10 +75,12 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
     return ref ? stepRefName(ref, names) : "";
   };
   const [date, setDate] = useState(vietnamToday);
+  const id = useId();
   const [files, setFiles] = useState<Record<string, string>>({});
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<EditorRun | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error", "Không chạy được");
   // WF-097: the "Tệp Excel" step whose picked file is shown in detail.
   const [detailOf, setDetailOf] = useState<WorkflowNode | null>(null);
   const [saving, setSaving] = useState(false);
@@ -126,22 +134,22 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-[1180px]">
-        <DialogHeader>
+      <ModalContent className="sm:max-w-[1180px]">
+        <ModalHeader>
           <div>
             <p className="eyebrow">{draft ? "Chạy thử" : "Chạy quy trình"}</p>
             <DialogTitle asChild>
               <h3 className="mt-0.5 mb-0">{draft ? "Bản đang sửa, chưa lưu" : `Bản v${version}`}</h3>
             </DialogTitle>
           </div>
-          <DialogCloseButton label="Đóng" />
-        </DialogHeader>
+          <ModalCloseButton label="Đóng" />
+        </ModalHeader>
 
-        <DialogBody>
-          <label className="audit-field">
-            <span className="aside-label">Ngày bán</span>
-            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-          </label>
+        <ModalBody>
+          <Field>
+            <FieldLabel htmlFor={`${id}-date`}>Ngày bán</FieldLabel>
+            <Input id={`${id}-date`} type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+          </Field>
 
           {fileSteps.length === 0 ? (
             <p className="muted">Quy trình này không có bước nào cần chọn tệp.</p>
@@ -157,11 +165,11 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
                     {files[node.id] ? fileName(files[node.id]) : <span className="muted">Chưa chọn tệp</span>}
                   </span>
                   <span className="run-file-actions">
-                    <Button variant="secondary" onClick={() => void pick(node.id)}>
+                    <Button variant="outline" onClick={() => void pick(node.id)}>
                       Chọn tệp…
                     </Button>
                     {files[node.id] && node.kind === "source.excel" && typeof node.params.schema === "string" && (
-                      <Button variant="secondary" onClick={() => setDetailOf(node)}>
+                      <Button variant="outline" onClick={() => setDetailOf(node)}>
                         Xem chi tiết
                       </Button>
                     )}
@@ -171,61 +179,54 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
             </ul>
           )}
 
-          {error && (
-            <div className="notice notice-error" role="alert">
-              <span className="notice-kicker">Không chạy được</span>
-              <span className="notice-body">{error}</span>
-            </div>
-          )}
 
           {result && (
             <section aria-live="polite">
               {draft ? (
-                <div className="notice" role="status">
-                  <span className="notice-kicker">Chạy thử — không lưu kết quả</span>
-                  <span className="notice-body">
+                <Alert className="mt-4" role="status">
+                  <AlertTitle>Chạy thử — không lưu kết quả</AlertTitle>
+                  <AlertDescription>
                     {result.trialReasons.join(" ")} Bấm Lưu rồi chạy từ phiên bản đó để lưu lần chạy.
-                  </span>
-                </div>
+                  </AlertDescription>
+                </Alert>
               ) : !result.workflowRunId ? (
-                <div className="notice" role="status">
-                  <span className="notice-kicker">Chưa lưu</span>
-                  <span className="notice-body">
+                <Alert className="mt-4" role="status">
+                  <AlertTitle>Chưa lưu</AlertTitle>
+                  <AlertDescription>
                     Kết quả chỉ nằm trong bộ nhớ; đóng hộp này là bỏ đi. Bấm “Lưu lần đối soát” để xem lại và xác minh sau.
-                  </span>
-                  <Button variant="secondary" disabled={!result.inputs || saving} onClick={() => void save()}>
+                  </AlertDescription>
+                  <Button variant="outline" className="col-start-2 mt-2 justify-self-start" disabled={!result.inputs || saving} onClick={() => void save()}>
                     {saving ? "Đang lưu…" : "Lưu lần đối soát"}
                   </Button>
-                </div>
+                </Alert>
               ) : (
-                <div className="notice" role="status">
-                  <span className="notice-kicker">
+                <Alert className="mt-4" role="status">
+                  <AlertTitle>
                     {result.auditRunId ? "Đã lưu" : "Chưa lưu được"}
-                  </span>
-                  <span className="notice-body">
+                  </AlertTitle>
+                  <AlertDescription>
                     {result.auditRunId
                       ? `Đã lưu lần chạy ngày ${formatDate(date)}; xem và xác minh dưới sơ đồ quy trình.`
                       : "Lần chạy đã ghi vào nhật ký nhưng không có kết quả nào được lưu."}
-                  </span>
+                  </AlertDescription>
                   {result.workflowRunId && (
                     <Button
-                      variant="secondary"
+                      variant="outline"
+                      className="col-start-2 mt-2 justify-self-start"
                       onClick={() => result.workflowRunId && onOpenRun(result.workflowRunId)}
                     >
                       Xem và xác minh kết quả
                     </Button>
                   )}
-                </div>
+                </Alert>
               )}
               {result.status === "COMPLETED" && stopped.length === 0 && result.findings.length === 0 ? (
-                <div className="notice notice-success" role="status">
-                  <div>
-                    <span className="notice-kicker">✓ Không phát hiện sai sót</span>
-                    <span className="notice-body">
-                      Mọi bước chạy xong, không có chênh lệch nào theo quy tắc đã cấu hình.
-                    </span>
-                  </div>
-                </div>
+                <Alert className="mt-4 border-in-line bg-in-wash text-in-text" role="status">
+                  <AlertTitle>✓ Không phát hiện sai sót</AlertTitle>
+                  <AlertDescription>
+                    Mọi bước chạy xong, không có chênh lệch nào theo quy tắc đã cấu hình.
+                  </AlertDescription>
+                </Alert>
               ) : (
                 <p className="finding-sub">
                   {runStatusLabels[result.status]} · {formatNumber(result.findings.length)} kết quả
@@ -281,7 +282,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
               )}
             </section>
           )}
-        </DialogBody>
+        </ModalBody>
 
         {detailOf && files[detailOf.id] && (
           <FileDetailModal
@@ -293,8 +294,8 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
           />
         )}
 
-        <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+        <ModalFooter>
+          <Button variant="outline" onClick={onClose}>
             Hủy
           </Button>
           <span className="finding-sub dialog-foot-note">
@@ -303,16 +304,20 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
               : "Tệp chỉ được đọc, không bị sửa. Lần chạy được lưu ghi lại mã SHA-256 của từng tệp; lưu khi tệp đã đổi thì bị từ chối."}
           </span>
           {!draft && (
-            <label className="flex items-center gap-1.5 text-sm">
-              <input type="checkbox" checked={alwaysSave} onChange={(event) => toggleAlwaysSave(event.target.checked)} />
-              Luôn lưu khi chạy
-            </label>
+            <Field orientation="horizontal" className="w-auto">
+              <Checkbox
+                id={`${id}-always-save`}
+                checked={alwaysSave}
+                onCheckedChange={(checked) => toggleAlwaysSave(checked === true)}
+              />
+              <FieldLabel htmlFor={`${id}-always-save`}>Luôn lưu khi chạy</FieldLabel>
+            </Field>
           )}
-          <Button variant="primary" disabled={!ready || running} onClick={() => void run()}>
+          <Button variant="default" disabled={!ready || running} onClick={() => void run()}>
             {running ? "Đang chạy…" : draft ? "Chạy thử" : "Chạy"}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </ModalFooter>
+      </ModalContent>
     </Dialog>
   );
 }
@@ -404,17 +409,17 @@ function RunOnDiagram({
       <ResultTables results={tables} />
       {step && picked && (
         <Dialog open onOpenChange={(open) => !open && setSelected(null)}>
-          <DialogContent className="max-w-[1180px]" aria-label="Kết quả của bước">
-            <DialogHeader>
+          <ModalContent className="sm:max-w-[1180px]" aria-label="Kết quả của bước">
+            <ModalHeader>
               <div>
                 <p className="eyebrow">Chi tiết bước</p>
                 <DialogTitle asChild>
                   <h3 className="mt-0.5 mb-0">{label}</h3>
                 </DialogTitle>
               </div>
-              <DialogCloseButton label="Đóng" />
-            </DialogHeader>
-            <DialogBody>
+              <ModalCloseButton label="Đóng" />
+            </ModalHeader>
+            <ModalBody>
             <div className="step-detail">
             <StepSummary node={picked} nodes={nodes} edges={graph.edges} />
             <section className="step-detail-run" aria-label="Lần chạy thử">
@@ -459,10 +464,12 @@ function RunOnDiagram({
               </>
             )}
             <ResultTables results={tables} step={{ nodeId: step.nodeId, ruleCodes: step.ruleCodes }} />
-            {(picked.kind === "table.filter" || picked.kind === "table.group") &&
+            {(picked.kind === "table.filter" || picked.kind === "table.group" || picked.kind === "table.totals") &&
               (() => {
                 const kept = result.filters?.find((table) => table.nodeId === picked.id);
-                return kept ? <FilterRows table={kept} grouped={picked.kind === "table.group"} /> : null;
+                return kept ? (
+                  <FilterRows table={kept} grouped={picked.kind === "table.group"} totals={picked.kind === "table.totals"} />
+                ) : null;
               })()}
             {picked.kind === "check.criteria" &&
               (() => {
@@ -479,8 +486,8 @@ function RunOnDiagram({
                 />
               </section>
             )}
-            </DialogBody>
-          </DialogContent>
+            </ModalBody>
+          </ModalContent>
         </Dialog>
       )}
     </>
@@ -576,7 +583,7 @@ function CheckRows({ check }: { check: CheckTable }) {
       )}
       <div className="table-pager">
         <span className="muted">{pageLabel(page * PAGE_SIZE, shown.length, found.length)}</span>
-        <Pagination page={page} pageCount={Math.ceil(found.length / PAGE_SIZE)} onChange={setPage} label="Phân trang dữ liệu vào" />
+        <TablePager page={page} pageCount={Math.ceil(found.length / PAGE_SIZE)} onChange={setPage} label="Phân trang dữ liệu vào" />
       </div>
     </section>
   );
@@ -587,7 +594,7 @@ function CheckRows({ check }: { check: CheckTable }) {
  * step made, one line per group with its source rows and what it could not
  * place. A page at a time (first 500 only).
  */
-function FilterRows({ table, grouped = false }: { table: FilterTable; grouped?: boolean }) {
+function FilterRows({ table, grouped = false, totals = false }: { table: FilterTable; grouped?: boolean; totals?: boolean }) {
   const [page, setPage] = useState(0);
   const [query, setQuery] = useState("");
   const found = table.rows.filter((record) =>
@@ -597,7 +604,18 @@ function FilterRows({ table, grouped = false }: { table: FilterTable; grouped?: 
     ]),
   );
   const shown = found.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const title = grouped ? "Bảng sau khi gom nhóm" : "Bảng sau khi lọc";
+  const title = totals ? "Các tổng" : grouped ? "Bảng sau khi gom nhóm" : "Bảng sau khi lọc";
+  if (totals) {
+    // CR-034: one record; its row is not an Excel row, each issue names its table.
+    return (
+      <section aria-label={title}>
+        <h4 className="run-diagram-title">{title}</h4>
+        <p className="finding-sub">Cộng mọi dòng của {table.fileName} · {formatNumber(table.columns.length)} tổng</p>
+        {(table.issues?.length ?? 0) > 0 && <TableIssues issues={(table.issues ?? []).map((issue) => ({ ...issue, file: table.fileName }))} />}
+        <RowsTable columns={table.columns} rows={table.rows} caption="Các tổng bước Tính tổng tạo ra" />
+      </section>
+    );
+  }
   const lines = table.rows.reduce((sum, record) => sum + (record.group_rows?.length || 1), 0);
   return (
     <section aria-label={title}>
@@ -629,7 +647,7 @@ function FilterRows({ table, grouped = false }: { table: FilterTable; grouped?: 
       />
       <div className="table-pager">
         <span className="muted">{pageLabel(page * PAGE_SIZE, shown.length, found.length)}</span>
-        <Pagination
+        <TablePager
           page={page}
           pageCount={Math.ceil(found.length / PAGE_SIZE)}
           onChange={setPage}

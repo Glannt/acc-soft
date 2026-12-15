@@ -1,4 +1,6 @@
 import { Search } from "lucide-react";
+import { cn } from "../lib/utils";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "./ui/input-group";
 
 /** The search box over a table (same look as the workflow list's). */
 export function SearchBox({
@@ -15,15 +17,17 @@ export function SearchBox({
   className?: string;
 }) {
   return (
-    <label className={className ? `wf-search ${className}` : "wf-search"}>
-      <Search size={16} aria-hidden />
-      <input
+    <InputGroup className={cn("wf-search bg-surface px-0", className)}>
+      <InputGroupInput
         type="search"
         value={value}
         placeholder={placeholder}
         aria-label={label}
         onChange={(event) => onChange(event.target.value)}
       />
-    </label>
+      <InputGroupAddon>
+        <Search aria-hidden />
+      </InputGroupAddon>
+    </InputGroup>
   );
 }

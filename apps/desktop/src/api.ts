@@ -1,9 +1,10 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke as rawInvoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import * as mock from "./mock";
 import { catalogWithCodes, graphWithCodes } from "./lib/sourceCodes";
 import type {
+  ReportTableCatalog,
   TableGroupParams,
   AppStatus,
   AuditRun,
@@ -13,6 +14,9 @@ import type {
   CheckInput,
   CheckPreview,
   CriteriaSetDefinition,
+  CriterionDefinition,
+  CriterionUse,
+  LibrarySave,
   ReconcilePreview,
   ReconcilePreviewSide,
   SourceRows,
@@ -34,12 +38,51 @@ import type {
   WorkflowVersion,
   VersionDraft,
   OperatorInfo,
+  LicenseView,
 } from "./types";
 
 export const isDesktop =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+import { errorCode } from "./lib/errors";
+
 export { errorCode, errorMessage } from "./lib/errors";
+
+/** Fired when a command answers LICENSE_REQUIRED or PERMISSION_DENIED: the session changed. */
+export const LICENSE_DENIED_EVENT = "acc-soft:license-denied";
+
+/** Every command goes through here so a refused one makes the UI re-read the session. */
+async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await rawInvoke<T>(command, args);
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "LICENSE_REQUIRED" || code === "PERMISSION_DENIED") {
+      window.dispatchEvent(new Event(LICENSE_DENIED_EVENT));
+    }
+    throw error;
+  }
+}
+
+export function licenseStatus(): Promise<LicenseView> {
+  return isDesktop ? rawInvoke<LicenseView>("license_status") : // raw: a failing status read must not re-trigger itself
+     mock.licenseStatus();
+}
+
+/** The password is passed through once and never kept. */
+export function licenseLogin(accountId: string, password: string): Promise<LicenseView> {
+  return isDesktop
+    ? invoke<LicenseView>("license_login", { accountId, password })
+    : mock.licenseLogin(accountId, password);
+}
+
+export function licenseLogout(): Promise<LicenseView> {
+  return isDesktop ? invoke<LicenseView>("license_logout") : mock.licenseLogout();
+}
+
+export function licenseRefresh(): Promise<LicenseView> {
+  return isDesktop ? invoke<LicenseView>("license_refresh") : mock.licenseRefresh();
+}
 
 export function getStatus(): Promise<AppStatus> {
   return isDesktop ? invoke<AppStatus>("app_status") : mock.getStatus();
@@ -319,6 +362,8 @@ export interface PreviewSource {
   schema: SourceSchemaDefinition;
   /** CR-027: the "Gom nhóm" step between the file and the step previewed. */
   group?: TableGroupParams;
+  /** CR-038: which table of the file; absent = its first. */
+  table?: string;
 }
 
 /** Builds the reconciliation table of a set from two sample files; nothing is stored. */
@@ -337,10 +382,11 @@ export function readSourceRows(
   offset: number,
   limit: number,
   query: string | null = null,
+  table: string | null = null,
 ): Promise<SourceRows> {
   return isDesktop
-    ? invoke<SourceRows>("read_source_rows", { path, schema, schemaVersion, offset, limit, query })
-    : mock.readSourceRows(path, schema, schemaVersion, offset, limit);
+    ? invoke<SourceRows>("read_source_rows", { path, schema, schemaVersion, offset, limit, query, table })
+    : mock.readSourceRows(path, schema, schemaVersion, offset, limit, table);
 }
 
 export function previewReconcile(
@@ -360,7 +406,36 @@ export function listCriteriaSets(): Promise<DefinitionVersion<CriteriaSetDefinit
     : mock.listCriteriaSets();
 }
 
+/** CR-033: the shared criteria library. */
+export function listCriteriaLibrary(): Promise<DefinitionVersion<CriterionDefinition>[]> {
+  return isDesktop
+    ? invoke<DefinitionVersion<CriterionDefinition>[]>("list_criteria_library")
+    : mock.listCriteriaLibrary();
+}
+
+/** CR-033: saves a library criterion; the sets that copy it get the new content. */
+export function saveLibraryCriterion(key: string, definition: CriterionDefinition): Promise<LibrarySave> {
+  return isDesktop
+    ? invoke<LibrarySave>("save_library_criterion", { key, definition })
+    : mock.saveLibraryCriterion(key, definition);
+}
+
+/** CR-033 (Q-33.2): the sets copying a library criterion and the workflows reading them. */
+export function criterionUsage(key: string): Promise<CriterionUse[]> {
+  return isDesktop ? invoke<CriterionUse[]>("criterion_usage", { key }) : mock.criterionUsage(key);
+}
+
+/** CR-033 (Q-33.2): "Xóa" a library criterion (archived; sets keep their copy). */
+export function archiveLibraryCriterion(key: string): Promise<void> {
+  return isDesktop ? invoke<void>("archive_library_criterion", { key }) : mock.archiveLibraryCriterion(key);
+}
+
 /** WF-113 (CR-010 §6.4): the operators a criteria set may use. */
+/** CR-038: columns of the end-of-day preset's tables and its default tables. */
+export function reportTableCatalog(): Promise<ReportTableCatalog> {
+  return isDesktop ? invoke<ReportTableCatalog>("report_table_catalog") : mock.reportTableCatalog();
+}
+
 export function listOperators(): Promise<OperatorInfo[]> {
   return isDesktop ? invoke<OperatorInfo[]>("list_operators") : mock.listOperators();
 }
@@ -381,9 +456,15 @@ export function reconcileTableColumns(
   definition: ReconcileSetDefinition,
   leftSchema: SourceSchemaDefinition,
   leftGroup?: TableGroupParams,
+  leftTable?: string,
 ): Promise<SchemaColumn[]> {
   return isDesktop
-    ? invoke<SchemaColumn[]>("reconcile_table_columns", { definition, leftSchema, leftGroup: leftGroup ?? null })
+    ? invoke<SchemaColumn[]>("reconcile_table_columns", {
+        definition,
+        leftSchema,
+        leftGroup: leftGroup ?? null,
+        leftTable: leftTable ?? null,
+      })
     : mock.reconcileTableColumns(definition, leftSchema, leftGroup);
 }
 

@@ -24,7 +24,7 @@ pub struct CommandError {
 }
 
 impl CommandError {
-    fn busy() -> Self {
+    pub(crate) fn busy() -> Self {
         Self {
             code: "DATABASE_BUSY",
             message: "Cơ sở dữ liệu đang bận. Vui lòng thử lại.".to_string(),
@@ -207,6 +207,7 @@ pub fn rerun_workflow_run(
     workflow_run_id: String,
     state: State<'_, AppState>,
 ) -> Result<AuditRunView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
     let mut database = lock_database(&state)?;
     audit_core::workflow_store::rerun(&mut database.conn, &workflow_run_id)
         .map(day_view)
@@ -219,6 +220,7 @@ pub fn list_workflow_versions(
     key: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<crate::views::WorkflowVersionView>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     let database = lock_database(&state)?;
     audit_core::workflow_store::versions(&database.conn, &key)
         .map(|versions| {
@@ -246,6 +248,7 @@ pub fn load_audit_run(
     run_id: String,
     state: State<'_, AppState>,
 ) -> Result<AuditRunView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::RunView)?;
     let database = lock_database(&state)?;
     repository::load_run(&database.conn, &run_id)
         .map(audit_view)
@@ -258,6 +261,7 @@ pub fn get_finding_detail(
     finding_id: String,
     state: State<'_, AppState>,
 ) -> Result<FindingDetailView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::RunView)?;
     let database = lock_database(&state)?;
     let detail = repository::finding_detail(&database.conn, &finding_id)
         .map_err(|error| review_error(&error))?;
@@ -287,6 +291,7 @@ pub fn set_finding_status(
     note: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<FindingView, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
     let Some(status) = ReviewStatus::parse(status.trim()) else {
         return Err(CommandError {
             code: "INVALID_INPUT",

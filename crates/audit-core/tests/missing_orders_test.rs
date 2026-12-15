@@ -272,7 +272,15 @@ fn an_old_set_keeps_its_content_and_hash() {
         definition_store::validate_definition(DefinitionKind::ReconcileSet, &old).unwrap();
     assert_eq!(canonical, old);
     let mut conn = common::database();
-    definition_store::save_draft(&mut conn, DefinitionKind::ReconcileSet, "s", &old, None).unwrap();
+    definition_store::save_draft(
+        &mut conn,
+        "LOCAL_USER",
+        DefinitionKind::ReconcileSet,
+        "s",
+        &old,
+        None,
+    )
+    .unwrap();
     let stored = definition_store::load(&conn, DefinitionKind::ReconcileSet, "s", 1).unwrap();
     assert_eq!(stored.definition, old);
     let expected = sha2::Sha256::digest(old.to_string().as_bytes())
@@ -317,8 +325,15 @@ fn save_missing_set(conn: &mut rusqlite::Connection) {
         "missing": { "left_only": "WARNING", "right_only": "ERROR" }
     });
     assert_eq!(
-        definition_store::save_draft(conn, DefinitionKind::ReconcileSet, "hdct-bc", &set, None)
-            .unwrap(),
+        definition_store::save_draft(
+            conn,
+            "LOCAL_USER",
+            DefinitionKind::ReconcileSet,
+            "hdct-bc",
+            &set,
+            None
+        )
+        .unwrap(),
         2
     );
 }
@@ -330,7 +345,15 @@ fn an_unconnected_findings_port_is_no_problem_when_the_set_reports() {
     let mut conn = common::database();
     save_missing_set(&mut conn);
     assert_eq!(check(&missing_workflow(false).to_string()).len(), 0);
-    assert!(create_workflow(&conn, "x", &missing_workflow(false).to_string()).is_ok());
+    assert!(
+        create_workflow(
+            &conn,
+            "LOCAL_USER",
+            "x",
+            &missing_workflow(false).to_string()
+        )
+        .is_ok()
+    );
 }
 
 #[test]
@@ -339,8 +362,13 @@ fn reconcile_findings_are_stored_through_merge_and_store() {
     let (left, right) = common::user_workbooks(dir.path());
     let mut conn = common::database();
     save_missing_set(&mut conn);
-    let key = create_workflow(&conn, "Đơn thiếu", &missing_workflow(true).to_string())
-        .unwrap_or_else(|error| panic!("{error:?}"));
+    let key = create_workflow(
+        &conn,
+        "LOCAL_USER",
+        "Đơn thiếu",
+        &missing_workflow(true).to_string(),
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
     let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
     let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);
@@ -421,7 +449,7 @@ fn a_set_that_starts_reporting_after_the_save_has_its_findings_stored() {
         .as_object_mut()
         .unwrap()
         .remove("set_version");
-    let key = create_workflow(&conn, "Đơn thiếu sau", &workflow.to_string())
+    let key = create_workflow(&conn, "LOCAL_USER", "Đơn thiếu sau", &workflow.to_string())
         .unwrap_or_else(|error| panic!("{error:?}"));
     // Version 2 of the set reports one-sided keys; the workflow is unchanged.
     let mut set: Value = definition_store::load(&conn, DefinitionKind::ReconcileSet, "hdct-bc", 1)
@@ -431,6 +459,7 @@ fn a_set_that_starts_reporting_after_the_save_has_its_findings_stored() {
     assert_eq!(
         definition_store::save_draft(
             &mut conn,
+            "LOCAL_USER",
             DefinitionKind::ReconcileSet,
             "hdct-bc",
             &set,
@@ -465,8 +494,13 @@ fn the_reconcile_table_is_stored_once_with_its_values_and_source_rows() {
     let (left, right) = common::user_workbooks(dir.path());
     let mut conn = common::database();
     save_missing_set(&mut conn);
-    let key = create_workflow(&conn, "Đơn thiếu", &missing_workflow(true).to_string())
-        .unwrap_or_else(|error| panic!("{error:?}"));
+    let key = create_workflow(
+        &conn,
+        "LOCAL_USER",
+        "Đơn thiếu",
+        &missing_workflow(true).to_string(),
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
     let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
     let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
     let run_id = run.audit_run_id.unwrap();

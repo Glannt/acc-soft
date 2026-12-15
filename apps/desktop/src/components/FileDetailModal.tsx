@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { errorMessage, readSourceRows } from "../api";
 import { formatNumber } from "../lib/format";
@@ -7,9 +7,13 @@ import type { SchemaColumn, SourceRecord, SourceRows } from "../types";
 import type { Mark } from "../lib/resultTable";
 import { SearchBox } from "./SearchBox";
 import { TableIssues } from "./TableIssues";
-import { Pagination } from "./ui/pagination";
+import { TablePager } from "./TablePager";
 import { Select } from "./Select";
-import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Field, FieldLabel } from "./ui/field";
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalBody, ModalCloseButton, ModalContent, ModalHeader } from "./Modal";
+import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
+import { useToast } from "../lib/toast";
 
 interface FileDetailModalProps {
   path: string;
@@ -30,11 +34,15 @@ const PAGE_SIZES = [5, 10, 20, 50, 100];
 export function SourceRowsView({ path, schema, schemaVersion }: { path: string; schema: string; schemaVersion: number | null }) {
   const [offset, setOffset] = useState(0);
   const [size, setSize] = useState(PAGE_SIZE);
+  const sizeId = useId();
   const [page, setPage] = useState<SourceRows | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error", "Không đọc được tệp");
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
+  // CR-038 §3.4: the table shown; null = the file's first.
+  const [table, setTable] = useState<string | null>(null);
   // Typing waits a moment before the file is read again.
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -46,7 +54,7 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    readSourceRows(path, schema, schemaVersion, offset, size, search || null)
+    readSourceRows(path, schema, schemaVersion, offset, size, search || null, table)
       .then((next) => {
         if (!cancelled) {
           setPage(next);
@@ -66,17 +74,11 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
     return () => {
       cancelled = true;
     };
-  }, [path, schema, schemaVersion, offset, size, search]);
+  }, [path, schema, schemaVersion, offset, size, search, table]);
 
   const issues = page?.issues ?? [];
   return (
     <>
-      {error && (
-        <div className="notice notice-error" role="alert">
-          <span className="notice-kicker">Không đọc được tệp</span>
-          <span className="notice-body">{error}</span>
-        </div>
-      )}
       {!page && loading && <p className="muted">Đang đọc tệp…</p>}
       {page && (
         <>
@@ -87,6 +89,24 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
             {page.blankRows > 0 && ` · ${formatNumber(page.blankRows)} dòng trống`}
           </p>
           {issues.length > 0 && <TableIssues issues={issues.map((issue) => ({ ...issue, file: page.fileName }))} />}
+          {page.tables && page.tables.length > 1 && (
+            <Tabs
+              value={table ?? page.tables[0].key}
+              onValueChange={(key) => {
+                setTable(key);
+                setOffset(0);
+              }}
+              className="mb-3"
+            >
+              <TabsList aria-label="Bảng của tệp">
+                {page.tables.map((t) => (
+                  <TabsTrigger key={t.key} value={t.key}>
+                    {t.name} · {formatNumber(t.records)}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          )}
           <SearchBox
             className="mb-3"
             value={query}
@@ -102,9 +122,11 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
           <RowsTable columns={page.columns} rows={page.rows} caption={`Các dòng của tệp ${page.fileName}`} />
           <div className="table-pager">
             <span className="muted">{pageLabel(page.offset, page.rows.length, page.total)}</span>
-            <label className="table-pager-size">
-              Số dòng
+            <Field orientation="horizontal" className="w-auto">
+              <FieldLabel htmlFor={sizeId}>Số dòng</FieldLabel>
               <Select
+                id={sizeId}
+                className="w-auto"
                 aria-label="Số dòng mỗi trang"
                 value={String(size)}
                 onChange={(event) => {
@@ -118,8 +140,8 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
                   </option>
                 ))}
               </Select>
-            </label>
-            <Pagination
+            </Field>
+            <TablePager
               page={Math.floor(offset / size)}
               pageCount={Math.ceil(page.total / size)}
               disabled={loading}
@@ -137,20 +159,20 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
 export function FileDetailModal({ path, schema, schemaVersion, stepLabel, onClose }: FileDetailModalProps) {
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-[1180px]">
-        <DialogHeader>
+      <ModalContent className="sm:max-w-[1180px]">
+        <ModalHeader>
           <div>
             <p className="eyebrow">Chi tiết tệp · {stepLabel}</p>
             <DialogTitle asChild>
               <h3 className="mt-0.5 mb-0">{path.split(/[\/]/).pop()}</h3>
             </DialogTitle>
           </div>
-          <DialogCloseButton label="Đóng" />
-        </DialogHeader>
-        <DialogBody>
+          <ModalCloseButton label="Đóng" />
+        </ModalHeader>
+        <ModalBody>
           <SourceRowsView path={path} schema={schema} schemaVersion={schemaVersion} />
-        </DialogBody>
-      </DialogContent>
+        </ModalBody>
+      </ModalContent>
     </Dialog>
   );
 }
@@ -176,14 +198,37 @@ export function RowsTable({
 }) {
   // CR-027: a grouped record names every source row of its group.
   const grouped = rows.some((record) => (record.group_rows?.length ?? 0) > 0);
+  // The row column sticks right after the result column, as wide as it really is.
+  // Set on the cells, not as a CSS variable on the table: Chromium does not
+  // re-resolve an inherited variable in a sticky cell's `left` after a layout read.
+  const markHead = useRef<HTMLTableCellElement>(null);
+  const [rowLeft, setRowLeft] = useState(0);
+  useLayoutEffect(() => {
+    const head = markHead.current;
+    if (!head) {
+      return;
+    }
+    const set = () => setRowLeft(head.offsetWidth);
+    set();
+    const watch = new ResizeObserver(set);
+    watch.observe(head);
+    return () => watch.disconnect();
+  }, [marks]);
+  const rowStyle = marks ? { left: rowLeft } : undefined;
   return (
     <div className="table-frame">
       <table>
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
-            {marks && <th scope="col">Kết quả</th>}
-            <th scope="col">{grouped ? "Dòng nguồn" : "Dòng"}</th>
+            {marks && (
+              <th ref={markHead} scope="col" className="mark-col">
+                Kết quả
+              </th>
+            )}
+            <th scope="col" className={marks ? "sticky-col-2" : undefined} style={rowStyle}>
+              {grouped ? "Dòng nguồn" : "Dòng"}
+            </th>
             {columns.map((column) => (
               <th key={column.key} scope="col">
                 {column.label ?? column.key}
@@ -195,11 +240,13 @@ export function RowsTable({
           {rows.map((record, index) => (
             <tr key={record.row}>
               {marks && (
-                <td className={marks[index] ? `result-cell result-${marks[index].tone}` : undefined}>
+                <td className={marks[index] ? `mark-col result-cell result-${marks[index].tone}` : "mark-col"}>
                   {marks[index] ? `${marks[index].symbol} ${marks[index].label}` : "—"}
                 </td>
               )}
-              <td>{grouped ? sourceRowsText(record) : record.row}</td>
+              <td className={marks ? "sticky-col-2" : undefined} style={rowStyle}>
+                {grouped ? sourceRowsText(record) : record.row}
+              </td>
               {columns.map((column) => (
                 <td key={column.key}>{sourceCellText(record.cells[column.key])}</td>
               ))}

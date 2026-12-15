@@ -27,66 +27,14 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
 });
 
-test("the Đối soát preview shows ✓ / ✗ / ?, filters and source rows", async ({ page }) => {
-  await page.getByRole("button", { name: /Người dùng cục bộ/ }).click();
-  await page.getByRole("menuitem", { name: "Cài đặt" }).click();
-  const dialog = settings(page);
-  await pick(page, dialog.getByLabel("Tệp bên trái"), /^Hóa đơn chi tiết \(theo đơn\) \(HDCT\)/);
-  await pick(page, dialog.getByLabel("Tệp bên phải"), /^Báo cáo cuối ngày \(hóa đơn\) \(BC\)/);
-  await pick(page, dialog.getByLabel("Cột khóa HDCT"), "Mã hóa đơn");
-  await pick(page, dialog.getByLabel("Cột khóa BC"), "Mã chứng từ");
-  await dialog.locator('input[name="aggregation-left"]').last().check();
-  // So từng dòng on BC: a repeated key is reported, not summed.
-  await dialog.locator('input[name="aggregation-right"]').first().check();
-  await dialog.getByLabel("Tên cấu hình").fill("HDCT ↔ BC bảng kết quả");
-  await dialog.getByRole("button", { name: "Thêm phép so", exact: true }).click();
-  await sampleFile(page, dialog.getByRole("button", { name: "Tệp mẫu HDCT…" }), "HOA DON NGAY.xlsx");
-  await sampleFile(page, dialog.getByRole("button", { name: "Tệp mẫu BC…" }), "BAO CAO CUOI NGAY.xls");
-  await dialog.getByRole("button", { name: "Xem bảng đối soát" }).click();
-
-  const rows = dialog.getByTestId("result-row");
-  await expect(rows).toHaveCount(5);
-  const rowOf = (key: string) => rows.filter({ hasText: key }).first();
-  await expect(rowOf("HD1").getByTestId("result-mark")).toContainText("✓");
-  await expect(rowOf("HD2").getByTestId("result-mark")).toContainText("✗");
-  // The difference as the core gave it: 300 000 − 280 000.
-  await expect(rowOf("HD2").getByTestId("result-mark")).toContainText("20.000");
-  await expect(rowOf("HD3").getByTestId("result-mark")).toContainText("?");
-  // The words are there for screen readers too.
-  await expect(rowOf("HD2").getByText("Lệch", { exact: true })).toHaveCount(1);
-  await expect(dialog.getByTestId("mismatch-count")).toHaveText("Đơn lệch (có ít nhất một ✗): 1 / 5 mã");
-
-  // The filters sit behind the funnel next to the search box, each a switch.
-  await dialog.getByRole("button", { name: "Bộ lọc", exact: true }).first().click();
-  const menu = page.getByRole("dialog").last();
-  const toggle = (name: string) => menu.getByRole("switch", { name }).click();
-  await toggle("Chỉ đơn lệch (1)");
-  await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText("HD2");
-  await expect(dialog.getByRole("button", { name: "Bộ lọc (1 đang bật)" })).toBeVisible();
-  await toggle("Chỉ đơn lệch (1)");
-  await toggle("Chỉ có ở một tệp (2)");
-  await expect(rows).toHaveCount(2);
-  await toggle("Chỉ có ở một tệp (2)");
-  await toggle("Mã trùng (1)");
-  await expect(rows).toHaveCount(1);
-  await expect(rows.first()).toContainText("HD4");
-  await expect(rows.first()).toContainText("mã lặp");
-  await toggle("Mã trùng (1)");
-  await page.keyboard.press("Escape");
-
-  // A row opens its source rows on both sides.
-  await rowOf("HD2").click();
-  await expect(rowOf("HD2")).toHaveAttribute("aria-expanded", "true");
-  const sources = dialog.getByTestId("result-sources");
-  await expect(sources).toContainText("HDCT: HOA DON NGAY.xlsx · trang Sheet1 · dòng 3");
-  await expect(sources).toContainText("BC: BAO CAO CUOI NGAY.xls · trang Sheet1 · dòng 4");
-});
+// The Đối soát dialog lost its sample-file preview (owner 15/12/2026, commit 9cca1f0); its
+// result table is still checked below on a stored run.
 
 test("a stored run shows its result table and its checks by order on Quy trình", async ({ page }) => {
   await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
-  await page.getByRole("button", { name: /^1\s*Lần chạy/ }).click();
-  await page.getByRole("button", { name: /Ngày 03\/12\/2026/ }).click();
+  // CR-035: runs open from Lịch sử, not from the canvas.
+  await page.getByRole("tab", { name: "Lịch sử" }).click();
+  await page.getByRole("button", { name: /^Mở lần chạy/ }).first().click();
 
   const results = page.getByRole("region", { name: "Bảng kết quả theo đơn" });
   await expect(results).toBeVisible();

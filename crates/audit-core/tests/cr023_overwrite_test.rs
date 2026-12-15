@@ -47,6 +47,7 @@ fn saving_rewrites_the_version_and_its_configuration_in_place() {
     schema["name"] = json!("HDCT mới");
     let saved = definition_store::save_overwrite(
         &mut conn,
+        "LOCAL_USER",
         DefinitionKind::SourceSchema,
         "hdct",
         &schema,
@@ -60,6 +61,7 @@ fn saving_rewrites_the_version_and_its_configuration_in_place() {
     // Saving the same content again is not an error.
     definition_store::save_overwrite(
         &mut conn,
+        "LOCAL_USER",
         DefinitionKind::SourceSchema,
         "hdct",
         &schema,
@@ -83,6 +85,7 @@ fn a_new_version_gets_its_own_configuration_and_the_old_one_stays() {
     let key = user_workflow(&mut conn);
     let made = new_version(
         &mut conn,
+        "LOCAL_USER",
         &key,
         1,
         &user_workflow_definition().to_string(),
@@ -111,6 +114,7 @@ fn a_new_version_gets_its_own_configuration_and_the_old_one_stays() {
     schema["name"] = json!("Chỉ ở v2");
     let saved = definition_store::save_overwrite(
         &mut conn,
+        "LOCAL_USER",
         DefinitionKind::SourceSchema,
         "hdct",
         &schema,

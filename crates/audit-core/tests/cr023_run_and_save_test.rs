@@ -107,11 +107,16 @@ fn a_workflow_without_merge_or_store_steps_runs_and_stores_every_step() {
         .as_array_mut()
         .unwrap()
         .retain(|e| e["to"]["node"] != "merge" && e["to"]["node"] != "save");
-    let key = create_workflow(&conn, "Không ô Lưu", &definition.to_string())
+    let key = create_workflow(&conn, "LOCAL_USER", "Không ô Lưu", &definition.to_string())
         .unwrap_or_else(|error| panic!("{error:?}"));
 
-    let with_store =
-        create_workflow(&conn, "Có ô Lưu", &user_workflow_definition().to_string()).unwrap();
+    let with_store = create_workflow(
+        &conn,
+        "LOCAL_USER",
+        "Có ô Lưu",
+        &user_workflow_definition().to_string(),
+    )
+    .unwrap();
     let files = user_files(&left, &right);
     let old = run_from_editor(&mut conn, &with_store, 1, DAY, &files, true).unwrap();
     let new = run_from_editor(&mut conn, &key, 1, DAY, &files, true).unwrap();

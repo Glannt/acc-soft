@@ -9,6 +9,11 @@
 @import "tailwindcss/preflight.css" layer(base);
 @import "./styles.css" layer(legacy);
 @import "tailwindcss/utilities.css" layer(utilities);
+@import "tw-animate-css";
+/*
+ ---break---
+ */
+@custom-variant dark (&:is(.dark *));
 /* CR-015 palette by role, plus the shadcn/ui names. */
 @theme inline {
   --color-bg: var(--bg);
@@ -36,7 +41,7 @@
   --color-warn-wash: var(--warn-wash);
   --color-warn-line: var(--warn-line);
 
-  /* shadcn/ui names; its "accent" (hover wash) is not mapped: here accent is the action blue. */
+  /* shadcn/ui tokens on the CR-015 palette (CR-032); components stay stock shadcn. */
   --color-background: var(--bg);
   --color-foreground: var(--navy);
   --color-card: var(--surface);
@@ -48,9 +53,53 @@
   --color-primary: var(--blue);
   --color-primary-foreground: var(--surface);
   --color-destructive: var(--out-text);
+  --color-accent: var(--surface-sunken);
+  --color-accent-foreground: var(--navy);
+  --color-sidebar: var(--surface);
+  --color-sidebar-foreground: var(--navy-soft);
+  --color-sidebar-primary: var(--blue);
+  --color-sidebar-primary-foreground: var(--surface);
+  --color-sidebar-accent: var(--surface-sunken);
+  --color-sidebar-accent-foreground: var(--navy);
+  --color-sidebar-border: var(--line);
+  --color-sidebar-ring: var(--blue);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-card-foreground: var(--navy);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--navy);
+  --color-secondary: var(--surface-sunken);
+  --color-secondary-foreground: var(--navy);
 
   --font-ui: var(--font-ui);
   --font-display: var(--font-display);
   --font-mono: var(--font-mono);
   --shadow-paper: var(--shadow);
+}
+
+:root {
+  --radius: 0.5rem;
+  --sidebar: hsl(0 0% 98%);
+  --sidebar-foreground: hsl(240 5.3% 26.1%);
+  --sidebar-primary: hsl(240 5.9% 10%);
+  --sidebar-primary-foreground: hsl(0 0% 98%);
+  --sidebar-accent: hsl(240 4.8% 95.9%);
+  --sidebar-accent-foreground: hsl(240 5.9% 10%);
+  --sidebar-border: hsl(220 13% 91%);
+  --sidebar-ring: hsl(217.2 91.2% 59.8%);
+}
+/*
+ ---break---
+ */
+.dark {
+  --sidebar: hsl(240 5.9% 10%);
+  --sidebar-foreground: hsl(240 4.8% 95.9%);
+  --sidebar-primary: hsl(224.3 76.3% 48%);
+  --sidebar-primary-foreground: hsl(0 0% 100%);
+  --sidebar-accent: hsl(240 3.7% 15.9%);
+  --sidebar-accent-foreground: hsl(240 4.8% 95.9%);
+  --sidebar-border: hsl(240 3.7% 15.9%);
+  --sidebar-ring: hsl(217.2 91.2% 59.8%);
 }

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import {
   chooseWorkbook,
@@ -6,6 +7,7 @@ import {
   isDesktop,
   listSourceSchemas,
   previewSourceTable,
+  reportTableCatalog,
   saveSourceSchema,
 } from '../api';
 import { formatNumber } from '../lib/format';
@@ -21,6 +23,7 @@ import {
   includedState,
   keyFromLabel,
   mergeInspection,
+  methodsOf,
   setAllIncluded,
   toDefinition,
 } from '../lib/sourceSchema';
@@ -34,6 +37,7 @@ import type {
   ColumnType,
   DefinitionVersion,
   ReconcilePreviewSide,
+  ReportTableCatalog,
   SchemaColumn,
   SourceSchemaDefinition,
   WorkbookColumns,
@@ -44,17 +48,30 @@ import { FilterMenu, FilterSwitch } from './FilterMenu';
 import { Select } from './Select';
 import { CheckState } from './CheckState';
 import { TableIssues } from './TableIssues';
+import { ReportTablesEditor } from './ReportTablesEditor';
 import { Badge } from './Badge';
 import { Button } from './ui/button';
+import { Dialog, DialogTitle } from './ui/dialog';
 import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from './ui/dialog';
+  ModalBody,
+  ModalCloseButton,
+  ModalContent,
+  ModalFooter,
+  ModalHeader,
+} from './Modal';
+import { Input } from './ui/input';
+import { Checkbox } from './ui/checkbox';
+import { RadioGroup, RadioGroupItem } from './ui/radio-group';
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from './ui/field';
+import { useToast } from '../lib/toast';
 
 type Saved = DefinitionVersion<SourceSchemaDefinition>;
 
@@ -72,7 +89,7 @@ const MODES: { mode: ReadMode; label: string; hint: string }[] = [
   {
     mode: 'KIOTVIET_DAILY_REPORT',
     label: 'Báo cáo cuối ngày KiotViet',
-    hint: 'Cách đọc sẵn, 19 cột cố định; chỉ cần đặt tên và mã.',
+    hint: 'Cách đọc sẵn: bảng Chứng từ và các bảng tổng; chọn bảng, nhóm dòng và cột.',
   },
 ];
 
@@ -108,7 +125,18 @@ export function SourceSchemaModal({
   const [checked, setChecked] = useState<ReconcilePreviewSide | null>(null);
   const [samplePath, setSamplePath] = useState<string | null>(null);
   const [busy, setBusy] = useState<'reading' | 'saving' | null>(null);
+  // CR-038: columns of the preset's tables and its default tables.
+  const [catalog, setCatalog] = useState<ReportTableCatalog | null>(null);
+  // CR-038: the end-of-day preset's second page, its tables in tabs.
+  const [page, setPage] = useState<'info' | 'tables'>('info');
   const [errors, setErrors] = useState<string[] | null>(null);
+  useToast(errors, 'error', 'Chưa lưu được');
+  const uid = useId();
+  useEffect(() => {
+    reportTableCatalog()
+      .then(setCatalog)
+      .catch((cause) => setErrors(messageLines(cause)));
+  }, []);
   useEffect(() => {
     listSourceSchemas()
       .then((all) => {
@@ -124,6 +152,10 @@ export function SourceSchemaModal({
   }, [schemaKey]);
 
   const editing = existingKey !== null;
+  const onTables =
+    draft.mode === 'KIOTVIET_DAILY_REPORT' &&
+    page === 'tables' &&
+    catalog !== null;
   const problems = draftProblems(draft);
   const update = (patch: Partial<SchemaDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
@@ -151,6 +183,30 @@ export function SourceSchemaModal({
     }
   };
 
+  // Fixed columns: read the file to show what each table keeps and what is left out (WF-087, CR-038).
+  const checkPreset = async (path: string, from: SchemaDraft) => {
+    setBusy('reading');
+    try {
+      const definition = toDefinition(from);
+      setChecked(
+        await previewSourceTable({
+          path,
+          schema: {
+            ...definition,
+            name: definition.name || 'Báo cáo cuối ngày',
+            code: definition.code || 'BC',
+          },
+        }),
+      );
+      setErrors(null);
+    } catch (cause) {
+      setChecked(null);
+      setErrors(messageLines(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const chooseFile = async () => {
     const path = await chooseWorkbook('excel');
     if (!path) {
@@ -159,26 +215,7 @@ export function SourceSchemaModal({
     setSamplePath(path);
     setBusy('reading');
     if (draft.mode === 'KIOTVIET_DAILY_REPORT') {
-      // Fixed columns: read the file to show what the preset keeps and leaves out (WF-087).
-      try {
-        const definition = toDefinition(draft);
-        setChecked(
-          await previewSourceTable({
-            path,
-            schema: {
-              ...definition,
-              name: definition.name || 'Báo cáo cuối ngày',
-              code: definition.code || 'BC',
-            },
-          }),
-        );
-        setErrors(null);
-      } catch (cause) {
-        setChecked(null);
-        setErrors(messageLines(cause));
-      } finally {
-        setBusy(null);
-      }
+      await checkPreset(path, draft);
       return;
     }
     try {
@@ -240,8 +277,8 @@ export function SourceSchemaModal({
       open
       onOpenChange={(open) => !open && onClose()}
     >
-      <DialogContent>
-        <DialogHeader>
+      <ModalContent>
+        <ModalHeader>
           <div>
             <p className='eyebrow'>Khai báo cột</p>
             <div className='dialog-title-line'>
@@ -251,406 +288,536 @@ export function SourceSchemaModal({
               {schemas && <CheckState problems={problems.length} />}
             </div>
           </div>
-          <DialogCloseButton label='Đóng khai báo cột' />
-        </DialogHeader>
+          <ModalCloseButton label='Đóng khai báo cột' />
+        </ModalHeader>
 
-        <DialogBody>
+        <ModalBody>
           {!schemas && !errors && <p className='muted'>Đang tải…</p>}
 
           {schemas && (
             <>
-              <label className='audit-field'>
-                <span className='aside-label'>Khai báo</span>
-                <Select
-                  value={existingKey ?? ''}
-                  onChange={(event) => pick(event.target.value)}
-                >
-                  <option value=''>Tạo khai báo mới</option>
-                  {schemas.map((s) => (
-                    <option
-                      key={s.key}
-                      value={s.key}
+              {onTables ? (
+                <>
+                  <div className='schema-steps'>
+                    <Button
+                      variant='ghost'
+                      size='icon'
+                      aria-label='Quay lại thông tin tệp'
+                      title='Quay lại thông tin tệp'
+                      onClick={() => setPage('info')}
                     >
-                      {s.definition.name} ({s.definition.code}) · v{s.version}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-
-              <div className='schema-grid mb-2'>
-                <label className='audit-field'>
-                  <span className='aside-label'>Tên tệp</span>
-                  <input
-                    type='text'
-                    value={draft.name}
-                    maxLength={80}
-                    placeholder='Ví dụ: Hóa đơn chi tiết'
-                    onChange={(event) => {
-                      const name = event.target.value;
-                      update(
-                        keyTouched
-                          ? { name }
-                          : { name, key: keyFromLabel(name, new Set(), 64) },
-                      );
+                      <ChevronLeft />
+                    </Button>
+                    <span className='schema-steps-title'>
+                      Bước 2/2 · Các bảng của báo cáo
+                    </span>
+                    <span className='finding-sub'>
+                      {draft.name || 'Báo cáo cuối ngày KiotViet'}
+                    </span>
+                  </div>
+                  <Field>
+                    <FieldLabel htmlFor={`${uid}-methods`}>
+                      Phương thức thanh toán
+                    </FieldLabel>
+                    <Input
+                      // A new value when another schema is opened.
+                      key={existingKey ?? 'new'}
+                      id={`${uid}-methods`}
+                      type='text'
+                      defaultValue={(
+                        draft.paymentMethods ?? catalog.payment_methods
+                      ).join(', ')}
+                      onBlur={(event) => {
+                        const paymentMethods = methodsOf(
+                          event.target.value,
+                          catalog.payment_methods,
+                        );
+                        if (
+                          JSON.stringify(paymentMethods) ===
+                          JSON.stringify(draft.paymentMethods)
+                        ) {
+                          return;
+                        }
+                        const next = { ...draft, paymentMethods };
+                        update({ paymentMethods });
+                        setChecked(null);
+                        // Scan the sample again so the tables follow the list.
+                        if (samplePath) {
+                          void checkPreset(samplePath, next);
+                        }
+                      }}
+                    />
+                    <FieldDescription>
+                      Các nhãn KiotViet in ở cột mã, phía trên các chứng từ của
+                      phương thức đó, cách nhau bằng dấu phẩy. Dòng có số liệu
+                      với nhãn khác nằm dưới một phương thức là tài khoản của
+                      phương thức đó.
+                    </FieldDescription>
+                  </Field>
+                  <div className='mapping-file-bar'>
+                    <Button
+                      variant='outline'
+                      onClick={chooseFile}
+                      disabled={busy !== null}
+                    >
+                      {busy === 'reading'
+                        ? 'Đang đọc tệp…'
+                        : checked
+                          ? 'Chọn tệp khác…'
+                          : 'Chọn tệp Excel…'}
+                    </Button>
+                    <span className='finding-sub'>
+                      {checked
+                        ? `${checked.fileName} · ${formatNumber(checked.tables?.length ?? 1)} bảng`
+                        : 'Đọc thử một báo cáo cuối ngày (mẫu “Mã chứng từ” hoặc “Mã giao dịch”): app đếm số dòng của từng bảng.'}
+                    </span>
+                    {!isDesktop && (
+                      <span className='finding-sub'>
+                        Bản xem trước trong trình duyệt dùng số liệu mẫu.
+                      </span>
+                    )}
+                  </div>
+                  {checked && (
+                    <TableIssues
+                      issues={checked.issues.map((issue) => ({
+                        ...issue,
+                        file: checked.fileName,
+                      }))}
+                    />
+                  )}
+                  <ReportTablesEditor
+                    documentsExtra={
+                      <div className='table-tools'>
+                        <span className='aside-label'>
+                          Lọc dòng của báo cáo
+                        </span>
+                        {rowFilterMenu}
+                      </div>
+                    }
+                    tables={draft.tables ?? catalog.defaults}
+                    catalog={catalog}
+                    counts={
+                      checked?.tables
+                        ? Object.fromEntries(
+                            checked.tables.map((t) => [t.key, t.records]),
+                          )
+                        : null
+                    }
+                    onChange={(tables) => {
+                      update({ tables });
+                      setChecked(null);
                     }}
-                  />
-                </label>
-                <label className='audit-field'>
-                  <span className='aside-label'>Mã ngắn</span>
-                  <input
-                    type='text'
-                    value={draft.code}
-                    maxLength={10}
-                    placeholder='HDCT'
-                    onChange={(event) =>
-                      update({ code: event.target.value.toUpperCase() })
+                    onRecount={
+                      samplePath && busy === null
+                        ? () => void checkPreset(samplePath, draft)
+                        : undefined
                     }
                   />
-                </label>
-                <label className='audit-field'>
-                  <span className='aside-label'>Mã lưu</span>
-                  <input
-                    type='text'
-                    value={draft.key}
-                    maxLength={64}
-                    disabled={editing}
-                    title='Định danh của khai báo; không đổi sau khi lưu.'
-                    onChange={(event) => {
-                      setKeyTouched(true);
-                      update({ key: event.target.value.toLowerCase() });
-                    }}
-                  />
-                </label>
-              </div>
-
-              {draft.mode === 'KIOTVIET_DAILY_REPORT' ? (
-                <div className='mapping-file-bar'>
-                  <Button
-                    variant='secondary'
-                    onClick={chooseFile}
-                    disabled={busy !== null}
-                  >
-                    {busy === 'reading'
-                      ? 'Đang đọc tệp…'
-                      : checked
-                        ? 'Chọn tệp khác…'
-                        : 'Chọn tệp Excel…'}
-                  </Button>
-                  <span className='finding-sub'>
-                    {checked
-                      ? `${checked.fileName} · ${formatNumber(checked.records)} chứng từ đưa vào đối soát`
-                      : 'Đọc thử một báo cáo cuối ngày: chỉ dòng chứng từ (HD, TH, CHHD) vào đối soát, dòng tổng được liệt kê riêng.'}
-                  </span>
-                  {!isDesktop && (
-                    <span className='finding-sub'>
-                      Bản xem trước trong trình duyệt dùng số liệu mẫu.
-                    </span>
-                  )}
-                </div>
+                </>
               ) : (
-                <div className='mapping-file-bar'>
-                  <Button
-                    variant='secondary'
-                    onClick={chooseFile}
-                    disabled={busy !== null}
-                  >
-                    {busy === 'reading'
-                      ? 'Đang đọc tệp…'
-                      : found
-                        ? 'Chọn tệp khác…'
-                        : 'Chọn tệp Excel…'}
-                  </Button>
-                  {found ? (
-                    <span className='finding-sub'>
-                      {found.fileName} ·{' '}
-                      {found.headerRow === null
-                        ? `không có dòng tiêu đề, đọc theo chữ cột từ dòng ${formatNumber(found.firstDataRow)}`
-                        : `dòng tiêu đề ${formatNumber(found.headerRow)}`}{' '}
-                      · {formatNumber(found.columns.length)} cột
-                      {found.truncated
-                        ? ' (tệp còn cột khác, chỉ hiện 200 cột đầu)'
-                        : ''}
-                    </span>
-                  ) : (
-                    <span className='finding-sub'>
-                      App liệt kê các cột của tệp và gợi ý kiểu; giá trị ví dụ
-                      chỉ để nhận ra cột, không được lưu.
-                    </span>
-                  )}
-                  {!isDesktop && (
-                    <span className='finding-sub'>
-                      Bản xem trước trong trình duyệt không đọc được nội dung
-                      tệp: danh sách cột là dữ liệu mẫu. Mở app desktop để đọc
-                      cột thật của tệp.
-                    </span>
-                  )}
-                  {draft.mode === 'POSITION' && (
-                    <Button
-                      variant='secondary'
-                      onClick={() =>
-                        update({ columns: [...draft.columns, blankColumn()] })
-                      }
-                    >
-                      Thêm cột
-                    </Button>
-                  )}
-                </div>
-              )}
-
-              <fieldset className='schema-modes'>
-                <legend className='aside-label'>Cách đọc tệp</legend>
-                {MODES.map((m) => (
-                  <label
-                    key={m.mode}
-                    className='schema-mode'
-                  >
-                    <input
-                      type='radio'
-                      name='schema-mode'
-                      checked={draft.mode === m.mode}
-                      onChange={() => update({ mode: m.mode })}
-                    />
-                    <span>
-                      <strong>{m.label}</strong>
-                      <span className='finding-sub'>{m.hint}</span>
-                    </span>
-                  </label>
-                ))}
-              </fieldset>
-
-              {draft.mode === 'KIOTVIET_DAILY_REPORT' && (
-                <div className='table-tools'>
-                  <span className='aside-label'>Lọc dòng của báo cáo</span>
-                  {rowFilterMenu}
-                </div>
-              )}
-
-              {draft.mode === 'KIOTVIET_DAILY_REPORT' && checked && (
-                <TableIssues
-                  issues={checked.issues.map((issue) => ({
-                    ...issue,
-                    file: checked.fileName,
-                  }))}
-                />
-              )}
-
-              {draft.mode !== 'KIOTVIET_DAILY_REPORT' && (
                 <>
-                  {draft.mode === 'POSITION' && (
-                    <label className='audit-field schema-row-field'>
-                      <span className='aside-label'>
-                        Số liệu bắt đầu từ dòng
+                  {draft.mode === 'KIOTVIET_DAILY_REPORT' && (
+                    <div className='schema-steps'>
+                      <span className='schema-steps-title'>
+                        Bước 1/2 · Thông tin tệp
                       </span>
-                      <input
-                        type='number'
-                        min={1}
-                        value={draft.firstDataRow}
+                      <Button
+                        variant='ghost'
+                        size='icon'
+                        className='ml-auto'
+                        aria-label='Tiếp: các bảng của báo cáo'
+                        title='Tiếp: các bảng của báo cáo'
+                        onClick={() => setPage('tables')}
+                      >
+                        <ChevronRight />
+                      </Button>
+                    </div>
+                  )}
+                  <Field>
+                    <FieldLabel
+                      htmlFor={`${uid}-schema`}
+                      className='-mb-2 mt-2'
+                    >
+                      Khai báo
+                    </FieldLabel>
+                    <Select
+                      id={`${uid}-schema`}
+                      value={existingKey ?? ''}
+                      onChange={(event) => pick(event.target.value)}
+                    >
+                      <option value=''>Tạo khai báo mới</option>
+                      {schemas.map((s) => (
+                        <option
+                          key={s.key}
+                          value={s.key}
+                        >
+                          {s.definition.name} ({s.definition.code}) · v
+                          {s.version}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+
+                  <FieldGroup className='mb-2 grid grid-cols-[2fr_1fr_1fr] gap-3'>
+                    <Field>
+                      <FieldLabel
+                        htmlFor={`${uid}-name`}
+                        className='-mb-2 mt-2'
+                      >
+                        Tên tệp
+                      </FieldLabel>
+                      <Input
+                        id={`${uid}-name`}
+                        type='text'
+                        value={draft.name}
+                        maxLength={80}
+                        placeholder='Ví dụ: Hóa đơn chi tiết'
+                        onChange={(event) => {
+                          const name = event.target.value;
+                          update(
+                            keyTouched
+                              ? { name }
+                              : {
+                                  name,
+                                  key: keyFromLabel(name, new Set(), 64),
+                                },
+                          );
+                        }}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel
+                        htmlFor={`${uid}-code`}
+                        className='-mb-2 mt-2'
+                      >
+                        Mã ngắn
+                      </FieldLabel>
+                      <Input
+                        id={`${uid}-code`}
+                        type='text'
+                        value={draft.code}
+                        maxLength={10}
+                        placeholder='HDCT'
                         onChange={(event) =>
-                          update({
-                            firstDataRow: Math.max(
-                              1,
-                              Number(event.target.value) || 1,
-                            ),
-                          })
+                          update({ code: event.target.value.toUpperCase() })
                         }
                       />
-                    </label>
+                    </Field>
+                    <Field>
+                      <FieldLabel
+                        htmlFor={`${uid}-key`}
+                        className='-mb-2 mt-2'
+                      >
+                        Mã lưu
+                      </FieldLabel>
+                      <Input
+                        id={`${uid}-key`}
+                        type='text'
+                        value={draft.key}
+                        maxLength={64}
+                        disabled={editing}
+                        title='Định danh của khai báo; không đổi sau khi lưu.'
+                        onChange={(event) => {
+                          setKeyTouched(true);
+                          update({ key: event.target.value.toLowerCase() });
+                        }}
+                      />
+                    </Field>
+                  </FieldGroup>
+
+                  {draft.mode !== 'KIOTVIET_DAILY_REPORT' && (
+                    <div className='mapping-file-bar'>
+                      <Button
+                        variant='outline'
+                        onClick={chooseFile}
+                        disabled={busy !== null}
+                      >
+                        {busy === 'reading'
+                          ? 'Đang đọc tệp…'
+                          : found
+                            ? 'Chọn tệp khác…'
+                            : 'Chọn tệp Excel…'}
+                      </Button>
+                      {found ? (
+                        <span className='finding-sub'>
+                          {found.fileName} ·{' '}
+                          {found.headerRow === null
+                            ? `không có dòng tiêu đề, đọc theo chữ cột từ dòng ${formatNumber(found.firstDataRow)}`
+                            : `dòng tiêu đề ${formatNumber(found.headerRow)}`}{' '}
+                          · {formatNumber(found.columns.length)} cột
+                          {found.truncated
+                            ? ' (tệp còn cột khác, chỉ hiện 200 cột đầu)'
+                            : ''}
+                        </span>
+                      ) : (
+                        <span className='finding-sub'>
+                          App liệt kê các cột của tệp và gợi ý kiểu; giá trị ví
+                          dụ chỉ để nhận ra cột, không được lưu.
+                        </span>
+                      )}
+                      {!isDesktop && (
+                        <span className='finding-sub'>
+                          Bản xem trước trong trình duyệt không đọc được nội
+                          dung tệp: danh sách cột là dữ liệu mẫu. Mở app desktop
+                          để đọc cột thật của tệp.
+                        </span>
+                      )}
+                      {draft.mode === 'POSITION' && (
+                        <Button
+                          variant='outline'
+                          onClick={() =>
+                            update({
+                              columns: [...draft.columns, blankColumn()],
+                            })
+                          }
+                        >
+                          Thêm cột
+                        </Button>
+                      )}
+                    </div>
                   )}
 
-                  {draft.columns.length > 0 && (
-                    <div className='table-tools'>
-                      <SearchBox
-                        value={columnQuery}
-                        onChange={setColumnQuery}
-                        label='Tìm cột'
-                        placeholder='Tìm cột theo tên hoặc chữ cột'
-                      />
-                      {rowFilterMenu}
-                    </div>
-                  )}
-                  {draft.columns.length > 0 && (
-                    <div className='table-frame mapping-table'>
-                      <table>
-                        <thead>
-                          <tr>
-                            <th>
-                              <SelectAll
-                                state={includedState(draft.columns)}
-                                onChange={(include) =>
-                                  update({
-                                    columns: setAllIncluded(
-                                      draft.columns,
-                                      include,
-                                    ),
-                                  })
-                                }
-                              />
-                            </th>
-                            <th>Cột</th>
-                            <th>Tên cột</th>
-                            <th>Khóa</th>
-                            <th>Kiểu</th>
-                            <th title='Ô trống ở cột này được báo'>Bắt buộc</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {draft.columns.map((c, index) =>
-                            !matchesSearch(columnQuery, [c.label, c.letter, c.key]) ? null : (
-                            <tr
-                              key={index}
-                              className={c.include ? undefined : 'is-muted'}
-                            >
-                              <td>
-                                <input
-                                  type='checkbox'
-                                  aria-label={`Dùng cột ${c.label || c.letter}`}
-                                  checked={c.include}
-                                  onChange={(event) =>
-                                    setColumn(index, {
-                                      include: event.target.checked,
-                                    })
-                                  }
-                                />
-                              </td>
-                              <td>
-                                {draft.mode === 'POSITION' ? (
-                                  <input
-                                    type='text'
-                                    className='column-input'
-                                    aria-label='Chữ cột'
-                                    value={c.letter}
-                                    maxLength={3}
-                                    onChange={(event) =>
-                                      setColumn(index, {
-                                        letter:
-                                          event.target.value.toUpperCase(),
+                  <FieldSet>
+                    <FieldLegend variant='label'>Cách đọc tệp</FieldLegend>
+                    <RadioGroup
+                      value={draft.mode}
+                      onValueChange={(mode) => {
+                        update({ mode: mode as ReadMode });
+                        setPage('info');
+                      }}
+                    >
+                      {MODES.map((m) => (
+                        <Field
+                          key={m.mode}
+                          orientation='horizontal'
+                        >
+                          <RadioGroupItem
+                            id={`${uid}-mode-${m.mode}`}
+                            value={m.mode}
+                          />
+                          <FieldContent>
+                            <FieldLabel htmlFor={`${uid}-mode-${m.mode}`}>
+                              {m.label}
+                            </FieldLabel>
+                            <FieldDescription>{m.hint}</FieldDescription>
+                          </FieldContent>
+                        </Field>
+                      ))}
+                    </RadioGroup>
+                  </FieldSet>
+
+                  {draft.mode !== 'KIOTVIET_DAILY_REPORT' && (
+                    <>
+                      {draft.mode === 'POSITION' && (
+                        <Field className='max-w-[220px]'>
+                          <FieldLabel htmlFor={`${uid}-first-row`}>
+                            Số liệu bắt đầu từ dòng
+                          </FieldLabel>
+                          <Input
+                            id={`${uid}-first-row`}
+                            type='number'
+                            min={1}
+                            value={draft.firstDataRow}
+                            onChange={(event) =>
+                              update({
+                                firstDataRow: Math.max(
+                                  1,
+                                  Number(event.target.value) || 1,
+                                ),
+                              })
+                            }
+                          />
+                        </Field>
+                      )}
+
+                      {draft.columns.length > 0 && (
+                        <div className='table-tools'>
+                          <SearchBox
+                            value={columnQuery}
+                            onChange={setColumnQuery}
+                            label='Tìm cột'
+                            placeholder='Tìm cột theo tên hoặc chữ cột'
+                          />
+                          {rowFilterMenu}
+                        </div>
+                      )}
+                      {draft.columns.length > 0 && (
+                        <div className='table-frame mapping-table'>
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>
+                                  <SelectAll
+                                    state={includedState(draft.columns)}
+                                    onChange={(include) =>
+                                      update({
+                                        columns: setAllIncluded(
+                                          draft.columns,
+                                          include,
+                                        ),
                                       })
                                     }
                                   />
-                                ) : (
-                                  c.letter
-                                )}
-                              </td>
-                              <td>
-                                {draft.mode === 'POSITION' ? (
-                                  <input
-                                    type='text'
-                                    aria-label='Tên cột'
-                                    value={c.label}
-                                    maxLength={120}
-                                    onChange={(event) =>
-                                      setColumn(index, {
-                                        label: event.target.value,
-                                      })
+                                </th>
+                                <th>Cột</th>
+                                <th>Tên cột</th>
+                                <th>Khóa</th>
+                                <th>Kiểu</th>
+                                <th title='Ô trống ở cột này được báo'>
+                                  Bắt buộc
+                                </th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {draft.columns.map((c, index) =>
+                                !matchesSearch(columnQuery, [
+                                  c.label,
+                                  c.letter,
+                                  c.key,
+                                ]) ? null : (
+                                  <tr
+                                    key={index}
+                                    className={
+                                      c.include ? undefined : 'is-muted'
                                     }
-                                  />
-                                ) : (
-                                  c.label
-                                )}
-                                {c.examples.length > 0 && (
-                                  <span className='finding-sub schema-examples'>
-                                    Ví dụ: {c.examples.join(' · ')}
-                                  </span>
-                                )}
-                              </td>
-                              <td>
-                                <input
-                                  type='text'
-                                  aria-label='Khóa cột'
-                                  value={c.key}
-                                  maxLength={40}
-                                  onChange={(event) =>
-                                    setColumn(index, {
-                                      key: event.target.value.toLowerCase(),
-                                    })
-                                  }
-                                />
-                              </td>
-                              <td>
-                                <Select
-                                  aria-label='Kiểu cột'
-                                  value={c.type}
-                                  className={
-                                    c.include && !c.type
-                                      ? 'is-invalid'
-                                      : undefined
-                                  }
-                                  onChange={(event) =>
-                                    setColumn(index, {
-                                      type: event.target.value as
-                                        ColumnType | '',
-                                      suggested: false,
-                                    })
-                                  }
-                                >
-                                  {!c.type && (
-                                    <option value=''>Chọn kiểu…</option>
-                                  )}
-                                  {COLUMN_TYPES.map((t) => (
-                                    <option
-                                      key={t.type}
-                                      value={t.type}
-                                    >
-                                      {t.label}
-                                    </option>
-                                  ))}
-                                </Select>
-                                {c.suggested && (
-                                  <Badge
-                                    tone='warn'
-                                    className='ml-1.5'
-                                    title='App gợi ý theo tên cột và số liệu; đổi nếu sai'
                                   >
-                                    Gợi ý
-                                  </Badge>
-                                )}
-                              </td>
-                              <td>
-                                <input
-                                  type='checkbox'
-                                  aria-label='Bắt buộc'
-                                  checked={c.required}
-                                  onChange={(event) =>
-                                    setColumn(index, {
-                                      required: event.target.checked,
-                                    })
-                                  }
-                                />
-                              </td>
-                            </tr>
-                          )
-                          )}
-                        </tbody>
-                      </table>
-                      <p className='finding-sub'>
-                        Gom các dòng cùng mã (ví dụ cùng mã hóa đơn) không làm ở đây: thêm bước{' '}
-                        <strong>Gom nhóm</strong> sau tệp này trên sơ đồ.
-                      </p>
-                    </div>
+                                    <td>
+                                      <Checkbox
+                                        aria-label={`Dùng cột ${c.label || c.letter}`}
+                                        checked={c.include}
+                                        onCheckedChange={(on) =>
+                                          setColumn(index, {
+                                            include: on === true,
+                                          })
+                                        }
+                                      />
+                                    </td>
+                                    <td>
+                                      {draft.mode === 'POSITION' ? (
+                                        <Input
+                                          type='text'
+                                          className='column-input'
+                                          aria-label='Chữ cột'
+                                          value={c.letter}
+                                          maxLength={3}
+                                          onChange={(event) =>
+                                            setColumn(index, {
+                                              letter:
+                                                event.target.value.toUpperCase(),
+                                            })
+                                          }
+                                        />
+                                      ) : (
+                                        c.letter
+                                      )}
+                                    </td>
+                                    <td>
+                                      {draft.mode === 'POSITION' ? (
+                                        <Input
+                                          type='text'
+                                          aria-label='Tên cột'
+                                          value={c.label}
+                                          maxLength={120}
+                                          onChange={(event) =>
+                                            setColumn(index, {
+                                              label: event.target.value,
+                                            })
+                                          }
+                                        />
+                                      ) : (
+                                        c.label
+                                      )}
+                                      {c.examples.length > 0 && (
+                                        <span className='finding-sub schema-examples'>
+                                          Ví dụ: {c.examples.join(' · ')}
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td>
+                                      <Input
+                                        type='text'
+                                        aria-label='Khóa cột'
+                                        value={c.key}
+                                        maxLength={40}
+                                        onChange={(event) =>
+                                          setColumn(index, {
+                                            key: event.target.value.toLowerCase(),
+                                          })
+                                        }
+                                      />
+                                    </td>
+                                    <td>
+                                      <Select
+                                        aria-label='Kiểu cột'
+                                        value={c.type}
+                                        className={
+                                          c.include && !c.type
+                                            ? 'is-invalid'
+                                            : undefined
+                                        }
+                                        onChange={(event) =>
+                                          setColumn(index, {
+                                            type: event.target.value as
+                                              ColumnType | '',
+                                            suggested: false,
+                                          })
+                                        }
+                                      >
+                                        {!c.type && (
+                                          <option value=''>Chọn kiểu…</option>
+                                        )}
+                                        {COLUMN_TYPES.map((t) => (
+                                          <option
+                                            key={t.type}
+                                            value={t.type}
+                                          >
+                                            {t.label}
+                                          </option>
+                                        ))}
+                                      </Select>
+                                      {c.suggested && (
+                                        <Badge
+                                          tone='warn'
+                                          className='ml-1.5'
+                                          title='App gợi ý theo tên cột và số liệu; đổi nếu sai'
+                                        >
+                                          Gợi ý
+                                        </Badge>
+                                      )}
+                                    </td>
+                                    <td>
+                                      <Checkbox
+                                        aria-label='Bắt buộc'
+                                        checked={c.required}
+                                        onCheckedChange={(on) =>
+                                          setColumn(index, {
+                                            required: on === true,
+                                          })
+                                        }
+                                      />
+                                    </td>
+                                  </tr>
+                                ),
+                              )}
+                            </tbody>
+                          </table>
+                          <p className='finding-sub'>
+                            Gom các dòng cùng mã (ví dụ cùng mã hóa đơn) không
+                            làm ở đây: thêm bước <strong>Gom nhóm</strong> sau
+                            tệp này trên sơ đồ.
+                          </p>
+                        </div>
+                      )}
+                    </>
                   )}
                 </>
               )}
-
             </>
           )}
-
-          {errors && (
-            <div
-              className='notice notice-error'
-              role='alert'
-            >
-              <span className='notice-kicker'>Chưa lưu được</span>
-              <ul className='mapping-errors'>
-                {errors.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </DialogBody>
-        <DialogFooter>
+        </ModalBody>
+        <ModalFooter>
           <Button
-            variant='secondary'
+            variant='outline'
             onClick={onClose}
           >
             Hủy
@@ -661,7 +828,7 @@ export function SourceSchemaModal({
               : 'Lưu sẽ ghi đè cấu hình này, không tạo phiên bản.'}
           </span>
           <Button
-            variant='primary'
+            variant='default'
             disabled={
               problems.length > 0 ||
               busy !== null ||
@@ -672,8 +839,8 @@ export function SourceSchemaModal({
           >
             {busy === 'saving' ? 'Đang lưu…' : 'Lưu'}
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </ModalFooter>
+      </ModalContent>
     </Dialog>
   );
 }
@@ -784,7 +951,7 @@ function RowFilterSection({
               ))}
             </Select>
             {f.kind === 'PREFIX_IN' && (
-              <input
+              <Input
                 type='text'
                 aria-label='Tiền tố cần giữ'
                 value={f.prefixes}
@@ -806,7 +973,7 @@ function RowFilterSection({
           </p>
           <div className='mapping-file-bar'>
             <Button
-              variant='secondary'
+              variant='outline'
               disabled={!samplePath || trying}
               title={
                 samplePath ? undefined : 'Chọn tệp Excel mẫu ở trên trước.'
@@ -839,23 +1006,17 @@ function SelectAll({
   state: 'all' | 'none' | 'some';
   onChange: (include: boolean) => void;
 }) {
-  const box = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (box.current) {
-      box.current.indeterminate = state === 'some';
-    }
-  }, [state]);
   return (
     <label
       className='schema-select-all'
       title='Chọn tất cả / bỏ chọn tất cả'
     >
-      <input
-        ref={box}
-        type='checkbox'
+      <Checkbox
         aria-label='Chọn tất cả cột'
-        checked={state === 'all'}
-        onChange={() => onChange(state !== 'all')}
+        checked={
+          state === 'all' ? true : state === 'some' ? 'indeterminate' : false
+        }
+        onCheckedChange={() => onChange(state !== 'all')}
       />
       Dùng
     </label>

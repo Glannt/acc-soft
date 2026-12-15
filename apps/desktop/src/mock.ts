@@ -1,4 +1,5 @@
 import type {
+  CriterionUse,
   AppStatus,
   AuditRun,
   Finding,
@@ -14,9 +15,12 @@ import type {
   WorkbookHeaders,
   WorkflowCatalog,
   OperatorInfo,
+  LicenseView,
 } from "./types";
 import operatorsJson from "./seeds/operators.json";
 import { recordWorkflowRun } from "./mockWorkflow";
+import * as flow from "./mockWorkflow";
+import * as edit from "./mockWorkflowEdit";
 import { SEEDED_RUN_ID, seededAuditRun, seededResults } from "./mockRunResults";
 import { getWorkflowCatalog as editCatalog } from "./mockWorkflowEdit";
 export {
@@ -147,7 +151,7 @@ function seedSet<T>(kind: ProfileKind, definition: T, note: string): ProfileSet<
 const mappingSets: Omit<Mapping, "catalog"> = {
   daily: seedSet("DAILY_SUMMARY", defaultDaily, "Mặc định: bố cục đã kiểm chứng trên tệp 3.12.26"),
   invoice: seedSet("INVOICE_DETAIL", defaultInvoice, "Mặc định: tiêu đề cột chuẩn của KiotViet"),
-  reconcile: seedSet("RECONCILE", defaultReconcile, "Mặc định: CR-001 BC02–BC05"),
+  reconcile: seedSet("RECONCILE", defaultReconcile, "Mặc định: BC02–BC05"),
   returns: seedSet("RETURN_DETAIL", defaultReturns, "Theo tệp trả hàng chuẩn (05/12/2026): 40 cột"),
   sourceCodes: seedSet(
     "SOURCE_CODES",
@@ -178,6 +182,30 @@ export async function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun>
 
 export { listWorkflowVersions } from "./mockWorkflow";
 
+/** Mirrors `workflow_store::criterion_usage` over the mock workflows. */
+export async function criterionUsage(key: string): Promise<CriterionUse[]> {
+  const sets = await edit.setsCopying(key);
+  const workflows = await flow.listWorkflows();
+  const out: CriterionUse[] = [];
+  for (const set of sets) {
+    const using: CriterionUse["workflows"] = [];
+    for (const w of workflows) {
+      const versions: number[] = [];
+      for (const v of await flow.listWorkflowVersions(w.key)) {
+        const graph = await flow.getWorkflowGraph(w.key, v.version);
+        if (graph.nodes.some((n) => n.params.criteria === set.key)) {
+          versions.push(v.version);
+        }
+      }
+      if (versions.length > 0) {
+        using.push({ key: w.key, name: w.name, versions });
+      }
+    }
+    out.push({ set_key: set.key, set_name: set.name, workflows: using });
+  }
+  return out;
+}
+
 /** WF-113: the Rust catalog, copied by `operators_test.rs` (which fails when it drifts). */
 export async function listOperators(): Promise<OperatorInfo[]> {
   return structuredClone(operatorsJson as OperatorInfo[]);
@@ -185,6 +213,9 @@ export async function listOperators(): Promise<OperatorInfo[]> {
 export {
   checkWorkflow,
   listCriteriaSets,
+  listCriteriaLibrary,
+  saveLibraryCriterion,
+  archiveLibraryCriterion,
   listReconcileSets,
   previewCriteria,
   reconcileTableColumns,
@@ -193,6 +224,7 @@ export {
   previewReconcile,
   previewSourceTable,
   readSourceRows,
+  reportTableCatalog,
   runWorkflowFromEditor,
   saveWorkflowRun,
   runWorkflowDraft,
@@ -268,4 +300,74 @@ export async function inspectWorkbookColumns(path: string): Promise<WorkbookColu
     truncated: false,
     columns: headers.columns.map((c) => ({ letter: c.column, label: c.label, examples: [], suggestedType: guess(c.label) })),
   };
+}
+
+// ---- licensing preview (LIC-006): a full-rights session, or one picked by ?license=…
+
+const ALL_PERMS = [
+  "workflow.view",
+  "workflow.edit",
+  "workflow.run",
+  "run.view",
+  "run.export",
+  "config.reconcile.edit",
+  "config.criteria.edit",
+  "settings.edit",
+  "license.view",
+];
+
+const SIGNED_OUT: LicenseView = {
+  signedIn: false,
+  accountId: null,
+  displayName: null,
+  perms: [],
+  expiresAt: null,
+  mode: null,
+  reason: null,
+};
+
+function mockSession(reason: LicenseView["reason"]): LicenseView {
+  return {
+    signedIn: true,
+    accountId: "ketoan01",
+    displayName: "Người dùng cục bộ",
+    perms: reason ? ["run.view", "license.view"] : ALL_PERMS,
+    expiresAt: "2026-12-21T00:00:00Z",
+    mode: reason ? "READ_ONLY" : "FULL",
+    reason,
+  };
+}
+
+const MOCK_READ_ONLY: Record<string, LicenseView["reason"]> = {
+  expired: "EXPIRED",
+  blocked: "BLOCKED",
+  clock: "CLOCK_ROLLBACK",
+};
+
+// `?license=signedout` shows the sign-in screen; `expired|blocked|clock` the read-only banner.
+const flag = new URLSearchParams(typeof location === "undefined" ? "" : location.search).get("license");
+let mockView: LicenseView =
+  flag === "signedout" ? SIGNED_OUT : mockSession(flag ? (MOCK_READ_ONLY[flag] ?? null) : null);
+
+export async function licenseStatus(): Promise<LicenseView> {
+  return mockView;
+}
+
+/** The preview refuses the password `wrong` with LOGIN_FAILED; anything else signs in. */
+export async function licenseLogin(_accountId: string, password: string): Promise<LicenseView> {
+  if (password === "wrong") {
+    throw { code: "LOGIN_FAILED", message: "Mã tài khoản hoặc mật khẩu không đúng." };
+  }
+  mockView = mockSession(null);
+  return mockView;
+}
+
+export async function licenseLogout(): Promise<LicenseView> {
+  mockView = SIGNED_OUT;
+  return mockView;
+}
+
+export async function licenseRefresh(): Promise<LicenseView> {
+  mockView = mockSession(null);
+  return mockView;
 }

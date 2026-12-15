@@ -32,6 +32,10 @@ interface WorkflowDiagramProps {
   zoom?: Zoom;
   /** CR-019: opens at the scale that shows every step; Ctrl + wheel zooms. */
   onZoom?: (zoom: Zoom) => void;
+  /** View mode: steps can be dragged to look around; nothing is saved. */
+  movable?: boolean;
+  /** Double click on a step (view mode: its settings, read-only). */
+  onOpen?: (nodeId: string) => void;
 }
 
 /** "Bước 2 · Hóa đơn ↔ báo cáo" → ["Bước 2", "Hóa đơn ↔ báo cáo"]. */
@@ -80,8 +84,19 @@ export function WorkflowDiagram({
   technical = false,
   zoom = 1,
   onZoom,
+  movable = false,
+  onOpen,
 }: WorkflowDiagramProps) {
-  const { boxes, viewBox: base } = layout(graph);
+  const { boxes: laid, viewBox: base } = layout(graph);
+  // View-mode moves, in drawing units; dropped when another graph opens.
+  const [offsets, setOffsets] = useState<Map<string, { dx: number; dy: number }>>(new Map());
+  const boxes = new Map(
+    [...laid].map(([id, box]) => {
+      const off = offsets.get(id);
+      return [id, off ? { ...box, x: box.x + off.dx, y: box.y + off.dy } : box];
+    }),
+  );
+  const nodeDrag = useRef<{ id: string; x: number; y: number; dx: number; dy: number; scale: number; moved: boolean } | null>(null);
   const badged = graph.nodes.some((node) => stepRefOf(node, node.kind) !== null);
   const stepNames = useStepNames(stepRefsKey(graph.nodes));
   // Room for the badge of a step on the bottom row.
@@ -98,6 +113,7 @@ export function WorkflowDiagram({
   const graphKey = `${graph.key}@${graph.version.version}`;
   useEffect(() => {
     touched.current = false;
+    setOffsets(new Map());
   }, [graphKey]);
   const fitTo = viewBox.width + viewBox.height;
   useEffect(() => {
@@ -232,13 +248,52 @@ export function WorkflowDiagram({
             <g
               key={node.id}
               className={classes}
+              style={movable ? { cursor: 'grab' } : undefined}
               data-family={stepFamily(node.kind)}
               transform={`translate(${box.x} ${box.y})`}
               role="button"
               tabIndex={0}
               aria-pressed={selected === node.id}
               aria-label={spoken}
-              onClick={() => onSelect(node.id)}
+              onClick={() => {
+                // A drag ends with a click; it only selects when nothing moved.
+                if (!nodeDrag.current?.moved) {
+                  onSelect(node.id);
+                }
+                nodeDrag.current = null;
+              }}
+              onDoubleClick={() => onOpen?.(node.id)}
+              onPointerDown={(event) => {
+                if (!movable || event.button !== 0) {
+                  return;
+                }
+                const svg = (event.currentTarget.ownerSVGElement as SVGSVGElement | null)?.getBoundingClientRect();
+                const off = offsets.get(node.id) ?? { dx: 0, dy: 0 };
+                nodeDrag.current = {
+                  id: node.id,
+                  x: event.clientX,
+                  y: event.clientY,
+                  ...off,
+                  scale: svg && svg.width > 0 ? viewBox.width / svg.width : 1,
+                  moved: false,
+                };
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={(event) => {
+                const drag = nodeDrag.current;
+                if (!drag || drag.id !== node.id) {
+                  return;
+                }
+                const mx = event.clientX - drag.x;
+                const my = event.clientY - drag.y;
+                if (!drag.moved && Math.abs(mx) + Math.abs(my) < 4) {
+                  return;
+                }
+                drag.moved = true;
+                setOffsets((all) =>
+                  new Map(all).set(node.id, { dx: drag.dx + mx * drag.scale, dy: drag.dy + my * drag.scale }),
+                );
+              }}
               onKeyDown={(event) => handleKey(event, node.id)}
             >
               <rect width={NODE_WIDTH} height={h} rx="6" className="wf-node-box" />

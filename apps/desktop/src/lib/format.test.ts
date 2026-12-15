@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   batchStatusTone,
+  policyLabel,
   fileTypeLabels,
   formatDate,
   formatDateTime,
@@ -151,5 +152,15 @@ describe("formatSignedMoney (WF-136)", () => {
     expect(formatSignedMoney(-2_000)).toEqual({ text: `−${formatMoney(2_000)}`, direction: "out" });
     expect(formatSignedMoney(0)).toEqual({ text: formatMoney(0), direction: "zero" });
     expect(formatSignedMoney(null)).toEqual({ text: "—", direction: "none" });
+  });
+});
+
+describe("policyLabel", () => {
+  it("shows no change-request code, only the version number", () => {
+    expect(policyLabel("CR-001/1")).toBe("Phiên bản quy tắc 1");
+  });
+  it("keeps any other text, and shows nothing for none", () => {
+    expect(policyLabel("Quy tắc do bạn tạo")).toBe("Quy tắc do bạn tạo");
+    expect(policyLabel(null)).toBe("");
   });
 });

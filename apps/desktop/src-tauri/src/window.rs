@@ -5,8 +5,19 @@
 //! window overflows a 1366×768 laptop, or a 1920×1080 screen at 150 % scale
 //! (≈1280×690 logical), so the size is computed: a comfortable share of the
 //! work area, never larger than it, never maximised or full screen.
+//!
+//! Later opens restore the size, position and maximised state saved on close
+//! (`tauri-plugin-window-state`, `%APPDATA%\<identifier>\.window-state.json`).
+//! A saved position on no monitor keeps the centred one; a saved size larger
+//! than the current work area falls back to the computed size.
 
 use tauri::{LogicalPosition, LogicalSize, Runtime, WebviewWindow};
+use tauri_plugin_window_state::{StateFlags, WindowExt};
+
+/// What is saved on close and restored on the next open.
+pub const SAVED_STATE: StateFlags = StateFlags::SIZE
+    .union(StateFlags::POSITION)
+    .union(StateFlags::MAXIMIZED);
 
 /// Preferred share of the work area.
 const WIDTH_SHARE: f64 = 0.86;
@@ -73,9 +84,55 @@ pub fn initial_bounds(area: WorkArea) -> WindowBounds {
     }
 }
 
-/// Sizes the hidden main window for the monitor it opens on, then shows it.
-/// The window is always shown, even when no monitor can be read.
+/// Whether a physical window size fits inside a physical work area.
+#[must_use]
+pub fn fits_work_area(width: u32, height: u32, area: WorkArea) -> bool {
+    width <= area.width && height <= area.height
+}
+
+/// Sizes the hidden main window for the monitor it opens on, restores the
+/// state saved on the last close, then shows it. The window is always shown,
+/// even when no monitor can be read.
 pub fn fit_and_show<R: Runtime>(window: &WebviewWindow<R>) {
+    // First open and the fallback: computed size, centred.
+    fit(window);
+    if let Err(error) = window.restore_state(SAVED_STATE) {
+        log::warn!("window state not restored: {error}");
+    }
+    if !window.is_maximized().unwrap_or(false) && !fits_current_monitor(window) {
+        log::info!("saved window size exceeds the screen; using the computed size");
+        fit(window);
+    }
+    if let Err(error) = window.show() {
+        log::error!("cannot show the main window: {error}");
+    }
+    let _ = window.set_focus();
+}
+
+fn work_area<R: Runtime>(window: &WebviewWindow<R>) -> Option<WorkArea> {
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten())?;
+    let work = monitor.work_area();
+    Some(WorkArea {
+        x: work.position.x,
+        y: work.position.y,
+        width: work.size.width,
+        height: work.size.height,
+        scale_factor: monitor.scale_factor(),
+    })
+}
+
+fn fits_current_monitor<R: Runtime>(window: &WebviewWindow<R>) -> bool {
+    match (window.outer_size(), work_area(window)) {
+        (Ok(size), Some(area)) => fits_work_area(size.width, size.height, area),
+        _ => true,
+    }
+}
+
+fn fit<R: Runtime>(window: &WebviewWindow<R>) {
     let monitor = window
         .current_monitor()
         .ok()
@@ -109,10 +166,6 @@ pub fn fit_and_show<R: Runtime>(window: &WebviewWindow<R>) {
         log::warn!("no monitor found; window keeps its configured size");
         let _ = window.center();
     }
-    if let Err(error) = window.show() {
-        log::error!("cannot show the main window: {error}");
-    }
-    let _ = window.set_focus();
 }
 
 #[cfg(test)]
@@ -203,6 +256,14 @@ mod tests {
         // Logical origin 960, then centred: 960 + (1280 − 1101) / 2.
         assert_eq!((bounds.x, bounds.y), (1050.0, 10.0));
         fits(bounds, work);
+    }
+
+    #[test]
+    fn a_saved_size_larger_than_the_work_area_does_not_fit() {
+        let laptop = area(1366, 728, 1.0);
+        assert!(fits_work_area(1366, 728, laptop));
+        assert!(!fits_work_area(1920, 728, laptop));
+        assert!(!fits_work_area(1200, 1000, laptop));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openWorkflowScreen, startNewWorkflow } from "./open";
+import { openWorkflowScreen, startNewWorkflow, saveInEditor } from "./open";
 
 // WF-086 (WF-FR-015) on the browser preview: rename, archive and bring back.
 // WF-161: the workflow is changed on its page; the list shows the result.
@@ -10,7 +10,7 @@ async function createWorkflow(page: Page, name: string) {
   await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill(name);
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
-  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await saveInEditor(page);
   await expect(page.getByLabel("Phiên bản sơ đồ")).toHaveAttribute("data-value", "1");
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
 
 import { loadRunResults } from "../api";
@@ -23,10 +23,12 @@ import type { CheckItem, Mark, ReconcileFilter } from "../lib/resultTable";
 import type { ReconcileTableData, RunResults } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
-import { Pagination } from "./ui/pagination";
+import { TablePager } from "./TablePager";
 import { SearchBox } from "./SearchBox";
 import { FilterField, FilterMenu, FilterSwitch } from "./FilterMenu";
+import { Field, FieldLabel } from "./ui/field";
 import { matchesSearch } from "../lib/search";
+import { Alert, AlertDescription } from "./ui/alert";
 
 const PAGE_SIZES = [5, 10, 20, 50, 100];
 
@@ -38,6 +40,7 @@ const PAGE_SIZES = [5, 10, 20, 50, 100];
 function usePagedRows(count: number) {
   const [size, setSize] = useState(10);
   const [page, setPage] = useState(0);
+  const sizeId = useId();
   // A new filter starts again at the first page.
   useEffect(() => setPage(0), [count, size]);
   const pageCount = Math.max(1, Math.ceil(count / size));
@@ -50,17 +53,23 @@ function usePagedRows(count: number) {
         <span className="muted">
           {formatNumber(start + 1)}–{formatNumber(start + items.length)} / {formatNumber(count)}
         </span>
-        <label className="table-pager-size">
-          Số dòng
-          <Select aria-label="Số dòng mỗi trang" value={String(size)} onChange={(e) => setSize(Number(e.target.value))}>
+        <Field orientation="horizontal" className="w-auto">
+          <FieldLabel htmlFor={sizeId}>Số dòng</FieldLabel>
+          <Select
+            id={sizeId}
+            className="w-auto"
+            aria-label="Số dòng mỗi trang"
+            value={String(size)}
+            onChange={(e) => setSize(Number(e.target.value))}
+          >
             {PAGE_SIZES.map((n) => (
               <option key={n} value={n}>
                 {n}
               </option>
             ))}
           </Select>
-        </label>
-        <Pagination page={current} pageCount={pageCount} onChange={setPage} />
+        </Field>
+        <TablePager page={current} pageCount={pageCount} onChange={setPage} />
       </div>
     );
   return { items, footer };
@@ -281,7 +290,8 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
                       </>
                     )}
                   </td>
-                  <td>{presenceLabel(row, left.code, right.code)}</td>
+                  {/* One line: a narrow pane must not break the file name word by word. */}
+                  <td className="whitespace-nowrap">{presenceLabel(row, left.code, right.code)}</td>
                   {shownComparisons(row, filter).map((c) => {
                     const mark = truthMark(c.truth);
                     const tone = `numeric result-cell result-${mark.tone}`;
@@ -476,7 +486,7 @@ export function RunResultTables({ runId, step }: { runId: string; step?: StepFil
   }, [runId]);
 
   if (error) {
-    return <p className="notice notice-error">{error}</p>;
+    return <Alert className="mt-4" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>;
   }
   return results ? <ResultTables results={results} step={step} /> : null;
 }

@@ -6,7 +6,8 @@ import { openWorkflowScreen, startNewWorkflow } from "./open";
 // lists sample positions only.
 
 const excel = (page: Page) => page.getByRole("dialog", { name: /Tệp Excel/ });
-const section = (page: Page) => excel(page).getByRole("region", { name: "Bộ lọc dòng" });
+// CR-032: the funnel is a stock shadcn Popover, portalled outside the dialog.
+const section = (page: Page) => page.getByRole("region", { name: "Bộ lọc dòng" });
 // Owner 11/12/2026: the row filter sits in the funnel of the column table, a switch turns it on.
 const onOff = (page: Page) => section(page).getByRole("switch", { name: "Chỉ giữ một loại dòng" });
 async function openFilter(page: Page) {
@@ -116,6 +117,8 @@ test("turns the filter on, sets a condition, saves it, then turns it off", async
 test("the end-of-day preview lists the rows the filter leaves out, with positions", async ({ page }) => {
   await newFileStep(page, "Báo cáo lọc HD", "BCHD");
   await excel(page).getByRole("radio", { name: /Báo cáo cuối ngày KiotViet/ }).check();
+  // CR-038: the row filter sits in the "Chứng từ" tab of the second page.
+  await excel(page).getByRole("button", { name: "Tiếp: các bảng của báo cáo" }).click();
   await turnOn(page);
   await pick(page, section(page).getByLabel("Cột lọc dòng"), "Mã chứng từ");
   await section(page).getByLabel("Tiền tố cần giữ").fill("HD");
@@ -132,5 +135,5 @@ test("the end-of-day preview lists the rows the filter leaves out, with position
   await page.keyboard.press("Escape");
   await chooseFile(page, "Chọn tệp khác…");
   await expect(excel(page).getByText(/Chỉ giữ dòng” nên không đưa vào đối soát/)).toHaveCount(0);
-  await expect(excel(page).getByText(/dòng tổng của phần hóa đơn/)).toBeVisible();
+  await expect(excel(page).getByText(/không thuộc bảng nào đang dùng/)).toBeVisible();
 });

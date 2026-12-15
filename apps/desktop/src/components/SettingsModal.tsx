@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { errorMessage, listReconcileSets, listSourceSchemas } from "../api";
 import { cn } from "../lib/utils";
@@ -7,7 +7,12 @@ import { CriteriaModal } from "./CriteriaModal";
 import type { CheckSource } from "./CriteriaModal";
 import { Select } from "./Select";
 import { TableReconcileModal } from "./TableReconcileModal";
-import { Dialog, DialogCloseButton, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalCloseButton, ModalContent, ModalHeader } from "./Modal";
+import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "./ui/field";
+import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
+import { Alert, AlertDescription } from "./ui/alert";
+import { useToast } from "../lib/toast";
 
 type Section = "reconcile" | "criteria";
 
@@ -31,7 +36,9 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const [schemas, setSchemas] = useState<DefinitionVersion<SourceSchemaDefinition>[] | null>(null);
   const [sets, setSets] = useState<DefinitionVersion<ReconcileSetDefinition>[]>([]);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error");
   const [notice, setNotice] = useState<string | null>(null);
+  useToast(notice, "success");
   // Reconcile: the two Excel file declarations whose columns are compared.
   const [left, setLeft] = useState("");
   const [right, setRight] = useState("");
@@ -39,6 +46,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const [reads, setReads] = useState<"FILE" | "RECONCILE">("FILE");
   const [file, setFile] = useState("");
   const [setKey, setSetKey] = useState("");
+  const id = useId();
 
   const load = () =>
     Promise.all([listSourceSchemas(), listReconcileSets()])
@@ -52,10 +60,10 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
     void load();
   }, []);
 
-  const schemaSelect = (label: string, value: string, onChange: (key: string) => void) => (
-    <label className="audit-field">
-      <span className="aside-label">{label}</span>
-      <Select value={value} onChange={(event) => onChange(event.target.value)} disabled={!schemas}>
+  const schemaSelect = (name: string, label: string, value: string, onChange: (key: string) => void) => (
+    <Field>
+      <FieldLabel htmlFor={`${id}-${name}`}>{label}</FieldLabel>
+      <Select id={`${id}-${name}`} value={value} onChange={(event) => onChange(event.target.value)} disabled={!schemas}>
         <option value="">Chọn khai báo cột</option>
         {(schemas ?? []).map((s) => (
           <option key={s.key} value={s.key}>
@@ -63,7 +71,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           </option>
         ))}
       </Select>
-    </label>
+    </Field>
   );
 
   const saved = (what: string) => (result: { key: string; version: number }) => {
@@ -82,16 +90,16 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="h-[min(860px,100%)] max-w-[1180px]">
-        <DialogHeader>
+      <ModalContent className="h-[min(860px,100%)] sm:max-w-[1180px]">
+        <ModalHeader>
           <div>
             <p className="eyebrow">Cài đặt</p>
             <DialogTitle asChild>
               <h3 className="mt-0.5 mb-0">{SECTIONS.find((s) => s.id === section)?.label}</h3>
             </DialogTitle>
           </div>
-          <DialogCloseButton label="Đóng cài đặt" />
-        </DialogHeader>
+          <ModalCloseButton label="Đóng cài đặt" />
+        </ModalHeader>
 
         <div className="grid min-h-0 flex-1 grid-cols-[220px_minmax(0,1fr)]">
           <nav className="grid content-start gap-0.5 border-r border-line px-2 py-2.5" aria-label="Mục cài đặt">
@@ -116,30 +124,20 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           </nav>
 
           <div className="flex min-h-0 flex-col overflow-y-auto px-[18px] py-3">
-            {error && (
-              <div className="notice notice-error" role="alert">
-                <span className="notice-body">{error}</span>
-              </div>
-            )}
-            {notice && (
-              <div className="notice" role="status">
-                <span className="notice-body">{notice}</span>
-              </div>
-            )}
             {schemas && schemas.length === 0 && (
-              <div className="notice" role="status">
-                <span className="notice-body">
+              <Alert className="mt-4" role="status">
+                <AlertDescription>
                   Chưa có khai báo cột nào. Khai báo cột ở bước Tệp Excel của một quy trình trước.
-                </span>
-              </div>
+                </AlertDescription>
+              </Alert>
             )}
 
             {section === "reconcile" && (
               <>
-                <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
-                  {schemaSelect("Tệp bên trái", left, setLeft)}
-                  {schemaSelect("Tệp bên phải", right, setRight)}
-                </div>
+                <FieldGroup className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
+                  {schemaSelect("left", "Tệp bên trái", left, setLeft)}
+                  {schemaSelect("right", "Tệp bên phải", right, setRight)}
+                </FieldGroup>
                 {left && right ? (
                   <TableReconcileModal
                     key={`${left}|${right}`}
@@ -161,34 +159,27 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
 
             {section === "criteria" && (
               <>
-                <fieldset className="schema-modes mb-3">
-                  <legend className="aside-label">Bộ tiêu chí đọc</legend>
-                  <label className="schema-mode">
-                    <input type="radio" name="settings-reads" checked={reads === "FILE"} onChange={() => setReads("FILE")} />
-                    <span>
-                      <strong>Một tệp Excel</strong>
-                    </span>
-                  </label>
-                  <label className="schema-mode">
-                    <input
-                      type="radio"
-                      name="settings-reads"
-                      checked={reads === "RECONCILE"}
-                      onChange={() => setReads("RECONCILE")}
-                    />
-                    <span>
-                      <strong>Bảng đối soát của hai tệp</strong>
-                    </span>
-                  </label>
-                </fieldset>
-                <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
+                <FieldSet className="mb-3">
+                  <FieldLegend variant="label">Bộ tiêu chí đọc</FieldLegend>
+                  <RadioGroup value={reads} onValueChange={(value) => setReads(value as typeof reads)} className="flex gap-6">
+                    <Field orientation="horizontal" className="w-auto">
+                      <RadioGroupItem value="FILE" id={`${id}-reads-file`} />
+                      <FieldLabel htmlFor={`${id}-reads-file`}>Một tệp Excel</FieldLabel>
+                    </Field>
+                    <Field orientation="horizontal" className="w-auto">
+                      <RadioGroupItem value="RECONCILE" id={`${id}-reads-reconcile`} />
+                      <FieldLabel htmlFor={`${id}-reads-reconcile`}>Bảng đối soát của hai tệp</FieldLabel>
+                    </Field>
+                  </RadioGroup>
+                </FieldSet>
+                <FieldGroup className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
                   {reads === "FILE" ? (
-                    schemaSelect("Tệp Excel", file, setFile)
+                    schemaSelect("file", "Tệp Excel", file, setFile)
                   ) : (
                     <>
-                      <label className="audit-field">
-                        <span className="aside-label">Cấu hình đối soát</span>
-                        <Select value={setKey} onChange={(event) => setSetKey(event.target.value)}>
+                      <Field>
+                        <FieldLabel htmlFor={`${id}-set`}>Cấu hình đối soát</FieldLabel>
+                        <Select id={`${id}-set`} value={setKey} onChange={(event) => setSetKey(event.target.value)}>
                           <option value="">Chọn cấu hình</option>
                           {sets.map((s) => (
                             <option key={s.key} value={s.key}>
@@ -196,12 +187,12 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
                             </option>
                           ))}
                         </Select>
-                      </label>
-                      {schemaSelect("Tệp bên trái", left, setLeft)}
-                      {schemaSelect("Tệp bên phải", right, setRight)}
+                      </Field>
+                      {schemaSelect("left", "Tệp bên trái", left, setLeft)}
+                      {schemaSelect("right", "Tệp bên phải", right, setRight)}
                     </>
                   )}
-                </div>
+                </FieldGroup>
                 {criteriaSource ? (
                   <CriteriaModal
                     key={JSON.stringify(criteriaSource)}
@@ -221,7 +212,7 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
             )}
           </div>
         </div>
-      </DialogContent>
+      </ModalContent>
     </Dialog>
   );
 }

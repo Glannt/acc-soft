@@ -26,9 +26,26 @@ const APP_ORIGIN: &str = if cfg!(windows) {
 };
 
 fn app(data_dir: &Path) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
+    app_with_session(data_dir, Some(full_session()))
+}
+
+fn full_session() -> licensing::Session {
+    licensing::Session {
+        account_id: "acc-test".into(),
+        display_name: "Test".into(),
+        perms: licensing::Perm::ALL.into_iter().collect(),
+        expires_at: chrono::Utc::now() + chrono::Duration::days(7),
+        mode: licensing::Mode::Full,
+    }
+}
+
+fn app_with_session(
+    data_dir: &Path,
+    session: Option<licensing::Session>,
+) -> (App<MockRuntime>, WebviewWindow<MockRuntime>) {
     let database = Database::open(data_dir.join("audit.sqlite")).expect("open database");
     let app = with_commands(mock_builder())
-        .manage(AppState::new(database))
+        .manage(AppState::new(database, session))
         // The real context: real capabilities (ACL) and the real window label.
         .build(tauri::generate_context!())
         .expect("build mock app");
@@ -1542,4 +1559,148 @@ fn a_stored_run_gives_its_result_tables_through_ipc() {
 
     let missing = invoke(&webview, "load_run_results", json!({ "runId": "nope" })).unwrap_err();
     assert_eq!(missing["code"], "AUDIT_RUN_NOT_FOUND", "{missing}");
+}
+
+fn code_of(result: Result<Value, Value>) -> String {
+    result.unwrap_err()["code"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn commands_need_a_session_and_the_right_permission_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+
+    // No session: business commands are refused, app_status still answers.
+    let (_app, webview) = app_with_session(dir.path(), None);
+    assert_eq!(
+        code_of(invoke(&webview, "list_workflows", json!({}))),
+        "LICENSE_REQUIRED"
+    );
+    assert_eq!(
+        code_of(invoke(&webview, "load_audit_run", json!({ "runId": "x" }))),
+        "LICENSE_REQUIRED"
+    );
+    assert!(invoke(&webview, "app_status", json!({})).is_ok());
+    drop((_app, webview));
+
+    // Viewer: may list, may not edit or run.
+    let mut viewer = full_session();
+    viewer.perms = [licensing::Perm::WorkflowView, licensing::Perm::RunView]
+        .into_iter()
+        .collect();
+    let (_app, webview) = app_with_session(dir.path(), Some(viewer));
+    assert!(invoke(&webview, "list_workflows", json!({})).is_ok());
+    assert_eq!(
+        code_of(invoke(
+            &webview,
+            "create_workflow",
+            json!({ "name": "n", "definition": {} })
+        )),
+        "PERMISSION_DENIED"
+    );
+    assert_eq!(
+        code_of(invoke(
+            &webview,
+            "save_criteria_set",
+            json!({ "key": "k", "definition": {} })
+        )),
+        "PERMISSION_DENIED"
+    );
+    drop((_app, webview));
+
+    // Read-only mode (run.view + license.view): stored runs load, a trial run is blocked.
+    let read_only = licensing::force_read_only(full_session(), licensing::ReadOnlyReason::Expired);
+    let (_app, webview) = app_with_session(dir.path(), Some(read_only));
+    let loaded = code_of(invoke(
+        &webview,
+        "load_audit_run",
+        json!({ "runId": "missing" }),
+    ));
+    assert_eq!(loaded, "AUDIT_RUN_NOT_FOUND");
+    assert_eq!(
+        code_of(invoke(
+            &webview,
+            "run_workflow_draft",
+            json!({ "definition": {}, "date": "2026-12-01", "files": {} })
+        )),
+        "PERMISSION_DENIED"
+    );
+}
+
+#[test]
+fn write_and_config_commands_are_gated_by_group_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let denied_args = [
+        (
+            "run_workflow_draft",
+            json!({ "definition": {}, "date": "2026-12-01", "files": {} }),
+        ),
+        ("create_workflow", json!({ "name": "n", "definition": {} })),
+        (
+            "save_reconcile_set",
+            json!({ "key": "k", "definition": {} }),
+        ),
+        ("save_criteria_set", json!({ "key": "k", "definition": {} })),
+    ];
+
+    let (_app, webview) = app_with_session(dir.path(), None);
+    for (cmd, args) in &denied_args {
+        assert_eq!(
+            code_of(invoke(&webview, cmd, args.clone())),
+            "LICENSE_REQUIRED",
+            "{cmd}"
+        );
+    }
+    drop((_app, webview));
+
+    // A viewer holds neither edit nor config permissions.
+    let mut viewer = full_session();
+    viewer.perms = [licensing::Perm::WorkflowView, licensing::Perm::RunView]
+        .into_iter()
+        .collect();
+    let (_app, webview) = app_with_session(dir.path(), Some(viewer));
+    for (cmd, args) in &denied_args {
+        assert_eq!(
+            code_of(invoke(&webview, cmd, args.clone())),
+            "PERMISSION_DENIED",
+            "{cmd}"
+        );
+    }
+    drop((_app, webview));
+
+    // Config permissions are separate: reconcile edit does not unlock criteria edit.
+    let mut reconcile_only = full_session();
+    reconcile_only.perms = [licensing::Perm::ConfigReconcileEdit].into_iter().collect();
+    let (_app, webview) = app_with_session(dir.path(), Some(reconcile_only));
+    assert_eq!(
+        code_of(invoke(
+            &webview,
+            "save_criteria_set",
+            json!({ "key": "k", "definition": {} })
+        )),
+        "PERMISSION_DENIED"
+    );
+    // Past the gate: the empty definition is rejected as input, not as a permission.
+    assert_ne!(
+        code_of(invoke(
+            &webview,
+            "save_reconcile_set",
+            json!({ "key": "k", "definition": {} })
+        )),
+        "PERMISSION_DENIED"
+    );
+    drop((_app, webview));
+
+    // Full permissions: view, edit and run groups all work.
+    let (_app, webview) = app_with_session(dir.path(), Some(full_session()));
+    assert!(invoke(&webview, "list_workflows", json!({})).is_ok());
+    let key = create_file_check_workflow(&webview);
+    assert!(!key.is_empty());
+    assert_ne!(
+        code_of(invoke(
+            &webview,
+            "run_workflow_draft",
+            json!({ "definition": {}, "date": "bad", "files": {} })
+        )),
+        "PERMISSION_DENIED"
+    );
 }

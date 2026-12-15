@@ -88,4 +88,4 @@ Chế độ trình duyệt được dán nhãn **Bản xem trước** và không
 - Lỗi trả về UI có mã ổn định (`code`) kèm thông báo tiếng Việt. Log ghi vào thư mục log của ứng dụng (`acc-soft.log`; trên Windows là `%LOCALAPPDATA%\com.accsoft.kiotviet-audit\logs`), không chứa dữ liệu khách hàng, giá trị ô hay đường dẫn đầy đủ.
 - Không lưu số điện thoại khách hàng; file thật chỉ nằm trong `samples/local/` và không được commit.
 
-Chi tiết: [`docs/domain/mvp-database-schema.md`](docs/domain/mvp-database-schema.md).
+Chi tiết: [`plan.md`](plan.md) §5.3 và `crates/audit-infrastructure/migrations/`.

@@ -35,7 +35,7 @@ fn activate_definitions(conn: &mut Connection) {
             DefinitionStatus::Approved,
             DefinitionStatus::Active,
         ] {
-            definition_store::transition(conn, kind, key, 1, to, None).unwrap();
+            definition_store::transition(conn, "LOCAL_USER", kind, key, 1, to, None).unwrap();
         }
     }
 }
@@ -255,9 +255,15 @@ fn a_run_follows_the_pinned_version_and_a_rerun_replays_the_old_one() {
         "Có quần",
         &json!([{ "id": "c1", "column": "item", "test": { "op": "CONTAINS_KEYWORD", "keywords": ["quần"] } }]),
     );
-    let version =
-        definition_store::save_draft(&mut conn, DefinitionKind::CriteriaSet, "ao", &v2, None)
-            .unwrap();
+    let version = definition_store::save_draft(
+        &mut conn,
+        "LOCAL_USER",
+        DefinitionKind::CriteriaSet,
+        "ao",
+        &v2,
+        None,
+    )
+    .unwrap();
     assert_eq!(version, 2);
     let second = run_from_editor(&mut conn, &key, VERSION, DAY, &files, true).unwrap();
     assert_eq!(second.mode, RunMode::Production);
@@ -305,15 +311,21 @@ fn a_reconcile_on_the_order_table_points_at_every_line_of_the_code() {
         ),
     ] {
         assert_eq!(
-            definition_store::save_draft(&mut conn, kind, key, &definition, None).unwrap(),
+            definition_store::save_draft(&mut conn, "LOCAL_USER", kind, key, &definition, None)
+                .unwrap(),
             2
         );
     }
     let mut workflow = common::user_workflow_definition();
     workflow["nodes"][3]["params"]["set_version"] = json!(2);
     workflow["nodes"][5]["params"]["criteria_version"] = json!(2);
-    let key = audit_core::workflow_store::create_workflow(&conn, "Theo đơn", &workflow.to_string())
-        .unwrap_or_else(|error| panic!("{error:?}"));
+    let key = audit_core::workflow_store::create_workflow(
+        &conn,
+        "LOCAL_USER",
+        "Theo đơn",
+        &workflow.to_string(),
+    )
+    .unwrap_or_else(|error| panic!("{error:?}"));
     let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
     let run = run_from_editor(&mut conn, &key, VERSION, DAY, &files, true).unwrap();
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);

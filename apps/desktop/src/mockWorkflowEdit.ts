@@ -14,10 +14,15 @@ import type {
   ConditionalRule,
   CriteriaRule,
   CriteriaSetDefinition,
+  CriterionDefinition,
+  LibrarySave,
   ReconcilePreview,
   ReconcilePreviewSide,
   ReconcileSetDefinition,
+  ReportTableCatalog,
+  ReportTableSpec,
   SchemaColumn,
+  SchemaTable,
   SourceSchemaDefinition,
   WorkflowCatalog,
   WorkflowDataType,
@@ -39,6 +44,7 @@ const fixed = (name: string, type: WorkflowDataType, required = true, many = fal
   many,
 });
 const version = (name: string, label: string) => ({ name, label, kind: { kind: "version" as const }, required: false });
+const tableParam = (name: string, label: string) => ({ name, label, kind: { kind: "text" as const, max: 40 }, required: false });
 const start = [fixed("start", "SIGNAL", false)];
 const findingsOut = [fixed("findings", "FINDINGS", false)];
 
@@ -57,31 +63,41 @@ export const catalog: WorkflowCatalog = {
   sourceCodes: { DAILY_SUMMARY: "BC", INVOICE_DETAIL: "HDCT", RETURN_DETAIL: "HDTH" },
   nodes: [
     spec("trigger.manual", "Bấm chạy", "Người dùng bấm “Chạy đối soát”.", [], start),
-    spec("source.excel", "Tệp Excel", "Tệp Excel bạn tự khai báo cột (CR-002). Đọc theo khai báo đã lưu; nối vào bước Đối soát.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false)], [
+    spec("source.excel", "Tệp Excel", "Tệp Excel bạn tự khai báo cột. Đọc theo khai báo đã lưu; nối vào bước Đối soát.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false)], [
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
     ]),
     spec("reconcile.tables", "Đối soát", "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng. Cổng Kết quả (tùy chọn): các đơn chỉ có ở một tệp, khi cấu hình bật báo.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false), fixed("findings", "FINDINGS", false)], [
       { name: "set", label: "Cấu hình đối soát", kind: { kind: "text", max: 64 }, required: true },
       version("set_version", "Phiên bản cấu hình đối soát"),
+      tableParam("left_table", "Bảng trái"),
+      tableParam("right_table", "Bảng phải"),
     ]),
     spec("check.criteria", "Kiểm tra", "Kiểm tra từng dòng của một bảng (Tệp Excel, Lọc bảng hoặc Gom nhóm), hoặc đọc bảng đối soát (chỉ đọc), theo tiêu chí bạn tạo. Nối đúng một cổng vào.", [fixed("table", "SOURCE_TABLE", false), fixed("reconcile", "RECONCILE_TABLE", false)], findingsOut, [
       { name: "criteria", label: "Bộ tiêu chí", kind: { kind: "text", max: 64 }, required: true },
       version("criteria_version", "Phiên bản bộ tiêu chí"),
+      tableParam("table", "Bảng"),
     ]),
     spec("table.filter", "Lọc bảng", "Giữ các cột bạn chọn và, nếu muốn, chỉ các dòng có giá trị bạn chọn ở một cột. Không đổi giá trị; mỗi dòng giữ nguồn gốc của nó. Nối tiếp vào Kiểm tra, Đối soát hoặc một bước Lọc bảng khác.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
       { name: "columns", label: "Cột giữ lại", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: true },
       { name: "row_column", label: "Lọc dòng theo cột", kind: { kind: "text", max: 64 }, required: false },
       { name: "row_values", label: "Giữ dòng có giá trị", kind: { kind: "list", max_items: 50, max_chars: 200 }, required: false },
+      tableParam("table", "Bảng"),
     ]),
     spec("table.group", "Gom nhóm", "Gom các dòng cùng giá trị ở cột “Nhóm theo” (ví dụ cùng mã hóa đơn) thành một dòng. Mỗi cột còn lại: lấy 1 lần, cộng dồn hoặc gộp chữ. Mỗi dòng giữ các dòng nguồn của nó.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
       { name: "group_by", label: "Nhóm theo", kind: { kind: "list", max_items: 3, max_chars: 64 }, required: true },
       { name: "once", label: "Lấy 1 lần", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
       { name: "sum", label: "Cộng dồn", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
       { name: "join", label: "Gộp chữ", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
+      tableParam("table", "Bảng"),
+    ]),
+    spec("table.totals", "Tính tổng", "Cộng các cột Tiền hoặc Số lượng của một hoặc hai bảng. Mỗi tổng có tên và các cột cần cộng, lấy từ bảng trái hoặc phải. Ra một dòng, mỗi tổng một cột, để bước Kiểm tra so sánh. Ô trống hoặc không hợp lệ làm tổng đó chưa có giá trị, không tính là 0.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE", false)], [fixed("table", "SOURCE_TABLE", false)], [
+      { name: "totals", label: "Các tổng", kind: { kind: "totals", max_items: 50, max_columns: 20, max_chars: 80 }, required: true },
+      tableParam("left_table", "Bảng trái"),
+      tableParam("right_table", "Bảng phải"),
     ]),
     spec("flow.merge_findings", "Gộp kết quả", "Gộp kết quả của nhiều bước.", [fixed("findings", "FINDINGS", true, true)], findingsOut, [], "LEGACY"),
-    spec("output.store_run", "Lưu lần đối soát", "Bản cũ: kết quả giờ được gom tự động và lưu bằng nút “Lưu lần đối soát” (CR-023).", [fixed("findings", "FINDINGS")], findingsOut, [], "LEGACY"),
+    spec("output.store_run", "Lưu lần đối soát", "Bản cũ: kết quả giờ được gom tự động và lưu bằng nút “Lưu lần đối soát”.", [fixed("findings", "FINDINGS")], findingsOut, [], "LEGACY"),
   ],
   dataTypes: [
     { type: "SOURCE_FILE", label: "Tệp nguồn" },
@@ -343,12 +359,69 @@ const PRESET_COLUMNS: SchemaColumn[] = [
   { key: "payment_group_row", label: "Dòng nhóm thanh toán (Excel)", type: "CODE", required: false },
 ];
 
+// shortcut: the total tables' columns as Rust gives them (CR-038), kept by hand.
+const TOTAL_COLUMNS: SchemaColumn[] = [
+  { key: "record_type", label: "Loại dòng", type: "CODE", required: false },
+  { key: "section", label: "Phần", type: "TEXT", required: false },
+  { key: "payment_method", label: "Phương thức thanh toán", type: "CODE", required: false },
+  { key: "label", label: "Nhãn", type: "TEXT", required: false },
+  { key: "document_count", label: "Số chứng từ", type: "QUANTITY", required: false },
+  { key: "quantity", label: "Số lượng", type: "QUANTITY", required: false },
+  { key: "gross_amount", label: "Tổng tiền hàng", type: "MONEY", required: false },
+  { key: "net_revenue_amount", label: "Doanh thu", type: "MONEY", required: false },
+  { key: "paid_amount", label: "Thực thu", type: "MONEY", required: false },
+];
+
+const DEFAULT_TABLES: ReportTableSpec[] = [
+  { key: "documents", name: "Chứng từ", enabled: true },
+  { key: "section_totals", name: "Tổng toàn bộ", enabled: true, rows: [{ kind: "SECTION_TOTAL", section: "INVOICE" }] },
+  {
+    key: "payment_totals",
+    name: "Tổng theo phương thức · Hóa đơn",
+    enabled: true,
+    rows: [
+      { kind: "PAYMENT_METHOD", section: "INVOICE" },
+      { kind: "PAYMENT_ACCOUNT", section: "INVOICE" },
+    ],
+  },
+  {
+    key: "return_payment_totals",
+    name: "Tổng theo phương thức · Trả hàng",
+    enabled: true,
+    rows: [
+      { kind: "SECTION_TOTAL", section: "RETURN" },
+      { kind: "PAYMENT_METHOD", section: "RETURN" },
+      { kind: "PAYMENT_ACCOUNT", section: "RETURN" },
+    ],
+  },
+];
+
+export async function reportTableCatalog(): Promise<ReportTableCatalog> {
+  await wait(40);
+  return {
+    documents: PRESET_COLUMNS,
+    totals: TOTAL_COLUMNS,
+    defaults: DEFAULT_TABLES,
+    payment_methods: ["TM", "CK", "Ví", "Thẻ", "Khác"],
+  };
+}
+
 function withColumns(
   version: DefinitionVersion<SourceSchemaDefinition>,
 ): DefinitionVersion<SourceSchemaDefinition> {
-  const columns =
-    version.definition.layout.kind === "KIOTVIET_DAILY_REPORT" ? PRESET_COLUMNS : version.definition.columns;
-  return { ...version, columns };
+  const definition = version.definition;
+  if (definition.layout.kind !== "KIOTVIET_DAILY_REPORT") {
+    const tables: SchemaTable[] = [{ key: "main", name: "Bảng chính", columns: definition.columns }];
+    return { ...version, columns: definition.columns, tables };
+  }
+  const tables: SchemaTable[] = (definition.tables ?? DEFAULT_TABLES)
+    .filter((t) => t.enabled)
+    .map((t) => ({
+      key: t.key,
+      name: t.name,
+      columns: (t.key === "documents" ? PRESET_COLUMNS : TOTAL_COLUMNS).filter((c) => !(t.off ?? []).includes(c.key)),
+    }));
+  return { ...version, columns: tables[0]?.columns ?? [], tables };
 }
 
 // --- Reconcile sets (WF-077) ------------------------------------------------
@@ -398,6 +471,7 @@ export async function readSourceRows(
   _schemaVersion: number | null,
   _offset: number,
   _limit: number,
+  _table: string | null = null,
 ): Promise<SourceRows> {
   await wait(80);
   throw {
@@ -409,6 +483,7 @@ export async function readSourceRows(
 export async function previewSourceTable(source: {
   path: string;
   schema: SourceSchemaDefinition;
+  table?: string;
 }): Promise<ReconcilePreviewSide> {
   await wait(120);
   const fileName = source.path.split(/[\\/]/).pop() ?? source.path;
@@ -426,19 +501,26 @@ export async function previewSourceTable(source: {
       ]
     : [];
   if (source.schema.layout.kind !== "KIOTVIET_DAILY_REPORT") {
-    return { fileName, sheet: "Sheet1", records: 4, issues: filtered };
+    return { fileName, sheet: "Sheet1", records: 4, issues: filtered, tables: [{ key: "main", name: "Bảng chính", records: 4 }] };
   }
   const note = (code: string, rows: number[], message: string) => ({ code, blocking: false, column: null, rows, message });
+  // CR-038: the counts of the 3.12.26 sample, per default table.
+  const counts: Record<string, number> = { documents: 311, section_totals: 1, payment_totals: 6, return_payment_totals: 5 };
+  const tables = (source.schema.tables ?? DEFAULT_TABLES)
+    .filter((t) => t.enabled)
+    .map((t) => ({ key: t.key, name: t.name, records: counts[t.key] ?? 0 }));
+  const picked = tables.find((t) => t.key === (source.table || tables[0]?.key));
   return {
     fileName,
     sheet: "EndOfDayDocumentLC",
-    records: 312,
+    records: picked?.records ?? 0,
+    tables,
     issues: [
-      note("ROW_EXCLUDED_SECTION_TOTAL", [12, 340], "2 dòng tổng của phần hóa đơn / trả hàng không đưa vào đối soát."),
+      note("PRESET_LAYOUT", [], "Mẫu báo cáo: Báo cáo cuối ngày KiotViet — cột “Mã chứng từ”."),
       note(
         "ROW_EXCLUDED_PAYMENT_GROUP",
-        [14, 15, 90, 300],
-        "4 dòng tổng / tiêu đề nhóm thanh toán không đưa vào đối soát; chứng từ bên dưới nhận cột “Nhóm thanh toán”.",
+        [15, 327],
+        "2 dòng tiêu đề / tổng nhóm thanh toán không thuộc bảng nào đang dùng; chứng từ bên dưới nhận cột “Nhóm thanh toán”.",
       ),
       ...filtered,
     ],
@@ -558,7 +640,7 @@ const legacyPrefixSet: DefinitionVersion<CriteriaSetDefinition> = {
   version: 1,
   status: "DRAFT",
   definition: {
-    name: "Loại đơn theo mã nhân viên (WF-105)",
+    name: "Loại đơn theo mã nhân viên",
     criteria: [],
     combination: {
       kind: "PREFIX_TABLE",
@@ -573,7 +655,7 @@ const legacyPrefixSet: DefinitionVersion<CriteriaSetDefinition> = {
     message: "Dữ liệu chưa đủ để kết luận — cần xác minh với chứng từ nguồn",
   },
   sha256: "preview",
-  changeReason: "Bộ đã lưu trước CR-010",
+  changeReason: "Bộ đã lưu theo cách cũ",
   createdAt: "2026-12-05T08:00:00.000Z",
 };
 
@@ -584,7 +666,7 @@ const saleConditionalSet: DefinitionVersion<CriteriaSetDefinition> = {
   status: "DRAFT",
   definition: saleConditionalJson.criteria_set as unknown as CriteriaSetDefinition,
   sha256: "preview",
-  changeReason: "Luật SALE R1–R3 theo CR-014",
+  changeReason: "Luật SALE R1–R3",
   createdAt: "2026-12-08T08:00:00.000Z",
 };
 
@@ -645,6 +727,50 @@ export async function saveCriteriaSet(
   };
   criteriaSets.set(key, [...versions.slice(0, newest ? -1 : versions.length), saved]);
   return saved;
+}
+
+// CR-033: the shared library, seeded from the SALE set's criteria.
+const library = new Map<string, DefinitionVersion<CriterionDefinition>>(
+  saleConditionalSet.definition.criteria.map((c) => [
+    c.id,
+    { ...saleConditionalSet, key: c.id, definition: { ...c }, changeReason: null },
+  ]),
+);
+
+export async function listCriteriaLibrary(): Promise<DefinitionVersion<CriterionDefinition>[]> {
+  await wait(60);
+  return [...library.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+/** Mirrors `definition_store::save_library_criterion`: copies in sets follow. */
+export async function saveLibraryCriterion(key: string, definition: CriterionDefinition): Promise<LibrarySave> {
+  await wait(100);
+  if (!definition.label?.trim() || definition.lib) {
+    throw { code: "DEFINITION_INVALID", message: "Tiêu chí cần tên." };
+  }
+  const saved = { ...(library.get(key) ?? saleConditionalSet), key, version: 1, status: "DRAFT", definition } as DefinitionVersion<CriterionDefinition>;
+  library.set(key, saved);
+  const updated: string[] = [];
+  for (const [setKey, versions] of criteriaSets) {
+    const newest = versions[versions.length - 1];
+    if (!newest.definition.criteria.some((c) => c.lib === key)) continue;
+    const criteria = newest.definition.criteria.map((c) => (c.lib === key ? { ...definition, id: c.id, lib: key } : c));
+    versions[versions.length - 1] = { ...newest, definition: { ...newest.definition, criteria } };
+    updated.push(setKey);
+  }
+  return { saved, updated, refused: [] };
+}
+
+/** CR-033: "Xóa" leaves the library; sets keep their copy. */
+export async function archiveLibraryCriterion(key: string): Promise<void> {
+  await wait(60);
+  library.delete(key);
+}
+
+/** The newest version of each criteria set that copies library criterion `key`. */
+export async function setsCopying(key: string): Promise<{ key: string; name: string }[]> {
+  const sets = await listCriteriaSets();
+  return sets.filter((s) => s.definition.criteria.some((c) => c.lib === key)).map((s) => ({ key: s.key, name: s.definition.name }));
 }
 
 // shortcut: mirrors ReconcileSet::table_columns for the preview only (money columns);
@@ -854,7 +980,7 @@ export function seedOrderWorkflow(): Promise<void> {
       criteria_sets: Record<string, CriteriaSetDefinition>;
       workflow: { name: string; definition: WorkflowDefinition };
     };
-    const reason = "Quy trình theo đơn (CR-004)";
+    const reason = "Quy trình theo đơn";
     for (const [key, definition] of Object.entries(seed.source_schemas)) {
       await saveSourceSchema(key, definition, reason);
     }

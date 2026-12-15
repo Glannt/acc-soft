@@ -1,6 +1,6 @@
 //! Audit rules. Pure functions: no I/O, no database (AGENTS.md §10).
 //!
-//! Definitions and approval: `docs/change-requests/CR-001-owner-directed-audit-rules.md`.
+//! CR-001 rules, kept for tests only; replaced by user-built workflows (`docs/history.md` §12).
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 

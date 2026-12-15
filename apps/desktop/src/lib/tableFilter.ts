@@ -7,7 +7,7 @@ import { GROUP_KIND, groupOf, groupedColumns } from "./tableGroup";
 import type { Definition } from "./workflowEditor";
 
 export const FILTER_KIND = "table.filter";
-const EXCEL_KIND = "source.excel";
+export const EXCEL_KIND = "source.excel";
 /** Limits of the step's parameters (`catalog.rs`). */
 export const MAX_FILTER_COLUMNS = 200;
 export const MAX_FILTER_VALUES = 50;
@@ -18,7 +18,43 @@ type Node = Definition["nodes"][number];
  * The "Tệp Excel" step a table input comes from, through any "Lọc bảng" and
  * "Gom nhóm" steps, and those steps in order from the file on.
  */
-export function tableSource(definition: Definition, node: string, port: string): { source: Node; steps: Node[] } | null {
+/** CR-038: the parameter naming which table of a file an input port reads. */
+export const tableParamOf = (port: string): string =>
+  port === "left" ? "left_table" : port === "right" ? "right_table" : "table";
+
+/** CR-038: the table a step reads when it names none ("Chứng từ"; `main` for declared columns). */
+export const DEFAULT_TABLES = ["documents", "main"];
+
+/** CR-038: every table parameter of the steps. */
+export const TABLE_PARAMS = ["table", "left_table", "right_table"];
+
+/**
+ * CR-038: the columns of the table `key` of a file schema; no key = its
+ * "Chứng từ" table (`main` for declared columns), as the run reads it. A
+ * table the file does not have in use gives no columns (the step shows it).
+ */
+export function fileTableColumns(
+  schema: { columns?: SchemaColumn[]; tables?: { key: string; columns: SchemaColumn[] }[]; definition: { columns: SchemaColumn[] } },
+  key?: string,
+): SchemaColumn[] {
+  const tables = schema.tables ?? [];
+  if (tables.length > 0) {
+    const wanted = key || DEFAULT_TABLES.find((k) => tables.some((t) => t.key === k)) || "documents";
+    return tables.find((t) => t.key === wanted)?.columns ?? [];
+  }
+  return schema.columns ?? schema.definition.columns;
+}
+
+/**
+ * The "Tệp Excel" step a table input comes from, the "Lọc bảng" / "Gom nhóm"
+ * steps in between, and (CR-038) the file table the first of them, or the
+ * step itself, reads.
+ */
+export function tableSource(
+  definition: Definition,
+  node: string,
+  port: string,
+): { source: Node; steps: Node[]; tableKey?: string } | null {
   const seen = new Set<string>();
   const steps: Node[] = [];
   let at = { node, port };
@@ -30,7 +66,9 @@ export function tableSource(definition: Definition, node: string, port: string):
     }
     seen.add(from.id);
     if (from.type === EXCEL_KIND) {
-      return { source: from, steps: steps.reverse() };
+      const reader = definition.nodes.find((n) => n.id === at.node);
+      const key = reader?.params[tableParamOf(at.port)];
+      return { source: from, steps: steps.reverse(), tableKey: typeof key === "string" && key ? key : undefined };
     }
     if (from.type !== FILTER_KIND && from.type !== GROUP_KIND) {
       return null;

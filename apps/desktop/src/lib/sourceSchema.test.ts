@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   blankColumn,
+  methodsOf,
   columnsFromInspection,
   draftProblems,
   emptyDraft,
@@ -179,5 +180,18 @@ describe("schema drafts", () => {
       "Mỗi cột cần chữ cột, ví dụ A, B, AA.",
     ]);
     expect(draftProblems({ ...emptyDraft(), name: "BC", code: "BC", mode: "KIOTVIET_DAILY_REPORT" })).toEqual([]);
+  });
+});
+
+describe("CR-038: payment-method labels typed in the schema", () => {
+  const defaults = ["TM", "CK", "Ví", "Thẻ", "Khác"];
+  it("keeps the defaults as no list, so the stored schema does not change", () => {
+    expect(methodsOf(" TM, CK,Ví , Thẻ, Khác ", defaults)).toBeNull();
+  });
+  it("trims, drops blanks and repeats, keeps the order", () => {
+    expect(methodsOf("TM, CK, , Điểm, CK", defaults)).toEqual(["TM", "CK", "Điểm"]);
+  });
+  it("an empty list stays empty, for the core to refuse", () => {
+    expect(methodsOf(" , ", defaults)).toEqual([]);
   });
 });

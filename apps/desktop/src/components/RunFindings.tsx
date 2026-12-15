@@ -11,7 +11,7 @@ import {
   USER_DEFINED,
   USER_RULE_LABEL,
 } from "../lib/audit";
-import { formatDate, formatDateTime, formatNumber, formatSignedMoney } from "../lib/format";
+import { formatDate, formatDateTime, formatNumber, formatSignedMoney, policyLabel } from "../lib/format";
 import type { AuditRun, Finding, ReviewStatus } from "../types";
 import { matchesSearch } from "../lib/search";
 import { Badge } from "./Badge";
@@ -19,6 +19,7 @@ import { SearchBox } from "./SearchBox";
 import { FilterField, FilterMenu, FilterSwitch } from "./FilterMenu";
 import { FindingPanel } from "./FindingPanel";
 import { Select } from "./Select";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 
 type StatusFilter = "all" | ReviewStatus;
 
@@ -79,7 +80,7 @@ export function RunFindings({ run, onChanged }: RunFindingsProps) {
         <div className="stat">
           <span className="stat-label">Tổng kết quả</span>
           <span className="stat-value">{formatNumber(run.findings.length)}</span>
-          <span className="stat-caption">{run.policyVersion}</span>
+          <span className="stat-caption">{policyLabel(run.policyVersion)}</span>
         </div>
       </div>
 
@@ -125,15 +126,19 @@ export function RunFindings({ run, onChanged }: RunFindingsProps) {
       <div className="table-frame">
         {visible.length === 0 ? (
           run.findings.length === 0 ? (
-            <div className="empty-state empty-state-ok" role="status">
-              <p className="empty-title">✓ Không phát hiện sai sót</p>
-              <p className="empty-body">Chạy xong, không có chênh lệch nào theo quy tắc đã cấu hình.</p>
-            </div>
+            <Empty className="bg-in-wash" role="status">
+              <EmptyHeader>
+                <EmptyTitle className="text-in-text">✓ Không phát hiện sai sót</EmptyTitle>
+                <EmptyDescription>Chạy xong, không có chênh lệch nào theo quy tắc đã cấu hình.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           ) : (
-            <div className="empty-state">
-              <p className="empty-title">Không có kết quả cho bộ lọc này</p>
-              <p className="empty-body">Chọn bộ lọc khác để xem các kết quả còn lại.</p>
-            </div>
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>Không có kết quả cho bộ lọc này</EmptyTitle>
+                <EmptyDescription>Chọn bộ lọc khác để xem các kết quả còn lại.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
           )
         ) : (
           <table>
