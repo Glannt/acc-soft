@@ -201,6 +201,17 @@ Do agent chốt khi làm kế hoạch 3 (acc-soft dùng vé). Chưa phải quy�
 - **Tài khoản trong nhật ký:** cột actor/author nay ghi **id tài khoản** của phiên (thay `LOCAL_USER`); dòng lịch sử cũ giữ nguyên, không sửa.
 - **Ánh xạ và điểm còn mở (CR-020 §5):** `set_finding_status` → `workflow.run` (Q-20.20); chế độ chỉ xem không có `workflow.view` nên không mở được danh sách quy trình (Q-20.19); `audit_finding_event`, `workflow_version_event` chưa có cột actor (Q-20.21); `settings.edit`, `run.export` chưa có lệnh dùng (Q-20.22); chưa có giới hạn cứng chuỗi làm mới (Q-20.23); `Grant` của `license-format` v0.1.0 không có `expires_at`, app tính `issuedAt + 7 ngày` chỉ để hiển thị, quyết định chế độ dùng `Grant.status` (Q-20.24, theo dõi: `license-format` v0.1.1).
 
+## Quyết định khi làm LIC-008, PSH-100/101 (14–15/12/2026)
+
+Phía PSH: owner chấp nhận cùng ADR-0010 của PSH (15/12/2026). Phía acc-soft và `portal-kit`: do agent chốt, chờ owner xác nhận (CR-020 Q-20.25…Q-20.28).
+
+- **Ký manifest:** `keytool sign-manifest --key <tệp khóa phát hành> --product --version --channel --asset <tệp>=<url>` (portal-kit, nhánh `feat/keytool-sign-manifest`); tính SHA-256 và cỡ từ tệp, URL tài sản phải `https://`. Khóa chỉ đọc từ đường dẫn, không in ra.
+- **Phát hành acc-soft:** `scripts/release.ps1` build NSIS, chép bộ cài sang tên ASCII `so-cai_<version>_x64-setup.exe` (GitHub đổi tên tài sản có khoảng trắng/Unicode), ký `manifest.json`, in sẵn lệnh `gh release` cho owner chạy (script không tự tạo release). `productName` = "Sổ Cái" (trùng `displayName` trong danh mục), `mainBinaryName` = `so-cai`; NSIS cài theo người dùng: khóa `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sổ Cái`, `DisplayIcon` = `"$INSTDIR\so-cai.exe"`.
+- **PSH tìm bản đã cài:** đọc khóa Uninstall trên theo `displayName`: `DisplayVersion` là bản đã cài, `DisplayIcon` (bỏ dấu nháy và hậu tố `,<số>`) là tệp chạy. Không có khóa → chưa cài.
+- **PSH cài/cập nhật:** manifest tải từ `manifestUrl` của danh mục đã ký (chỉ `https://`, ≤ 4 MiB), kiểm bằng `verify_manifest` với `releaseKey` của sản phẩm; chọn tài sản đầu tiên tên kết thúc `-setup.exe`; SHA-256 phải khớp trước khi ghi đĩa; Authenticode `NOTSIGNED` được (tài sản cổng), chữ ký hỏng chặn; chạy `<tệp> /S`; sau đó `DisplayVersion` phải bằng bản manifest, nếu không → `PORTAL_INSTALL_FAILED`. Tệp tạm luôn bị xóa. Phiên bản: chuỗi khác là "có bản khác" (chống quay lui chưa quyết).
+- **PSH giao vé:** sau đăng nhập/làm mới/cài, ghi vé vào `%APPDATA%\<appDataId>\licenses\inbox\psh-portal.key` (tệp tạm rồi đổi tên, ghi đè lần sau) cho sản phẩm đã cài mà vé có permission. acc-soft đọc hộp thư khi khởi động như LIC-007.
+- **PSH mở app:** chạy tệp `DisplayIcon`, không đối số, không shell; không cần phiên PSH.
+
 ## Thay đổi so với bản 2
 
 Bỏ vì owner (12/12/2026) chọn D1 + Worker (CR-020 bản 3):

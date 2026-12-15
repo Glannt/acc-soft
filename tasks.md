@@ -45,7 +45,8 @@ Câu hỏi còn mở khác: `docs/history.md` §11.1.
 | CR-033 | Thư viện tiêu chí, quy tắc lồng (thẻ phẳng, kéo thả) | P1 | `IN_REVIEW` | ADR-016 |
 | CR-036 | Hộp Đối soát theo bước, toast | P2 | `IN_REVIEW` | history §4, §8 |
 | LIC-002…007 | Giấy phép offline trong app | P0 | `IN_REVIEW` | CR-020, ADR-015 |
-| LIC-008, PSH-100/101/104/105 | Phát hành qua PSH, manifest ký | P0 | `IN_PROGRESS` | `docs/superpowers/plans/2026-12-14-cr-020-psh-launcher.md` |
+| LIC-008, PSH-100/101 | Phát hành qua PSH, manifest ký (trừ ghim app) | P0 | `IN_REVIEW` | CR-020 §4, ADR-015; PSH: PortableSoftwareHub#1 |
+| PSH-104/105 | Quản lý tài khoản, hướng dẫn vận hành | P0 | `TODO` | CR-020 §4 |
 | WIN-001 | Lưu / khôi phục cỡ, vị trí, phóng to cửa sổ (`tauri-plugin-window-state`); chưa thử trên Windows thật | P1 | `IN_REVIEW` | spec §7 |
 | WF-211 | Ô chọn cột chia ngăn Chung / Nhóm / Từng phép so | P2 | `IN_REVIEW` | CR-029 |
 

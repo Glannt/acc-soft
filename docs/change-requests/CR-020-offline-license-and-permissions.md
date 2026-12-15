@@ -6,7 +6,7 @@
 | Ngày            | 2026-12-09 (bản 3: 2026-12-12)                                                                                                                                                                                                                                                           |
 | Người yêu cầu   | Chủ dự án                                                                                                                                                                                                                                                                                |
 | Người phê duyệt | Chủ dự án — **đã duyệt 12/12/2026** (bản 3)                                                                                                                                                                                                                                              |
-| Trạng thái      | `APPROVED` 12/12/2026 bản 3 — owner đã trả lời Q-20.1…Q-20.18; kế hoạch 3 (LIC-002…007) đã code, `IN_REVIEW` chờ owner thử tay (14/12/2026); bước tiếp: LIC-008 + PSH (kế hoạch 4)                                                                                                                                                                                                 |
+| Trạng thái      | `APPROVED` 12/12/2026 bản 3 — owner đã trả lời Q-20.1…Q-20.18; kế hoạch 3 (LIC-002…007) đã code, `IN_REVIEW` chờ owner thử tay (14/12/2026); kế hoạch 4 (LIC-008, PSH-100, PSH-101) đã code, `IN_REVIEW` (15/12/2026)                                                                                                                                                                                                 |
 | Sửa đổi         | `spec.md` §11.4 "phân quyền theo permission; vai trò chỉ là mẫu gán sẵn" và Q-017 (đã sửa khi duyệt bản 2); ADR-015 sửa đổi 2; repo `Glannt/portal-kit` (crate `license-format` + crate `portal-worker`); repo PortableSoftwareHub (PSH) thành launcher có mô-đun "Quản lý tài khoản"       |
 | Không thay đổi  | Ngữ nghĩa đối soát, tiền, tiêu chí, golden fixtures; dữ liệu workbook không rời máy                                                                                                                                                                                                      |
 
@@ -173,16 +173,16 @@ Thêm một dòng vào bảng `products` (qua admin); app mới nhúng khóa cô
 | LIC-005 | Kiểm permission trong mọi lệnh Tauri                          | `IN_REVIEW` |
 | LIC-006 | UI: đăng nhập, chế độ chỉ xem, màn giấy phép                  | `IN_REVIEW` |
 | LIC-007 | Hộp thư `inbox` + làm mới vé                                  | `IN_REVIEW` |
-| LIC-008 | Phát hành kèm manifest ký                                     | Kế hoạch 4 (cùng PSH; cần lệnh ký manifest trong `keytool`) |
+| LIC-008 | Phát hành kèm manifest ký                                     | `IN_REVIEW` |
 
 ### PortableSoftwareHub (repo riêng)
 
-| Task    | Nội dung                                                                        |
-| ------- | ------------------------------------------------------------------------------- |
-| PSH-100 | ADR: PSH gọi Worker qua HTTPS (thay thế ADR-0005 local-only cho mục đích này)    |
-| PSH-101 | Launcher: danh mục/cài/cập nhật/ghim/mở từ danh mục ký + manifest               |
-| PSH-104 | Mô-đun "Quản lý tài khoản"                                                      |
-| PSH-105 | Hướng dẫn vận hành: giữ khóa gốc, đổi khóa Worker, thêm app mới                  |
+| Task    | Nội dung                                                                        | Trạng thái |
+| ------- | ------------------------------------------------------------------------------- | ---------- |
+| PSH-100 | ADR: PSH gọi Worker qua HTTPS (thay thế ADR-0005 local-only cho mục đích này)    | `IN_REVIEW` (ADR-0010 của PSH, owner chấp nhận 15/12/2026) |
+| PSH-101 | Launcher: danh mục/cài/cập nhật/ghim/mở từ danh mục ký + manifest               | `IN_REVIEW` trừ ghim app (chưa làm, Q-20.26) |
+| PSH-104 | Mô-đun "Quản lý tài khoản"                                                      | Chưa làm |
+| PSH-105 | Hướng dẫn vận hành: giữ khóa gốc, đổi khóa Worker, thêm app mới                  | Chưa làm |
 
 ## 5. Hỏi đáp với owner
 
@@ -217,6 +217,17 @@ Thêm một dòng vào bảng `products` (qua admin); app mới nhúng khóa cô
 | Q-20.22 | `settings.edit` và `run.export` chưa có lệnh Tauri tương ứng (chưa có màn Cài đặt có hiệu lực, chưa có xuất Excel). Gắn vào lệnh nào khi làm? | Permission đã có trong enum, chưa có lệnh dùng |
 | Q-20.23 | Chuỗi làm mới vé có cần giới hạn cứng từ lần đăng nhập (ví dụ 90 ngày phải nhập lại mật khẩu) không? | Chưa giới hạn; chỉ có giới hạn 30 ngày không dùng (ADR-015) |
 | Q-20.24 | Thêm `expires_at` vào `Grant` của `license-format` (v0.1.1)? | acc-soft tạm tính `issuedAt + 7 ngày` chỉ để hiển thị; quyết định chế độ dựa `Grant.status` |
+
+### Câu hỏi mở phát sinh khi làm LIC-008, PSH-100/101 (15/12/2026) — chờ owner
+
+Các quyết định phía PSH (Authenticode `NOTSIGNED` cho tài sản cổng, đọc khóa Uninstall theo tên hiển thị, giao vé `psh-portal.key`, làm mới 6 giờ) owner đã chấp nhận cùng ADR-0010 của PSH (15/12/2026); chi tiết ở ADR-015 mục "Quyết định khi làm LIC-008, PSH-100/101".
+
+| #       | Câu hỏi | Hiện trạng (agent tạm chọn) |
+| ------- | ------- | --------------------------- |
+| Q-20.25 | `productName` acc-soft đổi thành "Sổ Cái" (thư mục cài `%LOCALAPPDATA%\Sổ Cái`, khóa Uninstall `Sổ Cái`) và tệp chạy `so-cai.exe`; bản cài trước tên "So Cai" không tự gỡ. Giữ cách này? | Đã đổi; máy đã cài bản cũ cần gỡ tay "So Cai" |
+| Q-20.26 | Ghim app (PSH-101) làm khi nào? | Chưa làm; PSH chỉ cài, cập nhật, mở |
+| Q-20.27 | Chống quay lui bản phát hành (ADR-015 §5.3) | Chưa quyết; PSH coi chuỗi phiên bản khác là "có bản khác", không so mới/cũ |
+| Q-20.28 | Ký Authenticode bộ cài acc-soft | Chưa có chứng thư; PSH chỉ bắt SHA-256 khớp manifest ký, chữ ký hỏng vẫn chặn |
 
 ## 6. Thay đổi so với bản 2
 
