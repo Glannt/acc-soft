@@ -57,6 +57,7 @@ function usePagedRows(count: number) {
           <FieldLabel htmlFor={sizeId}>Số dòng</FieldLabel>
           <Select
             id={sizeId}
+            className="w-auto"
             aria-label="Số dòng mỗi trang"
             value={String(size)}
             onChange={(e) => setSize(Number(e.target.value))}
@@ -289,7 +290,8 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
                       </>
                     )}
                   </td>
-                  <td>{presenceLabel(row, left.code, right.code)}</td>
+                  {/* One line: a narrow pane must not break the file name word by word. */}
+                  <td className="whitespace-nowrap">{presenceLabel(row, left.code, right.code)}</td>
                   {shownComparisons(row, filter).map((c) => {
                     const mark = truthMark(c.truth);
                     const tone = `numeric result-cell result-${mark.tone}`;

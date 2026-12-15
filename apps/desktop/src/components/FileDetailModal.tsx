@@ -110,6 +110,7 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
               <FieldLabel htmlFor={sizeId}>Số dòng</FieldLabel>
               <Select
                 id={sizeId}
+                className="w-auto"
                 aria-label="Số dòng mỗi trang"
                 value={String(size)}
                 onChange={(event) => {

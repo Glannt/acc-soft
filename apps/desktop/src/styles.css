@@ -1670,9 +1670,14 @@ tr.is-clickable:focus-visible {
   align-items: center;
 }
 
-.wf-connect .select-trigger {
+/* The picker takes the room left; Nối keeps its own width. */
+.wf-connect > :first-child {
   flex: 1;
   min-width: 0;
+}
+
+.wf-connect > .link-button {
+  flex-shrink: 0;
 }
 
 .wf-tools-gap {
