@@ -138,6 +138,11 @@ fn check_params(
                             .is_some_and(|v| !v.trim().is_empty() && v.chars().count() <= max_chars)
                     })
             }),
+            ParamKind::Totals {
+                max_items,
+                max_columns,
+                max_chars,
+            } => totals_valid(value, max_items, max_columns, max_chars),
         };
         if !valid {
             let expected = match param.kind {
@@ -148,6 +153,13 @@ fn check_params(
                     max_items,
                     max_chars,
                 } => format!("danh sách 1–{max_items} mục, mỗi mục tối đa {max_chars} ký tự"),
+                ParamKind::Totals {
+                    max_items,
+                    max_columns,
+                    ..
+                } => format!(
+                    "1–{max_items} tổng, mỗi tổng có mã, tên không trùng và 1–{max_columns} cột (bảng trái hoặc phải)"
+                ),
             };
             errors.push(
                 WorkflowError::new(
@@ -161,6 +173,41 @@ fn check_params(
             );
         }
     }
+}
+
+/// CR-034: the shape of a "Tính tổng" list; ids and names unique. Whether a
+/// column exists and is Tiền / Số lượng is checked when the step runs.
+fn totals_valid(value: &Value, max_items: usize, max_columns: usize, max_chars: usize) -> bool {
+    fn text(v: Option<&Value>, max_chars: usize) -> Option<&str> {
+        v.and_then(Value::as_str)
+            .filter(|t| !t.trim().is_empty() && t.chars().count() <= max_chars)
+    }
+    let Some(items) = value.as_array() else {
+        return false;
+    };
+    let mut ids = HashSet::new();
+    let mut names = HashSet::new();
+    (1..=max_items).contains(&items.len())
+        && items.iter().all(|item| {
+            let (Some(id), Some(name)) = (
+                text(item.get("id"), max_chars),
+                text(item.get("name"), max_chars),
+            ) else {
+                return false;
+            };
+            let columns = item.get("columns").and_then(Value::as_array);
+            ids.insert(id.trim())
+                && names.insert(name.trim().to_lowercase())
+                && columns.is_some_and(|cols| {
+                    (1..=max_columns).contains(&cols.len())
+                        && cols.iter().all(|c| {
+                            matches!(
+                                c.get("side").and_then(Value::as_str),
+                                Some("left" | "right")
+                            ) && text(c.get("column"), max_chars).is_some()
+                        })
+                })
+        })
 }
 
 struct Graph<'w> {

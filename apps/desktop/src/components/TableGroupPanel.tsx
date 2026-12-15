@@ -4,7 +4,7 @@ import { errorMessage, listSourceSchemas } from '../api';
 import { columnName } from '../lib/reconcileSet';
 import { matchesSearch } from '../lib/search';
 import { COLUMN_TYPES } from '../lib/sourceSchema';
-import { columnsAfter, tableSource } from '../lib/tableFilter';
+import { columnsAfter, fileTableColumns, tableSource } from '../lib/tableFilter';
 import {
   groupOf,
   groupParams,
@@ -24,7 +24,7 @@ import { Select } from './Select';
 import { Button } from './ui/button';
 import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
-import { Alert, AlertDescription } from './ui/alert';
+import { useToast } from '../lib/toast';
 
 const HOW_LABELS: Record<GroupHow, string> = {
   drop: 'Bỏ',
@@ -113,6 +113,7 @@ function TableGroupModal({
     DefinitionVersion<SourceSchemaDefinition>[] | null
   >(null);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, 'error');
   const [choice, setChoice] = useState<Record<string, GroupHow>>({});
   const [query, setQuery] = useState('');
   useEffect(() => {
@@ -136,7 +137,7 @@ function TableGroupModal({
   const columns: SchemaColumn[] =
     schema && upstream
       ? columnsAfter(
-          schema.columns ?? schema.definition.columns,
+          fileTableColumns(schema, upstream.tableKey),
           upstream.steps,
         )
       : [];
@@ -171,14 +172,6 @@ function TableGroupModal({
           <ModalCloseButton label='Đóng' />
         </ModalHeader>
         <ModalBody>
-          {error && (
-            <Alert
-              className='mt-4' variant='destructive'
-              role='alert'
-            ><AlertDescription>
-              {error}
-            </AlertDescription></Alert>
-          )}
           {!schemas && !error && (
             <p className='muted'>Đang đọc khai báo cột…</p>
           )}

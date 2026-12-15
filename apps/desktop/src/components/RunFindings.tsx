@@ -11,7 +11,7 @@ import {
   USER_DEFINED,
   USER_RULE_LABEL,
 } from "../lib/audit";
-import { formatDate, formatDateTime, formatNumber, formatSignedMoney } from "../lib/format";
+import { formatDate, formatDateTime, formatNumber, formatSignedMoney, policyLabel } from "../lib/format";
 import type { AuditRun, Finding, ReviewStatus } from "../types";
 import { matchesSearch } from "../lib/search";
 import { Badge } from "./Badge";
@@ -80,7 +80,7 @@ export function RunFindings({ run, onChanged }: RunFindingsProps) {
         <div className="stat">
           <span className="stat-label">Tổng kết quả</span>
           <span className="stat-value">{formatNumber(run.findings.length)}</span>
-          <span className="stat-caption">{run.policyVersion}</span>
+          <span className="stat-caption">{policyLabel(run.policyVersion)}</span>
         </div>
       </div>
 

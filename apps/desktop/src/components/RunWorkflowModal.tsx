@@ -26,6 +26,7 @@ import { Input } from "./ui/input";
 import { Checkbox } from "./ui/checkbox";
 import { Field, FieldLabel } from "./ui/field";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { useToast } from "../lib/toast";
 
 /** Steps that read a file the user picks for the run. */
 const FILE_STEPS = new Set(["source.excel", "source.daily_report", "source.invoice_detail"]);
@@ -79,6 +80,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<EditorRun | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error", "Không chạy được");
   // WF-097: the "Tệp Excel" step whose picked file is shown in detail.
   const [detailOf, setDetailOf] = useState<WorkflowNode | null>(null);
   const [saving, setSaving] = useState(false);
@@ -177,12 +179,6 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
             </ul>
           )}
 
-          {error && (
-            <Alert className="mt-4" variant="destructive" role="alert">
-              <AlertTitle>Không chạy được</AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          )}
 
           {result && (
             <section aria-live="polite">
@@ -468,10 +464,12 @@ function RunOnDiagram({
               </>
             )}
             <ResultTables results={tables} step={{ nodeId: step.nodeId, ruleCodes: step.ruleCodes }} />
-            {(picked.kind === "table.filter" || picked.kind === "table.group") &&
+            {(picked.kind === "table.filter" || picked.kind === "table.group" || picked.kind === "table.totals") &&
               (() => {
                 const kept = result.filters?.find((table) => table.nodeId === picked.id);
-                return kept ? <FilterRows table={kept} grouped={picked.kind === "table.group"} /> : null;
+                return kept ? (
+                  <FilterRows table={kept} grouped={picked.kind === "table.group"} totals={picked.kind === "table.totals"} />
+                ) : null;
               })()}
             {picked.kind === "check.criteria" &&
               (() => {
@@ -596,7 +594,7 @@ function CheckRows({ check }: { check: CheckTable }) {
  * step made, one line per group with its source rows and what it could not
  * place. A page at a time (first 500 only).
  */
-function FilterRows({ table, grouped = false }: { table: FilterTable; grouped?: boolean }) {
+function FilterRows({ table, grouped = false, totals = false }: { table: FilterTable; grouped?: boolean; totals?: boolean }) {
   const [page, setPage] = useState(0);
   const [query, setQuery] = useState("");
   const found = table.rows.filter((record) =>
@@ -606,7 +604,18 @@ function FilterRows({ table, grouped = false }: { table: FilterTable; grouped?: 
     ]),
   );
   const shown = found.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const title = grouped ? "Bảng sau khi gom nhóm" : "Bảng sau khi lọc";
+  const title = totals ? "Các tổng" : grouped ? "Bảng sau khi gom nhóm" : "Bảng sau khi lọc";
+  if (totals) {
+    // CR-034: one record; its row is not an Excel row, each issue names its table.
+    return (
+      <section aria-label={title}>
+        <h4 className="run-diagram-title">{title}</h4>
+        <p className="finding-sub">Cộng mọi dòng của {table.fileName} · {formatNumber(table.columns.length)} tổng</p>
+        {(table.issues?.length ?? 0) > 0 && <TableIssues issues={(table.issues ?? []).map((issue) => ({ ...issue, file: table.fileName }))} />}
+        <RowsTable columns={table.columns} rows={table.rows} caption="Các tổng bước Tính tổng tạo ra" />
+      </section>
+    );
+  }
   const lines = table.rows.reduce((sum, record) => sum + (record.group_rows?.length || 1), 0);
   return (
     <section aria-label={title}>

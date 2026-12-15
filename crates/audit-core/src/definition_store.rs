@@ -10,7 +10,7 @@
 
 use std::fmt;
 
-use crate::criteria::CriteriaSet;
+use crate::criteria::{CriteriaSet, Criterion};
 use crate::reconcile_tables::ReconcileSet;
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::SourceSchema;
@@ -34,6 +34,8 @@ pub enum DefinitionKind {
     SourceSchema,
     ReconcileSet,
     CriteriaSet,
+    /// CR-033: one criterion of the shared library.
+    Criterion,
 }
 
 impl DefinitionKind {
@@ -43,14 +45,20 @@ impl DefinitionKind {
             Self::SourceSchema => "SOURCE_SCHEMA",
             Self::ReconcileSet => "RECONCILE_SET",
             Self::CriteriaSet => "CRITERIA_SET",
+            Self::Criterion => "CRITERION",
         }
     }
 
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
-        [Self::SourceSchema, Self::ReconcileSet, Self::CriteriaSet]
-            .into_iter()
-            .find(|kind| kind.as_str() == text)
+        [
+            Self::SourceSchema,
+            Self::ReconcileSet,
+            Self::CriteriaSet,
+            Self::Criterion,
+        ]
+        .into_iter()
+        .find(|kind| kind.as_str() == text)
     }
 }
 
@@ -296,6 +304,7 @@ pub fn validate_definition(
         DefinitionKind::SourceSchema => checked(definition, SourceSchema::validate),
         DefinitionKind::ReconcileSet => checked(definition, ReconcileSet::validate),
         DefinitionKind::CriteriaSet => checked(definition, CriteriaSet::validate),
+        DefinitionKind::Criterion => checked(definition, Criterion::validate_library),
     }
 }
 
@@ -494,6 +503,138 @@ pub fn save_overwrite(
     }
     tx.commit()?;
     Ok(version)
+}
+
+/// What saving a library criterion did to the sets that copy it (CR-033).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LibrarySave {
+    pub version: i64,
+    /// Criteria sets whose copy was rewritten.
+    pub updated: Vec<String>,
+    /// Criteria sets left as they were: the update made them invalid.
+    pub refused: Vec<(String, Vec<ProfileError>)>,
+}
+
+/// CR-033 §2.1: saves library criterion `key` ("Lưu", as
+/// [`save_overwrite`]) and rewrites, in the newest version of every criteria
+/// set, each criterion whose `lib` is `key` with the library's content (its
+/// id in the set stays). A set the new content makes invalid is left as it
+/// was and listed in [`LibrarySave::refused`].
+///
+/// # Errors
+///
+/// As [`save_overwrite`] for the criterion itself; database errors.
+pub fn save_library_criterion(
+    conn: &mut Connection,
+    actor: &str,
+    key: &str,
+    definition: &Value,
+    reason: Option<&str>,
+) -> Result<LibrarySave, DefinitionError> {
+    let version = save_overwrite(
+        conn,
+        actor,
+        DefinitionKind::Criterion,
+        key,
+        definition,
+        reason,
+    )?;
+    let stored = load(conn, DefinitionKind::Criterion, key, version)?;
+    let library: Criterion = serde_json::from_value(stored.definition)
+        .map_err(|error| DefinitionError::Corrupt(error.to_string()))?;
+    let mut done = LibrarySave {
+        version,
+        updated: Vec::new(),
+        refused: Vec::new(),
+    };
+    for set in latest(conn, DefinitionKind::CriteriaSet)? {
+        let Ok(mut parsed) = serde_json::from_value::<CriteriaSet>(set.definition) else {
+            continue;
+        };
+        let mut uses = false;
+        for criterion in parsed
+            .criteria
+            .iter_mut()
+            .filter(|c| c.lib.as_deref() == Some(key))
+        {
+            *criterion = Criterion {
+                id: criterion.id.clone(),
+                lib: criterion.lib.clone(),
+                ..library.clone()
+            };
+            uses = true;
+        }
+        if !uses {
+            continue;
+        }
+        let value = serde_json::to_value(&parsed)
+            .map_err(|error| DefinitionError::Corrupt(error.to_string()))?;
+        match save_overwrite(
+            conn,
+            actor,
+            DefinitionKind::CriteriaSet,
+            &set.key,
+            &value,
+            Some("Cập nhật tiêu chí thư viện"),
+        ) {
+            Ok(_) => done.updated.push(set.key),
+            Err(DefinitionError::Invalid(problems)) => done.refused.push((set.key, problems)),
+            Err(other) => return Err(other),
+        }
+    }
+    Ok(done)
+}
+
+/// CR-033 (Q-33.2) "Xóa" of a library criterion: its newest version becomes
+/// `ARCHIVED` (an `ACTIVE` one is `DEPRECATED` first). Nothing is deleted;
+/// the sets that copy it keep their copy.
+///
+/// # Errors
+///
+/// [`DefinitionError::NotFound`] when `key` has no version; database errors.
+pub fn archive_library_criterion(
+    conn: &mut Connection,
+    actor: &str,
+    key: &str,
+) -> Result<(), DefinitionError> {
+    let kind = DefinitionKind::Criterion;
+    let version = versions(conn, kind, key)?
+        .first()
+        .map(|v| v.version)
+        .ok_or(DefinitionError::NotFound)?;
+    let reason = Some("Xóa khỏi thư viện");
+    match current_status(conn, kind, key, version)?.ok_or(DefinitionError::NotFound)? {
+        DefinitionStatus::Archived => Ok(()),
+        DefinitionStatus::Active => {
+            transition(
+                conn,
+                actor,
+                kind,
+                key,
+                version,
+                DefinitionStatus::Deprecated,
+                reason,
+            )?;
+            transition(
+                conn,
+                actor,
+                kind,
+                key,
+                version,
+                DefinitionStatus::Archived,
+                reason,
+            )
+        }
+        _ => transition(
+            conn,
+            actor,
+            kind,
+            key,
+            version,
+            DefinitionStatus::Archived,
+            reason,
+        ),
+    }
 }
 
 /// CR-023 §3.5 "Tạo phiên bản mới": a new version of `key` with the content

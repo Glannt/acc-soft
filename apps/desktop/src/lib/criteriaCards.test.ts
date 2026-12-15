@@ -28,6 +28,7 @@ const criterion = (patch: Partial<CriterionItem>): CriterionItem => ({
   section: "",
   column: "",
   onMissing: "UNKNOWN",
+  lib: "",
   op: "",
   text: "",
   min: "",

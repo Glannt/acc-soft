@@ -6,7 +6,7 @@ import { SearchBox } from "./SearchBox";
 import { chooseWorkbook, errorMessage, listSourceSchemas, readSourceRows } from "../api";
 import { fileName } from "../lib/format";
 import { sourceCellText } from "../lib/sourceRows";
-import { columnsAfter, filterParams, parseValues, tableSource, textList } from "../lib/tableFilter";
+import { columnsAfter, fileTableColumns, filterParams, parseValues, tableSource, textList } from "../lib/tableFilter";
 import { GROUP_KIND } from "../lib/tableGroup";
 import type { Definition } from "../lib/workflowEditor";
 import type { DefinitionVersion, SchemaColumn, SourceRows, SourceSchemaDefinition } from "../types";
@@ -17,7 +17,7 @@ import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } f
 import { Textarea } from "./ui/textarea";
 import { Checkbox } from "./ui/checkbox";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "./ui/field";
-import { Alert, AlertDescription } from "./ui/alert";
+import { useToast } from "../lib/toast";
 
 /** Sample lines shown under the column heads. */
 const SAMPLE_ROWS = 20;
@@ -101,6 +101,7 @@ function TableFilterModal({
   const [sample, setSample] = useState<SourceRows | null>(null);
   const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error");
   const [query, setQuery] = useState("");
   useEffect(() => {
     listSourceSchemas()
@@ -116,7 +117,7 @@ function TableFilterModal({
     .sort((a, b) => b.version - a.version)
     .find((s) => pinned === null || s.version === pinned);
 
-  const fileColumns: SchemaColumn[] = schema ? (schema.columns ?? schema.definition.columns) : [];
+  const fileColumns: SchemaColumn[] = schema ? fileTableColumns(schema, upstream?.tableKey) : [];
   const all = upstream ? columnsAfter(fileColumns, upstream.steps) : fileColumns;
   // The search only hides columns; a hidden column keeps its tick.
   const shownColumns = all.filter(
@@ -134,7 +135,7 @@ function TableFilterModal({
     }
     setPath(chosen);
     try {
-      setSample(await readSourceRows(chosen, schemaKey, pinned, 0, SAMPLE_ROWS));
+      setSample(await readSourceRows(chosen, schemaKey, pinned, 0, SAMPLE_ROWS, null, upstream?.tableKey ?? null));
       setError(null);
     } catch (cause) {
       setSample(null);
@@ -156,11 +157,6 @@ function TableFilterModal({
           <ModalCloseButton label="Đóng" />
         </ModalHeader>
         <ModalBody>
-          {error && (
-            <Alert className="mt-4" variant="destructive" role="alert"><AlertDescription>
-              {error}
-            </AlertDescription></Alert>
-          )}
           {!schemas && !error && <p className="muted">Đang đọc khai báo cột…</p>}
           {schemas && !schema && <p className="finding-sub">Tệp Excel nối vào chưa có khai báo cột.</p>}
           {schema && (

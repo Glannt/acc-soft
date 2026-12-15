@@ -8,6 +8,7 @@ import type {
   ConditionalAction,
   ConditionalRule,
   CriteriaSetDefinition,
+  CriterionDefinition,
   OnMissing,
   SchemaColumn,
   Severity,
@@ -37,6 +38,8 @@ export interface CriterionItem extends CellDraft {
   section: string;
   column: string;
   onMissing: OnMissing;
+  /** CR-033: key of the library criterion this copies; "" = this set only. */
+  lib: string;
 }
 
 export interface ConditionItem {
@@ -63,6 +66,9 @@ export interface RuleItem {
   otherwise: boolean;
   /** "" until chosen: there is no default (ADR-012 §3). */
   severity: Severity | "";
+  /** CR-033: ids of rules nested in "thì" / "ngược lại thì". */
+  thenRules: string[];
+  elseRules: string[];
 }
 
 export interface ConditionalDraft {
@@ -104,6 +110,7 @@ export const newCriterionItem = (draft: ConditionalDraft): CriterionItem => ({
   more: [],
   caseSensitive: false,
   onMissing: "UNKNOWN",
+  lib: "",
 });
 
 export const newRuleItem = (draft: ConditionalDraft): RuleItem => ({
@@ -117,6 +124,8 @@ export const newRuleItem = (draft: ConditionalDraft): RuleItem => ({
   elseThen: [],
   otherwise: false,
   severity: "",
+  thenRules: [],
+  elseRules: [],
 });
 
 export const newConditionItem = (draft: ConditionalDraft): ConditionItem => ({
@@ -159,22 +168,57 @@ export function toConditionalDefinition(draft: ConditionalDraft): CriteriaSetDef
       : {}),
     ...(rule.otherwise ? { otherwise: true } : {}),
     severity: (rule.severity || "WARNING") as Severity,
+    ...(rule.thenRules.length > 0 ? { then_rules: rule.thenRules } : {}),
+    ...(rule.elseRules.length > 0 ? { else_rules: rule.elseRules } : {}),
   }));
   return {
     name: draft.name.trim(),
     criteria: draft.criteria.map((c) => ({
-      id: c.id,
-      label: c.label.trim(),
-      ...(c.section.trim() ? { section: c.section.trim() } : {}),
-      column: c.column,
-      test: cellTest(c),
-      on_missing: c.onMissing,
+      ...toCriterionDefinition(c),
+      ...(c.lib ? { lib: c.lib } : {}),
     })),
     combination: { kind: "CONDITIONAL", rules },
     severity: {},
     message: SET_MESSAGE,
   };
 }
+
+/** One criterion as stored (no `lib`): in a set, or in the library (CR-033). */
+export const toCriterionDefinition = (c: CriterionItem): CriterionDefinition => ({
+  id: c.id,
+  label: c.label.trim(),
+  ...(c.section.trim() ? { section: c.section.trim() } : {}),
+  column: c.column,
+  test: cellTest(c),
+  on_missing: c.onMissing,
+});
+
+export const criterionItem = (c: CriterionDefinition): CriterionItem => ({
+  ...cellOf(c.test),
+  id: c.id,
+  label: c.label ?? c.id,
+  section: c.section ?? "",
+  column: c.column,
+  onMissing: c.on_missing,
+  lib: c.lib ?? "",
+});
+
+/**
+ * CR-033: the draft with a copy of library criterion `key` (once) and the id
+ * of that copy in the set.
+ */
+export function withLibraryCriterion(draft: ConditionalDraft, key: string, library: CriterionDefinition): [ConditionalDraft, string] {
+  const found = draft.criteria.find((c) => c.lib === key);
+  if (found) {
+    return [draft, found.id];
+  }
+  const taken = draft.criteria.map((c) => c.id);
+  const id = taken.includes(key) ? nextId(`${key}_`, taken) : key;
+  return [{ ...draft, criteria: [...draft.criteria, { ...criterionItem(library), id, lib: key }] }, id];
+}
+
+/** CR-033: ids of rules nested somewhere; the others are the set's top-level rules. */
+export const nestedIds = (rules: RuleItem[]) => new Set(rules.flatMap((r) => [...r.thenRules, ...r.elseRules]));
 
 const targetItem = (t: ConditionalRule["then"][number]): TargetItem => ({
   criterion: t.criterion,
@@ -189,14 +233,7 @@ export function fromConditionalDefinition(key: string, definition: CriteriaSetDe
   return {
     key,
     name: definition.name,
-    criteria: definition.criteria.map((c) => ({
-      ...cellOf(c.test),
-      id: c.id,
-      label: c.label ?? c.id,
-      section: c.section ?? "",
-      column: c.column,
-      onMissing: c.on_missing,
-    })),
+    criteria: definition.criteria.map(criterionItem),
     rules: rules.map((r) => ({
       id: r.id,
       name: r.name,
@@ -205,6 +242,8 @@ export function fromConditionalDefinition(key: string, definition: CriteriaSetDe
       elseThen: (r.else ?? []).map(targetItem),
       otherwise: r.otherwise === true,
       severity: r.severity,
+      thenRules: r.then_rules ?? [],
+      elseRules: r.else_rules ?? [],
     })),
   };
 }
@@ -215,7 +254,7 @@ const FORBIDDEN = ["gian lận", "chiếm dụng", "khai khống", "vi phạm ph
 const messageProblem = (text: string, where: string): string | null => {
   const message = text.trim().toLowerCase();
   if (!message) {
-    return `${where}: chưa nhập câu báo.`;
+    return null; // CR-033: Rust writes the text from the rule.
   }
   return FORBIDDEN.some((word) => message.includes(word))
     ? `${where}: câu báo cần trung tính, ví dụ “Chênh lệch cần kiểm tra”.`
@@ -266,8 +305,12 @@ export function conditionalProblems(
     if (rule.when.length > MAX_CONDITIONS) {
       problems.push(`${where}: tối đa ${MAX_CONDITIONS} điều kiện.`);
     }
-    if (rule.then.length === 0 || rule.then.length > MAX_TARGETS) {
-      problems.push(`${where}: cần 1–${MAX_TARGETS} tiêu chí tiếp theo.`);
+    const nests = rule.thenRules.length + rule.elseRules.length > 0;
+    if ((rule.then.length === 0 && !nests) || rule.then.length > MAX_TARGETS) {
+      problems.push(`${where}: thêm tiêu chí hoặc quy tắc lồng ở “thì”.`);
+    }
+    if (rule.elseRules.length > 0 && rule.when.length === 0) {
+      problems.push(`${where}: “Ngược lại thì” cần ít nhất một điều kiện “Nếu”.`);
     }
     if (rule.otherwise && rule.when.length === 0) {
       problems.push(`${where}: “Ngược lại” cần ít nhất một điều kiện “Nếu”.`);
@@ -302,7 +345,39 @@ export function conditionalProblems(
       }
     }
   });
+  problems.push(...nestingProblems(draft.rules));
   return [...new Set(problems)];
+}
+
+/** CR-033: the nesting checks of `conditional.rs`, in words. */
+export function nestingProblems(rules: RuleItem[]): string[] {
+  const problems: string[] = [];
+  const name = (id: string) => rules.find((r) => r.id === id)?.name.trim() || id;
+  const parent = new Map<string, string>();
+  for (const rule of rules) {
+    for (const child of [...rule.thenRules, ...rule.elseRules]) {
+      if (child === rule.id || !rules.some((r) => r.id === child)) {
+        problems.push(`${name(rule.id)}: quy tắc lồng không hợp lệ.`);
+      } else if (parent.has(child)) {
+        problems.push(`${name(child)}: chỉ lồng ở một nơi.`);
+      } else {
+        parent.set(child, rule.id);
+      }
+    }
+  }
+  for (const rule of rules) {
+    let depth = 0;
+    let at = rule.id;
+    while (parent.has(at)) {
+      at = parent.get(at) as string;
+      depth += 1;
+      if (at === rule.id || depth > rules.length) {
+        problems.push(`${name(rule.id)}: lồng vòng.`);
+        break;
+      }
+    }
+  }
+  return problems;
 }
 
 /** CR-023 §3.4: the list with the item at `from` moved to `to` (order = priority). */
@@ -366,7 +441,7 @@ export function criterionSummary(
 }
 
 /** CR-023 §3.4: a rule on its card: "Nếu A đúng VÀ B không đúng thì Cấm có C". */
-export function ruleSummary(rule: RuleItem, criteria: CriterionItem[]): string {
+export function ruleSummary(rule: RuleItem, criteria: CriterionItem[], rules: RuleItem[] = []): string {
   const label = (id: string) => {
     const i = criteria.findIndex((c) => c.id === id);
     return i < 0 ? "(chưa chọn)" : criteria[i].label || `Tiêu chí ${i + 1}`;
@@ -377,10 +452,124 @@ export function ruleSummary(rule: RuleItem, criteria: CriterionItem[]): string {
       : `Nếu ${rule.when
           .map((c, i) => `${i === 0 ? "" : c.or ? " HOẶC " : " VÀ "}${label(c.criterion)} ${c.holds ? "đúng" : "không đúng"}`)
           .join("")}`;
-  const list = (targets: TargetItem[]) =>
-    targets
-      .map((t) => `${label(t.criterion)} ${ACTIONS.find((a) => a.value === t.action)?.label ?? t.action}`)
-      .join(", ");
-  const otherwise = rule.elseThen.length > 0 ? `; ngược lại thì ${list(rule.elseThen)}` : rule.otherwise ? " (có Ngược lại)" : "";
-  return `${when} thì ${list(rule.then)}${otherwise}`;
+  // CR-033: nested rules by name, after the criteria of the branch.
+  const ruleName = (id: string) => `↳ ${rules.find((r) => r.id === id)?.name.trim() || id}`;
+  const list = (targets: TargetItem[], nested: string[] = []) =>
+    [
+      ...targets.map((t) => `${label(t.criterion)} ${ACTIONS.find((a) => a.value === t.action)?.label ?? t.action}`),
+      ...nested.map(ruleName),
+    ].join(", ");
+  const otherwise =
+    rule.elseThen.length + rule.elseRules.length > 0
+      ? `; ngược lại thì ${list(rule.elseThen, rule.elseRules)}`
+      : rule.otherwise
+        ? " (có Ngược lại)"
+        : "";
+  return `${when} thì ${list(rule.then, rule.thenRules)}${otherwise}`;
+}
+
+/** CR-033: the draft without rule `id`; rules nested in it become top-level. */
+export function removeRule(draft: ConditionalDraft, id: string): ConditionalDraft {
+  return {
+    ...draft,
+    rules: draft.rules
+      .filter((r) => r.id !== id)
+      .map((r) => ({
+        ...r,
+        thenRules: r.thenRules.filter((x) => x !== id),
+        elseRules: r.elseRules.filter((x) => x !== id),
+      })),
+  };
+}
+
+/** CR-033: rule `id` and the rules above it (a rule cannot nest one of these). */
+export function ruleAndParents(rules: RuleItem[], id: string): Set<string> {
+  const out = new Set<string>([id]);
+  let at = id;
+  for (let i = 0; i < rules.length; i += 1) {
+    const up = rules.find((r) => r.thenRules.includes(at) || r.elseRules.includes(at));
+    if (!up || out.has(up.id)) {
+      break;
+    }
+    out.add(up.id);
+    at = up.id;
+  }
+  return out;
+}
+
+/** CR-033: library copies no rule uses are dropped on save; own criteria stay. */
+export function withoutUnusedCopies(draft: ConditionalDraft): ConditionalDraft {
+  const used = new Set(
+    draft.rules.flatMap((r) => [...r.when, ...r.then, ...r.elseThen].map((x) => x.criterion)),
+  );
+  return { ...draft, criteria: draft.criteria.filter((c) => !c.lib || used.has(c.id)) };
+}
+
+/**
+ * CR-033: the rules in the order the list shows them: each top-level rule,
+ * then the rules nested in it ("thì" first, then "ngược lại"), numbered 1, 1.1…
+ */
+export function ruleTree(rules: RuleItem[]): { rule: RuleItem; number: string; depth: number }[] {
+  const nested = nestedIds(rules);
+  const out: { rule: RuleItem; number: string; depth: number }[] = [];
+  const seen = new Set<string>();
+  const walk = (rule: RuleItem, number: string, depth: number) => {
+    if (seen.has(rule.id)) return;
+    seen.add(rule.id);
+    out.push({ rule, number, depth });
+    [...rule.thenRules, ...rule.elseRules]
+      .map((id) => rules.find((r) => r.id === id))
+      .forEach((child, i) => child && walk(child, `${number}.${i + 1}`, depth + 1));
+  };
+  rules.filter((r) => !nested.has(r.id)).forEach((r, i) => walk(r, String(i + 1), 0));
+  return out;
+}
+
+/** CR-033: the ids rule `id` is ordered among: its parent's branch, or the top-level rules. */
+export function ruleSiblings(rules: RuleItem[], id: string): string[] {
+  const parent = rules.find((r) => r.thenRules.includes(id) || r.elseRules.includes(id));
+  if (parent) return parent.thenRules.includes(id) ? parent.thenRules : parent.elseRules;
+  const nested = nestedIds(rules);
+  return rules.filter((r) => !nested.has(r.id)).map((r) => r.id);
+}
+
+/**
+ * CR-033: rule `id` takes the place of `target`, a rule of the same list
+ * (order = priority). Any other target leaves the draft as it is.
+ */
+export function moveRuleTo(draft: ConditionalDraft, id: string, target: string): ConditionalDraft {
+  const siblings = ruleSiblings(draft.rules, id);
+  if (id === target || !siblings.includes(target)) return draft;
+  const parent = draft.rules.find((r) => r.thenRules === siblings || r.elseRules === siblings);
+  if (parent) {
+    const key = parent.thenRules === siblings ? "thenRules" : "elseRules";
+    const ids = moveItem(siblings, siblings.indexOf(id), siblings.indexOf(target));
+    return { ...draft, rules: draft.rules.map((r) => (r.id === parent.id ? { ...r, [key]: ids } : r)) };
+  }
+  const at = (x: string) => draft.rules.findIndex((r) => r.id === x);
+  return { ...draft, rules: moveItem(draft.rules, at(id), at(target)) };
+}
+
+/** CR-033: moves rule `id` one place up (-1) or down (+1) in its list. */
+export function moveRule(draft: ConditionalDraft, id: string, step: -1 | 1): ConditionalDraft {
+  const siblings = ruleSiblings(draft.rules, id);
+  const other = siblings[siblings.indexOf(id) + step];
+  return other ? moveRuleTo(draft, id, other) : draft;
+}
+
+/**
+ * CR-033: a criterion of another set copied in as this set's own (no `lib`).
+ * One with the same content already here is reused.
+ */
+export function withOwnCriterion(draft: ConditionalDraft, item: CriterionItem): [ConditionalDraft, string] {
+  const same = (c: CriterionItem) =>
+    JSON.stringify(toCriterionDefinition({ ...c, id: "", lib: "" })) ===
+    JSON.stringify(toCriterionDefinition({ ...item, id: "", lib: "" }));
+  const found = draft.criteria.find(same);
+  if (found) {
+    return [draft, found.id];
+  }
+  const taken = draft.criteria.map((c) => c.id);
+  const id = taken.includes(item.id) || !item.id ? nextId(`${item.id || "c"}_`, taken) : item.id;
+  return [{ ...draft, criteria: [...draft.criteria, { ...item, id, lib: "" }] }, id];
 }

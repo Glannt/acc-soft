@@ -12,8 +12,8 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { SearchBox } from "./SearchBox";
 import { Checkbox } from "./ui/checkbox";
 import { Field, FieldLabel } from "./ui/field";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
+import { useToast } from "../lib/toast";
 
 interface Card {
   workflow: WorkflowSummary;
@@ -49,6 +49,7 @@ export function WorkflowList({ onOpen, onCreate }: WorkflowListProps) {
   const { can } = useLicense();
   const [cards, setCards] = useState<Card[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error", "Không đọc được danh sách quy trình");
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const archivedId = useId();
@@ -108,12 +109,6 @@ export function WorkflowList({ onOpen, onCreate }: WorkflowListProps) {
         )}
       </div>
 
-      {error && (
-        <Alert className="mt-4" variant="destructive" role="alert">
-          <AlertTitle>Không đọc được danh sách quy trình</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
 
       {cards === null && !error && <p className="muted">Đang đọc danh sách quy trình…</p>}
       {cards !== null && cards.length === 0 && (

@@ -70,6 +70,14 @@ pub enum ParamKind {
     /// CR-023: a list of 1..=`max_items` non-empty texts of at most
     /// `max_chars` characters each (column keys, values to keep).
     List { max_items: usize, max_chars: usize },
+    /// CR-034 "Tính tổng": 1..=`max_items` totals, each
+    /// `{ "id", "name", "columns": [{ "side": "left"|"right", "column" }] }`
+    /// with 1..=`max_columns` columns; texts of at most `max_chars`.
+    Totals {
+        max_items: usize,
+        max_columns: usize,
+        max_chars: usize,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -189,6 +197,17 @@ const fn version(name: &'static str, label: &'static str) -> ParamSpec {
     }
 }
 
+/// CR-038: which table of a file with several tables an input reads; blank =
+/// its first table.
+const fn table_param(name: &'static str, label: &'static str) -> ParamSpec {
+    ParamSpec {
+        name,
+        label,
+        kind: ParamKind::Text { max: 40 },
+        required: false,
+    }
+}
+
 const START: &[PortSpec] = &[output("start", DataType::Signal)];
 const NEEDS_START: &[PortSpec] = &[input("start", DataType::Signal)];
 const FINDINGS_OUT: &[PortSpec] = &[output("findings", DataType::Findings)];
@@ -208,7 +227,7 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "source.excel",
         label: "Tệp Excel",
-        description: "Tệp Excel bạn tự khai báo cột (CR-002). Đọc theo khai báo đã lưu; nối vào bước Đối soát.",
+        description: "Tệp Excel bạn tự khai báo cột. Đọc theo khai báo đã lưu; nối vào bước Đối soát.",
         status: NodeStatus::Available,
         inputs: NEEDS_START,
         outputs: &[output("table", DataType::SourceTable)],
@@ -246,6 +265,8 @@ pub const CATALOG: &[NodeSpec] = &[
                 required: true,
             },
             version("set_version", "Phiên bản cấu hình đối soát"),
+            table_param("left_table", "Bảng trái"),
+            table_param("right_table", "Bảng phải"),
         ],
     },
     // --- Check (CR-002, ADR-012 §3) -----------------------------------------
@@ -267,6 +288,7 @@ pub const CATALOG: &[NodeSpec] = &[
                 required: true,
             },
             version("criteria_version", "Phiên bản bộ tiêu chí"),
+            table_param("table", "Bảng"),
         ],
     },
     // --- Rules (the four steps) -------------------------------------------
@@ -303,6 +325,7 @@ pub const CATALOG: &[NodeSpec] = &[
                 },
                 required: false,
             },
+            table_param("table", "Bảng"),
         ],
     },
     // --- Group (CR-027) ------------------------------------------------------
@@ -350,6 +373,33 @@ pub const CATALOG: &[NodeSpec] = &[
                 },
                 required: false,
             },
+            table_param("table", "Bảng"),
+        ],
+    },
+    // --- Totals (CR-034) -----------------------------------------------------
+    NodeSpec {
+        kind: "table.totals",
+        label: "Tính tổng",
+        description: "Cộng các cột Tiền hoặc Số lượng của một hoặc hai bảng. Mỗi tổng có tên và các cột cần cộng, lấy từ bảng trái hoặc phải. Ra một dòng, mỗi tổng một cột, để bước Kiểm tra so sánh. Ô trống hoặc không hợp lệ làm tổng đó chưa có giá trị, không tính là 0.",
+        status: NodeStatus::Available,
+        inputs: &[
+            input("left", DataType::SourceTable),
+            optional_input("right", DataType::SourceTable),
+        ],
+        outputs: &[output("table", DataType::SourceTable)],
+        params: &[
+            ParamSpec {
+                name: "totals",
+                label: "Các tổng",
+                kind: ParamKind::Totals {
+                    max_items: 50,
+                    max_columns: 20,
+                    max_chars: 80,
+                },
+                required: true,
+            },
+            table_param("left_table", "Bảng trái"),
+            table_param("right_table", "Bảng phải"),
         ],
     },
     // --- Flow ----------------------------------------------------------------
@@ -371,7 +421,7 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "output.store_run",
         label: "Lưu lần đối soát",
-        description: "Bản cũ: kết quả giờ được gom tự động và lưu bằng nút “Lưu lần đối soát” (CR-023).",
+        description: "Bản cũ: kết quả giờ được gom tự động và lưu bằng nút “Lưu lần đối soát”.",
         status: NodeStatus::Legacy,
         inputs: &[input("findings", DataType::Findings)],
         outputs: FINDINGS_OUT,

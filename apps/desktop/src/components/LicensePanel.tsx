@@ -8,12 +8,14 @@ import { Button } from "./ui/button";
 import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalCloseButton, ModalContent, ModalHeader } from "./Modal";
 import { Alert, AlertDescription } from "./ui/alert";
+import { useToast } from "../lib/toast";
 
 /** LIC-006: who is signed in, until when, and what the ticket allows. No ticket text is shown. */
 export function LicensePanel({ onClose }: { onClose: () => void }) {
   const { view, refresh, logout } = useLicense();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error");
 
   const run = async (action: () => Promise<void>, closeAfter = false) => {
     setBusy(true);
@@ -48,11 +50,6 @@ export function LicensePanel({ onClose }: { onClose: () => void }) {
           {view?.mode === "READ_ONLY" && (
             <Alert className="mt-4" role="status">
               <AlertDescription>{readOnlyText(view.reason)}</AlertDescription>
-            </Alert>
-          )}
-          {error && (
-            <Alert className="mt-4" variant="destructive" role="alert">
-              <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
           <p className="m-0">

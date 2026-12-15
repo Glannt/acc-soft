@@ -1,4 +1,5 @@
-import { XIcon } from "lucide-react";
+import { PencilIcon, XIcon } from "lucide-react";
+import { createContext, useContext } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "../lib/utils";
@@ -37,8 +38,29 @@ export function ModalHeader({ className, ...props }: ComponentProps<typeof Dialo
   );
 }
 
+/**
+ * View mode of a workflow: a step's settings open as in the editor, but every
+ * field is locked, the footer only closes, and the header has "Sửa", which
+ * opens the editor on that step. Set around the modal by the view page.
+ */
+export const ReadOnlyModal = createContext<{ onEdit: () => void } | null>(null);
+
 /** The × button; `label` is its accessible name (e.g. "Đóng cài đặt"). */
 export function ModalCloseButton({ label }: { label: string }) {
+  const readOnly = useContext(ReadOnlyModal);
+  return (
+    <div className="flex items-center gap-1">
+      {readOnly && (
+        <Button variant="ghost" size="icon-sm" aria-label="Sửa" title="Sửa (mở trang sửa)" onClick={readOnly.onEdit}>
+          <PencilIcon />
+        </Button>
+      )}
+      <ModalClose label={label} />
+    </div>
+  );
+}
+
+function ModalClose({ label }: { label: string }) {
   return (
     <DialogClose asChild>
       <Button variant="ghost" size="icon-sm" aria-label={label}>
@@ -49,13 +71,39 @@ export function ModalCloseButton({ label }: { label: string }) {
 }
 
 /** The scrolling middle of a modal. */
-export function ModalBody({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-3", className)} {...props} />;
+export function ModalBody({ className, children, ...props }: ComponentProps<"div">) {
+  const readOnly = useContext(ReadOnlyModal);
+  return (
+    <div className={cn("min-h-0 flex-1 overflow-y-auto px-5 py-3", className)} {...props}>
+      {readOnly ? (
+        <fieldset disabled aria-label="Chỉ xem" className="m-0 min-w-0 border-0 p-0">
+          {children}
+        </fieldset>
+      ) : (
+        children
+      )}
+    </div>
+  );
 }
 
 /** The bottom bar: status on the left, actions on the right. */
-export function ModalFooter({ className, ...props }: ComponentProps<typeof DialogFooter>) {
-  return <DialogFooter className={cn("items-center justify-between border-t px-5 py-3 sm:justify-between", className)} {...props} />;
+export function ModalFooter({ className, children, ...props }: ComponentProps<typeof DialogFooter>) {
+  const readOnly = useContext(ReadOnlyModal);
+  if (readOnly) {
+    return (
+      <DialogFooter className={cn("items-center justify-between border-t px-5 py-3 sm:justify-between", className)}>
+        <span className="muted text-sm">Chỉ xem. Bấm biểu tượng bút để sửa.</span>
+        <DialogClose asChild>
+          <Button variant="outline">Đóng</Button>
+        </DialogClose>
+      </DialogFooter>
+    );
+  }
+  return (
+    <DialogFooter className={cn("items-center justify-between border-t px-5 py-3 sm:justify-between", className)} {...props}>
+      {children}
+    </DialogFooter>
+  );
 }
 
 /**
@@ -73,6 +121,7 @@ export function DialogFrame({
   footer,
   status,
   preview,
+  nav,
   children,
 }: {
   embedded?: boolean;
@@ -87,11 +136,14 @@ export function DialogFrame({
   status?: ReactNode;
   /** WF-135: the preview on real files, always in view on the right. */
   preview?: ReactNode;
+  /** CR-036: step navigation above the body, outside the read-only lock so it stays usable. */
+  nav?: ReactNode;
   children: ReactNode;
 }) {
   if (embedded) {
     return (
       <div className="flex min-h-0 flex-1 flex-col border-t">
+        {nav}
         <ModalBody className="px-0">
           {children}
           {preview}
@@ -113,6 +165,7 @@ export function DialogFrame({
           </div>
           <ModalCloseButton label={closeLabel} />
         </ModalHeader>
+        {nav}
         {preview ? <SplitPanes preview={preview}>{children}</SplitPanes> : <ModalBody>{children}</ModalBody>}
         <ModalFooter>{footer}</ModalFooter>
       </ModalContent>

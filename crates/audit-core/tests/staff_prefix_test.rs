@@ -494,6 +494,8 @@ fn daily_schema() -> SourceSchema {
         layout: Layout::KiotvietDailyReport,
         row_filter: None,
         columns: Vec::new(),
+        tables: None,
+        payment_methods: None,
     }
 }
 

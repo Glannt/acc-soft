@@ -140,10 +140,8 @@ describe("conditionalDraft (WF-125)", () => {
       "Có giảm giá sản phẩm: chọn cột.",
       "R1 · SALE có giảm giá sản phẩm: chọn mức độ.",
       "R1 · SALE có giảm giá sản phẩm: câu báo cần trung tính, ví dụ “Chênh lệch cần kiểm tra”.",
-      "R1 · SALE có giảm giá sản phẩm (ngược lại): chưa nhập câu báo.",
       "R2 · Đơn có SALE và giảm giá hóa đơn: một tiêu chí chỉ ở phần “thì” một lần.",
       "Luôn: “Ngược lại” cần ít nhất một điều kiện “Nếu”.",
-      "Luôn (ngược lại): chưa nhập câu báo.",
     ]);
   });
 });

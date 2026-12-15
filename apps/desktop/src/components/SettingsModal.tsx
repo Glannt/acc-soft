@@ -12,6 +12,7 @@ import { ModalCloseButton, ModalContent, ModalHeader } from "./Modal";
 import { Field, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "./ui/field";
 import { RadioGroup, RadioGroupItem } from "./ui/radio-group";
 import { Alert, AlertDescription } from "./ui/alert";
+import { useToast } from "../lib/toast";
 
 type Section = "reconcile" | "criteria";
 
@@ -35,7 +36,9 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
   const [schemas, setSchemas] = useState<DefinitionVersion<SourceSchemaDefinition>[] | null>(null);
   const [sets, setSets] = useState<DefinitionVersion<ReconcileSetDefinition>[]>([]);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error");
   const [notice, setNotice] = useState<string | null>(null);
+  useToast(notice, "success");
   // Reconcile: the two Excel file declarations whose columns are compared.
   const [left, setLeft] = useState("");
   const [right, setRight] = useState("");
@@ -121,16 +124,6 @@ export function SettingsModal({ onClose }: SettingsModalProps) {
           </nav>
 
           <div className="flex min-h-0 flex-col overflow-y-auto px-[18px] py-3">
-            {error && (
-              <Alert className="mt-4" variant="destructive" role="alert">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-            {notice && (
-              <Alert className="mt-4" role="status">
-                <AlertDescription>{notice}</AlertDescription>
-              </Alert>
-            )}
             {schemas && schemas.length === 0 && (
               <Alert className="mt-4" role="status">
                 <AlertDescription>

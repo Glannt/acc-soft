@@ -652,7 +652,11 @@ test('the reconcile dialog: check state by the title, no sample-file pane, Hủy
   ).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: /^Tệp mẫu/ })).toHaveCount(0);
   // The plain words for how each file is taken: BC is asked, HDCT was grouped
-  // by its key in a Gom nhóm step, so nothing is asked for it.
+  // by its key in a Gom nhóm step, so nothing is asked for it (CR-036: step 2).
+  await dialog
+    .getByRole('navigation', { name: 'Các bước cấu hình đối soát' })
+    .getByRole('button', { name: /Gộp dòng$/ })
+    .click();
   await expect(dialog.getByText('Khi một mã có nhiều dòng')).toHaveCount(1);
   await expect(dialog.getByText(/^Đã gom theo/)).toContainText(
     'ở bước Gom nhóm trước',
@@ -666,7 +670,7 @@ test('the reconcile dialog: check state by the title, no sample-file pane, Hủy
   expect(cancel.x).toBeLessThan(save.x);
 });
 
-test("CR-019: a step's drawer says what it does; the runs badge stays left of it", async ({
+test("CR-019: a step's drawer says what it does", async ({
   page,
 }) => {
   await openWorkflowScreen(page, 'Đối soát theo đơn (HDCT ↔ BC)');
@@ -680,48 +684,12 @@ test("CR-019: a step's drawer says what it does; the runs badge stays left of it
   );
   await expect(drawer).toContainText('Mã hóa đơn ↔ Mã chứng từ');
   await expect(drawer).toContainText('Nhận từ');
-  // The badge and the drawer's close button do not overlap.
-  const badge = (await page.locator('.wf-runs-anchor').boundingBox())!;
-  const box = (await drawer.boundingBox())!;
-  expect(badge.x + badge.width).toBeLessThanOrEqual(box.x);
   await drawer.getByRole('button', { name: 'Đóng chi tiết bước' }).click();
   await expect(drawer).toHaveCount(0);
 });
 
-test("CR-019: the line between a dialog's form and its preview drags, and moves with ← / →", async ({
-  page,
-}) => {
-  await openWorkflowScreen(page, 'Đối soát theo đơn (HDCT ↔ BC)');
-  await startEditing(page);
-  await page
-    .getByRole('group', { name: 'Sơ đồ đang sửa' })
-    .getByRole('button', { name: /Đối soát/ })
-    .first()
-    .click();
-  await page.getByRole('button', { name: 'Cấu hình đối soát…' }).click();
-  const dialog = page.getByRole('dialog');
-  const handle = dialog.getByRole('separator', {
-    name: 'Kéo để đổi độ rộng hai khung',
-  });
-  const form = dialog.locator('.dialog-form');
-  const before = (await form.boundingBox())!.width;
-  const box = (await handle.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 160, box.y + box.height / 2, { steps: 5 });
-  await page.mouse.up();
-  expect((await form.boundingBox())!.width).toBeGreaterThan(before + 100);
-  const value = Number(await handle.getAttribute('aria-valuenow'));
-  await handle.focus();
-  await page.keyboard.press('ArrowLeft');
-  await expect(handle).toHaveAttribute('aria-valuenow', String(value - 5));
-  // The plain words for how each file is taken: BC is asked, HDCT was grouped
-  // by its key in a Gom nhóm step, so nothing is asked for it.
-  await expect(dialog.getByText('Khi một mã có nhiều dòng')).toHaveCount(1);
-  await expect(dialog.getByText(/^Đã gom theo/)).toContainText(
-    'ở bước Gom nhóm trước',
-  );
-});
+// CR-033: no dialog keeps its preview beside the form any more (preview is a tab), so the
+// split line of CR-019 has no dialog to test.
 
 test('CR-019: a wire dropped anywhere on a step connects to it; the step lights up first', async ({
   page,

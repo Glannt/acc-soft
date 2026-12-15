@@ -1187,13 +1187,38 @@ fn filter_table(node_id: &str, table: &crate::user_steps::UserTable) -> FilterTa
     }
 }
 
+/// CR-034: the one record of a "Tính tổng" step, shown like a step's table.
+/// Its row is not an Excel row; each issue names its table in its message.
+fn totals_filter(node_id: &str, totals: &crate::user_steps::UserTotals) -> FilterTable {
+    let file_name = match &totals.right {
+        Some(right) => format!("{} + {}", totals.left.file_name, right.file_name),
+        None => totals.left.file_name.clone(),
+    };
+    FilterTable {
+        node_id: node_id.to_string(),
+        file_name,
+        sheet: String::new(),
+        columns: totals.columns.clone(),
+        total: totals.table.records.len(),
+        filtered_rows: 0,
+        issues: totals.table.issues.clone(),
+        rows: totals.table.records.clone(),
+    }
+}
+
 fn filters_of(run: &WorkflowRun) -> Vec<FilterTable> {
     run.report
         .nodes
         .iter()
-        .filter(|node| matches!(node.node_kind.as_str(), "table.filter" | "table.group"))
+        .filter(|node| {
+            matches!(
+                node.node_kind.as_str(),
+                "table.filter" | "table.group" | "table.totals"
+            )
+        })
         .filter_map(|node| match run.report.output(&node.node_id, "table") {
             Some(Data::Table(table)) => Some(filter_table(&node.node_id, table)),
+            Some(Data::Totals(totals)) => Some(totals_filter(&node.node_id, totals)),
             _ => None,
         })
         .collect()
@@ -1234,8 +1259,12 @@ fn checks_of(run: &WorkflowRun, workflow: &workflow_engine::model::Workflow) -> 
                 .find(|edge| edge.to.node == node.id && edge.to.port == "table")
                 .and_then(
                     |edge| match run.report.output(&edge.from.node, &edge.from.port) {
-                        Some(Data::Table(table)) => Some(filter_table(&node.id, table)),
-                        _ => None,
+                        Some(Data::Totals(totals)) => Some(totals_filter(&node.id, totals)),
+                        // CR-038: the table the step picked of a file with several.
+                        data => crate::workflow::table_input(data, node, "table")
+                            .ok()
+                            .flatten()
+                            .map(|table| filter_table(&node.id, table)),
                     },
                 );
             Some(CheckTable {
@@ -2006,4 +2035,83 @@ pub fn run_detail(conn: &Connection, run_id: &str) -> Result<RunDetail, Workflow
         nodes,
         graph,
     })
+}
+
+/// CR-033 (Q-33.2): a workflow that reads a criteria set, and the versions
+/// of it that do.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct WorkflowUse {
+    pub key: String,
+    pub name: String,
+    pub versions: Vec<i64>,
+}
+
+/// CR-033 (Q-33.2): a criteria set holding a copy of a library criterion,
+/// and the workflows that read the set.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct CriterionUse {
+    pub set_key: String,
+    pub set_name: String,
+    pub workflows: Vec<WorkflowUse>,
+}
+
+/// CR-033 (Q-33.2): where library criterion `lib_key` is used: the newest
+/// version of each criteria set that copies it, and every workflow version
+/// with a step reading one of those sets.
+///
+/// # Errors
+///
+/// Corrupt definitions, database errors.
+pub fn criterion_usage(
+    conn: &Connection,
+    lib_key: &str,
+) -> Result<Vec<CriterionUse>, WorkflowStoreError> {
+    let sets = definition_store::latest(conn, DefinitionKind::CriteriaSet)
+        .map_err(|error| WorkflowStoreError::Definition(error.code()))?;
+    let names: BTreeMap<String, String> = list_workflows(conn)?
+        .into_iter()
+        .map(|w| (w.key, w.name))
+        .collect();
+    let mut statement = conn.prepare(
+        "SELECT DISTINCT w.key, v.version
+         FROM workflow_version v
+         JOIN workflow w ON w.id = v.workflow_id,
+              json_each(v.definition_json, '$.nodes') n
+         WHERE json_extract(n.value, '$.params.criteria') = ?1
+         ORDER BY w.key, v.version",
+    )?;
+    let mut out = Vec::new();
+    for set in sets {
+        let copies = set.definition["criteria"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|c| c["lib"].as_str() == Some(lib_key));
+        if !copies {
+            continue;
+        }
+        let rows: Vec<(String, i64)> = statement
+            .query_map(params![set.key], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut workflows: Vec<WorkflowUse> = Vec::new();
+        for (key, version) in rows {
+            match workflows.last_mut() {
+                Some(last) if last.key == key => last.versions.push(version),
+                _ => workflows.push(WorkflowUse {
+                    name: names.get(&key).cloned().unwrap_or_else(|| key.clone()),
+                    key,
+                    versions: vec![version],
+                }),
+            }
+        }
+        out.push(CriterionUse {
+            set_name: set.definition["name"]
+                .as_str()
+                .unwrap_or(&set.key)
+                .to_string(),
+            set_key: set.key,
+            workflows,
+        });
+    }
+    Ok(out)
 }

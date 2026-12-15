@@ -421,7 +421,9 @@ export interface CatalogParam {
     | { kind: "version" }
     | { kind: "text"; max: number }
     /** CR-023: 1..max_items texts of at most max_chars each. */
-    | { kind: "list"; max_items: number; max_chars: number };
+    | { kind: "list"; max_items: number; max_chars: number }
+    /** CR-034: the totals of a "Tính tổng" step (set in its dialog). */
+    | { kind: "totals"; max_items: number; max_columns: number; max_chars: number };
   required: boolean;
 }
 
@@ -503,6 +505,45 @@ export interface SourceSchemaDefinition {
     | { kind: "KIOTVIET_DAILY_REPORT" };
   row_filter?: { kind: "PREFIX_IN"; column: string; prefixes: string[] } | { kind: "HAS_VALUE"; column: string };
   columns: SchemaColumn[];
+  /** CR-038: the end-of-day preset's tables; absent = the four default ones. */
+  tables?: ReportTableSpec[];
+  /** CR-038: payment-method labels the report prints in its code column; absent = TM, CK, Ví, Thẻ, Khác. */
+  payment_methods?: string[];
+}
+
+/** CR-038: kinds and parts of the end-of-day report's total rows. */
+export type TotalRowKind = "SECTION_TOTAL" | "PAYMENT_METHOD" | "PAYMENT_ACCOUNT";
+export type ReportSection = "INVOICE" | "RETURN";
+export interface RowGroup {
+  kind: TotalRowKind;
+  section: ReportSection;
+}
+
+/** CR-038: one table of the end-of-day preset, as stored. */
+export interface ReportTableSpec {
+  key: string;
+  name: string;
+  enabled: boolean;
+  /** Row groups of a total table; empty for `documents`. */
+  rows?: RowGroup[];
+  /** Column keys turned off. */
+  off?: string[];
+}
+
+/** CR-038: what the schema dialog shows for the preset's tables. */
+export interface ReportTableCatalog {
+  documents: SchemaColumn[];
+  totals: SchemaColumn[];
+  defaults: ReportTableSpec[];
+  /** Payment-method labels read when a schema lists none. */
+  payment_methods: string[];
+}
+
+/** CR-038: one table a schema reads, with its columns. */
+export interface SchemaTable {
+  key: string;
+  name: string;
+  columns: SchemaColumn[];
 }
 
 export type DefinitionStatus =
@@ -525,6 +566,8 @@ export interface DefinitionVersion<T> {
   createdAt: string;
   /** Excel file schemas only: every column the file gives (preset columns included). */
   columns?: SchemaColumn[];
+  /** CR-038: Excel file schemas only: the tables the file gives, in order. */
+  tables?: SchemaTable[];
 }
 
 // --- Reconcile sets (WF-077), stored snake_case format ----------------------
@@ -633,6 +676,8 @@ export interface ReconcilePreviewSide {
   sheet: string;
   records: number;
   issues: TableIssue[];
+  /** CR-038: every table of the file with its row count. */
+  tables?: { key: string; name: string; records: number }[];
 }
 
 /** A reconciliation table built from two sample files, not stored. */
@@ -707,6 +752,22 @@ export interface CriterionDefinition {
   label?: string;
   /** WF-124: the heading it is listed under (display only). */
   section?: string;
+  /** CR-033: key of the library criterion this is a copy of. */
+  lib?: string;
+}
+
+/** CR-033 (Q-33.2): a criteria set copying a library criterion, and the workflows reading it. */
+export interface CriterionUse {
+  set_key: string;
+  set_name: string;
+  workflows: { key: string; name: string; versions: number[] }[];
+}
+
+/** CR-033: what saving a library criterion did to the sets that copy it. */
+export interface LibrarySave {
+  saved: DefinitionVersion<CriterionDefinition>;
+  updated: string[];
+  refused: string[];
 }
 
 /** WF-124 (CR-014 §3.3): what a rule asks of a next criterion. */
@@ -741,6 +802,9 @@ export interface ConditionalRule {
   /** CR-014 "Ngược lại" (same criteria, opposite action); older sets only. */
   otherwise?: boolean;
   severity: Severity;
+  /** CR-033: rules of the set checked only when "Nếu" holds / does not hold. */
+  then_rules?: string[];
+  else_rules?: string[];
 }
 
 export type CriteriaExpr =
@@ -793,11 +857,11 @@ export interface CriteriaSetDefinition {
 
 /** What a check reads in a preview. */
 export type CheckInput =
-  | { kind: "FILE"; source: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams } }
+  | { kind: "FILE"; source: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams; table?: string } }
   | {
       kind: "RECONCILE";
-      left: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams };
-      right: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams };
+      left: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams; table?: string };
+      right: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams; table?: string };
       set: ReconcileSetDefinition;
     };
 
@@ -903,6 +967,8 @@ export interface SourceRows {
   filteredRows: number;
   blankRows: number;
   issues: TableIssue[];
+  /** CR-038: every table of the file with its row count. */
+  tables?: { key: string; name: string; records: number }[];
 }
 
 /** The working draft of one workflow version (CR-007, WF-101); never run. */

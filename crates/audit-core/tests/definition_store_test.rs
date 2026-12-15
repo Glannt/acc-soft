@@ -352,3 +352,65 @@ fn the_actor_comes_from_the_caller() {
         .collect();
     assert_eq!(actors, ["acct-7", "acct-8"]);
 }
+
+/// CR-033: a library criterion is its own kind; saving it rewrites the copy
+/// in each set whose criterion points to it, and leaves other sets alone.
+#[test]
+fn library_criterion_updates_the_sets_that_copy_it() {
+    use audit_core::definition_store::save_library_criterion;
+    let mut conn = db();
+    let library = |value: &str| {
+        json!({ "id": "sale", "label": "Tên có SALE", "column": "name",
+                "test": { "op": "EQUALS", "value": value } })
+    };
+    let set = |lib: Option<&str>| {
+        let mut criterion = json!({ "id": "c1", "label": "Tên có SALE", "column": "name",
+                                    "test": { "op": "EQUALS", "value": "old" } });
+        if let Some(lib) = lib {
+            criterion["lib"] = json!(lib);
+        }
+        json!({
+            "name": "Bộ",
+            "criteria": [criterion],
+            "combination": { "kind": "CONDITIONAL", "rules": [{
+                "id": "r1", "name": "R",
+                "then": [{ "criterion": "c1", "action": "REQUIRE", "message": "Cần kiểm tra" }],
+                "severity": "WARNING"
+            }]},
+            "severity": { "INSUFFICIENT_DATA": "INFO" },
+            "message": "Dữ liệu chưa đủ để kết luận"
+        })
+    };
+    let sets = DefinitionKind::CriteriaSet;
+    save_draft(
+        &mut conn,
+        LOCAL_USER,
+        sets,
+        "uses",
+        &set(Some("sale")),
+        None,
+    )
+    .unwrap();
+    save_draft(&mut conn, LOCAL_USER, sets, "local", &set(None), None).unwrap();
+
+    let done =
+        save_library_criterion(&mut conn, LOCAL_USER, "sale", &library("new"), None).unwrap();
+    assert_eq!(done.updated, vec!["uses".to_string()]);
+    assert_eq!(done.refused, vec![]);
+    let value = |key: &str| load(&conn, sets, key, 1).unwrap().definition["criteria"][0].clone();
+    assert_eq!(value("uses")["test"]["value"], "new");
+    assert_eq!(value("uses")["id"], "c1");
+    assert_eq!(value("uses")["lib"], "sale");
+    assert_eq!(value("local")["test"]["value"], "old");
+    assert_eq!(
+        load(&conn, DefinitionKind::Criterion, "sale", 1)
+            .unwrap()
+            .definition["label"],
+        "Tên có SALE"
+    );
+
+    // A library criterion pointing to another one is refused.
+    let mut bad = library("x");
+    bad["lib"] = json!("other");
+    assert!(save_library_criterion(&mut conn, LOCAL_USER, "bad", &bad, None).is_err());
+}

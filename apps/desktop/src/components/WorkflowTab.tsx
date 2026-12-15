@@ -66,7 +66,11 @@ import { WorkflowMenu } from './WorkflowMenu';
 import { AccountButton } from './Sidebar';
 import { TechnicalToggle, useTechnicalView } from './TechnicalToggle';
 import { WorkflowDiagram } from './WorkflowDiagram';
-import { WorkflowEditor } from './WorkflowEditor';
+import {
+  StepSettingsView,
+  WorkflowEditor,
+  hasSettings,
+} from './WorkflowEditor';
 import { ZoomControls } from './ZoomControls';
 import { useSplit } from './ui/split';
 import type { Zoom } from '../lib/zoom';
@@ -75,11 +79,10 @@ import { SearchBox } from './SearchBox';
 import { FilterField, FilterMenu } from './FilterMenu';
 import { matchesSearch } from '../lib/search';
 import { Button } from './ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
 import { Input } from './ui/input';
 import { Field, FieldError, FieldLabel } from './ui/field';
-import { Alert, AlertDescription, AlertTitle } from './ui/alert';
+import { useToast } from '../lib/toast';
 
 /** WF-161 (CR-015 §5.4): the parts of a workflow page. */
 type DetailTab = 'overview' | 'diagram' | 'versions' | 'history';
@@ -149,9 +152,11 @@ export function WorkflowTab({
   const [loading, setLoading] = useState(true);
   const [rerunning, setRerunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, 'error', 'Không đọc được quy trình');
   const [notice, setNotice] = useState<{ title: string; text: string } | null>(
     null,
   );
+  useToast(notice?.text, 'success', notice?.title);
   // Editing (WF-040) and comparing versions (WF-041).
   const [reloadToken, setReloadToken] = useState(0);
   const [catalog, setCatalog] = useState<WorkflowCatalog | null>(null);
@@ -163,7 +168,11 @@ export function WorkflowTab({
     version: number;
     isNew?: boolean;
     draftSavedAt: string | null;
+    /** "Sửa" from a step's read-only settings: open them in the editor. */
+    openStep?: string | null;
   } | null>(null);
+  /** View mode: the step whose settings are open read-only. */
+  const [viewStep, setViewStep] = useState<string | null>(null);
   const [viewedDraft, setViewedDraft] = useState(false);
   // WF-078: the run dialog of the viewed version.
   const [runOpen, setRunOpen] = useState(false);
@@ -192,7 +201,6 @@ export function WorkflowTab({
   // WF-162: counts by status and the mean duration, from the core.
   const [stats, setStats] = useState<WorkflowStats | null>(null);
   // Runs as a badge over the canvas (WF-045); its list opens as a popover.
-  const [runsOpen, setRunsOpen] = useState(false);
   const [runFilter, setRunFilter] = useState<'all' | WorkflowRun['status']>(
     'all',
   );
@@ -386,7 +394,6 @@ export function WorkflowTab({
 
   const chooseRun = (id: string | null) => {
     setRunId(id);
-    setRunsOpen(false);
     setNodeId(null);
     setNotice(null);
   };
@@ -465,7 +472,10 @@ export function WorkflowTab({
   };
 
   // CR-007: Sửa opens the draft of the version when there is one.
-  const startEdit = async (target: WorkflowGraph | null = viewed) => {
+  const startEdit = async (
+    target: WorkflowGraph | null = viewed,
+    openStep: string | null = null,
+  ) => {
     if (!target || acting) {
       return;
     }
@@ -478,6 +488,7 @@ export function WorkflowTab({
         saved,
         version: target.version.version,
         draftSavedAt: draft?.updatedAt ?? null,
+        openStep,
       });
     } catch (cause) {
       setError(errorMessage(cause));
@@ -621,7 +632,6 @@ export function WorkflowTab({
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
-        runsOpen ||
         document.querySelector('[aria-modal="true"]')
       ) {
         return;
@@ -639,7 +649,7 @@ export function WorkflowTab({
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [runId, runsOpen, nodeId, runFull]);
+  }, [runId, nodeId, runFull]);
 
   useEffect(() => {
     if (naming) {
@@ -783,6 +793,7 @@ export function WorkflowTab({
           saved={editing.saved}
           baseVersion={editing.version}
           draftSavedAt={editing.draftSavedAt}
+          openStep={editing.openStep ?? null}
           technical={technical}
           context={
             editing.isNew
@@ -956,58 +967,56 @@ export function WorkflowTab({
       <div className='wf-main'>
         {!runView &&
           ((technical.on && viewed) || viewedDraft || removedStep) && (
-          <div
-            className='wf-stage-bar'
-            role='group'
-            aria-label='Phiên bản và thao tác'
-          >
-            {currentVersion && technical.on && (
-              <code title={currentVersion.sha256}>
-                {shortHash(currentVersion.sha256)}
-              </code>
-            )}
-            {viewedDraft && <Badge tone='warn'>Có bản nháp</Badge>}
-            {removedStep && (
-              <span className='finding-sub'>
-                Phiên bản này có bước không còn trong danh mục: chỉ xem được sơ
-                đồ và các lần chạy cũ.
-              </span>
-            )}
-            {viewed && technical.on && (
-              <Field className='wf-compare w-auto'>
-                <FieldLabel htmlFor={`${id}-compare`}>So sánh với</FieldLabel>
-                <Select
-                  id={`${id}-compare`}
-                  value={compareWith ?? ''}
-                  onChange={(event) =>
-                    setCompareWith(
-                      event.target.value ? Number(event.target.value) : null,
-                    )
-                  }
-                >
-                  <option value=''>— Không so sánh —</option>
-                  {versions
-                    .filter((item) => item.version !== viewed.version.version)
-                    .map((item) => (
-                      <option
-                        key={item.version}
-                        value={item.version}
-                      >
-                        v{item.version}
-                      </option>
-                    ))}
-                </Select>
-              </Field>
-            )}
-          </div>
-        )}
+            <div
+              className='wf-stage-bar'
+              role='group'
+              aria-label='Phiên bản và thao tác'
+            >
+              {currentVersion && technical.on && (
+                <code title={currentVersion.sha256}>
+                  {shortHash(currentVersion.sha256)}
+                </code>
+              )}
+              {viewedDraft && <Badge tone='warn'>Có bản nháp</Badge>}
+              {removedStep && (
+                <span className='finding-sub'>
+                  Phiên bản này có bước không còn trong danh mục: chỉ xem được
+                  sơ đồ và các lần chạy cũ.
+                </span>
+              )}
+              {viewed && technical.on && (
+                <Field className='wf-compare w-auto'>
+                  <FieldLabel htmlFor={`${id}-compare`}>So sánh với</FieldLabel>
+                  <Select
+                    id={`${id}-compare`}
+                    value={compareWith ?? ''}
+                    onChange={(event) =>
+                      setCompareWith(
+                        event.target.value ? Number(event.target.value) : null,
+                      )
+                    }
+                  >
+                    <option value=''>— Không so sánh —</option>
+                    {versions
+                      .filter((item) => item.version !== viewed.version.version)
+                      .map((item) => (
+                        <option
+                          key={item.version}
+                          value={item.version}
+                        >
+                          v{item.version}
+                        </option>
+                      ))}
+                  </Select>
+                </Field>
+              )}
+            </div>
+          )}
         <div
           className={`wf-stage wf-view-stage${node ? ' has-drawer' : ''}`}
           onKeyDown={(event) => {
             // preventDefault: this Esc closed something, so it must not also leave the run page.
-            if (event.key === 'Escape' && runsOpen) {
-              event.preventDefault();
-            } else if (event.key === 'Escape' && nodeId !== null) {
+            if (event.key === 'Escape' && nodeId !== null) {
               event.preventDefault();
               setNodeId(null);
             }
@@ -1019,6 +1028,15 @@ export function WorkflowTab({
               steps={steps}
               selected={nodeId}
               onSelect={setNodeId}
+              movable
+              onOpen={(id) => {
+                setNodeId(id);
+                if (
+                  hasSettings(shown.nodes.find((n) => n.id === id)?.kind ?? '')
+                ) {
+                  setViewStep(id);
+                }
+              }}
               marks={detail ? null : marks}
               technical={technical.on}
               zoom={zoom}
@@ -1035,82 +1053,7 @@ export function WorkflowTab({
               onChange={setZoom}
             />
           )}
-          <div className='wf-runs-anchor'>
-            <Popover
-              open={runsOpen}
-              onOpenChange={setRunsOpen}
-            >
-              <PopoverTrigger
-                className={`wf-runs-badge${runsOpen ? ' is-open' : ''}`}
-              >
-                {runs.length > 0 && (
-                  <span className='wf-runs-count'>
-                    {formatNumber(runs.length)}
-                  </span>
-                )}
-                {runs.length === 0 ? 'Chưa có lần chạy' : 'Lần chạy'}
-                <span
-                  className='wf-runs-caret'
-                  aria-hidden='true'
-                >
-                  {runsOpen ? '▴' : '▾'}
-                </span>
-              </PopoverTrigger>
-              <PopoverContent
-                className='wf-popover w-[min(380px,calc(100vw-48px))]'
-                aria-labelledby='wf-runs-title'
-              >
-                <Button
-                  variant='ghost'
-                  size='icon-sm'
-                  className='absolute top-2 right-2'
-                  aria-label='Đóng danh sách lần chạy'
-                  onClick={() => setRunsOpen(false)}
-                >
-                  <X />
-                </Button>
-                <section
-                  className='wf-pop-section'
-                  aria-labelledby='wf-runs-title'
-                >
-                  <h3 id='wf-runs-title'>
-                    Lần chạy ({formatNumber(runs.length)})
-                  </h3>
-                  {runs.length === 0 ? (
-                    <p className='muted'>
-                      Chưa có lần chạy nào. Bấm “Chạy” trên phiên bản đang xem,
-                      lần chạy sẽ hiện ở đây.
-                    </p>
-                  ) : (
-                    <ul className='wf-runs'>
-                      {runs.map((item) => (
-                        <li key={item.id}>
-                          <button
-                            type='button'
-                            className={`wf-run${runId === item.id ? ' is-active' : ''}`}
-                            aria-pressed={runId === item.id}
-                            onClick={() => chooseRun(item.id)}
-                          >
-                            <span className='wf-run-date'>
-                              Ngày {formatDate(item.businessDate)}
-                              <Badge tone={runStatusTone[item.status]}>
-                                {runStatusLabels[item.status]}
-                              </Badge>
-                            </span>
-                            <span className='wf-run-meta'>
-                              {formatDateTime(item.startedAt)} · v{item.version}{' '}
-                              · {triggerLabel(item.trigger)}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              </PopoverContent>
-            </Popover>
-          </div>
-
+          {/* CR-035: runs are not on the canvas; they open from Lịch sử. */}
           {node && (
             <aside
               className='wf-drawer wf-drawer-right'
@@ -1128,7 +1071,32 @@ export function WorkflowTab({
                 />
               </button>
               {nodeDetail}
+              {hasSettings(node.kind) && (
+                <Button
+                  variant='outline'
+                  className='mt-2'
+                  onClick={() => setViewStep(node.id)}
+                >
+                  Xem cấu hình
+                </Button>
+              )}
             </aside>
+          )}
+          {viewStep && shown && (
+            <StepSettingsView
+              definition={definitionFromGraph(shown, schemaVersion)}
+              nodeId={viewStep}
+              title={shown.nodes.find((n) => n.id === viewStep)?.label ?? ''}
+              onClose={() => setViewStep(null)}
+              onEdit={() => {
+                const step = viewStep;
+                setViewStep(null);
+                if (can('workflow.edit')) {
+                  setTab('diagram');
+                  void startEdit(viewed, step);
+                }
+              }}
+            />
           )}
         </div>
         {shown?.description && (
@@ -1194,26 +1162,6 @@ export function WorkflowTab({
             </Button>
           </form>
         }
-
-        {error && (
-          <Alert
-            className='mt-4'
-            variant='destructive'
-            role='alert'
-          >
-            <AlertTitle>Không đọc được quy trình</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-        {notice && (
-          <Alert
-            className='mt-4 border-in-line bg-in-wash text-in-text'
-            role='status'
-          >
-            <AlertTitle>{notice.title}</AlertTitle>
-            <AlertDescription>{notice.text}</AlertDescription>
-          </Alert>
-        )}
       </section>
     );
   }
@@ -1296,25 +1244,6 @@ export function WorkflowTab({
           )}
           <AccountButton />
         </div>
-        {error && (
-          <Alert
-            className='mt-4'
-            variant='destructive'
-            role='alert'
-          >
-            <AlertTitle>Không đọc được quy trình</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-        {notice && (
-          <Alert
-            className='mt-4 border-in-line bg-in-wash text-in-text'
-            role='status'
-          >
-            <AlertTitle>{notice.title}</AlertTitle>
-            <AlertDescription>{notice.text}</AlertDescription>
-          </Alert>
-        )}
 
         {/* CR-022: the run on its diagram; a step's result opens in the panel on the right. */}
         <div
@@ -1546,6 +1475,25 @@ export function WorkflowTab({
               ))}
             </Select>
           </Field>
+          {/*{viewed && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant='outline'
+                  size='icon'
+                  aria-label={`Sửa sơ đồ v${viewed.version.version}`}
+                  onClick={() => {
+                    setTab('diagram');
+                    void startEdit();
+                  }}
+                  disabled={!can('workflow.edit') || !catalog || removedStep || acting}
+                >
+                  <Pencil aria-hidden />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>Sửa v{viewed.version.version}</TooltipContent>
+            </Tooltip>
+          )}*/}
           {viewed && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -1588,7 +1536,7 @@ export function WorkflowTab({
 
         {naming && (
           <form
-            className='wf-confirm wf-new-name m-auto'
+            className='wf-confirm wf-new-name m-auto bg-accent'
             onSubmit={(event) => void nameForm.handleSubmit(create)(event)}
             noValidate
             onKeyDown={(event) => {
@@ -1602,9 +1550,12 @@ export function WorkflowTab({
               className='wf-grow'
               data-invalid={nameError ? true : undefined}
             >
-              <FieldLabel htmlFor={`${id}-name`}>
+              <FieldLabel
+                htmlFor={`${id}-name`}
+                className='-mb-2 mt-2'
+              >
                 {naming === 'rename'
-                  ? 'Tên mới của quy trình'
+                  ? 'Tên mới'
                   : `Tên quy trình mới, sao chép từ v${viewed?.version.version ?? ''}`}
               </FieldLabel>
               <Input
@@ -1617,28 +1568,31 @@ export function WorkflowTab({
               />
               <FieldError errors={[nameError]} />
             </Field>
-            <Button
-              type='submit'
-              variant='default'
-              disabled={
-                !newName.trim() ||
-                acting ||
-                (naming === 'rename' && newName.trim() === workflowName)
-              }
-            >
-              {acting
-                ? 'Đang lưu…'
-                : naming === 'rename'
-                  ? 'Đổi tên'
-                  : 'Nhân bản'}
-            </Button>
-            <Button
-              type='button'
-              variant='outline'
-              onClick={() => setNaming(null)}
-            >
-              Hủy
-            </Button>
+            <div className='m-2 grid grid-flow-col justify-end gap-2 w-full'>
+              <Button
+                type='submit'
+                variant='default'
+                disabled={
+                  !newName.trim() ||
+                  acting ||
+                  (naming === 'rename' && newName.trim() === workflowName)
+                }
+              >
+                {acting
+                  ? 'Đang lưu…'
+                  : naming === 'rename'
+                    ? 'Đổi tên'
+                    : 'Nhân bản'}
+              </Button>
+              <Button
+                type='button'
+                variant='outline'
+                className='ml-2'
+                onClick={() => setNaming(null)}
+              >
+                Hủy
+              </Button>
+            </div>
           </form>
         )}
 
@@ -1653,26 +1607,6 @@ export function WorkflowTab({
               void loadRuns(key).then(() => chooseRun(id));
             }}
           />
-        )}
-
-        {error && (
-          <Alert
-            className='mt-4'
-            variant='destructive'
-            role='alert'
-          >
-            <AlertTitle>Không đọc được quy trình</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-        {notice && (
-          <Alert
-            className='mt-4 border-in-line bg-in-wash text-in-text'
-            role='status'
-          >
-            <AlertTitle>{notice.title}</AlertTitle>
-            <AlertDescription>{notice.text}</AlertDescription>
-          </Alert>
         )}
 
         <TabsContent

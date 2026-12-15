@@ -8,6 +8,14 @@ import { expectNoOption, expectOption } from "./select";
 // its reconciliation table is a stand-in, the real one is Rust's.
 
 const settings = (page: Page) => page.getByRole("dialog", { name: "Cấu hình đối soát" });
+
+/** CR-036: the dialog shows one stage at a time; go to the one named. */
+async function stepTo(page: Page, name: string) {
+  await settings(page)
+    .getByRole("navigation", { name: "Các bước cấu hình đối soát" })
+    .getByRole("button", { name: new RegExp(name + "$") })
+    .click();
+}
 const comparisons = (page: Page) => settings(page).getByTestId("reconcile-comparison");
 
 /** The house Select opens its own list; pick like a user does. */
@@ -48,11 +56,15 @@ test("a money column such as Tiền mặt can be the key", async ({ page }) => {
 });
 
 test("adds a text comparison with its two options and saves it", async ({ page }) => {
+  test.slow(); // many picks, a save and a reopen
   await pick(page, settings(page).getByLabel("Cột khóa HDCT"), "Mã hóa đơn");
   await pick(page, settings(page).getByLabel("Cột khóa BC"), "Mã chứng từ");
+  await stepTo(page, "Gộp dòng");
   await settings(page).locator('input[name="aggregation-left"]').first().check();
   await settings(page).locator('input[name="aggregation-right"]').last().check();
+  await stepTo(page, "Cột khóa");
   await settings(page).getByLabel("Tên cấu hình").fill("HDCT ↔ BC nhóm thanh toán");
+  await stepTo(page, "Phép so");
 
   await settings(page).getByRole("button", { name: "Thêm phép so chữ" }).click();
   await expect(comparisons(page)).toHaveCount(1);
@@ -73,11 +85,12 @@ test("adds a text comparison with its two options and saves it", async ({ page }
   await ignoreCase.check();
 
   await settings(page).getByRole("button", { name: "Lưu", exact: true }).click();
-  await expect(settings(page).getByText(/Đã lưu cấu hình đối soát/)).toBeVisible();
+  await expect(page.getByText(/Đã lưu cấu hình đối soát/)).toBeVisible();
   // Reopened from the saved list: still a text comparison with both options.
   await page.getByRole("button", { name: "Đóng cài đặt" }).click();
   await openSettings(page);
   await pick(page, settings(page).getByRole("combobox", { name: "Cấu hình", exact: true }), /^HDCT ↔ BC nhóm thanh toán/);
+  await stepTo(page, "Phép so");
   await expect(comparisons(page).first().getByText("Phép so chữ")).toBeVisible();
   await expect(comparisons(page).first().getByLabel("Không phân biệt hoa thường")).toBeChecked();
 });
@@ -85,10 +98,14 @@ test("adds a text comparison with its two options and saves it", async ({ page }
 test("CR-029: comparisons grouped by purpose; the groups are saved", async ({ page }) => {
   await pick(page, settings(page).getByLabel("Cột khóa HDCT"), "Mã hóa đơn");
   await pick(page, settings(page).getByLabel("Cột khóa BC"), "Mã chứng từ");
+  await stepTo(page, "Gộp dòng");
   await settings(page).locator('input[name="aggregation-left"]').first().check();
   await settings(page).locator('input[name="aggregation-right"]').last().check();
+  await stepTo(page, "Cột khóa");
   await settings(page).getByLabel("Tên cấu hình").fill("HDCT ↔ BC theo nhóm");
+  await stepTo(page, "Nhóm");
   await expect(settings(page).getByRole("button", { name: "Thêm nhóm" })).toBeDisabled();
+  await stepTo(page, "Phép so");
   await settings(page).getByRole("button", { name: "Thêm phép so", exact: true }).click();
   await settings(page).getByRole("button", { name: "Thêm phép so chữ" }).click();
   await comparisons(page).first().getByLabel("Mã phép so").fill("tien");
@@ -96,6 +113,7 @@ test("CR-029: comparisons grouped by purpose; the groups are saved", async ({ pa
   await comparisons(page).last().getByLabel("Mã phép so").fill("pttt");
 
   // Two groups; the money comparison is in both.
+  await stepTo(page, "Nhóm");
   const addGroup = async (name: string, members: string[]) => {
     await settings(page).getByRole("button", { name: "Thêm nhóm" }).click();
     const dialog = page.getByRole("dialog", { name: "Thêm nhóm phép so" });
@@ -109,13 +127,16 @@ test("CR-029: comparisons grouped by purpose; the groups are saved", async ({ pa
   await expect(settings(page).getByRole("button", { name: "Sửa nhóm Tiền và thanh toán" })).toContainText("Tiền đơn · pttt");
 
   // A renamed comparison stays in its groups; saved and reopened, the groups are kept.
+  await stepTo(page, "Phép so");
   await comparisons(page).last().getByLabel("Mã phép so").fill("thanh_toan");
+  await stepTo(page, "Nhóm");
   await expect(settings(page).getByRole("button", { name: "Sửa nhóm Tiền và thanh toán" })).toContainText("thanh_toan");
   await settings(page).getByRole("button", { name: "Lưu", exact: true }).click();
-  await expect(settings(page).getByText(/Đã lưu cấu hình đối soát/)).toBeVisible();
+  await expect(page.getByText(/Đã lưu cấu hình đối soát/)).toBeVisible();
   await page.getByRole("button", { name: "Đóng cài đặt" }).click();
   await openSettings(page);
   await pick(page, settings(page).getByRole("combobox", { name: "Cấu hình", exact: true }), /^HDCT ↔ BC theo nhóm/);
+  await stepTo(page, "Nhóm");
   await settings(page).getByRole("button", { name: "Sửa nhóm Tiền", exact: true }).click();
   const edit = page.getByRole("dialog", { name: "Sửa nhóm phép so" });
   await expect(edit.getByLabel("Tiền đơn")).toBeChecked();

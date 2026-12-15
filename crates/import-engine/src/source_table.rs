@@ -12,7 +12,8 @@ use serde::Serialize;
 use crate::cell;
 use crate::daily_preset::Excluded;
 use crate::source_schema::{
-    ColumnSpec, ColumnType, HEADER_SEARCH_ROWS, Layout, RowFilter, SourceSchema, column_index,
+    ColumnSpec, ColumnType, DOCUMENTS_TABLE, HEADER_SEARCH_ROWS, Layout, RowFilter, RowGroup,
+    SourceSchema, TableColumns, TotalKind, column_index,
 };
 use crate::validation::excel_column;
 
@@ -97,6 +98,162 @@ impl SourceTable {
     #[must_use]
     pub fn is_usable(&self) -> bool {
         !self.issues.iter().any(|issue| issue.blocking)
+    }
+}
+
+/// CR-038: one table read from a file, with its key, name and columns.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NamedTable {
+    pub key: String,
+    pub name: String,
+    pub columns: Vec<ColumnSpec>,
+    pub table: SourceTable,
+}
+
+fn empty_table(sheet: &str) -> SourceTable {
+    SourceTable {
+        sheet: sheet.to_string(),
+        header_row: None,
+        records: Vec::new(),
+        blank_rows: 0,
+        filtered_rows: 0,
+        issues: Vec::new(),
+    }
+}
+
+/// CR-038: every table `schema` reads from `range`, enabled ones in order.
+/// A schema with declared columns gives one table.
+#[must_use]
+pub fn read_tables(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> Vec<NamedTable> {
+    let specs = schema.tables();
+    if !matches!(schema.layout, Layout::KiotvietDailyReport) {
+        let table = read_table(range, sheet, schema);
+        return specs
+            .into_iter()
+            .map(|spec| NamedTable {
+                key: spec.key,
+                name: spec.name,
+                columns: spec.columns,
+                table: table.clone(),
+            })
+            .collect();
+    }
+    read_daily(range, sheet, schema, specs)
+}
+
+fn read_daily(
+    range: &Range<Data>,
+    sheet: &str,
+    schema: &SourceSchema,
+    specs: Vec<TableColumns>,
+) -> Vec<NamedTable> {
+    let failed = |code: &'static str, message: String| -> Vec<NamedTable> {
+        specs
+            .iter()
+            .map(|spec| {
+                let mut table = empty_table(sheet);
+                table.issues.push(issue(code, true, None, message.clone()));
+                NamedTable {
+                    key: spec.key.clone(),
+                    name: spec.name.clone(),
+                    columns: spec.columns.clone(),
+                    table,
+                }
+            })
+            .collect()
+    };
+    if range.start().is_none() {
+        return failed("SHEET_EMPTY", "Trang tính trống.".to_string());
+    }
+    let read = match crate::daily_preset::read_records(range, sheet, &schema.payment_methods()) {
+        Ok(read) => read,
+        Err(message) => return failed("PRESET_NOT_RECOGNIZED", message),
+    };
+    let in_table = |rows: &[RowGroup], total: &crate::daily_preset::TotalRecord| {
+        total.section.is_some_and(|section| {
+            rows.contains(&RowGroup {
+                kind: total.kind,
+                section,
+            })
+        })
+    };
+    // Rows that go to no enabled table, listed with the first table (Q-38.2).
+    let mut left_out = read.excluded.clone();
+    let mut section_unknown = Vec::new();
+    for total in &read.totals {
+        if total.section.is_none() {
+            section_unknown.push(total.record.row);
+        } else if !specs.iter().any(|spec| in_table(&spec.rows, total)) {
+            let reason = if total.kind == TotalKind::SectionTotal {
+                Excluded::SectionTotal
+            } else {
+                Excluded::PaymentGroup
+            };
+            left_out.push((reason, total.record.row));
+        }
+    }
+    left_out.sort_by_key(|(_, row)| *row);
+    let mut tables = Vec::with_capacity(specs.len());
+    for (index, spec) in specs.into_iter().enumerate() {
+        let mut table = empty_table(sheet);
+        table.header_row = read.header_row;
+        if index == 0 {
+            table.issues.push(issue(
+                "PRESET_LAYOUT",
+                false,
+                None,
+                format!("Mẫu báo cáo: {}.", layout_name(read.layout)),
+            ));
+            report_excluded(&mut table, &left_out);
+            if !section_unknown.is_empty() {
+                let mut found = issue(
+                    "SECTION_UNKNOWN",
+                    false,
+                    None,
+                    format!(
+                        "{} dòng tổng nằm trước dòng “Hóa đơn: N” / “Trả hàng: N”: không biết thuộc phần nào, không đưa vào bảng.",
+                        section_unknown.len()
+                    ),
+                );
+                found.rows.clone_from(&section_unknown);
+                table.issues.push(found);
+            }
+        }
+        if spec.key == DOCUMENTS_TABLE {
+            let mut filtered = Vec::new();
+            for record in &read.records {
+                if keep(schema.row_filter.as_ref(), &record.cells) {
+                    table.records.push(record.clone());
+                } else {
+                    filtered.push(record.row);
+                }
+            }
+            report_filtered(&mut table, schema.row_filter.as_ref(), filtered);
+            report_cells(&mut table, &spec.columns);
+            report_unknown_groups(&mut table);
+        } else {
+            table.records = read
+                .totals
+                .iter()
+                .filter(|total| in_table(&spec.rows, total))
+                .map(|total| total.record.clone())
+                .collect();
+            report_cells(&mut table, &spec.columns);
+        }
+        tables.push(NamedTable {
+            key: spec.key,
+            name: spec.name,
+            columns: spec.columns,
+            table,
+        });
+    }
+    tables
+}
+
+fn layout_name(id: &str) -> &'static str {
+    match id {
+        "KV_EOD_TRANSACTION_CODE" => "Báo cáo cuối ngày KiotViet — cột “Mã giao dịch”",
+        _ => "Báo cáo cuối ngày KiotViet — cột “Mã chứng từ”",
     }
 }
 
@@ -272,31 +429,11 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
     };
     let (first_data_row, places): (u32, Places) = match &schema.layout {
         Layout::KiotvietDailyReport => {
-            match crate::daily_preset::read_records(range, sheet) {
-                Ok(read) => {
-                    table.header_row = read.header_row;
-                    report_excluded(&mut table, &read.excluded);
-                    let mut filtered = Vec::new();
-                    for record in read.records {
-                        if keep(schema.row_filter.as_ref(), &record.cells) {
-                            table.records.push(record);
-                        } else {
-                            filtered.push(record.row);
-                        }
-                    }
-                    report_filtered(&mut table, schema.row_filter.as_ref(), filtered);
-                }
-                Err(message) => {
-                    table
-                        .issues
-                        .push(issue("PRESET_NOT_RECOGNIZED", true, None, message));
-                    return table;
-                }
-            }
-            let columns = schema.effective_columns();
-            report_cells(&mut table, &columns);
-            report_unknown_groups(&mut table);
-            return table;
+            // CR-038: the first enabled table of the report.
+            return read_daily(range, sheet, schema, schema.tables())
+                .into_iter()
+                .next()
+                .map_or(table, |named| named.table);
         }
         Layout::Position { first_data_row } => (
             first_data_row - 1,
@@ -387,12 +524,12 @@ fn report_excluded(table: &mut SourceTable, excluded: &[(Excluded, u32)]) {
         (
             Excluded::SectionTotal,
             "ROW_EXCLUDED_SECTION_TOTAL",
-            "dòng tổng của phần hóa đơn / trả hàng không đưa vào đối soát.",
+            "dòng tổng của phần hóa đơn / trả hàng không thuộc bảng nào đang dùng.",
         ),
         (
             Excluded::PaymentGroup,
             "ROW_EXCLUDED_PAYMENT_GROUP",
-            "dòng tổng / tiêu đề nhóm thanh toán không đưa vào đối soát; chứng từ bên dưới nhận cột “Nhóm thanh toán”.",
+            "dòng tiêu đề / tổng nhóm thanh toán không thuộc bảng nào đang dùng; chứng từ bên dưới nhận cột “Nhóm thanh toán”.",
         ),
         (
             Excluded::Other,

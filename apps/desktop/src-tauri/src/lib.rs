@@ -100,7 +100,12 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         definitions::read_source_rows,
         definitions::list_criteria_sets,
         definitions::list_operators,
+        definitions::report_table_catalog,
         definitions::save_criteria_set,
+        definitions::list_criteria_library,
+        definitions::save_library_criterion,
+        definitions::criterion_usage,
+        definitions::archive_library_criterion,
         definitions::reconcile_table_columns,
         definitions::preview_criteria,
     ])
@@ -130,6 +135,13 @@ pub fn run() {
     with_commands(tauri::Builder::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(logging())
+        // Main window restores in window::fit_and_show, after it is sized.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(window::SAVED_STATE)
+                .skip_initial_state("main")
+                .build(),
+        )
         .setup(|app| {
             log::info!("app started: version={}", env!("CARGO_PKG_VERSION"));
             let data_dir = app.path().app_data_dir().map_err(|error| {
@@ -149,7 +161,7 @@ pub fn run() {
                 &data_dir.join("licenses").join("inbox"),
             );
             // Opened hidden (tauri.conf.json) so it appears once, already
-            // sized for this screen and its scale factor.
+            // sized for this screen or restored from the last close.
             if let Some(main) = app.get_webview_window("main") {
                 window::fit_and_show(&main);
             }

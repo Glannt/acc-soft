@@ -1202,8 +1202,11 @@ tr.is-clickable:focus-visible {
   font-style: italic;
 }
 
+/* Hover must read as a change, not the same box under the pointer. */
 .wf-node:hover .wf-node-box {
-  fill: var(--surface);
+  fill: var(--blue-wash);
+  stroke: color-mix(in srgb, var(--blue) 60%, transparent);
+  stroke-width: 1.5;
 }
 
 .wf-node:focus-visible .wf-node-box,
@@ -2959,4 +2962,74 @@ tr.is-clickable:focus-visible {
 
 .table-frame tbody tr:hover > :where(td:first-child, .sticky-col-2) {
   background: var(--blue-wash);
+}
+
+/* CR-038: the end-of-day preset's tables, one card each */
+.report-tables {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 12px;
+}
+
+.report-table-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.report-table-card.is-muted .table-frame,
+.report-table-card.is-muted .report-table-groups {
+  opacity: 0.55;
+}
+
+.report-table-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.report-table-head input {
+  flex: 1;
+  max-width: 360px;
+}
+
+.report-table-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.report-table-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+/* CR-038: the preset's two pages in one dialog, moved by icon buttons */
+.schema-steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.schema-steps-title {
+  font-weight: 600;
+}
+
+.report-tables-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.report-tables-bar [role='tab'] {
+  gap: 6px;
 }

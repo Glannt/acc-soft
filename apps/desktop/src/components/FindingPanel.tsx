@@ -16,7 +16,7 @@ import {
   USER_DEFINED,
   USER_RULE_LABEL,
 } from "../lib/audit";
-import { formatDate, formatDateTime, formatMoney, formatSignedMoney } from "../lib/format";
+import { formatDate, formatDateTime, formatMoney, formatSignedMoney, policyLabel } from "../lib/format";
 import type { Finding, FindingDetail, ReviewStatus } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
@@ -25,7 +25,7 @@ import { Button } from "./ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "./ui/field";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "./ui/sheet";
 import { Textarea } from "./ui/textarea";
-import { Alert, AlertDescription } from "./ui/alert";
+import { useToast } from "../lib/toast";
 
 /** Form checks only (CR-032); the status transitions are enforced by the Rust core. */
 const reviewSchema = z
@@ -100,6 +100,7 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
   const { can } = useLicense();
   const [detail, setDetail] = useState<FindingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error");
   const form = useForm<ReviewValues>({
     resolver: zodResolver(reviewSchema),
     defaultValues: { status: "", note: "" },
@@ -147,16 +148,11 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-[860px]">
         <SheetHeader>
-          <SheetDescription className="eyebrow">{finding ? `${finding.ruleCode} · ${detail?.run.policyVersion ?? ""}` : "Đang mở…"}</SheetDescription>
+          <SheetDescription className="eyebrow">{finding ? `${finding.ruleCode} · ${policyLabel(detail?.run.policyVersion)}` : "Đang mở…"}</SheetDescription>
           <SheetTitle>{finding ? ruleLabel(finding.ruleCode, finding.title) : "Kết quả đối soát"}</SheetTitle>
         </SheetHeader>
         <div className="px-4 pb-10">
 
-        {error && (
-          <Alert className="mt-4" variant="destructive" role="alert">
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
 
         {finding && detail && (
           <div className="finding-panel-body">

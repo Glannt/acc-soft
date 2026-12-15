@@ -4,8 +4,13 @@
 //! and payment-group rows are listed apart; documents carry their group.
 
 use calamine::{Cell, Data, Range};
-use import_engine::source_schema::{Layout, RowFilter, SheetSelector, SourceSchema};
-use import_engine::source_table::{CellValue, SourceTable, TableRecord, read_table};
+use import_engine::source_schema::{
+    Layout, RowFilter, RowGroup, Section, SheetSelector, SourceSchema, TableSpec, TotalKind,
+    default_daily_tables,
+};
+use import_engine::source_table::{
+    CellValue, NamedTable, SourceTable, TableRecord, read_table, read_tables,
+};
 
 fn text(row: u32, col: u32, value: &str) -> Cell<Data> {
     Cell::new((row, col), Data::String(value.to_string()))
@@ -61,6 +66,8 @@ fn preset(row_filter: Option<RowFilter>) -> SourceSchema {
         layout: Layout::KiotvietDailyReport,
         row_filter,
         columns: Vec::new(),
+        tables: None,
+        payment_methods: None,
     }
 }
 
@@ -128,22 +135,272 @@ fn only_document_rows_become_records_with_their_place_in_the_file() {
     );
 }
 
+fn issue_rows(table: &SourceTable, code: &str) -> Vec<u32> {
+    table
+        .issues
+        .iter()
+        .find(|i| i.code == code)
+        .map(|i| i.rows.clone())
+        .unwrap_or_default()
+}
+
+fn rows_of(table: &NamedTable) -> Vec<u32> {
+    table.table.records.iter().map(|r| r.row).collect()
+}
+
+fn text_of(record: &TableRecord, key: &str) -> Option<String> {
+    match &record.cells[key].value {
+        CellValue::Text(text) => Some(text.clone()),
+        _ => None,
+    }
+}
+
 #[test]
-fn subtotal_and_group_rows_are_listed_apart_with_their_rows() {
-    let table = read_table(&fixture(), "S", &preset(None));
-    let rows = |code: &str| -> Vec<u32> {
-        table
+fn subtotal_and_group_rows_go_to_the_default_total_tables() {
+    // CR-038 §3.1: totals become tables; only the label-only heading is listed.
+    let tables = read_tables(&fixture(), "S", &preset(None));
+    let keys: Vec<&str> = tables.iter().map(|t| t.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "documents",
+            "section_totals",
+            "payment_totals",
+            "return_payment_totals"
+        ]
+    );
+    let documents = &tables[0].table;
+    assert_eq!(
+        issue_rows(documents, "ROW_EXCLUDED_SECTION_TOTAL"),
+        Vec::<u32>::new()
+    );
+    assert_eq!(
+        issue_rows(documents, "ROW_EXCLUDED_PAYMENT_GROUP"),
+        vec![32]
+    );
+    assert!(documents.issues.iter().any(|i| i.code == "PRESET_LAYOUT"));
+
+    // "Hóa đơn: 12" with its discount from the wrapped line below.
+    assert_eq!(rows_of(&tables[1]), vec![12]);
+    let section = &tables[1].table.records[0];
+    assert_eq!(
+        text_of(section, "record_type").as_deref(),
+        Some("SECTION_TOTAL")
+    );
+    assert_eq!(text_of(section, "section").as_deref(), Some("Hóa đơn"));
+    assert_eq!(
+        section.cells["gross_amount"].value,
+        CellValue::Money(9_000_000)
+    );
+    assert_eq!(
+        section.cells["discount_amount"].value,
+        CellValue::Money(-50_000)
+    );
+    assert_eq!(section.cells["discount_amount"].row, Some(13));
+    assert_eq!(
+        section.cells["document_count"].value,
+        CellValue::Decimal("12".into())
+    );
+
+    // "Khác" (with numbers) and "TM" are methods of the invoice part.
+    assert_eq!(rows_of(&tables[2]), vec![31, 77]);
+    let methods: Vec<_> = tables[2]
+        .table
+        .records
+        .iter()
+        .map(|r| (text_of(r, "record_type"), text_of(r, "payment_method")))
+        .collect();
+    assert_eq!(
+        methods,
+        [
+            (Some("PAYMENT_METHOD".into()), Some("Khác".into())),
+            (Some("PAYMENT_METHOD".into()), Some("TM".into()))
+        ]
+    );
+    // "Trả hàng: 1" opens the return part.
+    assert_eq!(rows_of(&tables[3]), vec![91]);
+    assert_eq!(
+        text_of(&tables[3].table.records[0], "section").as_deref(),
+        Some("Trả hàng")
+    );
+    assert!(tables.iter().all(|t| t.table.is_usable()));
+    // The first table is still what read_table gives.
+    assert_eq!(read_table(&fixture(), "S", &preset(None)), tables[0].table);
+}
+
+#[test]
+fn the_user_merges_splits_and_turns_off_tables() {
+    // CR-038 Q-38.1: one table of every total, section totals of the return
+    // part left out, documents off, a column off.
+    let all = |kind| [Section::Invoice, Section::Return].map(|section| RowGroup { kind, section });
+    let mut rows: Vec<RowGroup> = Vec::new();
+    rows.extend(all(TotalKind::PaymentMethod));
+    rows.extend(all(TotalKind::PaymentAccount));
+    rows.push(RowGroup {
+        kind: TotalKind::SectionTotal,
+        section: Section::Invoice,
+    });
+    let mut schema = preset(None);
+    let mut documents = default_daily_tables().remove(0);
+    documents.enabled = false;
+    schema.tables = Some(vec![
+        documents,
+        TableSpec {
+            key: "all_totals".into(),
+            name: "Mọi dòng tổng".into(),
+            enabled: true,
+            rows,
+            off: vec!["label".into()],
+        },
+    ]);
+    assert_eq!(schema.validate(), Ok(()));
+    let tables = read_tables(&fixture(), "S", &schema);
+    assert_eq!(tables.len(), 1);
+    assert_eq!(rows_of(&tables[0]), vec![12, 31, 77]);
+    assert!(!tables[0].columns.iter().any(|c| c.key == "label"));
+    // "Trả hàng: 1" is in no table: listed, never dropped silently.
+    assert_eq!(
+        issue_rows(&tables[0].table, "ROW_EXCLUDED_SECTION_TOTAL"),
+        vec![91]
+    );
+}
+
+#[test]
+fn tables_that_cannot_be_read_are_refused() {
+    let mut schema = preset(None);
+    let mut tables = default_daily_tables();
+    for table in &mut tables {
+        table.enabled = false;
+    }
+    tables[1].rows.clear();
+    tables.push(tables[2].clone());
+    schema.tables = Some(tables);
+    let codes: Vec<&str> = schema
+        .validate()
+        .unwrap_err()
+        .iter()
+        .map(|e| e.code)
+        .collect();
+    assert!(codes.contains(&"SCHEMA_TABLES_ALL_OFF"), "{codes:?}");
+    assert!(codes.contains(&"SCHEMA_TABLE_ROWS_INVALID"), "{codes:?}");
+    assert!(codes.contains(&"SCHEMA_TABLE_KEY_INVALID"), "{codes:?}");
+}
+
+#[test]
+fn rows_under_a_method_are_its_accounts_and_label_only_rows_are_headings() {
+    // CR-038 Q-38.3, the 3.12.26 shape: "CK" then a bank; "Ví" then "Ví";
+    // the second of two same-label rows is an account, a heading has no numbers.
+    let range = Range::from_sparse(vec![
+        text(4, 1, "Ngày bán:  03/12/2026"),
+        text(9, 1, "Mã chứng từ"),
+        text(11, 1, "Hóa đơn: 3"),
+        int(11, 12, 600),
+        text(13, 1, "CK"),
+        int(13, 12, 300),
+        text(14, 1, "Ngân hàng A - 0000"),
+        int(14, 12, 300),
+        text(15, 1, "HD1"),
+        int(15, 10, 1),
+        int(15, 12, 300),
+        text(16, 1, "Ví"),
+        int(16, 12, 300),
+        text(17, 1, "Ví"),
+        int(17, 12, 300),
+        text(18, 1, "Ví"),
+        text(19, 1, "HD2"),
+        int(19, 10, 1),
+        int(19, 12, 300),
+    ])
+    .unwrap();
+    let tables = read_tables(&range, "S", &preset(None));
+    let payments = &tables[2];
+    let kinds: Vec<_> = payments
+        .table
+        .records
+        .iter()
+        .map(|r| {
+            (
+                r.row,
+                text_of(r, "record_type").unwrap(),
+                text_of(r, "payment_method").unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            (14, "PAYMENT_METHOD".into(), "CK".into()),
+            (15, "PAYMENT_ACCOUNT".into(), "CK".into()),
+            (17, "PAYMENT_METHOD".into(), "Ví".into()),
+            (18, "PAYMENT_ACCOUNT".into(), "Ví".into()),
+        ]
+    );
+    assert_eq!(
+        issue_rows(&tables[0].table, "ROW_EXCLUDED_PAYMENT_GROUP"),
+        vec![19]
+    );
+}
+
+#[test]
+fn the_transaction_code_layout_is_recognised() {
+    // CR-038 §3.0, the "EndOfDayDocument" shape: header "Mã giao dịch", data
+    // under its label, no gross / discount / paid columns.
+    let range = Range::from_sparse(vec![
+        text(3, 1, "Ngày bán:  15/12/2026"),
+        text(8, 1, "Mã giao dịch"),
+        text(8, 2, "Thời gian"),
+        text(8, 4, "SL"),
+        text(8, 6, "Doanh thu"),
+        text(8, 7, "Thu khác"),
+        text(8, 8, "VAT"),
+        text(8, 9, "Làm tròn"),
+        text(8, 10, "Phí trả hàng"),
+        text(9, 1, "Hóa đơn: 2"),
+        int(9, 4, 3),
+        int(9, 6, 500),
+        text(10, 1, "HD10"),
+        int(10, 4, 1),
+        int(10, 6, 200),
+        text(11, 1, "HD11"),
+        int(11, 4, 2),
+        int(11, 6, 300),
+    ])
+    .unwrap();
+    let tables = read_tables(&range, "S", &preset(None));
+    let documents = &tables[0];
+    assert!(documents.table.is_usable(), "{:?}", documents.table.issues);
+    assert_eq!(rows_of(documents), vec![11, 12]);
+    let first = &documents.table.records[0];
+    assert_eq!(
+        first.cells["net_revenue_amount"].value,
+        CellValue::Money(200)
+    );
+    assert_eq!(
+        first.cells["quantity"].value,
+        CellValue::Decimal("1".into())
+    );
+    assert_eq!(
+        first.cells["gross_amount"].value,
+        CellValue::Missing,
+        "not in this layout"
+    );
+    assert!(
+        documents
+            .table
             .issues
             .iter()
-            .find(|i| i.code == code)
-            .unwrap_or_else(|| panic!("no issue {code}"))
-            .rows
-            .clone()
-    };
-    // "Hóa đơn: 12" (its wrapped discount line is part of it) and "Trả hàng: 1".
-    assert_eq!(rows("ROW_EXCLUDED_SECTION_TOTAL"), vec![12, 91]);
-    // Both "Khác" rows and "TM".
-    assert_eq!(rows("ROW_EXCLUDED_PAYMENT_GROUP"), vec![31, 32, 77]);
+            .any(|i| i.code == "PRESET_LAYOUT" && i.message.contains("Mã giao dịch"))
+    );
+    assert_eq!(rows_of(&tables[1]), vec![10]);
+    assert_eq!(
+        tables[1].table.records[0].cells["quantity"].value,
+        CellValue::Decimal("3".into())
+    );
+}
+
+#[test]
+fn subtotal_and_group_rows_are_never_blocking() {
+    let table = read_table(&fixture(), "S", &preset(None));
     for issue in table
         .issues
         .iter()
@@ -281,7 +538,7 @@ fn the_real_report_gives_one_record_per_document_row_without_invalid_amounts() {
         .issues
         .iter()
         .map(|i| i.code)
-        .filter(|code| !code.starts_with("ROW_EXCLUDED"))
+        .filter(|code| !code.starts_with("ROW_EXCLUDED") && *code != "PRESET_LAYOUT")
         .collect();
     assert!(codes.is_empty(), "issue codes: {codes:?}");
     let excluded: usize = table
@@ -290,7 +547,15 @@ fn the_real_report_gives_one_record_per_document_row_without_invalid_amounts() {
         .filter(|i| i.code.starts_with("ROW_EXCLUDED"))
         .map(|i| i.rows.len())
         .sum();
-    assert_eq!(excluded + documents.len(), parsed.len());
+    // CR-038: every other coded row is in one of the default total tables.
+    let tables = read_tables(&range, &sheet, &preset(None));
+    let totals: usize = tables[1..].iter().map(|t| t.table.records.len()).sum();
+    assert_eq!(excluded + documents.len() + totals, parsed.len());
+    let rows =
+        |index: usize| -> Vec<u32> { tables[index].table.records.iter().map(|r| r.row).collect() };
+    assert_eq!(rows(1), vec![12]);
+    assert_eq!(rows(2), vec![14, 77, 248, 249, 251, 252]);
+    assert_eq!(rows(3), vec![324, 326, 332, 336, 337]);
     assert!(
         table
             .records
@@ -318,6 +583,113 @@ fn the_real_report_gives_one_record_per_document_row_without_invalid_amounts() {
             money("paid_amount") == row.paid_amount,
             "paid_amount differs at row {}",
             record.row
+        );
+    }
+}
+
+// Real "Mã giao dịch" export (gitignored, skipped in CI). Counts only.
+#[test]
+fn the_real_transaction_code_report_is_read() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../samples/local/EndOfDayDocument(1).xls");
+    if !path.exists() {
+        eprintln!("skipping: real sample not present");
+        return;
+    }
+    let (sheet, range) = import_engine::workbook::read_sheet(&path, &SheetSelector::First).unwrap();
+    let tables = read_tables(&range, &sheet, &preset(None));
+    let documents = &tables[0].table;
+    assert!(documents.is_usable(), "{:?}", documents.issues);
+    assert_eq!(documents.records.len(), 20);
+    assert!(
+        documents
+            .records
+            .iter()
+            .all(|r| matches!(r.cells["net_revenue_amount"].value, CellValue::Money(_))),
+        "every document has its revenue"
+    );
+    assert_eq!(rows_of(&tables[1]), vec![10]);
+}
+
+#[test]
+fn a_payment_method_the_user_lists_is_read_as_one() {
+    // CR-038 (owner, 15/12/2026): KiotViet prints a method's label in the code
+    // column above its documents; a label outside the list is an account.
+    let range = Range::from_sparse(vec![
+        text(4, 1, "Ngày bán:  03/12/2026"),
+        text(9, 1, "Mã chứng từ"),
+        text(11, 1, "Hóa đơn: 2"),
+        int(11, 12, 600),
+        text(13, 1, "TM"),
+        int(13, 12, 300),
+        text(14, 1, "HD1"),
+        int(14, 10, 1),
+        int(14, 12, 300),
+        text(15, 1, "Điểm"),
+        int(15, 12, 300),
+        text(16, 1, "HD2"),
+        int(16, 10, 1),
+        int(16, 12, 300),
+    ])
+    .unwrap();
+    let read = |methods: Option<Vec<String>>| {
+        let schema = SourceSchema {
+            payment_methods: methods,
+            ..preset(None)
+        };
+        let tables = read_tables(&range, "S", &schema);
+        let totals: Vec<_> = tables[2]
+            .table
+            .records
+            .iter()
+            .map(|r| (r.row, text_of(r, "record_type").unwrap()))
+            .collect();
+        let documents = &tables[0].table;
+        (totals, text_of(record(documents, "HD2"), "payment_method"))
+    };
+    // Default list: "Điểm" reads as an account under TM and HD2 gets TM:
+    // the reason the list is the user's to set.
+    let (totals, hd2) = read(None);
+    assert_eq!(totals[0], (14, "PAYMENT_METHOD".into()));
+    assert_eq!(totals[1].1, "PAYMENT_ACCOUNT");
+    assert_eq!(hd2.as_deref(), Some("TM"));
+    // Listed: its own method, and the document below takes it.
+    let (totals, hd2) = read(Some(vec!["TM".into(), "Điểm".into()]));
+    assert_eq!(
+        totals,
+        [(14, "PAYMENT_METHOD".into()), (16, "PAYMENT_METHOD".into())]
+    );
+    assert_eq!(hd2.as_deref(), Some("Điểm"));
+}
+
+#[test]
+fn a_payment_method_list_that_cannot_be_read_is_refused() {
+    let codes = |methods: Vec<&str>, layout: Layout| {
+        let schema = SourceSchema {
+            layout,
+            payment_methods: Some(methods.into_iter().map(String::from).collect()),
+            ..preset(None)
+        };
+        schema
+            .validate()
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|e| e.code)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        codes(vec!["TM", "Điểm"], Layout::KiotvietDailyReport),
+        Vec::<&str>::new()
+    );
+    assert_eq!(
+        codes(vec![], Layout::KiotvietDailyReport),
+        ["SCHEMA_PAYMENT_METHODS_COUNT"]
+    );
+    for bad in [vec!["TM", "TM"], vec![" TM"], vec![""], vec!["Hóa đơn"]] {
+        assert_eq!(
+            codes(bad, Layout::KiotvietDailyReport),
+            ["SCHEMA_PAYMENT_METHOD_INVALID"]
         );
     }
 }

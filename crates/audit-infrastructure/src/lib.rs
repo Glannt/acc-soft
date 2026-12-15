@@ -106,6 +106,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0017_license_issued_and_blocked",
         sql: include_str!("../migrations/0017_license_issued_and_blocked.sql"),
     },
+    Migration {
+        version: 18,
+        name: "0018_criterion_library",
+        sql: include_str!("../migrations/0018_criterion_library.sql"),
+    },
 ];
 
 /// Failure while applying a migration.

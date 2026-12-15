@@ -234,6 +234,7 @@ impl CriteriaSet {
                 on_missing: OnMissing::False,
                 label: None,
                 section: None,
+                lib: None,
             });
             let mut cells = Vec::new();
             for column in table_columns {
@@ -253,6 +254,7 @@ impl CriteriaSet {
                     on_missing,
                     label: None,
                     section: None,
+                    lib: None,
                 });
                 cells.push(leaf(id));
             }

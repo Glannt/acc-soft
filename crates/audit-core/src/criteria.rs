@@ -350,9 +350,36 @@ pub struct Criterion {
     /// WF-124: the heading it is listed under (display only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
+    /// CR-033: key of the library criterion this is a copy of; `None` for a
+    /// criterion of the set alone. Display and update only: never evaluated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lib: Option<String>,
 }
 
 impl Criterion {
+    /// CR-033: checks of one library criterion (as a criterion of a
+    /// `CONDITIONAL` set: a valid id and a name).
+    ///
+    /// # Errors
+    ///
+    /// Every problem found, each with a stable code.
+    pub fn validate_library(&self) -> Result<(), Vec<ProfileError>> {
+        let mut errors = Vec::new();
+        CriteriaSet::validate_criterion(self, &mut HashSet::new(), &mut errors);
+        conditional::check_criterion(self, &mut errors);
+        if self.lib.is_some() {
+            errors.push(problem(
+                "CRITERION_LIB_UNEXPECTED",
+                "Tiêu chí thư viện không trỏ tới tiêu chí khác.".to_string(),
+            ));
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
     /// WF-114: the sides of a comparison, its column standing in for an
     /// absent `left`.
     fn compare_sides(&self) -> Option<(CompareOp, Cow<'_, Operand>, &Operand, Option<&Operand>)> {
@@ -914,6 +941,7 @@ impl CriteriaSet {
             on_missing,
             label: None,
             section: None,
+            lib: None,
         };
         let leaf = |id: &str| Expr::Criterion { id: id.to_string() };
         let staff = label(staff_column);

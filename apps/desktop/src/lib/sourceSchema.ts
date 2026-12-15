@@ -2,6 +2,7 @@
 // Pure helpers; the Rust validator is the authority when saving.
 
 import type {
+  ReportTableSpec,
   ColumnType,
   DefinitionVersion,
   SchemaColumn,
@@ -118,6 +119,10 @@ export interface SchemaDraft {
   firstDataRow: number;
   columns: ColumnDraft[];
   filter: FilterDraft;
+  /** CR-038: the preset's tables; `null` = the defaults, stored without the key. */
+  tables: ReportTableSpec[] | null;
+  /** CR-038: the preset's payment-method labels; `null` = the defaults, stored without the key. */
+  paymentMethods: string[] | null;
 }
 
 export const emptyDraft = (): SchemaDraft => ({
@@ -129,6 +134,8 @@ export const emptyDraft = (): SchemaDraft => ({
   firstDataRow: 2,
   columns: [],
   filter: offFilter(),
+  tables: null,
+  paymentMethods: null,
 });
 
 export const blankColumn = (letter = ""): ColumnDraft => ({
@@ -201,6 +208,11 @@ export function toDefinition(draft: SchemaDraft): SourceSchemaDefinition {
     layout,
     // Off: no key at all, so a schema without a filter keeps its stored text and SHA-256.
     ...(rowFilter ? { row_filter: rowFilter } : {}),
+    // CR-038: no key while the defaults are kept, so the stored text and SHA-256 stay.
+    ...(draft.mode === "KIOTVIET_DAILY_REPORT" && draft.tables ? { tables: draft.tables } : {}),
+    ...(draft.mode === "KIOTVIET_DAILY_REPORT" && draft.paymentMethods
+      ? { payment_methods: draft.paymentMethods }
+      : {}),
     columns: used.map((c) => ({
       key: c.key.trim(),
       ...(draft.mode === "HEADER" || c.label.trim() ? { label: c.label.trim() } : {}),
@@ -232,7 +244,18 @@ export function fromDefinition(key: string, definition: SourceSchemaDefinition):
       required: c.required,
     })),
     filter: filterDraftOf(definition.row_filter),
+    tables: definition.tables ?? null,
+    paymentMethods: definition.payment_methods ?? null,
   };
+}
+
+/**
+ * CR-038: the payment-method labels typed as "TM, CK, Điểm": trimmed, blanks
+ * and repeats dropped; the defaults (same labels, same order) give `null`.
+ */
+export function methodsOf(text: string, defaults: string[]): string[] | null {
+  const methods = [...new Set(text.split(",").map((m) => m.trim()).filter(Boolean))];
+  return methods.join("\u0000") === defaults.join("\u0000") ? null : methods;
 }
 
 /** The columns of a file's table. */

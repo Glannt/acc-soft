@@ -100,7 +100,8 @@ function AccountMenu({
             </Button>
           )}
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-48">
+        {/* The items open dialogs: focus going back to the trigger would close a list opened in them. */}
+        <DropdownMenuContent align="end" className="min-w-48" onCloseAutoFocus={(event) => event.preventDefault()}>
           <DropdownMenuLabel className="truncate">{name}</DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={onOpenSettings}>

@@ -22,7 +22,7 @@ use crate::criteria::{self, CriteriaSet, Outcome, RecordResult, Truth};
 use crate::definition_store::DefinitionKind;
 use crate::finding::{Finding, Severity};
 use crate::reconcile_tables::{
-    Aggregation, BlankAs, Presence, ReconcileSet, ReconcileTable, Term, side_value,
+    Aggregation, BlankAs, Presence, ReconcileSet, ReconcileTable, Term, add_values, side_value,
 };
 
 /// `evidence.origin` of a finding made by a user-defined check.
@@ -380,6 +380,335 @@ pub fn group_table(
         });
     }
     Ok((columns, table))
+}
+
+/// CR-034: which input table a column of a total comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TotalSide {
+    Left,
+    Right,
+}
+
+/// CR-034 "Tính tổng": one total, the sum of its columns over every line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotalSpec {
+    /// Stable key of the output column.
+    pub id: String,
+    pub name: String,
+    pub columns: Vec<TotalColumn>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotalColumn {
+    pub side: TotalSide,
+    pub column: String,
+}
+
+/// What a "Tính tổng" step gives: one record, one column per total, and the
+/// lines of each table that were summed (CR-034).
+#[derive(Debug, Clone)]
+pub struct UserTotals {
+    pub left: FileRef,
+    pub right: Option<FileRef>,
+    pub left_name: String,
+    pub right_name: Option<String>,
+    pub totals: Vec<TotalSpec>,
+    /// One column per total: key = id, label = name, Tiền or Số lượng.
+    pub columns: Vec<ColumnSpec>,
+    /// Exactly one record (row 1).
+    pub table: SourceTable,
+    /// Every source row summed on each side.
+    pub left_rows: Vec<u32>,
+    pub right_rows: Vec<u32>,
+}
+
+impl UserTotals {
+    /// The sides a total reads.
+    #[must_use]
+    pub fn sides_of(&self, id: &str) -> (bool, bool) {
+        let columns = self
+            .totals
+            .iter()
+            .filter(|t| t.id == id)
+            .flat_map(|t| &t.columns);
+        let (mut left, mut right) = (false, false);
+        for c in columns {
+            match c.side {
+                TotalSide::Left => left = true,
+                TotalSide::Right => right = true,
+            }
+        }
+        (left, right)
+    }
+}
+
+fn totals_error(code: &'static str, message: String) -> ProfileError {
+    ProfileError::new(code, message)
+}
+
+/// Checks a "Tính tổng" step against its input columns; returns each total's
+/// column type (Tiền or Số lượng).
+fn totals_types(
+    left: &UserTable,
+    right: Option<&UserTable>,
+    totals: &[TotalSpec],
+) -> Result<Vec<ColumnType>, Vec<ProfileError>> {
+    let mut errors = Vec::new();
+    let mut types = Vec::new();
+    for total in totals {
+        let mut kind: Option<ColumnType> = None;
+        for c in &total.columns {
+            let table = match c.side {
+                TotalSide::Left => Some(left),
+                TotalSide::Right => right,
+            };
+            let Some(table) = table else {
+                errors.push(totals_error(
+                    "TOTALS_SIDE_NOT_CONNECTED",
+                    format!(
+                        "Tổng “{}”: lấy cột ở bảng phải nhưng chưa nối bảng phải.",
+                        total.name
+                    ),
+                ));
+                continue;
+            };
+            let Some(spec) = table.columns.iter().find(|s| s.key == c.column) else {
+                errors.push(totals_error(
+                    "TOTALS_COLUMN_UNKNOWN",
+                    format!(
+                        "Tổng “{}”: bảng {} không có cột “{}”.",
+                        total.name, table.schema.name, c.column
+                    ),
+                ));
+                continue;
+            };
+            if !matches!(spec.data_type, ColumnType::Money | ColumnType::Quantity) {
+                errors.push(totals_error(
+                    "TOTALS_COLUMN_TYPE",
+                    format!(
+                        "Tổng “{}”: cột “{}” không phải Tiền hay Số lượng.",
+                        total.name, c.column
+                    ),
+                ));
+                continue;
+            }
+            if kind.is_some_and(|k| k != spec.data_type) {
+                errors.push(totals_error(
+                    "TOTALS_MIXED_TYPE",
+                    format!(
+                        "Tổng “{}”: không cộng cột Tiền với cột Số lượng.",
+                        total.name
+                    ),
+                ));
+            }
+            kind.get_or_insert(spec.data_type);
+        }
+        types.push(kind.unwrap_or(ColumnType::Money));
+    }
+    if errors.is_empty() {
+        Ok(types)
+    } else {
+        Err(errors)
+    }
+}
+
+/// One total of a "Tính tổng" step; an unknown total lists its rows per table.
+fn total_value<'t>(
+    total: &TotalSpec,
+    side: &impl Fn(TotalSide) -> &'t UserTable,
+    issues: &mut Vec<TableIssue>,
+) -> CellValue {
+    let mut value: Option<CellValue> = None;
+    // Row numbers of the two files never share one list.
+    let mut unknown: Vec<(&UserTable, BTreeSet<u32>)> = Vec::new();
+    for s in [TotalSide::Left, TotalSide::Right] {
+        let terms: Vec<Term> = total
+            .columns
+            .iter()
+            .filter(|c| c.side == s)
+            .map(|c| Term {
+                column: c.column.clone(),
+                negate: false,
+            })
+            .collect();
+        if terms.is_empty() {
+            continue;
+        }
+        let table = side(s);
+        let records: Vec<&TableRecord> = table.table.records.iter().collect();
+        let mut unknown_rows = BTreeSet::new();
+        for record in &records {
+            let bad = terms.iter().any(|t| {
+                matches!(
+                    record
+                        .cells
+                        .get(&t.column)
+                        .map_or(&CellValue::Missing, |c| &c.value),
+                    CellValue::Missing | CellValue::Invalid(_)
+                )
+            });
+            if bad {
+                unknown_rows.extend(record.source_rows());
+            }
+        }
+        if !unknown_rows.is_empty() {
+            unknown.push((table, unknown_rows));
+        }
+        let part = side_value(
+            &records,
+            &terms,
+            &table.columns,
+            Aggregation::SumByKey,
+            BlankAs::Unknown,
+        );
+        value = Some(value.map_or_else(|| part.clone(), |v| add_values(&v, &part)));
+    }
+    let value = value.unwrap_or(CellValue::Missing);
+    if matches!(value, CellValue::Missing | CellValue::Invalid(_)) {
+        for (table, rows) in unknown {
+            issues.push(TableIssue {
+                code: "TOTALS_VALUE_UNKNOWN",
+                blocking: false,
+                column: Some(total.id.clone()),
+                message: format!(
+                    "Tổng “{}”: chưa có giá trị, bảng {} có {} dòng để trống hoặc không hợp lệ.",
+                    total.name,
+                    table.schema.name,
+                    rows.len()
+                ),
+                rows: rows.into_iter().collect(),
+            });
+        }
+    }
+    value
+}
+
+/// Applies a "Tính tổng" step (CR-034). Each total sums its columns over every
+/// line of its tables; money stays whole VND, quantities exact decimals. A
+/// blank or invalid cell leaves the total unknown and lists its rows
+/// (`TOTALS_VALUE_UNKNOWN`), never 0. A table without lines sums to 0
+/// (as an empty "Gom nhóm" sum) and is listed (`TOTALS_NO_ROWS`, Q-34.2).
+///
+/// # Errors
+///
+/// A column is missing, not Tiền / Số lượng, mixed, or on an unconnected side.
+pub fn totals_table(
+    left: &UserTable,
+    right: Option<&UserTable>,
+    totals: &[TotalSpec],
+) -> Result<UserTotals, Vec<ProfileError>> {
+    let types = totals_types(left, right, totals)?;
+    let side = |s: TotalSide| match s {
+        TotalSide::Left => left,
+        // Checked above: a right column has a right table.
+        TotalSide::Right => right.unwrap_or(left),
+    };
+    let mut cells = BTreeMap::new();
+    let mut issues = Vec::new();
+    for total in totals {
+        let value = total_value(total, &side, &mut issues);
+        cells.insert(total.id.clone(), made(value));
+    }
+    let used = |s: TotalSide| totals.iter().flat_map(|t| &t.columns).any(|c| c.side == s);
+    let rows_of = |t: &UserTable| -> Vec<u32> {
+        t.table
+            .records
+            .iter()
+            .flat_map(TableRecord::source_rows)
+            .collect()
+    };
+    for (s, table) in [(TotalSide::Left, Some(left)), (TotalSide::Right, right)] {
+        if let Some(table) = table.filter(|t| used(s) && t.table.records.is_empty()) {
+            issues.push(TableIssue {
+                code: "TOTALS_NO_ROWS",
+                blocking: false,
+                column: None,
+                rows: Vec::new(),
+                message: format!(
+                    "Bảng {} không có dòng nào: các tổng lấy từ bảng này bằng 0.",
+                    table.schema.name
+                ),
+            });
+        }
+    }
+    let columns = totals
+        .iter()
+        .zip(types)
+        .map(|(t, data_type)| ColumnSpec {
+            key: t.id.clone(),
+            label: Some(t.name.clone()),
+            letter: None,
+            data_type,
+            required: false,
+        })
+        .collect();
+    Ok(UserTotals {
+        left: left.file.clone(),
+        right: right.map(|r| r.file.clone()),
+        left_name: left.schema.name.clone(),
+        right_name: right.map(|r| r.schema.name.clone()),
+        totals: totals.to_vec(),
+        columns,
+        table: SourceTable {
+            sheet: String::new(),
+            header_row: None,
+            records: vec![TableRecord {
+                row: 1,
+                cells,
+                group_rows: Vec::new(),
+            }],
+            blank_rows: 0,
+            filtered_rows: 0,
+            issues,
+        },
+        left_rows: if used(TotalSide::Left) {
+            rows_of(left)
+        } else {
+            Vec::new()
+        },
+        right_rows: match right {
+            Some(r) if used(TotalSide::Right) => rows_of(r),
+            _ => Vec::new(),
+        },
+    })
+}
+
+/// Runs a criteria set on the one record of a "Tính tổng" step; a result
+/// points back to every summed line of both tables.
+///
+/// # Errors
+///
+/// The set does not fit the totals' columns.
+pub fn check_totals(
+    node: &str,
+    criteria: &DefRef,
+    set: &CriteriaSet,
+    input: &UserTotals,
+) -> Result<(Vec<Finding>, Vec<RecordOutcome>), Vec<ProfileError>> {
+    let results = criteria::evaluate(set, &input.columns, &input.table.records)?;
+    let checked = results
+        .into_iter()
+        .map(|result| {
+            let mut sources = vec![source(&input.left, &input.left_rows)];
+            if let Some(right) = &input.right {
+                sources.push(source(right, &input.right_rows));
+            }
+            Checked {
+                label: "Tổng".to_string(),
+                record_ref: json!({ "totals": true }),
+                sources,
+                result,
+            }
+        })
+        .collect();
+    Ok(finish(
+        node,
+        criteria,
+        &set.compiled(&input.columns),
+        None,
+        checked,
+    ))
 }
 
 /// What a "Đối soát" step gives: the table and how it was built.

@@ -37,6 +37,8 @@ fn schema(layout: Layout, columns: Vec<ColumnSpec>) -> SourceSchema {
         layout,
         row_filter: None,
         columns,
+        tables: None,
+        payment_methods: None,
     }
 }
 

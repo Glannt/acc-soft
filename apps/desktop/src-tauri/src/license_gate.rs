@@ -48,7 +48,10 @@ pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("list_source_schemas", Some(WorkflowView)),
     ("list_reconcile_sets", Some(WorkflowView)),
     ("list_criteria_sets", Some(WorkflowView)),
+    ("list_criteria_library", Some(WorkflowView)),
+    ("criterion_usage", Some(WorkflowView)),
     ("list_operators", Some(WorkflowView)),
+    ("report_table_catalog", Some(WorkflowView)),
     ("inspect_workbook_columns", Some(WorkflowView)),
     ("read_source_rows", Some(WorkflowView)),
     ("preview_source_table", Some(WorkflowView)),
@@ -67,6 +70,8 @@ pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("save_source_schema", Some(WorkflowEdit)),
     ("save_reconcile_set", Some(ConfigReconcileEdit)),
     ("save_criteria_set", Some(ConfigCriteriaEdit)),
+    ("save_library_criterion", Some(ConfigCriteriaEdit)),
+    ("archive_library_criterion", Some(ConfigCriteriaEdit)),
 ];
 
 impl From<LicensingError> for CommandError {

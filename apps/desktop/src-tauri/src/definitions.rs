@@ -7,7 +7,9 @@
 use std::path::PathBuf;
 
 use audit_core::criteria::{self, Combination, CriteriaSet, RecordResult, Rule};
-use audit_core::definition_store::{self, DefinitionError, DefinitionKind, StoredDefinition};
+use audit_core::definition_store::{
+    self, DefinitionError, DefinitionKind, DefinitionStatus, StoredDefinition,
+};
 use audit_core::reconcile_tables::{self, ReconcileSet, ReconcileTable, Side};
 use audit_core::user_steps::{self, TableGroup};
 use import_engine::persist::file_name_of;
@@ -37,6 +39,25 @@ pub struct DefinitionView {
     /// fixed columns of the end-of-day preset.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub columns: Option<Vec<ColumnSpec>>,
+    /// CR-038: Excel file schemas only: the tables the file gives (one for
+    /// declared columns), each with its columns; `columns` are the first's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tables: Option<Vec<SchemaTableView>>,
+}
+
+/// CR-038: whether `key` is the table a step names, or, when it names none,
+/// the "Chứng từ" table (`main` for declared columns), as the run reads it.
+fn is_wanted(key: &str, wanted: Option<&str>) -> bool {
+    use import_engine::source_schema::{DOCUMENTS_TABLE, MAIN_TABLE};
+    wanted.map_or(key == DOCUMENTS_TABLE || key == MAIN_TABLE, |w| key == w)
+}
+
+/// CR-038: one table a schema reads.
+#[derive(Debug, Serialize)]
+pub struct SchemaTableView {
+    pub key: String,
+    pub name: String,
+    pub columns: Vec<ColumnSpec>,
 }
 
 fn view(stored: StoredDefinition) -> DefinitionView {
@@ -49,12 +70,24 @@ fn view(stored: StoredDefinition) -> DefinitionView {
         change_reason: stored.change_reason,
         created_at: stored.created_at,
         columns: None,
+        tables: None,
     }
 }
 
 fn with_columns(mut view: DefinitionView) -> DefinitionView {
     if let Ok(schema) = serde_json::from_value::<SourceSchema>(view.definition.clone()) {
         view.columns = Some(schema.effective_columns());
+        view.tables = Some(
+            schema
+                .tables()
+                .into_iter()
+                .map(|t| SchemaTableView {
+                    key: t.key,
+                    name: t.name,
+                    columns: t.columns,
+                })
+                .collect(),
+        );
     }
     view
 }
@@ -238,6 +271,9 @@ pub struct PreviewSource {
     /// CR-027: the "Gom nhóm" step between the file and the step previewed.
     #[serde(default)]
     pub group: Option<TableGroup>,
+    /// CR-038: which table of the file; `None` = its first.
+    #[serde(default)]
+    pub table: Option<String>,
 }
 
 /// How a sample file was read.
@@ -248,6 +284,16 @@ pub struct PreviewSide {
     pub sheet: String,
     pub records: usize,
     pub issues: Vec<TableIssue>,
+    /// CR-038: every table of the file with its row count.
+    pub tables: Vec<PreviewTableCount>,
+}
+
+/// CR-038: a table of a sample file and how many rows it has.
+#[derive(Debug, Serialize)]
+pub struct PreviewTableCount {
+    pub key: String,
+    pub name: String,
+    pub records: usize,
 }
 
 /// A reconciliation table built from two sample files, not stored (WF-077).
@@ -269,8 +315,7 @@ fn invalid(details: Vec<import_engine::profile::ProfileError>) -> CommandError {
 fn read_table(
     source: &PreviewSource,
 ) -> Result<(PreviewSide, Vec<ColumnSpec>, source_table::SourceTable), CommandError> {
-    let (schema, side, table) = read_source(source)?;
-    let columns = schema.effective_columns();
+    let (_, side, columns, table) = read_source(source)?;
     match &source.group {
         Some(group) => {
             let (columns, table) =
@@ -283,7 +328,15 @@ fn read_table(
 
 fn read_source(
     source: &PreviewSource,
-) -> Result<(SourceSchema, PreviewSide, source_table::SourceTable), CommandError> {
+) -> Result<
+    (
+        SourceSchema,
+        PreviewSide,
+        Vec<ColumnSpec>,
+        source_table::SourceTable,
+    ),
+    CommandError,
+> {
     let schema: SourceSchema =
         serde_json::from_value(source.schema.clone()).map_err(|_| CommandError {
             code: "DEFINITION_INVALID",
@@ -296,14 +349,42 @@ fn read_source(
         code: error.code(),
         message: format!("Không đọc được tệp “{file_name}”."),
     })?;
-    let table = source_table::read_table(&range, &sheet, &schema);
+    let tables = source_table::read_tables(&range, &sheet, &schema);
+    let counts = tables
+        .iter()
+        .map(|t| PreviewTableCount {
+            key: t.key.clone(),
+            name: t.name.clone(),
+            records: t.table.records.len(),
+        })
+        .collect();
+    let first_issues: Vec<TableIssue> = tables
+        .first()
+        .map(|t| t.table.issues.clone())
+        .unwrap_or_default();
+    let wanted = source.table.as_deref().filter(|key| !key.is_empty());
+    let picked = tables
+        .into_iter()
+        .find(|t| is_wanted(&t.key, wanted))
+        .ok_or_else(|| CommandError {
+            code: "TABLE_UNKNOWN",
+            message: "Tệp không có bảng đã chọn.".to_string(),
+        })?;
+    // Notes about rows of no table ride on the first table: keep them.
+    let mut issues = picked.table.issues.clone();
+    for issue in first_issues {
+        if !issues.contains(&issue) {
+            issues.push(issue);
+        }
+    }
     let side = PreviewSide {
         file_name,
         sheet,
-        records: table.records.len(),
-        issues: table.issues.clone(),
+        records: picked.table.records.len(),
+        issues,
+        tables: counts,
     };
-    Ok((schema, side, table))
+    Ok((schema, side, picked.columns, picked.table))
 }
 
 /// Reads one sample file through a schema, not stored: record count and
@@ -314,7 +395,7 @@ pub fn preview_source_table(
     state: State<'_, AppState>,
 ) -> Result<PreviewSide, CommandError> {
     crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
-    let (_, side, _) = read_source(&source)?;
+    let (_, side, _, _) = read_source(&source)?;
     log::info!("source preview: records={}", side.records);
     Ok(side)
 }
@@ -338,12 +419,15 @@ pub struct SourceRows {
     pub filtered_rows: usize,
     pub blank_rows: usize,
     pub issues: Vec<TableIssue>,
+    /// CR-038: every table of the file with its row count.
+    pub tables: Vec<PreviewTableCount>,
 }
 
 /// Reads the file a run step will read, through the step's schema (pinned
 /// version, else the newest), and returns one page of its rows for display
 /// in the run dialog (WF-097). Nothing is stored; logs carry counts only.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // one per IPC argument
 pub fn read_source_rows(
     path: String,
     schema: String,
@@ -351,6 +435,7 @@ pub fn read_source_rows(
     offset: usize,
     limit: usize,
     query: Option<String>,
+    table: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<SourceRows, CommandError> {
     crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
@@ -369,8 +454,9 @@ pub fn read_source_rows(
         path,
         schema: stored.definition,
         group: None,
+        table,
     };
-    let (parsed, side, table) = read_source(&source)?;
+    let (parsed, side, columns, table) = read_source(&source)?;
     // The search box of the file's rows: only the rows it finds are paged.
     let needle = query
         .as_deref()
@@ -397,13 +483,14 @@ pub fn read_source_rows(
         sheet: side.sheet,
         schema_name: parsed.name.clone(),
         schema_version: stored.version,
-        columns: parsed.effective_columns(),
+        columns,
         total,
         offset,
         rows,
         filtered_rows: table.filtered_rows,
         blank_rows: table.blank_rows,
         issues: side.issues,
+        tables: side.tables,
     })
 }
 
@@ -488,6 +575,47 @@ pub fn list_criteria_sets(state: State<'_, AppState>) -> Result<Vec<DefinitionVi
     list(&state, DefinitionKind::CriteriaSet)
 }
 
+/// CR-038: the end-of-day preset's tables as the schema dialog offers them:
+/// every column of the documents table and of a total table, and the
+/// default tables.
+#[derive(Debug, Serialize)]
+pub struct ReportTableCatalog {
+    pub documents: Vec<ColumnSpec>,
+    pub totals: Vec<ColumnSpec>,
+    pub defaults: Vec<import_engine::source_schema::TableSpec>,
+    /// Payment-method labels read when a schema lists none.
+    pub payment_methods: Vec<&'static str>,
+}
+
+/// CR-038: what the schema dialog needs to show the preset's tables.
+#[tauri::command]
+pub fn report_table_catalog(
+    state: State<'_, AppState>,
+) -> Result<ReportTableCatalog, CommandError> {
+    use import_engine::source_schema::{
+        DAILY_REPORT_COLUMNS, DAILY_TOTAL_COLUMNS, default_daily_tables,
+    };
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
+    let specs = |fixed: &[(&str, &str, import_engine::source_schema::ColumnType)]| {
+        fixed
+            .iter()
+            .map(|(key, label, data_type)| ColumnSpec {
+                key: (*key).to_string(),
+                label: Some((*label).to_string()),
+                letter: None,
+                data_type: *data_type,
+                required: false,
+            })
+            .collect()
+    };
+    Ok(ReportTableCatalog {
+        documents: specs(&DAILY_REPORT_COLUMNS),
+        totals: specs(&DAILY_TOTAL_COLUMNS),
+        defaults: default_daily_tables(),
+        payment_methods: import_engine::source_schema::DEFAULT_PAYMENT_METHODS.to_vec(),
+    })
+}
+
 /// WF-113 (CR-010 §6.4): the operators a criteria set may use, from the enums.
 #[tauri::command]
 pub fn list_operators(
@@ -523,12 +651,20 @@ pub fn reconcile_table_columns(
     definition: serde_json::Value,
     left_schema: serde_json::Value,
     left_group: Option<TableGroup>,
+    left_table: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<ColumnSpec>, CommandError> {
     crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     let set: ReconcileSet = parse(definition, "Cấu hình đối soát")?;
     let schema: SourceSchema = parse(left_schema, "Khai báo cột")?;
-    let columns = schema.effective_columns();
+    // CR-038: the columns of the table the step reads; none named = "Chứng từ".
+    let wanted = left_table.as_deref().filter(|key| !key.is_empty());
+    let columns = schema
+        .tables()
+        .into_iter()
+        .find(|t| is_wanted(&t.key, wanted))
+        .map(|t| t.columns)
+        .unwrap_or_default();
     let columns = left_group.map_or(columns.clone(), |group| group.columns(&columns));
     Ok(set.table_columns(&columns))
 }
@@ -537,6 +673,7 @@ pub fn reconcile_table_columns(
 /// two files (read-only, Q-3).
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
+#[allow(clippy::large_enum_variant)] // read once per preview
 pub enum CheckInput {
     File {
         source: PreviewSource,
@@ -740,4 +877,105 @@ mod search_tests {
         assert!(record_matches(&row, "sale"));
         assert!(!record_matches(&row, "quần"));
     }
+}
+
+/// CR-033: the shared criteria library, newest version of each.
+#[tauri::command]
+pub fn list_criteria_library(
+    state: State<'_, AppState>,
+) -> Result<Vec<DefinitionView>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
+    // Q-33.2: a deleted (archived) criterion leaves the library.
+    Ok(list(&state, DefinitionKind::Criterion)?
+        .into_iter()
+        .filter(|v| v.status != DefinitionStatus::Archived.as_str())
+        .collect())
+}
+
+/// CR-033 (Q-33.2): the criteria sets copying library criterion `key` and
+/// the workflows reading them, for the warnings on edit and delete.
+#[tauri::command]
+pub fn criterion_usage(
+    key: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<audit_core::workflow_store::CriterionUse>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
+    let database = lock_database(&state)?;
+    audit_core::workflow_store::criterion_usage(&database.conn, key.trim()).map_err(|error| {
+        CommandError {
+            code: error.code(),
+            message: error.to_string(),
+        }
+    })
+}
+
+/// CR-033 (Q-33.2): "Xóa" a library criterion (archived, never deleted).
+#[tauri::command]
+pub fn archive_library_criterion(
+    key: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    let actor = crate::license_gate::require(&state, licensing::Perm::ConfigCriteriaEdit)?;
+    let mut database = lock_database(&state)?;
+    definition_store::archive_library_criterion(&mut database.conn, &actor, key.trim())
+        .map_err(|error| store_error(&error))?;
+    log::info!("library criterion archived: key={}", key.trim());
+    Ok(())
+}
+
+/// What saving a library criterion did.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibrarySaveView {
+    pub saved: DefinitionView,
+    /// Criteria sets whose copy was rewritten.
+    pub updated: Vec<String>,
+    /// Criteria sets left as they were, with why (one line each).
+    pub refused: Vec<String>,
+}
+
+/// CR-033: saves a library criterion and rewrites its copy in every criteria
+/// set that uses it.
+#[tauri::command]
+pub fn save_library_criterion(
+    key: String,
+    definition: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<LibrarySaveView, CommandError> {
+    let actor = crate::license_gate::require(&state, licensing::Perm::ConfigCriteriaEdit)?;
+    let key = key.trim();
+    let mut database = lock_database(&state)?;
+    let done = definition_store::save_library_criterion(
+        &mut database.conn,
+        &actor,
+        key,
+        &definition,
+        None,
+    )
+    .map_err(|error| store_error(&error))?;
+    log::info!(
+        "library criterion saved: key={key} version={} sets_updated={} sets_refused={}",
+        done.version,
+        done.updated.len(),
+        done.refused.len()
+    );
+    let saved =
+        definition_store::load(&database.conn, DefinitionKind::Criterion, key, done.version)
+            .map(view)
+            .map_err(|error| store_error(&error))?;
+    Ok(LibrarySaveView {
+        saved,
+        updated: done.updated,
+        refused: done
+            .refused
+            .into_iter()
+            .map(|(set, problems)| {
+                let first = problems
+                    .first()
+                    .map(|p| p.message.clone())
+                    .unwrap_or_default();
+                format!("{set}: {first}")
+            })
+            .collect(),
+    })
 }

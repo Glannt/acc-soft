@@ -8,8 +8,8 @@ use std::path::PathBuf;
 
 use import_engine::persist::{self, file_sha256};
 use import_engine::profile_store::{self, ProfileKind};
-use import_engine::source_schema::SourceSchema;
-use import_engine::source_table::read_table;
+use import_engine::source_schema::{DOCUMENTS_TABLE, Layout, SourceSchema};
+use import_engine::source_table::read_tables;
 use import_engine::time::now_vietnam_iso;
 use import_engine::workbook::read_sheet;
 use rusqlite::Connection;
@@ -85,6 +85,52 @@ pub enum Data {
     Table(Box<UserTable>),
     /// A reconciliation table.
     Reconciled(Box<UserReconciled>),
+    /// CR-034: the one record of a "Tính tổng" step.
+    Totals(Box<user_steps::UserTotals>),
+    /// CR-038: the tables of an end-of-day report, first is the default.
+    Tables(Box<Vec<NamedUserTable>>),
+}
+
+/// CR-038: one table of a file that has several.
+#[derive(Debug, Clone)]
+pub struct NamedUserTable {
+    pub key: String,
+    pub name: String,
+    pub table: UserTable,
+}
+
+/// CR-038: the table a step reads from an input. A file with several tables
+/// gives the one named by the step's `param`, or its "Chứng từ" table when
+/// none is named (never another table that happens to come first); a table
+/// made by a step, or a file read with declared columns, is that table.
+///
+/// # Errors
+///
+/// `TABLE_UNKNOWN` when the named table, or the "Chứng từ" table for no
+/// name, is not among the file's tables in use.
+pub fn table_input<'a>(
+    data: Option<&'a Data>,
+    node: &Node,
+    param: &str,
+) -> std::result::Result<Option<&'a UserTable>, &'static str> {
+    let key = node
+        .params
+        .get(param)
+        .and_then(Value::as_str)
+        .filter(|key| !key.is_empty());
+    match data {
+        // A table made by a step: a `table` left from before is not about it.
+        Some(Data::Table(table)) => Ok(Some(table)),
+        Some(Data::Tables(tables)) => {
+            let key = key.unwrap_or(DOCUMENTS_TABLE);
+            tables
+                .iter()
+                .find(|t| t.key == key)
+                .map(|t| Some(&t.table))
+                .ok_or("TABLE_UNKNOWN")
+        }
+        _ => Ok(None),
+    }
 }
 
 /// The run report and the stored audit run, if one was stored.
@@ -323,8 +369,12 @@ impl AuditHandler<'_> {
         }
         let (sheet, range) =
             read_sheet(&input.path, &schema.sheet).or_else(|e| failed(e.code()))?;
-        let table = read_table(&range, &sheet, &schema);
-        if let Some(issue) = table.issues.iter().find(|issue| issue.blocking) {
+        let tables = read_tables(&range, &sheet, &schema);
+        if let Some(issue) = tables
+            .iter()
+            .flat_map(|t| &t.table.issues)
+            .find(|issue| issue.blocking)
+        {
             return failed(issue.code);
         }
         let file = FileRef {
@@ -336,28 +386,37 @@ impl AuditHandler<'_> {
         self.used
             .files
             .insert(node.id.clone(), (input.path.clone(), file.clone()));
-        let count = table.records.len();
-        Ok(done(
-            vec![(
-                "table",
-                Data::Table(Box::new(UserTable {
-                    file,
-                    columns: schema.effective_columns(),
-                    schema,
-                    table,
+        let count = tables.iter().map(|t| t.table.records.len()).sum();
+        let preset = matches!(schema.layout, Layout::KiotvietDailyReport);
+        let mut named: Vec<NamedUserTable> = tables
+            .into_iter()
+            .map(|t| NamedUserTable {
+                key: t.key,
+                name: t.name,
+                table: UserTable {
+                    file: file.clone(),
+                    columns: t.columns,
+                    schema: schema.clone(),
+                    table: t.table,
                     group_by: Vec::new(),
-                })),
-            )],
-            1,
-            count,
-        ))
+                },
+            })
+            .collect();
+        // A file read through declared columns has one table, as before.
+        let data = if preset || named.len() != 1 {
+            Data::Tables(Box::new(named))
+        } else {
+            Data::Table(Box::new(named.remove(0).table))
+        };
+        Ok(done(vec![("table", data)], 1, count))
     }
 
     /// `reconcile.tables`: the reconciliation table of two files (WF-076).
     fn reconcile_tables(&mut self, node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
-        let (Some(Data::Table(left)), Some(Data::Table(right))) =
-            (inputs.one("left"), inputs.one("right"))
-        else {
+        let (Some(left), Some(right)) = (
+            table_input(inputs.one("left"), node, "left_table").or_else(failed)?,
+            table_input(inputs.one("right"), node, "right_table").or_else(failed)?,
+        ) else {
             return failed("NODE_INPUT_INVALID");
         };
         let (set_ref, set): (DefRef, ReconcileSet) =
@@ -426,11 +485,21 @@ impl AuditHandler<'_> {
             DefinitionKind::CriteriaSet,
             ("criteria", "criteria_version"),
         )?;
+        let picked = table_input(inputs.one("table"), node, "table").or_else(failed)?;
         let (records_in, checked, mut outcomes, tables) =
             match (inputs.one("table"), inputs.one("reconcile")) {
-                (Some(Data::Table(table)), None) => (
-                    table.table.records.len(),
-                    user_steps::check_file(&node.id, &criteria_ref, &set, table),
+                (Some(Data::Table(_) | Data::Tables(_)), None) if picked.is_some() => {
+                    let table = picked.unwrap_or_else(|| unreachable!("checked by the guard"));
+                    (
+                        table.table.records.len(),
+                        user_steps::check_file(&node.id, &criteria_ref, &set, table),
+                        Vec::new(),
+                        Vec::new(),
+                    )
+                }
+                (Some(Data::Totals(totals)), None) => (
+                    1,
+                    user_steps::check_totals(&node.id, &criteria_ref, &set, totals),
                     Vec::new(),
                     Vec::new(),
                 ),
@@ -564,7 +633,7 @@ fn store_gathered(
 
 /// CR-023 `table.filter`: the input table with the kept columns and lines.
 fn filter_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
-    let Some(Data::Table(table)) = inputs.one("table") else {
+    let Some(table) = table_input(inputs.one("table"), node, "table").or_else(failed)? else {
         return failed("NODE_INPUT_INVALID");
     };
     let texts = |name: &str| -> Option<Vec<String>> {
@@ -600,7 +669,7 @@ fn filter_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
 
 /// CR-027 `table.group`: the input table grouped, one record per group.
 fn group_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
-    let Some(Data::Table(table)) = inputs.one("table") else {
+    let Some(table) = table_input(inputs.one("table"), node, "table").or_else(failed)? else {
         return failed("NODE_INPUT_INVALID");
     };
     let texts = |name: &str| -> Vec<String> {
@@ -628,13 +697,42 @@ fn group_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
         columns,
         table: grouped,
         group_by: group.by,
-        ..(**table).clone()
+        ..table.clone()
     };
     let (records_in, records_out) = (table.table.records.len(), grouped.table.records.len());
     Ok(done(
         vec![("table", Data::Table(Box::new(grouped)))],
         records_in,
         records_out,
+    ))
+}
+
+/// CR-034 `table.totals`: the totals of one or two tables, one record.
+fn totals_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
+    let Some(left) = table_input(inputs.one("left"), node, "left_table").or_else(failed)? else {
+        return failed("NODE_INPUT_INVALID");
+    };
+    let right = match inputs.one("right") {
+        None => None,
+        Some(data) => match table_input(Some(data), node, "right_table").or_else(failed)? {
+            Some(right) => Some(right),
+            None => return failed("NODE_INPUT_INVALID"),
+        },
+    };
+    let Some(totals) = node
+        .params
+        .get("totals")
+        .and_then(|v| serde_json::from_value::<Vec<user_steps::TotalSpec>>(v.clone()).ok())
+    else {
+        return failed("NODE_PARAM_INVALID");
+    };
+    let made = user_steps::totals_table(left, right, &totals)
+        .or_else(|errors| failed(errors.first().map_or("NODE_PARAM_INVALID", |e| e.code)))?;
+    let records_in = left.table.records.len() + right.map_or(0, |r| r.table.records.len());
+    Ok(done(
+        vec![("table", Data::Totals(Box::new(made)))],
+        records_in,
+        1,
     ))
 }
 
@@ -672,6 +770,7 @@ impl NodeHandler for AuditHandler<'_> {
             "check.criteria" => self.check_criteria(node, inputs),
             "table.filter" => filter_step(node, inputs),
             "table.group" => group_step(node, inputs),
+            "table.totals" => totals_step(node, inputs),
             // Steps outside the catalog (CR-005 removed 17) never pass validation.
             _ => failed("NODE_NOT_IMPLEMENTED"),
         };

@@ -12,7 +12,8 @@ import { Select } from "./Select";
 import { Field, FieldLabel } from "./ui/field";
 import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalHeader } from "./Modal";
-import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
+import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
+import { useToast } from "../lib/toast";
 
 interface FileDetailModalProps {
   path: string;
@@ -36,9 +37,12 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
   const sizeId = useId();
   const [page, setPage] = useState<SourceRows | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error", "Không đọc được tệp");
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
+  // CR-038 §3.4: the table shown; null = the file's first.
+  const [table, setTable] = useState<string | null>(null);
   // Typing waits a moment before the file is read again.
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -50,7 +54,7 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    readSourceRows(path, schema, schemaVersion, offset, size, search || null)
+    readSourceRows(path, schema, schemaVersion, offset, size, search || null, table)
       .then((next) => {
         if (!cancelled) {
           setPage(next);
@@ -70,17 +74,11 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
     return () => {
       cancelled = true;
     };
-  }, [path, schema, schemaVersion, offset, size, search]);
+  }, [path, schema, schemaVersion, offset, size, search, table]);
 
   const issues = page?.issues ?? [];
   return (
     <>
-      {error && (
-        <Alert className="mt-4" variant="destructive" role="alert">
-          <AlertTitle>Không đọc được tệp</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
       {!page && loading && <p className="muted">Đang đọc tệp…</p>}
       {page && (
         <>
@@ -91,6 +89,24 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
             {page.blankRows > 0 && ` · ${formatNumber(page.blankRows)} dòng trống`}
           </p>
           {issues.length > 0 && <TableIssues issues={issues.map((issue) => ({ ...issue, file: page.fileName }))} />}
+          {page.tables && page.tables.length > 1 && (
+            <Tabs
+              value={table ?? page.tables[0].key}
+              onValueChange={(key) => {
+                setTable(key);
+                setOffset(0);
+              }}
+              className="mb-3"
+            >
+              <TabsList aria-label="Bảng của tệp">
+                {page.tables.map((t) => (
+                  <TabsTrigger key={t.key} value={t.key}>
+                    {t.name} · {formatNumber(t.records)}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          )}
           <SearchBox
             className="mb-3"
             value={query}

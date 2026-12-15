@@ -1,4 +1,5 @@
 import type {
+  CriterionUse,
   AppStatus,
   AuditRun,
   Finding,
@@ -18,6 +19,8 @@ import type {
 } from "./types";
 import operatorsJson from "./seeds/operators.json";
 import { recordWorkflowRun } from "./mockWorkflow";
+import * as flow from "./mockWorkflow";
+import * as edit from "./mockWorkflowEdit";
 import { SEEDED_RUN_ID, seededAuditRun, seededResults } from "./mockRunResults";
 import { getWorkflowCatalog as editCatalog } from "./mockWorkflowEdit";
 export {
@@ -148,7 +151,7 @@ function seedSet<T>(kind: ProfileKind, definition: T, note: string): ProfileSet<
 const mappingSets: Omit<Mapping, "catalog"> = {
   daily: seedSet("DAILY_SUMMARY", defaultDaily, "Mặc định: bố cục đã kiểm chứng trên tệp 3.12.26"),
   invoice: seedSet("INVOICE_DETAIL", defaultInvoice, "Mặc định: tiêu đề cột chuẩn của KiotViet"),
-  reconcile: seedSet("RECONCILE", defaultReconcile, "Mặc định: CR-001 BC02–BC05"),
+  reconcile: seedSet("RECONCILE", defaultReconcile, "Mặc định: BC02–BC05"),
   returns: seedSet("RETURN_DETAIL", defaultReturns, "Theo tệp trả hàng chuẩn (05/12/2026): 40 cột"),
   sourceCodes: seedSet(
     "SOURCE_CODES",
@@ -179,6 +182,30 @@ export async function rerunWorkflowRun(workflowRunId: string): Promise<AuditRun>
 
 export { listWorkflowVersions } from "./mockWorkflow";
 
+/** Mirrors `workflow_store::criterion_usage` over the mock workflows. */
+export async function criterionUsage(key: string): Promise<CriterionUse[]> {
+  const sets = await edit.setsCopying(key);
+  const workflows = await flow.listWorkflows();
+  const out: CriterionUse[] = [];
+  for (const set of sets) {
+    const using: CriterionUse["workflows"] = [];
+    for (const w of workflows) {
+      const versions: number[] = [];
+      for (const v of await flow.listWorkflowVersions(w.key)) {
+        const graph = await flow.getWorkflowGraph(w.key, v.version);
+        if (graph.nodes.some((n) => n.params.criteria === set.key)) {
+          versions.push(v.version);
+        }
+      }
+      if (versions.length > 0) {
+        using.push({ key: w.key, name: w.name, versions });
+      }
+    }
+    out.push({ set_key: set.key, set_name: set.name, workflows: using });
+  }
+  return out;
+}
+
 /** WF-113: the Rust catalog, copied by `operators_test.rs` (which fails when it drifts). */
 export async function listOperators(): Promise<OperatorInfo[]> {
   return structuredClone(operatorsJson as OperatorInfo[]);
@@ -186,6 +213,9 @@ export async function listOperators(): Promise<OperatorInfo[]> {
 export {
   checkWorkflow,
   listCriteriaSets,
+  listCriteriaLibrary,
+  saveLibraryCriterion,
+  archiveLibraryCriterion,
   listReconcileSets,
   previewCriteria,
   reconcileTableColumns,
@@ -194,6 +224,7 @@ export {
   previewReconcile,
   previewSourceTable,
   readSourceRows,
+  reportTableCatalog,
   runWorkflowFromEditor,
   saveWorkflowRun,
   runWorkflowDraft,

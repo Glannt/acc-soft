@@ -5,11 +5,11 @@ import { z } from "zod";
 
 import { loginErrorText } from "../lib/license";
 import { useLicense } from "../lib/useLicense";
-import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "./ui/card";
 import { Field, FieldError, FieldGroup, FieldLabel } from "./ui/field";
 import { Input } from "./ui/input";
+import { useToast } from "../lib/toast";
 
 /** Format checks only (CR-032); the account and password are checked by the server. */
 const loginSchema = z.object({
@@ -22,6 +22,7 @@ type LoginValues = z.infer<typeof loginSchema>;
 export function LoginScreen() {
   const { login } = useLicense();
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error");
   const form = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: { accountId: "", password: "" },
@@ -81,11 +82,6 @@ export function LoginScreen() {
                 />
                 <FieldError errors={[errors.password]} />
               </Field>
-              {error && (
-                <Alert variant="destructive" id="login-error">
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              )}
             </FieldGroup>
           </CardContent>
           <CardFooter>

@@ -69,7 +69,10 @@ import { CriteriaModal } from './CriteriaModal';
 import { TableFilterPanel } from './TableFilterPanel';
 import { TableGroupPanel } from './TableGroupPanel';
 import { GROUP_KIND } from '../lib/tableGroup';
-import { FILTER_KIND, tableSource } from '../lib/tableFilter';
+import { TOTALS_KIND, totalsOf } from '../lib/tableTotals';
+import { TableTotalsModal, TableTotalsPanel } from './TableTotalsPanel';
+import { FILTER_KIND, TABLE_PARAMS, tableSource } from '../lib/tableFilter';
+import { TablePickers } from './TablePickers';
 import type { CheckSource } from './CriteriaModal';
 import { TechnicalToggle } from './TechnicalToggle';
 import { WorkflowCanvas } from './WorkflowCanvas';
@@ -91,7 +94,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from './StepBadge';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
-import { DialogFrame } from './Modal';
+import { ReadOnlyModal, DialogFrame } from './Modal';
 import { CheckState } from './CheckState';
 import { RunWorkflowModal } from './RunWorkflowModal';
 import { NODE_WIDTH } from '../lib/workflow';
@@ -99,6 +102,7 @@ import { Input } from './ui/input';
 import { Textarea } from './ui/textarea';
 import { Field, FieldError, FieldGroup, FieldLabel } from './ui/field';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
+import { useToast } from '../lib/toast';
 
 /** The step whose columns the user declares in a modal (WF-073). */
 const EXCEL_KIND = 'source.excel';
@@ -139,8 +143,38 @@ function checkSource(definition: Definition, node: string): CheckSource | null {
   const reconcile = fromPort('reconcile');
   if (file && !reconcile) {
     const schemaKey = inputSchema(definition, node, 'table');
-    const steps = tableSource(definition, node, 'table')?.steps ?? [];
-    return schemaKey ? { kind: 'FILE', schemaKey, steps } : null;
+    const upstream = tableSource(definition, node, 'table');
+    return schemaKey
+      ? {
+          kind: 'FILE',
+          schemaKey,
+          steps: upstream?.steps ?? [],
+          tableKey: upstream?.tableKey,
+        }
+      : null;
+  }
+  // CR-034: after a "Tính tổng" step the check reads its one record.
+  if (file?.type === TOTALS_KIND && !reconcile) {
+    const side = (port: string) => {
+      const schemaKey = inputSchema(definition, file.id, port);
+      const upstream = tableSource(definition, file.id, port);
+      return schemaKey
+        ? {
+            schemaKey,
+            steps: upstream?.steps ?? [],
+            tableKey: upstream?.tableKey,
+          }
+        : null;
+    };
+    const left = side('left');
+    return left
+      ? {
+          kind: 'TOTALS',
+          totals: totalsOf(file.params),
+          left,
+          right: side('right'),
+        }
+      : null;
   }
   if (reconcile && !file && reconcile.type === TABLE_RECONCILE_KIND) {
     const setKey = textParam(reconcile.params.set);
@@ -155,6 +189,8 @@ function checkSource(definition: Definition, node: string): CheckSource | null {
           leftSteps: tableSource(definition, reconcile.id, 'left')?.steps ?? [],
           rightSteps:
             tableSource(definition, reconcile.id, 'right')?.steps ?? [],
+          leftTable: tableSource(definition, reconcile.id, 'left')?.tableKey,
+          rightTable: tableSource(definition, reconcile.id, 'right')?.tableKey,
         }
       : null;
   }
@@ -179,6 +215,8 @@ interface WorkflowEditorProps {
   onCancel: () => void;
   /** CR-019: what is being edited, beside the workflow's name ("Sửa v5"). */
   context: string;
+  /** "Sửa" from a step's read-only settings: the editor opens with that step's settings. */
+  openStep?: string | null;
 }
 
 const HISTORY_LIMIT = 100;
@@ -213,6 +251,7 @@ export function WorkflowEditor({
   onSaved,
   onCancel,
   context,
+  openStep = null,
 }: WorkflowEditorProps) {
   const { can } = useLicense();
   const [definition, setDefinition] = useState<Definition>(() =>
@@ -231,13 +270,21 @@ export function WorkflowEditor({
   const [draftAt, setDraftAt] = useState<string | null>(draftSavedAt);
   const [draftStored, setDraftStored] = useState<Definition>(initial);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, 'error', 'Chưa lưu được');
   const [idDraft, setIdDraft] = useState('');
   const [zoom, setZoom] = useState<Zoom>(1);
   const [helpOpen, setHelpOpen] = useState(false);
   // WF-048: the step whose configuration is open over the canvas.
-  const [schemaFor, setSchemaFor] = useState<string | null>(null);
-  const [reconcileFor, setReconcileFor] = useState<string | null>(null);
-  const [criteriaFor, setCriteriaFor] = useState<string | null>(null);
+  const openKind = initial.nodes.find((n) => n.id === openStep)?.type;
+  const [schemaFor, setSchemaFor] = useState<string | null>(
+    openKind === EXCEL_KIND ? openStep : null,
+  );
+  const [reconcileFor, setReconcileFor] = useState<string | null>(
+    openKind === TABLE_RECONCILE_KIND ? openStep : null,
+  );
+  const [criteriaFor, setCriteriaFor] = useState<string | null>(
+    openKind === CHECK_KIND ? openStep : null,
+  );
   // CR-019: side panels fold away; name and description in a dialog; check state on the bar.
   const [paletteOpen, setPaletteOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
@@ -1067,18 +1114,9 @@ export function WorkflowEditor({
           Sơ đồ có thay đổi chưa lưu. Hủy thì các thay đổi đó mất; muốn giữ
           để làm tiếp thì Đóng rồi chọn Lưu nháp (Ctrl+S).
         </ConfirmDialog>
+
         <AccountButton />
       </div>
-      {error && (
-        <Alert
-          className='mt-4'
-          variant='destructive'
-          role='alert'
-        >
-          <AlertTitle>Chưa lưu được</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      )}
 
       <div
         className={`wf-stage wf-editor-stage${paletteOpen ? '' : ' no-palette'}${inspectorOpen ? '' : ' no-inspector'}`}
@@ -1325,6 +1363,20 @@ export function WorkflowEditor({
                       }
                     />
                   )}
+                  {selectedNode.type === TOTALS_KIND && (
+                    <TableTotalsPanel
+                      definition={definition}
+                      nodeId={selectedNode.id}
+                      onChange={(params) =>
+                        apply({
+                          ...definition,
+                          nodes: definition.nodes.map((n) =>
+                            n.id === selectedNode.id ? { ...n, params } : n,
+                          ),
+                        })
+                      }
+                    />
+                  )}
                   {selectedNode.type === CHECK_KIND && (
                     <>
                       <Button
@@ -1336,7 +1388,7 @@ export function WorkflowEditor({
                       </Button>
                       <p className='finding-sub'>
                         {!checkSource(definition, selectedNode.id)
-                          ? 'Nối đúng một: Tệp Excel đã khai báo cột, hoặc bước Đối soát đã có cấu hình.'
+                          ? 'Nối đúng một: Tệp Excel đã khai báo cột, bước Tính tổng, hoặc bước Đối soát đã có cấu hình.'
                           : textParam(selectedNode.params.criteria)
                             ? `Dùng bộ tiêu chí “${usedName(selectedNode)}”.`
                             : 'Chưa có bộ tiêu chí.'}
@@ -1365,7 +1417,7 @@ export function WorkflowEditor({
                     .filter(
                       (param) =>
                         technical.on ||
-                        !(
+                        (!(
                           (selectedNode.type === EXCEL_KIND &&
                             SCHEMA_PARAMS.includes(param.name)) ||
                           (selectedNode.type === TABLE_RECONCILE_KIND &&
@@ -1374,7 +1426,13 @@ export function WorkflowEditor({
                             CRITERIA_PARAMS.includes(param.name)) ||
                           selectedNode.type === FILTER_KIND ||
                           selectedNode.type === GROUP_KIND
-                        ),
+                        ) &&
+                          // CR-034: set in the step's dialog only, technical view too.
+                          selectedNode.type !== TOTALS_KIND &&
+                          // CR-038: "Bảng" has its own picker below, technical view keeps the text.
+                          !(
+                            TABLE_PARAMS.includes(param.name) && !technical.on
+                          )),
                     )
                     .map((param) => (
                       <ParamField
@@ -1394,6 +1452,29 @@ export function WorkflowEditor({
                         }
                       />
                     ))}
+
+                  {selectedSpec && !technical.on && (
+                    <TablePickers
+                      // Read the schemas again per step: one may have been saved meanwhile.
+                      key={selectedNode.id}
+                      definition={definition}
+                      nodeId={selectedNode.id}
+                      ports={selectedSpec.params
+                        .filter((param) => TABLE_PARAMS.includes(param.name))
+                        .map((param) =>
+                          param.name === 'left_table'
+                            ? 'left'
+                            : param.name === 'right_table'
+                              ? 'right'
+                              : 'table',
+                        )}
+                      onChange={(name, value) =>
+                        apply(
+                          setParam(definition, selectedNode.id, name, value),
+                        )
+                      }
+                    />
+                  )}
 
                   {selectedSpec && selectedSpec.inputs.length > 0 && (
                     <div className='wf-ports'>
@@ -1758,6 +1839,9 @@ function ParamField({
       </Field>
     );
   }
+  if (param.kind.kind === 'totals') {
+    return null; // CR-034: set in the step's dialog.
+  }
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
@@ -1921,5 +2005,75 @@ function NameDialog({
         </FieldGroup>
       </form>
     </DialogFrame>
+  );
+}
+
+/** Steps whose settings open in a modal (and so can be viewed read-only). */
+export const hasSettings = (kind: string) =>
+  [EXCEL_KIND, TABLE_RECONCILE_KIND, CHECK_KIND, TOTALS_KIND].includes(kind);
+
+/**
+ * View mode: a step's settings in the same modal as the editor, read-only
+ * (every field locked by `ReadOnlyModal`); "Sửa" in its header calls `onEdit`.
+ */
+export function StepSettingsView({
+  definition,
+  nodeId,
+  title,
+  onEdit,
+  onClose,
+}: {
+  definition: Definition;
+  nodeId: string;
+  title: string;
+  onEdit: () => void;
+  onClose: () => void;
+}) {
+  const node = definition.nodes.find((n) => n.id === nodeId);
+  if (!node) {
+    return null;
+  }
+  const none = () => undefined;
+  return (
+    <ReadOnlyModal.Provider value={{ onEdit }}>
+      {node.type === EXCEL_KIND && (
+        <SourceSchemaModal
+          stepTitle={title}
+          schemaKey={textParam(node.params.schema)}
+          onSaved={none}
+          onClose={onClose}
+        />
+      )}
+      {node.type === TABLE_RECONCILE_KIND && (
+        <TableReconcileModal
+          stepTitle={title}
+          setKey={textParam(node.params.set)}
+          leftSchemaKey={inputSchema(definition, nodeId, 'left')}
+          rightSchemaKey={inputSchema(definition, nodeId, 'right')}
+          leftSteps={tableSource(definition, nodeId, 'left')?.steps ?? []}
+          rightSteps={tableSource(definition, nodeId, 'right')?.steps ?? []}
+          onSaved={none}
+          onOpenSchema={none}
+          onClose={onClose}
+        />
+      )}
+      {node.type === TOTALS_KIND && (
+        <TableTotalsModal
+          definition={definition}
+          nodeId={nodeId}
+          onSave={none}
+          onClose={onClose}
+        />
+      )}
+      {node.type === CHECK_KIND && (
+        <CriteriaModal
+          stepTitle={title}
+          criteriaKey={textParam(node.params.criteria)}
+          source={checkSource(definition, nodeId)}
+          onSaved={none}
+          onClose={onClose}
+        />
+      )}
+    </ReadOnlyModal.Provider>
   );
 }
