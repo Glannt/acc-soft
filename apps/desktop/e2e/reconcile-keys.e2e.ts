@@ -19,12 +19,6 @@ async function pick(page: Page, select: Locator, option: string | RegExp) {
     .click();
 }
 
-async function sampleFile(page: Page, button: Locator, name: string) {
-  const chooser = page.waitForEvent("filechooser");
-  await button.click();
-  await (await chooser).setFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from("") });
-}
-
 test.beforeEach(async ({ page }) => {
   await openWorkflowScreen(page);
   await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
@@ -76,15 +70,7 @@ test("adds a text comparison with its two options and saves it", async ({ page }
   await expect(ignoreCase).not.toBeChecked();
   await text.getByLabel("Mã phép so").fill("pttt");
 
-  // Preview stand-in: "TM" vs "tm " differs until both options are on.
-  await sampleFile(page, settings(page).getByRole("button", { name: "Tệp mẫu HDCT…" }), "HOA DON NGAY.xlsx");
-  await sampleFile(page, settings(page).getByRole("button", { name: "Tệp mẫu BC…" }), "BAO CAO CUOI NGAY.xls");
-  await settings(page).getByRole("button", { name: "Xem bảng đối soát" }).click();
-  await expect(settings(page).getByText("Không khớp: 2")).toBeVisible();
   await ignoreCase.check();
-  await settings(page).getByRole("button", { name: "Xem bảng đối soát" }).click();
-  await expect(settings(page).getByText("Khớp hết: 1")).toBeVisible();
-  await expect(settings(page).getByText("Không khớp: 1")).toBeVisible();
 
   await settings(page).getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(settings(page).getByText(/Đã lưu cấu hình đối soát/)).toBeVisible();
@@ -96,7 +82,7 @@ test("adds a text comparison with its two options and saves it", async ({ page }
   await expect(comparisons(page).first().getByLabel("Không phân biệt hoa thường")).toBeChecked();
 });
 
-test("CR-029: comparisons grouped by purpose, each group with its own result column", async ({ page }) => {
+test("CR-029: comparisons grouped by purpose; the groups are saved", async ({ page }) => {
   await pick(page, settings(page).getByLabel("Cột khóa HDCT"), "Mã hóa đơn");
   await pick(page, settings(page).getByLabel("Cột khóa BC"), "Mã chứng từ");
   await settings(page).locator('input[name="aggregation-left"]').first().check();
@@ -121,24 +107,6 @@ test("CR-029: comparisons grouped by purpose, each group with its own result col
   await addGroup("Tiền", ["Tiền đơn"]);
   await addGroup("Tiền và thanh toán", ["Tiền đơn", "pttt"]);
   await expect(settings(page).getByRole("button", { name: "Sửa nhóm Tiền và thanh toán" })).toContainText("Tiền đơn · pttt");
-
-  await sampleFile(page, settings(page).getByRole("button", { name: "Tệp mẫu HDCT…" }), "HOA DON NGAY.xlsx");
-  await sampleFile(page, settings(page).getByRole("button", { name: "Tệp mẫu BC…" }), "BAO CAO CUOI NGAY.xls");
-  await settings(page).getByRole("button", { name: "Xem bảng đối soát" }).click();
-  const table = settings(page).locator(".result-table table");
-  await expect(table.getByRole("columnheader", { name: "Kết quả · Tiền", exact: true })).toBeVisible();
-  await expect(table.getByRole("columnheader", { name: "Kết quả · Tiền và thanh toán" })).toBeVisible();
-  await expect(table.getByRole("columnheader", { name: "Tiền đơn" })).toBeVisible();
-  // HD1: money holds, text differs: "Tiền" matches, the other only partly.
-  const hd1 = settings(page).getByTestId("result-row").first();
-  await expect(hd1.getByTestId("group-outcome")).toHaveText(["Khớp hết", "Khớp một phần"]);
-
-  // Filtering one group shows its result and its comparisons only.
-  await settings(page).getByRole("button", { name: /^Bộ lọc/ }).click();
-  await pick(page, page.getByRole("combobox", { name: "Nhóm phép so" }), "Tiền");
-  await page.keyboard.press("Escape");
-  await expect(hd1.getByTestId("group-outcome")).toHaveText(["Khớp hết"]);
-  await expect(table.getByRole("columnheader", { name: "pttt" })).toHaveCount(0);
 
   // A renamed comparison stays in its groups; saved and reopened, the groups are kept.
   await comparisons(page).last().getByLabel("Mã phép so").fill("thanh_toan");

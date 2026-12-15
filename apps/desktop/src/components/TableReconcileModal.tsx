@@ -1,14 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 
-import {
-  chooseWorkbook,
-  listReconcileSets,
-  listSourceSchemas,
-  previewReconcile,
-  saveReconcileSet,
-} from '../api';
+import { listReconcileSets, listSourceSchemas, saveReconcileSet } from '../api';
 import { severityLabels } from '../lib/audit';
-import { fileName, formatNumber } from '../lib/format';
 import { messageLines } from '../lib/mapping';
 import {
   DEFAULT_MISSING_SEVERITY,
@@ -26,7 +19,6 @@ import {
   keyColumns,
   newComparison,
   newTextComparison,
-  oneSidedCounts,
   setProblems,
   textColumns,
   toSetDefinition,
@@ -38,32 +30,34 @@ import type {
   TermDraft,
 } from '../lib/reconcileSet';
 import { keyFromLabel, tableColumns } from '../lib/sourceSchema';
-import { columnsAfter, previewGroup } from '../lib/tableFilter';
+import { columnsAfter } from '../lib/tableFilter';
 import { groupedOnKeys } from '../lib/tableGroup';
 import type { Definition } from '../lib/workflowEditor';
 import type {
   Aggregation,
   DefinitionVersion,
   FindingSeverity,
-  MatchOutcome,
-  ReconcilePreview,
   ReconcileSetDefinition,
   SchemaColumn,
   SourceSchemaDefinition,
 } from '../types';
-import { OUTCOME } from '../lib/resultTable';
 import { Badge } from './Badge';
-import { ReconcileResultTable } from './ResultTable';
 import { Select } from './Select';
 import { CheckState } from './CheckState';
 import { useLicense } from '../lib/useLicense';
-import { TableIssues } from './TableIssues';
 import { Button } from './ui/button';
-import { Dialog, DialogTitle } from "./ui/dialog";
-import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, DialogFrame, ModalHeader } from "./Modal";
+import { Dialog, DialogTitle } from './ui/dialog';
+import {
+  ModalBody,
+  ModalCloseButton,
+  ModalContent,
+  ModalFooter,
+  DialogFrame,
+  ModalHeader,
+} from './Modal';
 import type { GroupDraft } from '../lib/reconcileSet';
 import { Separator } from './ui/separator';
-import { Input } from "./ui/input";
+import { Input } from './ui/input';
 import { Checkbox } from './ui/checkbox';
 import {
   Field,
@@ -121,12 +115,7 @@ export function TableReconcileModal({
   const [draft, setDraft] = useState<SetDraft>(emptySetDraft);
   const [keyTouched, setKeyTouched] = useState(false);
   const [existingKey, setExistingKey] = useState<string | null>(null);
-  const [paths, setPaths] = useState<{
-    left: string | null;
-    right: string | null;
-  }>({ left: null, right: null });
-  const [preview, setPreview] = useState<ReconcilePreview | null>(null);
-  const [busy, setBusy] = useState<'preview' | 'saving' | null>(null);
+  const [busy, setBusy] = useState<'saving' | null>(null);
   const [errors, setErrors] = useState<string[] | null>(null);
   // CR-029: the group being edited in its dialog (`index` null = new).
   const [editing, setEditing] = useState<{
@@ -168,7 +157,6 @@ export function TableReconcileModal({
 
   const update = (patch: Partial<SetDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
-    setPreview(null);
   };
   const setKeyPair = (index: number, patch: Partial<KeyDraft>) =>
     update({
@@ -184,7 +172,6 @@ export function TableReconcileModal({
   const pick = (key: string) => {
     const chosen = sets?.find((s) => s.key === key);
     setErrors(null);
-    setPreview(null);
     if (chosen) {
       setDraft(fromSetDefinition(chosen.key, chosen.definition));
       setKeyTouched(true);
@@ -193,43 +180,6 @@ export function TableReconcileModal({
       setDraft(emptySetDraft());
       setKeyTouched(false);
       setExistingKey(null);
-    }
-  };
-
-  const choose = async (side: 'left' | 'right') => {
-    const path = await chooseWorkbook('excel');
-    if (path) {
-      setPaths((current) => ({ ...current, [side]: path }));
-      setPreview(null);
-    }
-  };
-
-  const runPreview = async () => {
-    if (!left || !right || !paths.left || !paths.right) {
-      return;
-    }
-    setBusy('preview');
-    try {
-      setPreview(
-        await previewReconcile(
-          {
-            path: paths.left,
-            schema: left.definition,
-            group: previewGroup(leftSteps),
-          },
-          {
-            path: paths.right,
-            schema: right.definition,
-            group: previewGroup(rightSteps),
-          },
-          definition(),
-        ),
-      );
-      setErrors(null);
-    } catch (cause) {
-      setErrors(messageLines(cause));
-    } finally {
-      setBusy(null);
     }
   };
 
@@ -379,6 +329,7 @@ export function TableReconcileModal({
           >
             {!text && (
               <Select
+                className='w-16 shrink-0'
                 aria-label='Dấu'
                 value={term.negate ? '-' : '+'}
                 onChange={(event) =>
@@ -445,7 +396,7 @@ export function TableReconcileModal({
   const footer = (
     <>
       <Button
-        variant="outline"
+        variant='outline'
         onClick={onClose}
       >
         Hủy
@@ -456,7 +407,7 @@ export function TableReconcileModal({
           : 'Lưu sẽ ghi đè cấu hình này, không tạo phiên bản.'}
       </span>
       <Button
-        variant="default"
+        variant='default'
         disabled={
           !can('config.reconcile.edit') ||
           !ready ||
@@ -472,53 +423,6 @@ export function TableReconcileModal({
     </>
   );
 
-  // WF-135: the preview column of the dialog.
-  const previewPart =
-    sets && left && right ? (
-      <>
-        <h4 className='reconcile-heading'>Thử trên tệp mẫu</h4>
-        <p className='finding-sub'>
-          Chọn một tệp mẫu cho mỗi bên rồi bấm “Xem bảng đối soát”: bảng ghép
-          theo cột khóa và kết quả từng phép so của cấu hình đang sửa hiện ở
-          đây. Chỉ để thử, không lưu gì.
-        </p>
-        <div className='mapping-file-bar'>
-          <Button
-            variant="outline"
-            onClick={() => choose('left')}
-          >
-            {paths.left ? fileName(paths.left) : `Tệp mẫu ${leftCode}…`}
-          </Button>
-          <Button
-            variant="outline"
-            onClick={() => choose('right')}
-          >
-            {paths.right ? fileName(paths.right) : `Tệp mẫu ${rightCode}…`}
-          </Button>
-          <Button
-            variant="outline"
-            disabled={
-              !paths.left ||
-              !paths.right ||
-              problems.length > 0 ||
-              busy !== null
-            }
-            onClick={runPreview}
-          >
-            {busy === 'preview' ? 'Đang đối soát…' : 'Xem bảng đối soát'}
-          </Button>
-        </div>
-
-        {preview && (
-          <PreviewTable
-            preview={preview}
-            leftCode={leftCode}
-            rightCode={rightCode}
-          />
-        )}
-      </>
-    ) : null;
-
   return (
     <DialogFrame
       embedded={embedded}
@@ -529,7 +433,6 @@ export function TableReconcileModal({
       className='max-w-[1180px]'
       footer={footer}
       status={ready && <CheckState problems={problems.length} />}
-      preview={previewPart}
     >
       {!schemas && !errors && <p className='muted'>Đang tải…</p>}
 
@@ -569,8 +472,13 @@ export function TableReconcileModal({
           </Field>
 
           <FieldGroup className='grid grid-cols-[2fr_1fr_1fr] gap-3'>
-            <Field>
-              <FieldLabel htmlFor={`${uid}-name`}>Tên cấu hình</FieldLabel>
+            <Field className='mt-2'>
+              <FieldLabel
+                htmlFor={`${uid}-name`}
+                className='-mb-1.5'
+              >
+                Tên cấu hình
+              </FieldLabel>
               <Input
                 id={`${uid}-name`}
                 type='text'
@@ -588,7 +496,12 @@ export function TableReconcileModal({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor={`${uid}-key`}>Mã lưu</FieldLabel>
+              <FieldLabel
+                htmlFor={`${uid}-key`}
+                className='-mb-1.5'
+              >
+                Mã lưu
+              </FieldLabel>
               <Input
                 id={`${uid}-key`}
                 type='text'
@@ -619,7 +532,7 @@ export function TableReconcileModal({
                   <AlertDescription>{hint}</AlertDescription>
                   {onOpenSchema && (
                     <Button
-                      variant="outline"
+                      variant='outline'
                       onClick={() => onOpenSchema(schema.key)}
                     >
                       Cột của tệp {schema.definition.code}…
@@ -797,7 +710,7 @@ export function TableReconcileModal({
                   c.text !== null,
                 )}
                 <span
-                  className='reconcile-equals'
+                  className='self-center justify-self-center text-2xl font-semibold text-muted-foreground'
                   aria-hidden='true'
                 >
                   =
@@ -883,7 +796,7 @@ export function TableReconcileModal({
           {draft.comparisons.length < MAX_COMPARISONS && (
             <div className='mapping-file-bar'>
               <Button
-                variant="outline"
+                variant='outline'
                 onClick={() =>
                   update({
                     comparisons: [
@@ -896,7 +809,7 @@ export function TableReconcileModal({
                 Thêm phép so
               </Button>
               <Button
-                variant="outline"
+                variant='outline'
                 onClick={() =>
                   update({
                     comparisons: [
@@ -958,7 +871,7 @@ export function TableReconcileModal({
           )}
           {draft.groups.length < MAX_COMPARISONS && (
             <Button
-              variant="outline"
+              variant='outline'
               className='self-start'
               disabled={draft.comparisons.length === 0}
               title={
@@ -1057,7 +970,8 @@ export function TableReconcileModal({
 
       {errors && (
         <Alert
-          className='mt-4' variant='destructive'
+          className='mt-4'
+          variant='destructive'
           role='alert'
         >
           <AlertTitle>Chưa làm được</AlertTitle>
@@ -1072,12 +986,6 @@ export function TableReconcileModal({
       )}
     </DialogFrame>
   );
-}
-
-interface PreviewTableProps {
-  preview: ReconcilePreview;
-  leftCode: string;
-  rightCode: string;
 }
 
 /** One checkbox with its label beside it, inline in a row of options. */
@@ -1231,7 +1139,7 @@ function GroupDialog({
         <ModalFooter>
           {!isNew && (
             <Button
-              variant="outline"
+              variant='outline'
               className='mr-auto text-out-text'
               onClick={onRemove}
             >
@@ -1239,13 +1147,13 @@ function GroupDialog({
             </Button>
           )}
           <Button
-            variant="outline"
+            variant='outline'
             onClick={onClose}
           >
             Hủy
           </Button>
           <Button
-            variant="default"
+            variant='default'
             disabled={!item.name.trim() || item.comparisons.length === 0}
             onClick={onDone}
           >
@@ -1254,69 +1162,5 @@ function GroupDialog({
         </ModalFooter>
       </ModalContent>
     </Dialog>
-  );
-}
-
-function PreviewTable({ preview, leftCode, rightCode }: PreviewTableProps) {
-  const issues = [
-    ...preview.left.issues.map((issue) => ({ ...issue, file: leftCode })),
-    ...preview.right.issues.map((issue) => ({ ...issue, file: rightCode })),
-  ];
-  const table = preview.table;
-  const counts = new Map<MatchOutcome, number>();
-  for (const row of table?.rows ?? []) {
-    counts.set(row.outcome, (counts.get(row.outcome) ?? 0) + 1);
-  }
-  const oneSided = table ? oneSidedCounts(table) : null;
-  return (
-    <div className='reconcile-preview'>
-      <p className='finding-sub'>
-        {leftCode}: {preview.left.fileName} ·{' '}
-        {formatNumber(preview.left.records)} dòng · {rightCode}:{' '}
-        {preview.right.fileName} · {formatNumber(preview.right.records)} dòng
-      </p>
-      <TableIssues issues={issues} />
-      {!table ? (
-        <Alert className='mt-4' variant='destructive'><AlertDescription>
-          Tệp mẫu có lỗi chặn nên chưa dựng được bảng đối soát.
-        </AlertDescription></Alert>
-      ) : (
-        <>
-          <p className='reconcile-counts'>
-            {(Object.keys(OUTCOME) as MatchOutcome[]).map((outcome) => (
-              <Badge
-                key={outcome}
-                tone={OUTCOME[outcome].tone}
-              >
-                {OUTCOME[outcome].label}:{' '}
-                {formatNumber(counts.get(outcome) ?? 0)}
-              </Badge>
-            ))}
-          </p>
-          {oneSided && (
-            <p
-              className='finding-sub'
-              data-testid='one-sided-counts'
-            >
-              Mã chỉ có ở {leftCode}: {formatNumber(oneSided.leftOnly)} · chỉ có
-              ở {rightCode}: {formatNumber(oneSided.rightOnly)}
-            </p>
-          )}
-          <ReconcileResultTable
-            table={table}
-            left={{
-              code: leftCode,
-              fileName: preview.left.fileName,
-              sheet: preview.left.sheet,
-            }}
-            right={{
-              code: rightCode,
-              fileName: preview.right.fileName,
-              sheet: preview.right.sheet,
-            }}
-          />
-        </>
-      )}
-    </div>
   );
 }

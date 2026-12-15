@@ -17,12 +17,6 @@ async function pick(page: Page, select: Locator, option: string | RegExp) {
     .click();
 }
 
-async function sampleFile(page: Page, button: Locator, name: string) {
-  const chooser = page.waitForEvent("filechooser");
-  await button.click();
-  await (await chooser).setFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from("") });
-}
-
 async function openSettings(page: Page) {
   await page.getByRole("button", { name: /Người dùng cục bộ/ }).click();
   await page.getByRole("menuitem", { name: "Cài đặt" }).click();
@@ -38,7 +32,7 @@ test.beforeEach(async ({ page }) => {
   await openSettings(page);
 });
 
-test("ticks a side, changes its severity, previews the counts and saves", async ({ page }) => {
+test("ticks a side, changes its severity and saves", async ({ page }) => {
   const dialog = settings(page);
   await pick(page, dialog.getByLabel("Cột khóa HDCT"), "Mã hóa đơn");
   await pick(page, dialog.getByLabel("Cột khóa BC"), "Mã chứng từ");
@@ -64,12 +58,6 @@ test("ticks a side, changes its severity, previews the counts and saves", async 
   await pick(page, rightSeverity, "Lỗi");
   await expect(rightSeverity).toHaveAttribute("data-value", "ERROR");
   await expect(leftSide.getByLabel(/^Mức độ khi đơn chỉ có ở/)).toHaveCount(0);
-
-  // The preview counts keys on one side only (stand-in: HD3 and CHHD9).
-  await sampleFile(page, dialog.getByRole("button", { name: "Tệp mẫu HDCT…" }), "HOA DON NGAY.xlsx");
-  await sampleFile(page, dialog.getByRole("button", { name: "Tệp mẫu BC…" }), "BAO CAO CUOI NGAY.xls");
-  await dialog.getByRole("button", { name: "Xem bảng đối soát" }).click();
-  await expect(dialog.getByTestId("one-sided-counts")).toHaveText("Mã chỉ có ở HDCT: 1 · chỉ có ở BC: 1");
 
   await dialog.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(dialog.getByText(/Đã lưu cấu hình đối soát/)).toBeVisible();

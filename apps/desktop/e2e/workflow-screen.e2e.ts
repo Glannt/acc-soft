@@ -584,7 +584,7 @@ test('CR-019: the editor opens with the steps in the middle of the canvas', asyn
     .toBe(await frame.locator('.wf-node').count());
 });
 
-test('a step dialog: check state by the title, form left, preview right, Hủy left of Lưu', async ({
+test('the reconcile dialog: check state by the title, no sample-file pane, Hủy left of Lưu', async ({
   page,
 }) => {
   await openWorkflowScreen(page, 'Đối soát theo đơn (HDCT ↔ BC)');
@@ -600,16 +600,17 @@ test('a step dialog: check state by the title, form left, preview right, Hủy l
   await expect(
     dialog.getByRole('status').filter({ hasText: /Hợp lệ|lỗi/ }),
   ).toBeVisible();
-  const preview = dialog.getByRole('region', {
-    name: 'Xem trước trên tệp thật',
-  });
+  // Owner 15/12/2026: no sample-file pane on the right.
   await expect(
-    preview.getByRole('button', { name: 'Xem bảng đối soát' }),
-  ).toBeVisible();
-  const key = (await dialog
-    .getByRole('heading', { name: 'Cột khóa để ghép' })
-    .boundingBox())!;
-  expect((await preview.boundingBox())!.x).toBeGreaterThan(key.x + key.width);
+    dialog.getByRole('region', { name: 'Xem trước trên tệp thật' }),
+  ).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: /^Tệp mẫu/ })).toHaveCount(0);
+  // The plain words for how each file is taken: BC is asked, HDCT was grouped
+  // by its key in a Gom nhóm step, so nothing is asked for it.
+  await expect(dialog.getByText('Khi một mã có nhiều dòng')).toHaveCount(1);
+  await expect(dialog.getByText(/^Đã gom theo/)).toContainText(
+    'ở bước Gom nhóm trước',
+  );
   const cancel = (await dialog
     .getByRole('button', { name: 'Hủy' })
     .boundingBox())!;

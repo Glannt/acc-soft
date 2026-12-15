@@ -1923,36 +1923,6 @@ tr.is-clickable:focus-visible {
   background: var(--surface, #fff);
 }
 
-/* Two thick bars, centred between the two boxes. */
-.reconcile-equals {
-  position: relative;
-  align-self: center;
-  justify-self: center;
-  width: 32px;
-  height: 22px;
-  font-size: 0;
-}
-
-.reconcile-equals::before,
-.reconcile-equals::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 7px;
-  border-radius: 4px;
-  background: var(--navy);
-  opacity: 0.8;
-}
-
-.reconcile-equals::before {
-  top: 0;
-}
-
-.reconcile-equals::after {
-  bottom: 0;
-}
-
 .reconcile-comparison-options {
   display: flex;
   flex-wrap: wrap;
