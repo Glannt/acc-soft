@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { matchesSearch } from "../lib/search";
 import { SearchBox } from "./SearchBox";
@@ -6,13 +6,18 @@ import { SearchBox } from "./SearchBox";
 import { chooseWorkbook, errorMessage, listSourceSchemas, readSourceRows } from "../api";
 import { fileName } from "../lib/format";
 import { sourceCellText } from "../lib/sourceRows";
-import { columnsAfter, filterParams, parseValues, tableSource, textList } from "../lib/tableFilter";
+import { columnsAfter, fileTableColumns, filterParams, parseValues, tableSource, textList } from "../lib/tableFilter";
 import { GROUP_KIND } from "../lib/tableGroup";
 import type { Definition } from "../lib/workflowEditor";
 import type { DefinitionVersion, SchemaColumn, SourceRows, SourceSchemaDefinition } from "../types";
 import { Select } from "./Select";
 import { Button } from "./ui/button";
-import { Dialog, DialogBody, DialogCloseButton, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
+import { Textarea } from "./ui/textarea";
+import { Checkbox } from "./ui/checkbox";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "./ui/field";
+import { useToast } from "../lib/toast";
 
 /** Sample lines shown under the column heads. */
 const SAMPLE_ROWS = 20;
@@ -49,7 +54,7 @@ export function TableFilterPanel({
         {kept.length === 0 ? "Chưa chọn cột nào." : `Giữ ${kept.length} cột.`}{" "}
         {rowColumn && values.length > 0 ? `Chỉ giữ dòng có ${rowColumn} là ${values.join(", ")}.` : "Giữ mọi dòng."}
       </p>
-      <Button variant="secondary" onClick={() => setOpen(true)}>
+      <Button variant="outline" onClick={() => setOpen(true)}>
         Chọn cột và dòng…
       </Button>
       {open && (
@@ -88,6 +93,7 @@ function TableFilterModal({
   onClose: () => void;
 }) {
   const node = definition.nodes.find((n) => n.id === nodeId);
+  const id = useId();
   const [kept, setKept] = useState(() => textList(node?.params.columns));
   const [rowColumn, setRowColumn] = useState(() => (typeof node?.params.row_column === "string" ? node.params.row_column : ""));
   const [valuesText, setValuesText] = useState(() => textList(node?.params.row_values).join("\n"));
@@ -95,6 +101,7 @@ function TableFilterModal({
   const [sample, setSample] = useState<SourceRows | null>(null);
   const [path, setPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error");
   const [query, setQuery] = useState("");
   useEffect(() => {
     listSourceSchemas()
@@ -110,7 +117,7 @@ function TableFilterModal({
     .sort((a, b) => b.version - a.version)
     .find((s) => pinned === null || s.version === pinned);
 
-  const fileColumns: SchemaColumn[] = schema ? (schema.columns ?? schema.definition.columns) : [];
+  const fileColumns: SchemaColumn[] = schema ? fileTableColumns(schema, upstream?.tableKey) : [];
   const all = upstream ? columnsAfter(fileColumns, upstream.steps) : fileColumns;
   // The search only hides columns; a hidden column keeps its tick.
   const shownColumns = all.filter(
@@ -128,7 +135,7 @@ function TableFilterModal({
     }
     setPath(chosen);
     try {
-      setSample(await readSourceRows(chosen, schemaKey, pinned, 0, SAMPLE_ROWS));
+      setSample(await readSourceRows(chosen, schemaKey, pinned, 0, SAMPLE_ROWS, null, upstream?.tableKey ?? null));
       setError(null);
     } catch (cause) {
       setSample(null);
@@ -139,22 +146,17 @@ function TableFilterModal({
   const keptCount = kept.filter((k) => all.some((c) => c.key === k)).length;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-[1180px]">
-        <DialogHeader>
+      <ModalContent className="sm:max-w-[1180px]">
+        <ModalHeader>
           <div>
             <p className="eyebrow">Lọc bảng</p>
             <DialogTitle asChild>
               <h3 className="mt-0.5 mb-0">Chọn cột và dòng giữ lại</h3>
             </DialogTitle>
           </div>
-          <DialogCloseButton label="Đóng" />
-        </DialogHeader>
-        <DialogBody>
-          {error && (
-            <p className="notice notice-error" role="alert">
-              {error}
-            </p>
-          )}
+          <ModalCloseButton label="Đóng" />
+        </ModalHeader>
+        <ModalBody>
           {!schemas && !error && <p className="muted">Đang đọc khai báo cột…</p>}
           {schemas && !schema && <p className="finding-sub">Tệp Excel nối vào chưa có khai báo cột.</p>}
           {schema && (
@@ -163,13 +165,13 @@ function TableFilterModal({
                 <span className="aside-label">
                   Cột giữ lại: {keptCount}/{all.length}
                 </span>
-                <Button variant="secondary" onClick={() => setKept(all.map((c) => c.key))}>
+                <Button variant="outline" onClick={() => setKept(all.map((c) => c.key))}>
                   Chọn tất cả
                 </Button>
-                <Button variant="secondary" onClick={() => setKept([])}>
+                <Button variant="outline" onClick={() => setKept([])}>
                   Bỏ tất cả
                 </Button>
-                <Button variant="secondary" onClick={pickSample}>
+                <Button variant="outline" onClick={pickSample}>
                   {path ? `Tệp mẫu: ${fileName(path)}` : "Chọn tệp mẫu để xem dữ liệu…"}
                 </Button>
                 <span className="finding-sub">Tệp mẫu chỉ để xem, không lưu.</span>
@@ -186,11 +188,10 @@ function TableFilterModal({
                       {shownColumns.map((column) => (
                         <th key={column.key} scope="col" className={kept.includes(column.key) ? "" : "opacity-50"}>
                           <label className="flex items-center gap-1.5 normal-case">
-                            <input
-                              type="checkbox"
+                            <Checkbox
                               checked={kept.includes(column.key)}
                               aria-label={`Giữ cột ${column.label ?? column.key}`}
-                              onChange={(event) => toggle(column.key, event.target.checked)}
+                              onCheckedChange={(checked) => toggle(column.key, checked === true)}
                             />
                             {column.label ?? column.key}
                             {technical && <code> {column.key}</code>}
@@ -229,41 +230,44 @@ function TableFilterModal({
               )}
               {keptCount === 0 && <p className="finding-sub">Chọn ít nhất một cột.</p>}
 
-              <label className="audit-field mt-3">
-                <span className="aside-label">Lọc dòng theo cột (không bắt buộc)</span>
-                <Select value={rowColumn} onChange={(event) => setRowColumn(event.target.value)} aria-label="Lọc dòng theo cột">
-                  <option value="">(giữ mọi dòng)</option>
-                  {lines.map((column) => (
-                    <option key={column.key} value={column.key}>
-                      {column.label ?? column.key}
-                    </option>
-                  ))}
-                </Select>
-              </label>
-              {rowColumn && (
-                <label className="audit-field">
-                  <span className="aside-label">Giữ dòng có giá trị (mỗi dòng một giá trị)</span>
-                  <textarea
-                    rows={3}
-                    value={valuesText}
-                    placeholder={"Hóa đơn\nTrả hàng"}
-                    onChange={(event) => setValuesText(event.target.value)}
-                  />
-                  <span className="finding-sub">
-                    So đúng chữ như trong tệp, không phân biệt hoa thường và khoảng trắng hai đầu. Để tách một bảng thành
-                    nhiều bảng (ví dụ Hóa đơn và Trả hàng), dùng nhiều bước Lọc bảng nối từ cùng một bảng.
-                  </span>
-                </label>
-              )}
+              <FieldGroup className="mt-3 gap-3">
+                <Field>
+                  <FieldLabel htmlFor={`${id}-column`}>Lọc dòng theo cột (không bắt buộc)</FieldLabel>
+                  <Select id={`${id}-column`} value={rowColumn} onChange={(event) => setRowColumn(event.target.value)} aria-label="Lọc dòng theo cột">
+                    <option value="">(giữ mọi dòng)</option>
+                    {lines.map((column) => (
+                      <option key={column.key} value={column.key}>
+                        {column.label ?? column.key}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                {rowColumn && (
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-values`}>Giữ dòng có giá trị (mỗi dòng một giá trị)</FieldLabel>
+                    <Textarea
+                      id={`${id}-values`}
+                      rows={3}
+                      value={valuesText}
+                      placeholder={"Hóa đơn\nTrả hàng"}
+                      onChange={(event) => setValuesText(event.target.value)}
+                    />
+                    <FieldDescription>
+                      So đúng chữ như trong tệp, không phân biệt hoa thường và khoảng trắng hai đầu. Để tách một bảng thành
+                      nhiều bảng (ví dụ Hóa đơn và Trả hàng), dùng nhiều bước Lọc bảng nối từ cùng một bảng.
+                    </FieldDescription>
+                  </Field>
+                )}
+              </FieldGroup>
             </>
           )}
-        </DialogBody>
-        <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>
+        </ModalBody>
+        <ModalFooter>
+          <Button variant="outline" onClick={onClose}>
             Hủy
           </Button>
           <Button
-            variant="primary"
+            variant="default"
             disabled={!schema || keptCount === 0}
             onClick={() =>
               onSave(filterParams(kept.filter((k) => all.some((c) => c.key === k)), rowColumn, parseValues(valuesText)))
@@ -271,8 +275,8 @@ function TableFilterModal({
           >
             Xong
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </ModalFooter>
+      </ModalContent>
     </Dialog>
   );
 }

@@ -31,6 +31,18 @@ export function formatSignedMoney(value: number | null): { text: string; directi
   return value > 0 ? { text: `+${text}`, direction: "in" } : { text: `−${text}`, direction: "out" };
 }
 
+/**
+ * A run's rule-policy version as the user reads it: the stored id keeps its
+ * change-request code for tracing ("CR-001/1"); the screen shows no doc code.
+ */
+export function policyLabel(value: string | null | undefined): string {
+  if (!value) {
+    return "";
+  }
+  const coded = /^[A-Z]+-\d+\/(\d+)$/.exec(value);
+  return coded ? `Phiên bản quy tắc ${coded[1]}` : value;
+}
+
 export function formatNumber(value: number): string {
   return decimal.format(value);
 }

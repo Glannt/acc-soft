@@ -3,8 +3,8 @@
 - **Status:** Accepted (project owner, 05/12/2026). Q-1 to Q-5 answered the same day
 - **Date:** 2026-12-05
 - **Deciders:** Project owner
-- **Change request:** [`CR-002`](../change-requests/CR-002-dynamic-excel-sources.md)
-- **Related:** ADR-005 (money), ADR-011 (closed node catalog), `docs/workflow/audit-workflow-spec.md` WF-FR-008..010, `AGENTS.md` §4, §5, §6, §7, §12
+- **Change request:** CR-002 (đã gộp vào `docs/history.md` 15/12/2026)
+- **Related:** ADR-005 (money), ADR-011 (closed node catalog), `docs/history.md` §1, §4, §5, `AGENTS.md` §4, §5, §6, §7, §12
 
 ## Context
 

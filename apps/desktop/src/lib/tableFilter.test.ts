@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { columnsAfter, filterParams, parseValues, previewGroup, tableSource, textList } from "./tableFilter";
+import { columnsAfter, fileTableColumns, filterParams, parseValues, previewGroup, tableSource, textList } from "./tableFilter";
 import { groupParams, groupProblems, groupedColumns, groupedOnKeys, hows } from "./tableGroup";
 import type { SchemaColumn } from "../types";
 import type { Definition } from "./workflowEditor";
@@ -105,5 +105,42 @@ describe("Gom nhóm (CR-027)", () => {
     const g = { id: "g", type: "table.group", params };
     expect(previewGroup([g])).toEqual({ ...params });
     expect(previewGroup([g, { ...g, id: "g2" }])).toBeUndefined();
+  });
+});
+
+describe("CR-038: the file table a step reads", () => {
+  const col = (key: string): SchemaColumn => ({ key, type: "MONEY", required: false });
+  const definition: Definition = {
+    schema_version: 1,
+    name: "x",
+    nodes: [
+      node("file", "source.excel", { schema: "eod" }),
+      node("f1", "table.filter", { columns: ["paid_amount"], table: "payment_totals" }),
+      node("tot", "table.totals", { left_table: "section_totals" }),
+      node("chk", "check.criteria"),
+    ],
+    edges: [edge("file", "f1"), edge("f1", "chk"), edge("file", "tot", "left")],
+  };
+
+  it("is the table named by the first step after the file", () => {
+    expect(tableSource(definition, "chk", "table")?.tableKey).toBe("payment_totals");
+    expect(tableSource(definition, "tot", "left")?.tableKey).toBe("section_totals");
+    expect(tableSource(definition, "f1", "table")?.tableKey).toBe("payment_totals");
+  });
+
+  it("gives that table's columns; none named is Chứng từ; one not in use has none", () => {
+    const schema = {
+      definition: { columns: [] },
+      tables: [
+        { key: "documents", columns: [col("document_code")] },
+        { key: "payment_totals", columns: [col("payment_method")] },
+      ],
+    };
+    expect(fileTableColumns(schema).map((c) => c.key)).toEqual(["document_code"]);
+    expect(fileTableColumns(schema, "payment_totals").map((c) => c.key)).toEqual(["payment_method"]);
+    expect(fileTableColumns(schema, "gone")).toEqual([]);
+    expect(fileTableColumns({ definition: { columns: [col("a")] } }).map((c) => c.key)).toEqual(["a"]);
+    // "Chứng từ" turned off: no name does not fall to the next table.
+    expect(fileTableColumns({ definition: { columns: [] }, tables: [schema.tables[1]] })).toEqual([]);
   });
 });

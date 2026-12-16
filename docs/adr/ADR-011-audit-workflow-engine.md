@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-04
 - **Deciders:** Project owner (pending)
-- **Related:** `docs/workflow/audit-workflow-spec.md`, `docs/workflow/audit-workflow-plan.md`, `plan.md` §2.3, §4.2, §10, ADR-006, ADR-007, ADR-008
+- **Related:** `docs/history.md` §0, §2 (spec / plan quy trình cũ đã gộp vào đây 15/12/2026), `plan.md` §2.3, §4.2, §10, ADR-006, ADR-007, ADR-008
 
 ## Context
 

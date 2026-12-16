@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useCallback, useEffect, useId, useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
 
 import { errorMessage, getFindingDetail, setFindingStatus } from "../api";
 import {
@@ -13,12 +16,26 @@ import {
   USER_DEFINED,
   USER_RULE_LABEL,
 } from "../lib/audit";
-import { formatDate, formatDateTime, formatMoney, formatSignedMoney } from "../lib/format";
+import { formatDate, formatDateTime, formatMoney, formatSignedMoney, policyLabel } from "../lib/format";
 import type { Finding, FindingDetail, ReviewStatus } from "../types";
 import { Badge } from "./Badge";
 import { Select } from "./Select";
+import { useLicense } from "../lib/useLicense";
 import { Button } from "./ui/button";
-import { Dialog, DialogClose, DialogTitle, SheetContent } from "./ui/dialog";
+import { Field, FieldError, FieldGroup, FieldLabel } from "./ui/field";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "./ui/sheet";
+import { Textarea } from "./ui/textarea";
+import { useToast } from "../lib/toast";
+
+/** Form checks only (CR-032); the status transitions are enforced by the Rust core. */
+const reviewSchema = z
+  .object({ status: z.string(), note: z.string() })
+  .superRefine((value, ctx) => {
+    if (value.status !== "" && statusNeedsNote(value.status as ReviewStatus) && value.note.trim() === "") {
+      ctx.addIssue({ code: "custom", path: ["note"], message: "Nhập ghi chú cho trạng thái này." });
+    }
+  });
+type ReviewValues = z.infer<typeof reviewSchema>;
 
 interface FindingPanelProps {
   findingId: string;
@@ -80,11 +97,18 @@ function evidenceText(evidence: Record<string, unknown>, key: string): string | 
  * the ledger holds; the status rules are enforced by the Rust core.
  */
 export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProps) {
+  const { can } = useLicense();
   const [detail, setDetail] = useState<FindingDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [next, setNext] = useState<ReviewStatus | "">("");
-  const [note, setNote] = useState("");
-  const [saving, setSaving] = useState(false);
+  useToast(error, "error");
+  const form = useForm<ReviewValues>({
+    resolver: zodResolver(reviewSchema),
+    defaultValues: { status: "", note: "" },
+  });
+  const { errors, isSubmitting: saving } = form.formState;
+  const next = form.watch("status") as ReviewStatus | "";
+  const note = form.watch("note");
+  const id = useId();
 
   const load = useCallback(async () => {
     try {
@@ -97,26 +121,21 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
 
   useEffect(() => {
     setDetail(null);
-    setNext("");
-    setNote("");
+    form.reset();
     void load();
-  }, [load]);
+  }, [load, form]);
 
-  const save = async () => {
-    if (!next || saving) {
+  const save = async (values: ReviewValues) => {
+    if (!values.status) {
       return;
     }
-    setSaving(true);
     try {
-      const updated = await setFindingStatus(findingId, next, note.trim() || null);
+      const updated = await setFindingStatus(findingId, values.status as ReviewStatus, values.note.trim() || null);
       onChanged(updated);
-      setNext("");
-      setNote("");
+      form.reset();
       await load();
     } catch (cause) {
       setError(errorMessage(cause));
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -126,25 +145,14 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
   const noteMissing = next !== "" && statusNeedsNote(next) && note.trim() === "";
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent>
-        <header className="mb-3.5 flex items-start justify-between gap-4">
-          <div>
-            <p className="eyebrow">
-              {finding ? `${finding.ruleCode} · ${detail?.run.policyVersion ?? ""}` : "Đang mở…"}
-            </p>
-            <DialogTitle asChild>
-              <h2>{finding ? ruleLabel(finding.ruleCode, finding.title) : "Kết quả đối soát"}</h2>
-            </DialogTitle>
-          </div>
-          <DialogClose className="link-button">Đóng ✕</DialogClose>
-        </header>
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-[860px]">
+        <SheetHeader>
+          <SheetDescription className="eyebrow">{finding ? `${finding.ruleCode} · ${policyLabel(detail?.run.policyVersion)}` : "Đang mở…"}</SheetDescription>
+          <SheetTitle>{finding ? ruleLabel(finding.ruleCode, finding.title) : "Kết quả đối soát"}</SheetTitle>
+        </SheetHeader>
+        <div className="px-4 pb-10">
 
-        {error && (
-          <div className="notice notice-error" role="alert">
-            <span className="notice-body">{error}</span>
-          </div>
-        )}
 
         {finding && detail && (
           <div className="finding-panel-body">
@@ -195,37 +203,45 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
 
             <section className="finding-block">
               <h3>Xác minh</h3>
-              <div className="review-form">
-                <label>
-                  <span className="aside-label">Chuyển trạng thái</span>
-                  <Select value={next} onChange={(event) => setNext(event.target.value as ReviewStatus | "")}>
-                    <option value="">— Giữ “{reviewStatusLabels[finding.status]}” —</option>
-                    {nextStatuses(finding.status).map((status) => (
-                      <option key={status} value={status}>
-                        {reviewStatusLabels[status]}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <label>
-                  <span className="aside-label">
-                    Ghi chú{next !== "" && statusNeedsNote(next) ? " (bắt buộc)" : ""}
-                  </span>
-                  <textarea
-                    rows={3}
-                    value={note}
-                    onChange={(event) => setNote(event.target.value)}
-                    placeholder="Lý do xác minh, kết quả xử lý trên KiotViet…"
-                  />
-                </label>
-                <Button
-                  variant="primary"
-                  onClick={save}
-                  disabled={next === "" || noteMissing || saving}
-                >
-                  {saving ? "Đang lưu…" : "Lưu xác minh"}
-                </Button>
-              </div>
+              <form className="review-form" onSubmit={(event) => void form.handleSubmit(save)(event)} noValidate>
+                <FieldGroup className="gap-2.5">
+                  <Field>
+                    <FieldLabel htmlFor={`${id}-status`}>Chuyển trạng thái</FieldLabel>
+                    <Select
+                      id={`${id}-status`}
+                      value={next}
+                      onChange={(event) => form.setValue("status", event.target.value, { shouldValidate: form.formState.isSubmitted })}
+                    >
+                      <option value="">— Giữ “{reviewStatusLabels[finding.status]}” —</option>
+                      {nextStatuses(finding.status).map((status) => (
+                        <option key={status} value={status}>
+                          {reviewStatusLabels[status]}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field data-invalid={errors.note ? true : undefined}>
+                    <FieldLabel htmlFor={`${id}-note`}>
+                      Ghi chú{next !== "" && statusNeedsNote(next) ? " (bắt buộc)" : ""}
+                    </FieldLabel>
+                    <Textarea
+                      id={`${id}-note`}
+                      rows={3}
+                      aria-invalid={errors.note ? true : undefined}
+                      placeholder="Lý do xác minh, kết quả xử lý trên KiotViet…"
+                      {...form.register("note")}
+                    />
+                    <FieldError errors={[errors.note]} />
+                  </Field>
+                  <Button
+                    type="submit"
+                    variant="default"
+                    disabled={next === "" || noteMissing || saving || !can("workflow.run")}
+                  >
+                    {saving ? "Đang lưu…" : "Lưu xác minh"}
+                  </Button>
+                </FieldGroup>
+              </form>
 
               {detail.events.length > 0 ? (
                 <ol className="review-history">
@@ -245,7 +261,8 @@ export function FindingPanel({ findingId, onClose, onChanged }: FindingPanelProp
             </section>
           </div>
         )}
+        </div>
       </SheetContent>
-    </Dialog>
+    </Sheet>
   );
 }

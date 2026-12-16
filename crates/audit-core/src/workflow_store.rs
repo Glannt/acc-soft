@@ -517,6 +517,7 @@ fn with_pins(definition: &mut Value, pins: &Pins) {
 /// As [`save_draft`] and [`overwrite_version`].
 pub fn new_version(
     conn: &mut Connection,
+    actor: &str,
     key: &str,
     version: i64,
     definition: &str,
@@ -545,7 +546,7 @@ pub fn new_version(
         if let std::collections::btree_map::Entry::Vacant(slot) =
             copies.entry((kind.as_str(), def_key))
         {
-            let made = definition_store::copy_version(conn, kind, &slot.key().1, current)
+            let made = definition_store::copy_version(conn, actor, kind, &slot.key().1, current)
                 .map_err(|error| WorkflowStoreError::Definition(error.code()))?;
             slot.insert(made);
         }
@@ -567,10 +568,11 @@ pub const MAX_WORKFLOW_NAME_CHARS: usize = 80;
 /// database error.
 pub fn create_workflow(
     conn: &Connection,
+    actor: &str,
     name: &str,
     definition: &str,
 ) -> Result<String, WorkflowStoreError> {
-    create_workflow_from(conn, name, definition, None)
+    create_workflow_from(conn, actor, name, definition, None)
 }
 
 /// [`create_workflow`], recording a clone of version `source.1` of the
@@ -581,6 +583,7 @@ pub fn create_workflow(
 /// As [`create_workflow`]; `WORKFLOW_NOT_FOUND` when the source is unknown.
 pub fn create_workflow_from(
     conn: &Connection,
+    actor: &str,
     name: &str,
     definition: &str,
     source: Option<(&str, i64)>,
@@ -619,8 +622,8 @@ pub fn create_workflow_from(
         None,
     )?;
     let event = match source {
-        Some(source) => WorkflowEventKind::ClonedFrom.with_source(source),
-        None => WorkflowEventKind::Created.event(),
+        Some(source) => WorkflowEventKind::ClonedFrom.with_source(actor, source),
+        None => WorkflowEventKind::Created.event(actor),
     };
     record_event(
         &tx,
@@ -665,23 +668,23 @@ impl WorkflowEventKind {
         }
     }
 
-    fn event(self) -> WorkflowEvent {
+    fn event(self, actor: &str) -> WorkflowEvent {
         WorkflowEvent {
             kind: self,
             old_name: None,
             new_name: None,
             source_key: None,
             source_version: None,
-            actor: definition_store::LOCAL_USER.to_string(),
+            actor: actor.to_string(),
             at: String::new(),
         }
     }
 
-    fn with_source(self, (key, version): (&str, i64)) -> WorkflowEvent {
+    fn with_source(self, actor: &str, (key, version): (&str, i64)) -> WorkflowEvent {
         WorkflowEvent {
             source_key: Some(key.to_string()),
             source_version: Some(version),
-            ..self.event()
+            ..self.event(actor)
         }
     }
 }
@@ -770,7 +773,12 @@ fn renamed_to(conn: &Connection, workflow_id: &str) -> rusqlite::Result<Option<S
 ///
 /// `WORKFLOW_NOT_FOUND`, `WORKFLOW_NAME_INVALID`, `WORKFLOW_NAME_TAKEN`, or a
 /// database error.
-pub fn rename_workflow(conn: &Connection, key: &str, name: &str) -> Result<(), WorkflowStoreError> {
+pub fn rename_workflow(
+    conn: &Connection,
+    actor: &str,
+    key: &str,
+    name: &str,
+) -> Result<(), WorkflowStoreError> {
     let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
     let name = checked_name(conn, name, Some(key))?;
     let old = list_workflows(conn)?
@@ -784,7 +792,7 @@ pub fn rename_workflow(conn: &Connection, key: &str, name: &str) -> Result<(), W
         &WorkflowEvent {
             old_name: old,
             new_name: Some(name),
-            ..WorkflowEventKind::Renamed.event()
+            ..WorkflowEventKind::Renamed.event(actor)
         },
     )?;
     tx.commit()?;
@@ -797,12 +805,16 @@ pub fn rename_workflow(conn: &Connection, key: &str, name: &str) -> Result<(), W
 /// # Errors
 ///
 /// `WORKFLOW_NOT_FOUND`, `WORKFLOW_ALREADY_ARCHIVED`, or a database error.
-pub fn archive_workflow(conn: &Connection, key: &str) -> Result<(), WorkflowStoreError> {
+pub fn archive_workflow(
+    conn: &Connection,
+    actor: &str,
+    key: &str,
+) -> Result<(), WorkflowStoreError> {
     let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
     if is_archived(conn, &id)? {
         return Err(WorkflowStoreError::AlreadyArchived);
     }
-    record_event(conn, &id, &WorkflowEventKind::Archived.event())?;
+    record_event(conn, &id, &WorkflowEventKind::Archived.event(actor))?;
     log::info!("workflow archived: key={key}");
     Ok(())
 }
@@ -814,7 +826,11 @@ pub fn archive_workflow(conn: &Connection, key: &str) -> Result<(), WorkflowStor
 ///
 /// `WORKFLOW_NOT_FOUND`, `WORKFLOW_NOT_ARCHIVED`, `WORKFLOW_NAME_TAKEN`, or a
 /// database error.
-pub fn restore_workflow(conn: &Connection, key: &str) -> Result<(), WorkflowStoreError> {
+pub fn restore_workflow(
+    conn: &Connection,
+    actor: &str,
+    key: &str,
+) -> Result<(), WorkflowStoreError> {
     let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
     if !is_archived(conn, &id)? {
         return Err(WorkflowStoreError::NotArchived);
@@ -824,7 +840,7 @@ pub fn restore_workflow(conn: &Connection, key: &str) -> Result<(), WorkflowStor
         .find(|w| w.key == key)
         .map_or_else(String::new, |w| w.name);
     checked_name(conn, &name, Some(key))?;
-    record_event(conn, &id, &WorkflowEventKind::Restored.event())?;
+    record_event(conn, &id, &WorkflowEventKind::Restored.event(actor))?;
     log::info!("workflow restored: key={key}");
     Ok(())
 }
@@ -1171,13 +1187,38 @@ fn filter_table(node_id: &str, table: &crate::user_steps::UserTable) -> FilterTa
     }
 }
 
+/// CR-034: the one record of a "Tính tổng" step, shown like a step's table.
+/// Its row is not an Excel row; each issue names its table in its message.
+fn totals_filter(node_id: &str, totals: &crate::user_steps::UserTotals) -> FilterTable {
+    let file_name = match &totals.right {
+        Some(right) => format!("{} + {}", totals.left.file_name, right.file_name),
+        None => totals.left.file_name.clone(),
+    };
+    FilterTable {
+        node_id: node_id.to_string(),
+        file_name,
+        sheet: String::new(),
+        columns: totals.columns.clone(),
+        total: totals.table.records.len(),
+        filtered_rows: 0,
+        issues: totals.table.issues.clone(),
+        rows: totals.table.records.clone(),
+    }
+}
+
 fn filters_of(run: &WorkflowRun) -> Vec<FilterTable> {
     run.report
         .nodes
         .iter()
-        .filter(|node| matches!(node.node_kind.as_str(), "table.filter" | "table.group"))
+        .filter(|node| {
+            matches!(
+                node.node_kind.as_str(),
+                "table.filter" | "table.group" | "table.totals"
+            )
+        })
         .filter_map(|node| match run.report.output(&node.node_id, "table") {
             Some(Data::Table(table)) => Some(filter_table(&node.node_id, table)),
+            Some(Data::Totals(totals)) => Some(totals_filter(&node.node_id, totals)),
             _ => None,
         })
         .collect()
@@ -1218,8 +1259,12 @@ fn checks_of(run: &WorkflowRun, workflow: &workflow_engine::model::Workflow) -> 
                 .find(|edge| edge.to.node == node.id && edge.to.port == "table")
                 .and_then(
                     |edge| match run.report.output(&edge.from.node, &edge.from.port) {
-                        Some(Data::Table(table)) => Some(filter_table(&node.id, table)),
-                        _ => None,
+                        Some(Data::Totals(totals)) => Some(totals_filter(&node.id, totals)),
+                        // CR-038: the table the step picked of a file with several.
+                        data => crate::workflow::table_input(data, node, "table")
+                            .ok()
+                            .flatten()
+                            .map(|table| filter_table(&node.id, table)),
                     },
                 );
             Some(CheckTable {
@@ -1990,4 +2035,83 @@ pub fn run_detail(conn: &Connection, run_id: &str) -> Result<RunDetail, Workflow
         nodes,
         graph,
     })
+}
+
+/// CR-033 (Q-33.2): a workflow that reads a criteria set, and the versions
+/// of it that do.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct WorkflowUse {
+    pub key: String,
+    pub name: String,
+    pub versions: Vec<i64>,
+}
+
+/// CR-033 (Q-33.2): a criteria set holding a copy of a library criterion,
+/// and the workflows that read the set.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct CriterionUse {
+    pub set_key: String,
+    pub set_name: String,
+    pub workflows: Vec<WorkflowUse>,
+}
+
+/// CR-033 (Q-33.2): where library criterion `lib_key` is used: the newest
+/// version of each criteria set that copies it, and every workflow version
+/// with a step reading one of those sets.
+///
+/// # Errors
+///
+/// Corrupt definitions, database errors.
+pub fn criterion_usage(
+    conn: &Connection,
+    lib_key: &str,
+) -> Result<Vec<CriterionUse>, WorkflowStoreError> {
+    let sets = definition_store::latest(conn, DefinitionKind::CriteriaSet)
+        .map_err(|error| WorkflowStoreError::Definition(error.code()))?;
+    let names: BTreeMap<String, String> = list_workflows(conn)?
+        .into_iter()
+        .map(|w| (w.key, w.name))
+        .collect();
+    let mut statement = conn.prepare(
+        "SELECT DISTINCT w.key, v.version
+         FROM workflow_version v
+         JOIN workflow w ON w.id = v.workflow_id,
+              json_each(v.definition_json, '$.nodes') n
+         WHERE json_extract(n.value, '$.params.criteria') = ?1
+         ORDER BY w.key, v.version",
+    )?;
+    let mut out = Vec::new();
+    for set in sets {
+        let copies = set.definition["criteria"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|c| c["lib"].as_str() == Some(lib_key));
+        if !copies {
+            continue;
+        }
+        let rows: Vec<(String, i64)> = statement
+            .query_map(params![set.key], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut workflows: Vec<WorkflowUse> = Vec::new();
+        for (key, version) in rows {
+            match workflows.last_mut() {
+                Some(last) if last.key == key => last.versions.push(version),
+                _ => workflows.push(WorkflowUse {
+                    name: names.get(&key).cloned().unwrap_or_else(|| key.clone()),
+                    key,
+                    versions: vec![version],
+                }),
+            }
+        }
+        out.push(CriterionUse {
+            set_name: set.definition["name"]
+                .as_str()
+                .unwrap_or(&set.key)
+                .to_string(),
+            set_key: set.key,
+            workflows,
+        });
+    }
+    Ok(out)
 }

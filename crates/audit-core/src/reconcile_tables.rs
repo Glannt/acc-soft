@@ -658,6 +658,21 @@ pub(crate) fn side_value(
     )
 }
 
+/// CR-034: the sum of two totals of the same kind. A blank stays unknown and
+/// an invalid value stays invalid; never counted as 0.
+pub(crate) fn add_values(a: &CellValue, b: &CellValue) -> CellValue {
+    match (a, b) {
+        (CellValue::Invalid(code), _) | (_, CellValue::Invalid(code)) => CellValue::Invalid(code),
+        (CellValue::Missing, _) | (_, CellValue::Missing) => CellValue::Missing,
+        _ => match (Num::of(a), Num::of(b)) {
+            (Some(x), Some(y)) => x
+                .add(y)
+                .map_or(CellValue::Invalid("SUM_OVERFLOW"), Num::value),
+            _ => CellValue::Invalid("NOT_A_NUMBER"),
+        },
+    }
+}
+
 fn compare(id: &str, left: CellValue, right: CellValue) -> ComparisonResult {
     let difference = match (Num::of(&left), Num::of(&right)) {
         (Some(l), Some(r)) => r.neg().and_then(|r| l.add(r)).map(Num::value),

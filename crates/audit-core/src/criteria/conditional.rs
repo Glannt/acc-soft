@@ -102,6 +102,12 @@ pub struct ConditionalRule {
     #[serde(default)]
     pub otherwise: bool,
     pub severity: Severity,
+    /// CR-033: rules of the same set checked only when "Nếu" holds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub then_rules: Vec<String>,
+    /// CR-033: rules of the same set checked only when "Nếu" does not hold.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub else_rules: Vec<String>,
 }
 
 /// Structural checks of a `CONDITIONAL` set (`ids`: its criterion ids).
@@ -150,9 +156,48 @@ pub(super) fn validate(
         }
         check_rule(rule, ids, errors);
     }
+    check_nesting(rules, errors);
 }
 
-fn check_criterion(criterion: &Criterion, errors: &mut Vec<ProfileError>) {
+/// CR-033: a nested rule names a rule of the set other than itself, sits in
+/// one branch only, and the nesting has no loop. Depth is not capped (owner,
+/// Q-33.1); it is bounded by [`MAX_CONDITIONAL_RULES`].
+fn check_nesting(rules: &[ConditionalRule], errors: &mut Vec<ProfileError>) {
+    let known: HashSet<&str> = rules.iter().map(|r| r.id.as_str()).collect();
+    let mut parent: HashMap<&str, &str> = HashMap::new();
+    for rule in rules {
+        for child in rule.then_rules.iter().chain(&rule.else_rules) {
+            if child == &rule.id || !known.contains(child.as_str()) {
+                errors.push(problem(
+                    "RULE_NESTED_UNKNOWN",
+                    format!("Quy tắc “{}”: không lồng được quy tắc “{child}”.", rule.id),
+                ));
+            } else if parent.insert(child.as_str(), rule.id.as_str()).is_some() {
+                errors.push(problem(
+                    "RULE_NESTED_TWICE",
+                    format!("Quy tắc “{child}” chỉ được lồng ở một nơi."),
+                ));
+            }
+        }
+    }
+    for rule in rules {
+        let mut depth = 0;
+        let mut at = rule.id.as_str();
+        while let Some(up) = parent.get(at) {
+            depth += 1;
+            at = up;
+            if at == rule.id || depth > rules.len() {
+                errors.push(problem(
+                    "RULE_NESTED_LOOP",
+                    format!("Quy tắc “{}” lồng vòng vào chính nó.", rule.id),
+                ));
+                break;
+            }
+        }
+    }
+}
+
+pub(super) fn check_criterion(criterion: &Criterion, errors: &mut Vec<ProfileError>) {
     let label = criterion.label.as_deref().unwrap_or("").trim();
     let section = criterion.section.as_deref().unwrap_or("").trim();
     if label.is_empty()
@@ -183,11 +228,31 @@ fn check_rule(rule: &ConditionalRule, ids: &HashSet<&str>, errors: &mut Vec<Prof
             format!("Quy tắc “{}”: tối đa {MAX_CONDITIONS} điều kiện.", rule.id),
         ));
     }
-    if rule.then.is_empty() || rule.then.len() > MAX_TARGETS {
+    // CR-033: a rule may hold only nested rules.
+    let nests = !rule.then_rules.is_empty() || !rule.else_rules.is_empty();
+    if (rule.then.is_empty() && !nests) || rule.then.len() > MAX_TARGETS {
         errors.push(problem(
             "RULE_TARGETS_COUNT_INVALID",
             format!(
-                "Quy tắc “{}”: cần 1–{MAX_TARGETS} tiêu chí tiếp theo.",
+                "Quy tắc “{}”: cần 1–{MAX_TARGETS} tiêu chí tiếp theo, hoặc một quy tắc lồng.",
+                rule.id
+            ),
+        ));
+    }
+    if !rule.else_rules.is_empty() && rule.when.is_empty() {
+        errors.push(problem(
+            "RULE_ELSE_NEEDS_CONDITION",
+            format!(
+                "Quy tắc “{}”: “Ngược lại thì” cần ít nhất một điều kiện “Nếu”.",
+                rule.id
+            ),
+        ));
+    }
+    if nests && rule.otherwise {
+        errors.push(problem(
+            "RULE_ELSE_AND_OTHERWISE",
+            format!(
+                "Quy tắc “{}”: dùng “Ngược lại thì”, bỏ ô “Ngược lại” kiểu cũ.",
                 rule.id
             ),
         ));
@@ -231,13 +296,16 @@ fn check_rule(rule: &ConditionalRule, ids: &HashSet<&str>, errors: &mut Vec<Prof
             continue;
         }
         let codes = ["RULE_MESSAGE_INVALID", "RULE_MESSAGE_NOT_NEUTRAL"];
-        check_message(
-            &target.message,
-            &format!("Quy tắc “{}”: câu báo", rule.id),
-            codes,
-            errors,
-        );
-        if rule.otherwise {
+        // CR-033: an empty text is written by compile (auto_message).
+        if !target.message.is_empty() {
+            check_message(
+                &target.message,
+                &format!("Quy tắc “{}”: câu báo", rule.id),
+                codes,
+                errors,
+            );
+        }
+        if rule.otherwise && !target.otherwise_message.is_empty() {
             check_message(
                 &target.otherwise_message,
                 &format!("Quy tắc “{}”: câu báo khi ngược lại", rule.id),
@@ -288,7 +356,7 @@ fn check_else(rule: &ConditionalRule, errors: &mut Vec<ProfileError>) {
                 ),
             ));
         }
-        if target.action != Action::Optional {
+        if target.action != Action::Optional && !target.message.is_empty() {
             check_message(
                 &target.message,
                 &format!("Quy tắc “{}”: câu báo ở “Ngược lại thì”", rule.id),
@@ -523,69 +591,193 @@ pub(super) fn compile(set: &CriteriaSet, rules: &[ConditionalRule]) -> CriteriaS
         }
         Expr::Criterion { id: id.to_string() }
     };
+    // CR-033: a nested rule is checked only through its parent's branch.
+    let nested: HashSet<&str> = rules
+        .iter()
+        .flat_map(|r| r.then_rules.iter().chain(&r.else_rules))
+        .map(String::as_str)
+        .collect();
     let mut compiled = Vec::new();
-    for rule in rules.iter().filter(|r| r.enabled) {
-        let when = when_items(&rule.when, &mut leaf);
-        let not_when = Expr::Not {
-            item: Box::new(Expr::And {
-                items: when.clone(),
-            }),
-        };
-        for target in rule
-            .else_then
-            .iter()
-            .filter(|t| t.action != Action::Optional)
-        {
-            let item = leaf(&target.criterion);
-            let hit = match target.action {
-                Action::Forbid => item,
-                _ => Expr::Not {
-                    item: Box::new(item),
-                },
-            };
-            compiled.push(Rule {
-                id: format!("{}.{OTHERWISE}.{}", rule.id, target.criterion),
-                name: rule.name.clone(),
-                expr: Expr::And {
-                    items: vec![not_when.clone(), hit],
-                },
-                message: target.message.clone(),
-                severity: rule.severity,
-            });
-        }
-        for target in rule.then.iter().filter(|t| t.action != Action::Optional) {
-            let item = leaf(&target.criterion);
-            let hit = |action: Action| match action {
-                Action::Forbid => item.clone(),
-                _ => Expr::Not {
-                    item: Box::new(item.clone()),
-                },
-            };
-            let mut items = when.clone();
-            items.push(hit(target.action));
-            compiled.push(Rule {
-                id: format!("{}.{}", rule.id, target.criterion),
-                name: rule.name.clone(),
-                expr: Expr::And { items },
-                message: target.message.clone(),
-                severity: rule.severity,
-            });
-            if rule.otherwise {
-                compiled.push(Rule {
-                    id: format!("{}.{}.{OTHERWISE}", rule.id, target.criterion),
-                    name: rule.name.clone(),
-                    expr: Expr::And {
-                        items: vec![not_when.clone(), hit(target.action.opposite())],
-                    },
-                    message: target.otherwise_message.clone(),
-                    severity: rule.severity,
-                });
-            }
-        }
+    for rule in rules.iter().filter(|r| !nested.contains(r.id.as_str())) {
+        emit(rule, &[], rules, set, &mut leaf, &mut compiled, 0);
     }
     CriteriaSet {
         criteria,
         combination: Combination::Rules { rules: compiled },
         ..set.clone()
+    }
+}
+
+/// The compiled rules of `rule` and, depth first, of the rules nested in
+/// it; `guard`: the conditions of its branch in the enclosing rules.
+fn emit(
+    rule: &ConditionalRule,
+    guard: &[Expr],
+    rules: &[ConditionalRule],
+    set: &CriteriaSet,
+    leaf: &mut impl FnMut(&str) -> Expr,
+    compiled: &mut Vec<Rule>,
+    depth: usize,
+) {
+    // Validated: no loop; a set has at most MAX_CONDITIONAL_RULES rules, so
+    // a deeper call can only come from a loop, and stops it anyway.
+    if !rule.enabled || depth > rules.len() {
+        return;
+    }
+    let when = when_items(&rule.when, leaf);
+    let not_when = Expr::Not {
+        item: Box::new(Expr::And {
+            items: when.clone(),
+        }),
+    };
+    let guarded = |items: Vec<Expr>| Expr::And {
+        items: guard.iter().cloned().chain(items).collect(),
+    };
+    for target in rule
+        .else_then
+        .iter()
+        .filter(|t| t.action != Action::Optional)
+    {
+        let item = leaf(&target.criterion);
+        let hit = match target.action {
+            Action::Forbid => item,
+            _ => Expr::Not {
+                item: Box::new(item),
+            },
+        };
+        compiled.push(Rule {
+            id: format!("{}.{OTHERWISE}.{}", rule.id, target.criterion),
+            name: rule.name.clone(),
+            expr: guarded(vec![not_when.clone(), hit]),
+            message: text(
+                set,
+                rule,
+                &target.message,
+                &target.criterion,
+                target.action,
+                true,
+            ),
+            severity: rule.severity,
+        });
+    }
+    for target in rule.then.iter().filter(|t| t.action != Action::Optional) {
+        let item = leaf(&target.criterion);
+        let hit = |action: Action| match action {
+            Action::Forbid => item.clone(),
+            _ => Expr::Not {
+                item: Box::new(item.clone()),
+            },
+        };
+        let mut items = when.clone();
+        items.push(hit(target.action));
+        compiled.push(Rule {
+            id: format!("{}.{}", rule.id, target.criterion),
+            name: rule.name.clone(),
+            expr: guarded(items),
+            message: text(
+                set,
+                rule,
+                &target.message,
+                &target.criterion,
+                target.action,
+                false,
+            ),
+            severity: rule.severity,
+        });
+        if rule.otherwise {
+            compiled.push(Rule {
+                id: format!("{}.{}.{OTHERWISE}", rule.id, target.criterion),
+                name: rule.name.clone(),
+                expr: guarded(vec![not_when.clone(), hit(target.action.opposite())]),
+                message: text(
+                    set,
+                    rule,
+                    &target.otherwise_message,
+                    &target.criterion,
+                    target.action.opposite(),
+                    true,
+                ),
+                severity: rule.severity,
+            });
+        }
+    }
+    let branches = [
+        (&rule.then_rules, when.clone()),
+        (&rule.else_rules, vec![not_when]),
+    ];
+    for (children, extra) in branches {
+        let inner: Vec<Expr> = guard.iter().cloned().chain(extra).collect();
+        for child in children {
+            if let Some(found) = rules.iter().find(|r| &r.id == child) {
+                emit(found, &inner, rules, set, leaf, compiled, depth + 1);
+            }
+        }
+    }
+}
+
+/// CR-033: the finding text of a target: the one written, or, when empty, one
+/// made from the rule (neutral wording, AGENTS.md §8; no cell values).
+fn text(
+    set: &CriteriaSet,
+    rule: &ConditionalRule,
+    given: &str,
+    target: &str,
+    action: Action,
+    otherwise: bool,
+) -> String {
+    if !given.trim().is_empty() {
+        return given.to_string();
+    }
+    auto_message(set, rule, target, action, otherwise)
+}
+
+/// "Không khớp theo quy tắc đã cấu hình: Nếu A VÀ B sai thì C phải sai, nhưng
+/// đang đúng." At most 300 characters, like a written text.
+pub(crate) fn auto_message(
+    set: &CriteriaSet,
+    rule: &ConditionalRule,
+    target: &str,
+    action: Action,
+    otherwise: bool,
+) -> String {
+    let label = |id: &str| {
+        set.criteria
+            .iter()
+            .find(|c| c.id == id)
+            .and_then(|c| c.label.as_deref())
+            .filter(|l| !l.trim().is_empty())
+            .unwrap_or(id)
+            .trim()
+            .to_string()
+    };
+    let mut when = String::new();
+    for (i, c) in rule.when.iter().enumerate() {
+        when.push_str(match (i, c.or) {
+            (0, _) => "",
+            (_, true) => " HOẶC ",
+            (_, false) => " VÀ ",
+        });
+        when.push_str(&label(&c.criterion));
+        if !c.holds {
+            when.push_str(" sai");
+        }
+    }
+    let head = match (when.is_empty(), otherwise) {
+        (true, _) => String::new(),
+        (false, false) => format!("Nếu {when} thì "),
+        (false, true) => format!("Khi không thỏa “{when}” thì "),
+    };
+    let (must, is) = match action {
+        Action::Forbid => ("phải sai", "đúng"),
+        _ => ("phải đúng", "sai"),
+    };
+    let full = format!(
+        "Không khớp theo quy tắc đã cấu hình: {head}{} {must}, nhưng đang {is}.",
+        label(target)
+    );
+    if full.chars().count() <= 300 {
+        full
+    } else {
+        format!("{}…", full.chars().take(299).collect::<String>())
     }
 }

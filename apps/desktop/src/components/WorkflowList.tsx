@@ -1,12 +1,19 @@
-import { ChevronRight, Plus, Search } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronRight, Plus } from "lucide-react";
+import { useEffect, useId, useState } from "react";
 
 import { errorMessage, getWorkflowStats, listWorkflowVersions, listWorkflows } from "../api";
 import { formatDateTime, formatNumber } from "../lib/format";
 import { runStatusLabels, runStatusTone } from "../lib/workflow";
 import type { WorkflowStats, WorkflowSummary } from "../types";
+import { useLicense } from "../lib/useLicense";
 import { Badge } from "./Badge";
 import { Button } from "./ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
+import { SearchBox } from "./SearchBox";
+import { Checkbox } from "./ui/checkbox";
+import { Field, FieldLabel } from "./ui/field";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
+import { useToast } from "../lib/toast";
 
 interface Card {
   workflow: WorkflowSummary;
@@ -39,10 +46,13 @@ function matches(workflow: WorkflowSummary, query: string): boolean {
  * editing happen there (chủ dự án 09/12/2026).
  */
 export function WorkflowList({ onOpen, onCreate }: WorkflowListProps) {
+  const { can } = useLicense();
   const [cards, setCards] = useState<Card[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, "error", "Không đọc được danh sách quy trình");
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const archivedId = useId();
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -79,44 +89,42 @@ export function WorkflowList({ onOpen, onCreate }: WorkflowListProps) {
           <h2 id="wf-list-title">Quy trình</h2>
           <p className="panel-lede">Bấm một quy trình để xem sơ đồ, sửa, chạy và xem các lần chạy.</p>
         </div>
-        <Button variant="primary" onClick={onCreate}>
+        <Button variant="default" onClick={onCreate} disabled={!can("workflow.edit")}>
           <Plus size={16} aria-hidden />
           Quy trình mới
         </Button>
       </div>
 
       <div className="wf-list-tools">
-        <label className="wf-search">
-          <Search size={16} aria-hidden />
-          <input
-            type="search"
-            value={query}
-            placeholder="Tìm theo tên hoặc mã"
-            aria-label="Tìm quy trình"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
+        <SearchBox value={query} onChange={setQuery} label="Tìm quy trình" placeholder="Tìm theo tên hoặc mã" />
         {hasArchived && (
-          <label className="wf-list-archived">
-            <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
-            Hiện quy trình đã lưu trữ
-          </label>
+          <Field orientation="horizontal" className="w-auto">
+            <Checkbox
+              id={archivedId}
+              checked={showArchived}
+              onCheckedChange={(checked) => setShowArchived(checked === true)}
+            />
+            <FieldLabel htmlFor={archivedId}>Hiện quy trình đã lưu trữ</FieldLabel>
+          </Field>
         )}
       </div>
 
-      {error && (
-        <div className="notice notice-error" role="alert">
-          <span className="notice-kicker">Không đọc được danh sách quy trình</span>
-          <span className="notice-body">{error}</span>
-        </div>
-      )}
 
       {cards === null && !error && <p className="muted">Đang đọc danh sách quy trình…</p>}
       {cards !== null && cards.length === 0 && (
-        <p className="wf-list-empty">Chưa có quy trình nào. Bấm “Quy trình mới” để dựng sơ đồ đầu tiên.</p>
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyTitle>Chưa có quy trình nào</EmptyTitle>
+            <EmptyDescription>Bấm “Quy trình mới” để dựng sơ đồ đầu tiên.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       )}
       {cards !== null && cards.length > 0 && shown.length === 0 && (
-        <p className="wf-list-empty">Không có quy trình nào khớp “{query.trim()}”.</p>
+        <Empty className="border">
+          <EmptyHeader>
+            <EmptyDescription>Không có quy trình nào khớp “{query.trim()}”.</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       )}
 
       <ul className="wf-cards">
@@ -125,14 +133,25 @@ export function WorkflowList({ onOpen, onCreate }: WorkflowListProps) {
           const last = stats.lastRun;
           return (
             <li key={workflow.key} aria-label={workflow.name}>
-              <button type="button" className="wf-card-item" onClick={() => onOpen(workflow.key)}>
-                <span className="wf-card-title">
-                  <span className="wf-card-name">{workflow.name}</span>
-                  {workflow.archived && <Badge tone="muted">Đã lưu trữ</Badge>}
-                  <ChevronRight size={18} aria-hidden className="wf-card-go" />
-                </span>
-                <span className="wf-card-code">Mã {workflow.key}</span>
-                <span className="wf-card-facts">
+              {/* The title's button stretches over the whole card: one tab stop, the card is the target. */}
+              <Card className="group relative h-full gap-3 py-4 shadow-none transition-colors hover:border-ring">
+                <CardHeader className="px-4">
+                  <CardTitle className="text-base">
+                    <button
+                      type="button"
+                      className="text-left after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50"
+                      onClick={() => onOpen(workflow.key)}
+                    >
+                      {workflow.name}
+                    </button>
+                  </CardTitle>
+                  <CardDescription className="truncate">Mã {workflow.key}</CardDescription>
+                  <CardAction className="flex items-center gap-1">
+                    {workflow.archived && <Badge tone="muted">Đã lưu trữ</Badge>}
+                    <ChevronRight size={18} aria-hidden className="text-muted-foreground group-hover:text-primary" />
+                  </CardAction>
+                </CardHeader>
+                <CardContent className="wf-card-facts px-4">
                   <span>
                     <span>Phiên bản mới nhất</span>
                     <span>{latest === null ? "Chưa lưu" : `v${latest}`}</span>
@@ -154,8 +173,8 @@ export function WorkflowList({ onOpen, onCreate }: WorkflowListProps) {
                     <span>Số lần chạy</span>
                     <span>{formatNumber(stats.total)}</span>
                   </span>
-                </span>
-              </button>
+                </CardContent>
+              </Card>
             </li>
           );
         })}

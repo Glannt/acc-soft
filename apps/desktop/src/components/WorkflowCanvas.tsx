@@ -29,7 +29,8 @@ interface WorkflowCanvasProps {
   problemEdges: Set<number>;
   /** Show step ids and port names instead of words (WF-FR-007). */
   technical: boolean;
-  onSelect: (selection: Selection) => void;
+  /** `open`: a deliberate pick (click without moving, Enter, a click on a wire) that shows the properties. */
+  onSelect: (selection: Selection, open?: boolean) => void;
   /** A drag of a step starts (one undo entry per drag). */
   onMoveStart: () => void;
   onMove: (id: string, x: number, y: number) => void;
@@ -47,7 +48,7 @@ interface WorkflowCanvasProps {
 }
 
 type Drag =
-  | { kind: "move"; id: string; dx: number; dy: number; moved: boolean }
+  | { kind: "move"; id: string; dx: number; dy: number; sx: number; sy: number; moved: boolean }
   | { kind: "pan"; x: number; y: number; left: number; top: number; moved: boolean }
   | { kind: "connect"; from: PortRef; x1: number; y1: number; x: number; y: number; over: { from: PortRef; to: PortRef } | null };
 
@@ -257,7 +258,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
     const point = toSvg(event.clientX, event.clientY);
     capture(event.pointerId);
     props.onSelect({ kind: "node", id });
-    setDrag({ kind: "move", id, dx: point.x - box.x, dy: point.y - box.y, moved: false });
+    setDrag({ kind: "move", id, dx: point.x - box.x, dy: point.y - box.y, sx: event.clientX, sy: event.clientY, moved: false });
   };
 
   const startConnect = (event: PointerEvent<SVGCircleElement>, node: string, port: string, index: number) => {
@@ -299,6 +300,10 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
     const point = toSvg(event.clientX, event.clientY);
     if (drag.kind === "move") {
       if (!drag.moved) {
+        // A shake under 3 px is still a click.
+        if (Math.abs(event.clientX - drag.sx) + Math.abs(event.clientY - drag.sy) <= 3) {
+          return;
+        }
         props.onMoveStart();
         setDrag({ ...drag, moved: true });
       }
@@ -329,6 +334,10 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
         props.onConnect(wire.from, wire.to);
       }
     }
+    if (drag?.kind === "move" && !drag.moved) {
+      // A click on a step, not a drag, opens its properties.
+      props.onSelect({ kind: "node", id: drag.id }, true);
+    }
     if (drag?.kind === "pan" && !drag.moved) {
       // A click on empty space clears the selection.
       props.onSelect(null);
@@ -355,7 +364,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
       props.onMove(id, box.x + move[0], box.y + move[1]);
     } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      props.onSelect({ kind: "node", id });
+      props.onSelect({ kind: "node", id }, true);
     } else if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
       props.onSelect({ kind: "node", id });
@@ -438,7 +447,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
                 className="wf-edge-hit"
                 onPointerDown={(event) => {
                   event.stopPropagation();
-                  props.onSelect({ kind: "edge", index });
+                  props.onSelect({ kind: "edge", index }, true);
                 }}
               >
                 <title>

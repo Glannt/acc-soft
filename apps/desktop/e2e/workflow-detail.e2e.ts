@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openWorkflowScreen, startNewWorkflow } from "./open";
+import { openWorkflowScreen, startNewWorkflow, saveInEditor } from "./open";
 
 // WF-161 (CR-015 §5.4): a workflow page is a header and four tabs. Uses the
 // sample workflow with one stored run.
@@ -46,7 +46,7 @@ test("Tổng quan of a workflow never run says so, with no made-up numbers", asy
   await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill("Chưa chạy lần nào");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
-  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await saveInEditor(page);
   await page.getByRole("tab", { name: "Tổng quan" }).click();
   await expect(fact(page, "Số lần chạy")).toHaveText("0");
   await expect(fact(page, "Hoàn tất")).toHaveText("0");
@@ -85,9 +85,10 @@ test("Lịch sử opens a run; coming back lands on Lịch sử again", async ({
   await expect(page.getByRole("tab", { name: "Lịch sử" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("⋯ holds rename, copy, new version and archive; Tạo phiên bản mới makes v2", async ({ page }) => {
+test("⋯ holds edit, rename, copy, new version and archive; Tạo phiên bản mới makes v2", async ({ page }) => {
   await page.getByRole("button", { name: "Thao tác với quy trình" }).click();
   await expect(page.getByRole("menuitem")).toHaveText([
+    "Sửa",
     "Đổi tên…",
     "Nhân bản thành quy trình mới…",
     "Tạo phiên bản mới",

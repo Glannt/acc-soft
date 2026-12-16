@@ -1,9 +1,13 @@
 import { Funnel } from "lucide-react";
-import { Switch } from "radix-ui";
 import type { ReactNode } from "react";
 import { useId } from "react";
 
+import { cn } from "@/lib/utils";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Field, FieldGroup, FieldLabel, FieldTitle } from "./ui/field";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Switch } from "./ui/switch";
 
 /**
  * A table's filters behind a funnel button, on the row of its search box.
@@ -24,14 +28,22 @@ export function FilterMenu({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button type="button" className={active > 0 ? "filter-trigger is-active" : "filter-trigger"} aria-label={label} title={label}>
-          <Funnel size={16} aria-hidden />
-          {active > 0 && <span className="filter-count">{active}</span>}
-        </button>
+        <Button
+          variant="outline"
+          size="icon"
+          className={cn("relative data-[state=open]:border-primary", active > 0 && "border-primary text-primary")}
+          aria-label={label}
+          title={label}
+        >
+          <Funnel aria-hidden />
+          {active > 0 && (
+            <Badge className="absolute -top-1.5 -right-1.5 h-[18px] min-w-[18px] px-1 tabular-nums">{active}</Badge>
+          )}
+        </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className={className ?? "w-[min(320px,calc(100vw-48px))]"}>
         <p className="eyebrow mb-2">Bộ lọc</p>
-        <div className="filter-menu">{children}</div>
+        <FieldGroup className="gap-3">{children}</FieldGroup>
       </PopoverContent>
     </Popover>
   );
@@ -41,21 +53,19 @@ export function FilterMenu({
 export function FilterSwitch({ label, checked, onChange }: { label: string; checked: boolean; onChange: (on: boolean) => void }) {
   const id = useId();
   return (
-    <div className="filter-row">
-      <label htmlFor={id}>{label}</label>
-      <Switch.Root id={id} className="switch" checked={checked} onCheckedChange={onChange}>
-        <Switch.Thumb className="switch-thumb" />
-      </Switch.Root>
-    </div>
+    <Field orientation="horizontal">
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Switch id={id} checked={checked} onCheckedChange={onChange} />
+    </Field>
   );
 }
 
-/** One filter with a choice (a Select as its child). */
+/** One filter with a choice (a Select as its child, named by its own aria-label). */
 export function FilterField({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="filter-field">
-      <span className="aside-label">{label}</span>
+    <Field>
+      <FieldTitle>{label}</FieldTitle>
       {children}
-    </div>
+    </Field>
   );
 }

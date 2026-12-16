@@ -298,6 +298,34 @@ impl Default for DailyProfile {
     }
 }
 
+impl DailyProfile {
+    /// The `KiotViet` end-of-day layout headed "Mã giao dịch" (CR-038,
+    /// `EndOfDayDocument(1).xls`): one header row, data under its label, no
+    /// customer, staff, gross, discount, paid or debt column.
+    #[must_use]
+    pub fn transaction_code() -> Self {
+        let same = |field, column: &str, label: &str| anchored(field, column, label, column);
+        Self {
+            header_label: "Mã giao dịch".to_string(),
+            code_column: "B".to_string(),
+            columns: vec![
+                same(DailyField::DocumentTime, "C", "Thời gian"),
+                same(DailyField::QuantityDetail, "E", "SL"),
+                DailyColumn {
+                    field: DailyField::QuantityAggregate,
+                    column: "E".to_string(),
+                    header: None,
+                },
+                same(DailyField::NetRevenue, "G", "Doanh thu"),
+                same(DailyField::OtherIncome, "H", "Thu khác"),
+                same(DailyField::Vat, "I", "VAT"),
+                same(DailyField::Rounding, "J", "Làm tròn"),
+                same(DailyField::ReturnFee, "K", "Phí trả hàng"),
+            ],
+        }
+    }
+}
+
 /// A header label check resolved to indexes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Anchor {
@@ -329,6 +357,26 @@ impl DailyLayout {
             .expect("the built-in daily profile is valid")
     }
 
+    /// The built-in end-of-day layouts (CR-038 §3.0), tried in order: stable
+    /// id and layout. The first whose header row and header labels match a
+    /// sheet reads it.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: both profiles are covered by tests.
+    #[must_use]
+    pub fn builtins() -> Vec<(&'static str, Self)> {
+        vec![
+            ("KV_EOD_DOCUMENT_CODE", Self::builtin()),
+            (
+                "KV_EOD_TRANSACTION_CODE",
+                DailyProfile::transaction_code()
+                    .validate_requiring(&[DailyField::NetRevenue])
+                    .expect("the transaction-code daily profile is valid"),
+            ),
+        ]
+    }
+
     /// First column of `field`, if mapped.
     #[must_use]
     pub fn column(&self, field: DailyField) -> Option<u32> {
@@ -348,8 +396,14 @@ impl DailyLayout {
 fn shares_column(a: DailyField, b: DailyField) -> bool {
     matches!(
         (a, b),
-        (DailyField::DocumentTime, DailyField::QuantityAggregate)
-            | (DailyField::QuantityAggregate, DailyField::DocumentTime)
+        // CR-038: the "Mã giao dịch" layout prints both quantities in one column.
+        (
+            DailyField::DocumentTime | DailyField::QuantityDetail,
+            DailyField::QuantityAggregate
+        ) | (
+            DailyField::QuantityAggregate,
+            DailyField::DocumentTime | DailyField::QuantityDetail
+        )
     )
 }
 
@@ -360,6 +414,18 @@ impl DailyProfile {
     ///
     /// Every problem found, each with a stable code.
     pub fn validate(&self) -> Result<DailyLayout, Vec<ProfileError>> {
+        self.validate_requiring(&DailyField::REQUIRED)
+    }
+
+    /// As [`Self::validate`], with `required` as the fields that must be mapped.
+    ///
+    /// # Errors
+    ///
+    /// Every problem found, each with a stable code.
+    pub fn validate_requiring(
+        &self,
+        required: &[DailyField],
+    ) -> Result<DailyLayout, Vec<ProfileError>> {
         let mut errors = Vec::new();
         check_label(&self.header_label, "dòng tiêu đề", &mut errors);
         let code_column = check_column(&self.code_column, "cột mã chứng từ", &mut errors);
@@ -424,8 +490,8 @@ impl DailyProfile {
             }
         }
 
-        for field in DailyField::REQUIRED {
-            if !columns.contains_key(&field) {
+        for field in required {
+            if !columns.contains_key(field) {
                 errors.push(ProfileError::new(
                     "PROFILE_FIELD_MISSING",
                     format!("Chưa gán cột cho trường bắt buộc “{}”.", field.label()),

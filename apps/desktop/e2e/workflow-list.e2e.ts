@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { saveInEditor } from "./open";
 
 // WF-166 (CR-015 §5.3, §5.4): the app opens on the workflow list; a card
 // opens its workflow (chủ dự án 09/12/2026: no Mở / Chạy buttons on cards).
@@ -29,22 +30,27 @@ test("search keeps the cards whose name or code matches, accents ignored", async
   await expect(page.getByText("Không có quy trình nào khớp")).toBeVisible();
 });
 
-test("a card opens its workflow; the back button and the bar come back to the list", async ({ page }) => {
+test("a card opens its workflow without the side bar; the back button comes back to the list", async ({ page }) => {
   await page.getByRole("listitem", { name: "Đối soát theo đơn (HDCT ↔ BC)" }).getByRole("button").click();
   await expect(page.getByRole("heading", { name: "Đối soát theo đơn (HDCT ↔ BC)", level: 2 })).toBeVisible();
   await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
   await expect(page.getByRole("searchbox", { name: "Tìm quy trình" })).toBeVisible();
 
-  await page.getByRole("listitem").first().getByRole("button").click();
-  await nav(page).getByRole("button", { name: "Quy trình" }).click();
-  await expect(page.getByRole("searchbox", { name: "Tìm quy trình" })).toBeVisible();
+  // The page of a workflow hides the side bar; its bar keeps the account menu.
+  await page.getByRole("main").getByRole("listitem").first().getByRole("button").click();
+  await expect(page.locator('[data-slot="app-rail"]')).toHaveCount(0);
+  await page.getByRole("group", { name: "Quản lý quy trình" }).getByRole("button", { name: /Người dùng cục bộ/ }).click();
+  await expect(page.getByRole("menuitem", { name: "Giấy phép" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
+  await expect(nav(page).getByRole("button", { name: "Quy trình" })).toBeVisible();
 });
 
 test("Quy trình mới opens on the name; the saved workflow is a new card, not run yet", async ({ page }) => {
   await page.getByRole("button", { name: "Quy trình mới", exact: true }).click();
   await page.getByLabel("Tên quy trình mới").fill("Đối soát thẻ");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
-  await page.getByRole("button", { name: "Lưu", exact: true }).click();
+  await saveInEditor(page);
   await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
 
   await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
@@ -53,17 +59,30 @@ test("Quy trình mới opens on the name; the saved workflow is a new card, not 
   await expect(card.getByText("Chưa chạy")).toBeVisible();
 });
 
-test("the side bar folds to icons, stays folded after a reload, and opens again", async ({ page }) => {
-  const shell = page.locator(".app-shell");
-  const before = (await page.locator(".sidebar").boundingBox())!.width;
-  await page.getByRole("button", { name: "Thu gọn thanh bên" }).click();
-  await expect(shell).toHaveClass(/is-collapsed/);
-  expect((await page.locator(".sidebar").boundingBox())!.width).toBeLessThan(before / 2);
-  // Folded, the links keep their names for screen readers and tooltips.
-  await expect(nav(page).getByRole("button", { name: "Quy trình" })).toBeVisible();
+test("the side bar is a rail of icons; the full bar slides in as a sheet and closes on Esc", async ({ page }) => {
+  const rail = page.locator('[data-slot="app-rail"]');
+  expect((await rail.boundingBox())!.width).toBeLessThan(80);
+  await expect(nav(page).getByRole("button", { name: "Quy trình" })).toHaveAttribute("aria-current", "page");
 
-  await page.reload();
-  await expect(shell).toHaveClass(/is-collapsed/);
-  await page.getByRole("button", { name: "Mở rộng thanh bên" }).click();
-  await expect(shell).not.toHaveClass(/is-collapsed/);
+  await page.getByRole("button", { name: "Mở thanh bên" }).click();
+  const sheet = page.getByRole("dialog", { name: "Thanh bên" });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByText("Rà soát hóa đơn")).toBeVisible();
+  await expect(sheet.getByRole("button", { name: "Quy trình" })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toBeHidden();
+
+  // Picking an item closes the sheet.
+  await page.getByRole("button", { name: "Mở thanh bên" }).click();
+  await sheet.getByRole("button", { name: "Cài đặt" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("the sheet slides in, also when Windows turns animation effects off", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.getByRole("button", { name: "Mở thanh bên" }).click();
+  await expect(page.locator('[data-slot="sheet-content"]')).toHaveCSS("animation-duration", "0.3s");
+  await page.getByRole("button", { name: "Thu gọn thanh bên" }).click();
+  await expect(page.getByRole("dialog", { name: "Thanh bên" })).toBeHidden();
 });

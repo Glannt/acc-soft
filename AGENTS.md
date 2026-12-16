@@ -112,7 +112,7 @@ The product is an **audit and reconciliation assistant**, not an accounting ledg
 
 ### 3.2 User authority
 - A finding is an alert for human review, not a final legal or fraud conclusion.
-- Only an authorized accounting/business owner may approve accounting semantics and activate a production rule.
+- Only an authorized accounting/business owner may approve accounting semantics. A user-built workflow, criteria set or reconcile set is that user's own configuration, not an approved accounting rule (§5.1).
 - Developer access does not grant accounting approval.
 - A user review action must not silently rewrite source transactions or historical audit results.
 
@@ -167,13 +167,19 @@ Required:
 - limits for expression size, depth, execution time and row count;
 - typed inputs and explicit null semantics;
 - deterministic output for the same input and config version;
-- immutable/versioned configuration snapshots per audit session;
-- validation before activation;
-- separate Draft, Validated, Approved, Active, Deprecated and Archived states;
-- explicit author, reviewer, approver, timestamps and change reason;
-- rollback to a previous approved version.
+- versioned configuration: every stored run records the workflow version and, for each definition it read, the key, version and SHA-256 of the content it ran, plus the SHA-256 of each source file;
+- validation by the Rust core before a definition or workflow is saved and before it runs;
+- an event (who, when, what) for every save, overwrite, archive and restore; nothing is hard-deleted;
+- restore of an older version as a new version.
 
-A rule marked `PROPOSED`, `PENDING_CONFIRMATION`, `DRAFT` or `REJECTED` must never execute in a production audit.
+### 5.1 Who may run what (owner decision, CR-005, 15/12/2026)
+
+- There is no approval gate on user configuration. A stored run executes the chosen workflow version with any definition version that is not `REJECTED` or `ARCHIVED`, drafts included. The user is responsible for their own configuration.
+- "Lưu" may overwrite a version's content in place (CR-023 §7). "Lưu lần đối soát" refuses with `DEFINITION_CHANGED` when a definition no longer has the SHA-256 the shown run used. "Chạy lại" of an older stored run reads the current content of the same versions and may differ (owner accepted, CR-023 §7); the stored run keeps the SHA-256 it ran, so the difference stays traceable.
+- Findings from user configuration are labelled as user-defined and use neutral wording (§8). They are never presented as accountant-approved results.
+- Accounting rules in `business-rules.md` marked `PROPOSED`, `PENDING_CONFIRMATION`, `DRAFT` or `REJECTED` must not be shipped as built-in rules, presets or examples described as approved, and the application must not be declared production-ready on them (§9.3, §13).
+
+### 5.2 Extensible platform
 
 The Extensible Audit Platform may provide developer extensions only behind its own permission boundary, sandbox, resource limits, compatibility checks and release gate. Do not import its arbitrary extension capability into the Configurable Application.
 

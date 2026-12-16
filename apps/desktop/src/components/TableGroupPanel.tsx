@@ -4,7 +4,7 @@ import { errorMessage, listSourceSchemas } from '../api';
 import { columnName } from '../lib/reconcileSet';
 import { matchesSearch } from '../lib/search';
 import { COLUMN_TYPES } from '../lib/sourceSchema';
-import { columnsAfter, tableSource } from '../lib/tableFilter';
+import { columnsAfter, fileTableColumns, tableSource } from '../lib/tableFilter';
 import {
   groupOf,
   groupParams,
@@ -22,15 +22,9 @@ import type {
 import { SearchBox } from './SearchBox';
 import { Select } from './Select';
 import { Button } from './ui/button';
-import {
-  Dialog,
-  DialogBody,
-  DialogCloseButton,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from './ui/dialog';
+import { Dialog, DialogTitle } from "./ui/dialog";
+import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
+import { useToast } from '../lib/toast';
 
 const HOW_LABELS: Record<GroupHow, string> = {
   drop: 'Bỏ',
@@ -78,7 +72,7 @@ export function TableGroupPanel({
           : `Nhóm theo ${group.group_by.join(' + ')}; lấy ${taken} cột.`}
       </p>
       <Button
-        variant='secondary'
+        variant="outline"
         onClick={() => setOpen(true)}
       >
         Chọn cách gom…
@@ -119,6 +113,7 @@ function TableGroupModal({
     DefinitionVersion<SourceSchemaDefinition>[] | null
   >(null);
   const [error, setError] = useState<string | null>(null);
+  useToast(error, 'error');
   const [choice, setChoice] = useState<Record<string, GroupHow>>({});
   const [query, setQuery] = useState('');
   useEffect(() => {
@@ -142,7 +137,7 @@ function TableGroupModal({
   const columns: SchemaColumn[] =
     schema && upstream
       ? columnsAfter(
-          schema.columns ?? schema.definition.columns,
+          fileTableColumns(schema, upstream.tableKey),
           upstream.steps,
         )
       : [];
@@ -164,8 +159,8 @@ function TableGroupModal({
       open
       onOpenChange={(open) => !open && onClose()}
     >
-      <DialogContent className='max-w-[900px]'>
-        <DialogHeader>
+      <ModalContent className='sm:max-w-[900px]'>
+        <ModalHeader>
           <div>
             <p className='eyebrow'>Gom nhóm</p>
             <DialogTitle asChild>
@@ -174,17 +169,9 @@ function TableGroupModal({
               </h3>
             </DialogTitle>
           </div>
-          <DialogCloseButton label='Đóng' />
-        </DialogHeader>
-        <DialogBody>
-          {error && (
-            <p
-              className='notice notice-error'
-              role='alert'
-            >
-              {error}
-            </p>
-          )}
+          <ModalCloseButton label='Đóng' />
+        </ModalHeader>
+        <ModalBody>
           {!schemas && !error && (
             <p className='muted'>Đang đọc khai báo cột…</p>
           )}
@@ -298,23 +285,23 @@ function TableGroupModal({
               )}
             </>
           )}
-        </DialogBody>
-        <DialogFooter>
+        </ModalBody>
+        <ModalFooter>
           <Button
-            variant='secondary'
+            variant="outline"
             onClick={onClose}
           >
             Hủy
           </Button>
           <Button
-            variant='primary'
+            variant="default"
             disabled={!schema || problems.length > 0}
             onClick={() => onSave(params)}
           >
             Lưu
           </Button>
-        </DialogFooter>
-      </DialogContent>
+        </ModalFooter>
+      </ModalContent>
     </Dialog>
   );
 }

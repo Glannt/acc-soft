@@ -1,10 +1,13 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { MAX_CELL_TERMS, optionOf, optionsFor, splitList, termsOf } from "../lib/cells";
 import type { CellDraft, CellTerm, OpOption } from "../lib/cells";
 import { columnName } from "../lib/reconcileSet";
 import type { CodeChoice } from "../lib/resultTable";
 import type { ColumnType, SchemaColumn } from "../types";
 import { Select } from "./Select";
+import { Input } from "./ui/input";
+import { Checkbox } from "./ui/checkbox";
+import { Field, FieldGroup, FieldLabel, FieldTitle } from "./ui/field";
 
 const NUMERIC: ColumnType[] = ["MONEY", "QUANTITY", "PERCENT"];
 
@@ -52,6 +55,7 @@ export function CellEditor({
   choices?: CodeChoice[] | null;
   onChange: (cell: CellDraft) => void;
 }) {
+  const id = useId();
   const picked = splitList(cell.text);
   const option = optionOf(cell.op, options);
   const set = (patch: Partial<CellDraft>) => onChange({ ...cell, ...patch });
@@ -69,13 +73,14 @@ export function CellEditor({
   // CR-024: laid out like a reconcile comparison — Vế trái (the column), Phép in the middle, Vế phải.
   return (
     <div className="reconcile-equation criteria-equation">
-      <div className="reconcile-terms">
-        <span className="aside-label">Vế trái</span>
+      <Field className="reconcile-terms gap-1.5 [&>*]:w-auto">
+        <FieldTitle>Vế trái</FieldTitle>
         {left}
-      </div>
-      <label className="criteria-op">
-        <span className="aside-label">Phép</span>
+      </Field>
+      <Field className="criteria-op gap-1.5">
+        <FieldLabel htmlFor={`${id}-op`}>Phép</FieldLabel>
         <Select
+          id={`${id}-op`}
           aria-label={`Phép ${label}`}
           value={cell.op}
           disabled={disabled}
@@ -88,33 +93,33 @@ export function CellEditor({
             </option>
           ))}
         </Select>
-      </label>
-      <div className="reconcile-terms">
-        <span className="aside-label">Vế phải</span>
+      </Field>
+      <Field className="reconcile-terms gap-1.5 [&>*]:w-auto">
+        <FieldTitle>Vế phải</FieldTitle>
         {(!option || option.operand === "none") && <span className="finding-sub">Không cần giá trị.</span>}
         {option?.operand === "list" && choices && cell.op === "IN_LIST" && (
-          <span className="flex flex-col gap-1">
-            {choices.map((choice) => (
-              <label key={choice.value} className="reconcile-check">
-                <input
-                  type="checkbox"
+          <FieldGroup data-slot="checkbox-group" className="gap-1">
+            {choices.map((choice, index) => (
+              <Field key={choice.value} orientation="horizontal">
+                <Checkbox
+                  id={`${id}-choice-${index}`}
                   checked={picked.includes(choice.value)}
-                  onChange={(event) =>
+                  onCheckedChange={(checked) =>
                     set({
                       text: choices
                         .map((c) => c.value)
-                        .filter((v) => (v === choice.value ? event.target.checked : picked.includes(v)))
+                        .filter((v) => (v === choice.value ? checked === true : picked.includes(v)))
                         .join(", "),
                     })
                   }
                 />
-                {choice.label}
-              </label>
+                <FieldLabel htmlFor={`${id}-choice-${index}`}>{choice.label}</FieldLabel>
+              </Field>
             ))}
-          </span>
+          </FieldGroup>
         )}
         {option?.operand === "list" && !(choices && cell.op === "IN_LIST") && (
-          <input
+          <Input
             type="text"
             aria-label={`Giá trị ${label}`}
             title={HINT[cell.op] ?? "Cách nhau bằng dấu phẩy."}
@@ -152,7 +157,7 @@ export function CellEditor({
                 ))}
               </Select>
               {!t.column && (
-                <input
+                <Input
                   type="text"
                   className="w-28"
                   aria-label={i === 0 ? `Giá trị ${label}` : `Giá trị ${i + 1} ${label}`}
@@ -194,7 +199,7 @@ export function CellEditor({
           </Select>
         )}
         {option?.operand === "value" && !compare && !(choices && cell.op === "EQUALS") && (
-          <input
+          <Input
             type="text"
             aria-label={`Giá trị ${label}`}
             value={cell.text}
@@ -204,23 +209,23 @@ export function CellEditor({
         )}
         {option?.operand === "range" && (
           <span className="reconcile-term">
-            <input type="text" className="w-28" aria-label={`Từ ${label}`} placeholder="Từ" value={cell.min} onChange={(event) => set({ min: event.target.value })} />
+            <Input type="text" className="w-28" aria-label={`Từ ${label}`} placeholder="Từ" value={cell.min} onChange={(event) => set({ min: event.target.value })} />
             <span aria-hidden="true">–</span>
-            <input type="text" className="w-28" aria-label={`Đến ${label}`} placeholder="Đến" value={cell.max} onChange={(event) => set({ max: event.target.value })} />
+            <Input type="text" className="w-28" aria-label={`Đến ${label}`} placeholder="Đến" value={cell.max} onChange={(event) => set({ max: event.target.value })} />
           </span>
         )}
         {option?.caseOption && (
-          <label className="reconcile-check">
-            <input
-              type="checkbox"
+          <Field orientation="horizontal">
+            <Checkbox
+              id={`${id}-case`}
               aria-label={`Phân biệt hoa thường ${label}`}
               checked={cell.caseSensitive}
-              onChange={(event) => set({ caseSensitive: event.target.checked })}
+              onCheckedChange={(checked) => set({ caseSensitive: checked === true })}
             />
-            Phân biệt hoa thường
-          </label>
+            <FieldLabel htmlFor={`${id}-case`}>Phân biệt hoa thường</FieldLabel>
+          </Field>
         )}
-      </div>
+      </Field>
     </div>
   );
 }

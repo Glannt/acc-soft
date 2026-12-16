@@ -80,6 +80,8 @@ fn schema(columns: Vec<ColumnSpec>) -> SourceSchema {
         layout: Layout::Header { header_row: None },
         row_filter: None,
         columns,
+        tables: None,
+        payment_methods: None,
     }
 }
 
@@ -468,6 +470,7 @@ fn a_set_saved_before_wf091_is_unchanged_and_reads_as_one_rule() {
     apply_migrations(&mut conn).unwrap();
     definition_store::save_draft(
         &mut conn,
+        "LOCAL_USER",
         DefinitionKind::CriteriaSet,
         "sale_r1",
         &old,
@@ -965,12 +968,17 @@ fn conditional_problems_have_stable_codes() {
         }),
         ["RULE_OTHERWISE_NEEDS_CONDITION"]
     );
+    // CR-033: an empty text is allowed (written from the rule); a too long one is not.
+    let long = "x".repeat(301);
     assert_eq!(
-        with(&|s| s["combination"]["rules"][0]["otherwise"] = json!(true)),
+        with(&|s| {
+            s["combination"]["rules"][0]["otherwise"] = json!(true);
+            s["combination"]["rules"][0]["then"][0]["otherwise_message"] = json!(long);
+        }),
         ["RULE_MESSAGE_INVALID"]
     );
     assert_eq!(
-        with(&|s| s["combination"]["rules"][0]["then"][0]["message"] = json!("")),
+        with(&|s| s["combination"]["rules"][0]["then"][0]["message"] = json!(long)),
         ["RULE_MESSAGE_INVALID"]
     );
     assert_eq!(
@@ -1148,4 +1156,160 @@ fn conditions_join_by_or_with_and_first() {
     assert!(flagged(&definition, ["x", "x", "x", "y"]));
     let set: CriteriaSet = serde_json::from_value(definition).unwrap();
     assert!(!serde_json::to_string(&set).unwrap().contains("\"or\""));
+}
+
+/// CR-033: a rule nested in "thì" runs only where the parent's "Nếu" holds,
+/// one nested in "ngược lại thì" only where it does not; a nested rule is not
+/// checked on its own; a parent switched off switches its children off.
+#[test]
+fn nested_rules_run_through_their_parent_branch() {
+    let keys = ["a", "t", "u"];
+    let cols: Vec<ColumnSpec> = keys
+        .iter()
+        .map(|k| column(k, k, ColumnType::Text))
+        .collect();
+    let record = |values: [&str; 3]| {
+        let mut record = line(2, "X", None, None, None, None);
+        record.cells.clear();
+        for (key, value) in keys.into_iter().zip(values) {
+            record.cells.insert(
+                key.into(),
+                TableCell {
+                    raw: Some(value.into()),
+                    value: text(value),
+                    column: "A".into(),
+                    row: None,
+                },
+            );
+        }
+        record
+    };
+    let criterion = |id: &str| json!({ "id": id, "label": id, "column": id, "test": { "op": "EQUALS", "value": "x" } });
+    let mut definition = json!({
+        "name": "CR-033",
+        "criteria": [criterion("a"), criterion("t"), criterion("u")],
+        "combination": { "kind": "CONDITIONAL", "rules": [
+            {
+                "id": "p", "name": "P",
+                "when": [{ "criterion": "a", "holds": true }],
+                "then": [],
+                "then_rules": ["c1"],
+                "else_rules": ["c2"],
+                "severity": "WARNING"
+            },
+            {
+                "id": "c1", "name": "C1",
+                "then": [{ "criterion": "t", "action": "REQUIRE", "message": "Cần kiểm tra T" }],
+                "severity": "WARNING"
+            },
+            {
+                "id": "c2", "name": "C2",
+                "then": [{ "criterion": "u", "action": "REQUIRE", "message": "Cần kiểm tra U" }],
+                "severity": "WARNING"
+            }
+        ]},
+        "severity": { "INSUFFICIENT_DATA": "INFO" },
+        "message": "Dữ liệu chưa đủ để kết luận"
+    });
+    let flagged = |definition: &Value, values: [&str; 3]| {
+        let set: CriteriaSet = serde_json::from_value(definition.clone()).unwrap();
+        set.validate().unwrap();
+        evaluate(&set, &cols, &[record(values)]).unwrap()[0].outcome == Outcome::FullMatch
+    };
+    // A holds: only C1 (T) is checked.
+    assert!(flagged(&definition, ["x", "y", "x"]), "A, T wrong");
+    assert!(
+        !flagged(&definition, ["x", "x", "y"]),
+        "A, U wrong but C2 not on this branch"
+    );
+    // A does not hold: only C2 (U) is checked.
+    assert!(flagged(&definition, ["y", "x", "y"]), "not A, U wrong");
+    assert!(
+        !flagged(&definition, ["y", "y", "x"]),
+        "not A, T wrong but C1 not on this branch"
+    );
+    // Parent off: children off too.
+    definition["combination"]["rules"][0]["enabled"] = json!(false);
+    assert!(!flagged(&definition, ["x", "y", "y"]));
+}
+
+/// CR-033: nesting must name a rule of the set, sit in one place, not loop
+/// (Q-33.1: depth is not capped).
+#[test]
+fn nesting_problems_are_refused() {
+    let rule = |id: &str, children: &[&str]| {
+        json!({
+            "id": id, "name": id,
+            "when": [{ "criterion": "a", "holds": true }],
+            "then": [{ "criterion": "a", "action": "REQUIRE", "message": "Cần kiểm tra" }],
+            "then_rules": children,
+            "severity": "WARNING"
+        })
+    };
+    let codes = |rules: Vec<Value>| -> Vec<String> {
+        let set: CriteriaSet = serde_json::from_value(json!({
+            "name": "N",
+            "criteria": [{ "id": "a", "label": "a", "column": "a", "test": { "op": "EQUALS", "value": "x" } }],
+            "combination": { "kind": "CONDITIONAL", "rules": rules },
+            "severity": { "INSUFFICIENT_DATA": "INFO" },
+            "message": "Dữ liệu chưa đủ để kết luận"
+        }))
+        .unwrap();
+        set.validate()
+            .err()
+            .unwrap_or_default()
+            .iter()
+            .map(|e| e.code.to_string())
+            .collect()
+    };
+    assert!(codes(vec![rule("r1", &["zz"])]).contains(&"RULE_NESTED_UNKNOWN".into()));
+    assert!(codes(vec![rule("r1", &["r1"])]).contains(&"RULE_NESTED_UNKNOWN".into()));
+    assert!(
+        codes(vec![
+            rule("r1", &["r3"]),
+            rule("r2", &["r3"]),
+            rule("r3", &[])
+        ])
+        .contains(&"RULE_NESTED_TWICE".into())
+    );
+    assert!(
+        codes(vec![rule("r1", &["r2"]), rule("r2", &["r1"])]).contains(&"RULE_NESTED_LOOP".into())
+    );
+    let chain: Vec<Value> = (1..=7)
+        .map(|i| {
+            let next = format!("r{}", i + 1);
+            let children: Vec<&str> = if i < 7 { vec![next.as_str()] } else { vec![] };
+            rule(&format!("r{i}"), &children)
+        })
+        .collect();
+    assert_eq!(codes(chain), Vec::<String>::new(), "7 levels are allowed");
+    assert_eq!(
+        codes(vec![rule("r1", &["r2"]), rule("r2", &[])]),
+        Vec::<String>::new()
+    );
+}
+
+/// CR-033: an empty finding text is valid and becomes one made from the rule.
+#[test]
+fn an_empty_message_is_written_from_the_rule() {
+    let mut definition = conditional_json();
+    definition["combination"]["rules"][1]["then"][0]["message"] = json!("");
+    let set: CriteriaSet = serde_json::from_value(definition).unwrap();
+    assert_eq!(set.validate().err(), None);
+    let compiled = set.compiled(&[]);
+    let messages: Vec<String> = serde_json::to_value(&compiled.combination).unwrap()["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["message"].as_str().unwrap().to_string())
+        .collect();
+    assert!(messages.contains(&"Sản phẩm SALE có giảm giá trên sản phẩm".to_string()));
+    assert!(
+        messages.contains(
+            &"Không khớp theo quy tắc đã cấu hình: Nếu Sản phẩm SALE sai VÀ Có giảm giá sản phẩm \
+              thì Có giảm giá hóa đơn phải sai, nhưng đang đúng."
+                .to_string()
+        ),
+        "{messages:?}"
+    );
 }

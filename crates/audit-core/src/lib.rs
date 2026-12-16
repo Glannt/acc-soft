@@ -4,7 +4,7 @@
 //! database (AGENTS.md §10). `repository` loads those inputs from the ledger
 //! and stores the resulting audit run.
 //!
-//! Active rules and their approval: `docs/change-requests/CR-001-owner-directed-audit-rules.md`.
+//! The old fixed rules of CR-001 were replaced by user-built workflows: `docs/history.md` §12.
 
 pub mod compare;
 pub mod criteria;

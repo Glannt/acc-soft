@@ -583,6 +583,8 @@ fn real_schemas() -> (
             spec("wallet", "Ví", ColumnType::Money),
             spec("transfer", "Chuyển khoản", ColumnType::Money),
         ],
+        tables: None,
+        payment_methods: None,
     };
     let bc = SourceSchema {
         name: "Báo cáo cuối ngày".into(),
@@ -591,6 +593,8 @@ fn real_schemas() -> (
         layout: Layout::KiotvietDailyReport,
         row_filter: None,
         columns: Vec::new(),
+        tables: None,
+        payment_methods: None,
     };
     (hdct, bc)
 }

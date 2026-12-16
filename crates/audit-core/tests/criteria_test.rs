@@ -83,6 +83,7 @@ fn criterion(id: &str, column: &str, test: Test) -> Criterion {
         on_missing: OnMissing::Unknown,
         label: None,
         section: None,
+        lib: None,
     }
 }
 
