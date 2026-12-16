@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { errorMessage, getStatus, isDesktop } from "./api";
 import { LicensePanel } from "./components/LicensePanel";
-import { LoginScreen } from "./components/LoginScreen";
+import { OpenFromHubScreen } from "./components/OpenFromHubScreen";
 import { ReadOnlyBanner } from "./components/ReadOnlyBanner";
 import { SettingsModal } from "./components/SettingsModal";
 import { AccountActions, Sidebar } from "./components/Sidebar";
@@ -64,7 +64,7 @@ export default function App() {
     ) : null;
   }
   if (!view.signedIn) {
-    return <LoginScreen />;
+    return <OpenFromHubScreen />;
   }
 
   return (

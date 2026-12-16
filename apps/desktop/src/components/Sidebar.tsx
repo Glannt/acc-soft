@@ -1,12 +1,11 @@
-import { KeyRound, LogOut, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from "lucide-react";
+import { KeyRound, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from "lucide-react";
 import type { ReactNode } from "react";
 import { createContext, useContext, useState } from "react";
 
 import { cn } from "@/lib/utils";
-import { errorMessage, isDesktop } from "../api";
+import { isDesktop } from "../api";
 import { useLicense } from "../lib/useLicense";
 import type { AppStatus } from "../types";
-import { Alert, AlertDescription } from "./ui/alert";
 import { Button } from "./ui/button";
 import {
   DropdownMenu,
@@ -73,8 +72,7 @@ function AccountMenu({
   onOpenSettings: () => void;
   onOpenLicense: () => void;
 }) {
-  const { view, logout } = useLicense();
-  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const { view } = useLicense();
   const name = view?.displayName ?? view?.accountId ?? "Người dùng";
   const initials = (
     <span
@@ -110,21 +108,8 @@ function AccountMenu({
           <DropdownMenuItem onSelect={onOpenLicense}>
             <KeyRound /> Giấy phép
           </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={() => {
-              setLogoutError(null);
-              void logout().catch((cause) => setLogoutError(errorMessage(cause)));
-            }}
-          >
-            <LogOut /> Đăng xuất
-          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      {logoutError && (
-        <Alert className="mt-2" variant="destructive" role="alert">
-          <AlertDescription>{logoutError}</AlertDescription>
-        </Alert>
-      )}
     </div>
   );
 }

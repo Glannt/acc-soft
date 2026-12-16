@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { LICENSE_DENIED_EVENT, licenseLogin, licenseLogout, licenseRefresh, licenseStatus } from "../api";
+import { LICENSE_DENIED_EVENT, licenseRefresh, licenseStatus, onLicenseChanged } from "../api";
 import type { LicenseView } from "../types";
 import { can as hasPerm, licenseErrorText, pollLicense, type PermCode } from "./license";
 
@@ -11,14 +11,16 @@ interface LicenseApi {
   error: string | null;
   reload: () => void;
   can: (perm: PermCode) => boolean;
-  login: (accountId: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
 
 const LicenseContext = createContext<LicenseApi | null>(null);
 
-/** Holds the session for the whole UI; the Rust gate still decides every command. */
+/**
+ * Holds the session for the whole UI; the Rust gate still decides every command.
+ * CR-039: no sign-in here. The PSH launcher signs in, switches account and signs
+ * out; the app re-reads the session when its inbox changes it.
+ */
 export function LicenseProvider({ children }: { children: ReactNode }) {
   const [view, setView] = useState<LicenseView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,9 +39,11 @@ export function LicenseProvider({ children }: { children: ReactNode }) {
     // A refused command (LICENSE_REQUIRED, PERMISSION_DENIED) means the session changed.
     window.addEventListener(LICENSE_DENIED_EVENT, reread);
     const stopPolling = pollLicense(reread, window);
+    const stopListening = onLicenseChanged(() => void reread());
     return () => {
       window.removeEventListener(LICENSE_DENIED_EVENT, reread);
       stopPolling();
+      stopListening();
     };
   }, [reread]);
 
@@ -49,8 +53,6 @@ export function LicenseProvider({ children }: { children: ReactNode }) {
       error,
       reload: reread,
       can: (perm) => hasPerm(view, perm),
-      login: async (accountId, password) => setView(await licenseLogin(accountId, password)),
-      logout: async () => setView(await licenseLogout()),
       refresh: async () => setView(await licenseRefresh()),
     }),
     [view, error, reread],

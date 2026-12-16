@@ -25,8 +25,6 @@ use Perm::{
 pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("app_status", None),
     ("license_status", None),
-    ("license_login", None),
-    ("license_logout", None),
     ("license_refresh", None),
     ("load_audit_run", Some(RunView)),
     ("get_finding_detail", Some(RunView)),

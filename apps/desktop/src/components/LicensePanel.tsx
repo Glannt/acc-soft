@@ -12,19 +12,16 @@ import { useToast } from "../lib/toast";
 
 /** LIC-006: who is signed in, until when, and what the ticket allows. No ticket text is shown. */
 export function LicensePanel({ onClose }: { onClose: () => void }) {
-  const { view, refresh, logout } = useLicense();
+  const { view, refresh } = useLicense();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useToast(error, "error");
 
-  const run = async (action: () => Promise<void>, closeAfter = false) => {
+  const run = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     try {
       await action();
-      if (closeAfter) {
-        onClose();
-      }
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -67,9 +64,6 @@ export function LicensePanel({ onClose }: { onClose: () => void }) {
           <div className="flex justify-end gap-2">
             <Button variant="outline" disabled={busy} onClick={() => void run(refresh)}>
               Làm mới
-            </Button>
-            <Button variant="outline" disabled={busy} onClick={() => void run(logout, true)}>
-              Đăng xuất
             </Button>
           </div>
         </div>

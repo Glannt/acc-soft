@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LicenseView } from "../types";
-import { PERM_LABELS, can, licenseErrorText, loginErrorText, pollLicense, readOnlyText } from "./license";
+import { PERM_LABELS, can, licenseErrorText, pollLicense, readOnlyText } from "./license";
 
 const full: LicenseView = {
   signedIn: true,
@@ -45,13 +45,7 @@ describe("texts", () => {
   it("has copy for state errors", () => {
     expect(licenseErrorText({ code: "LICENSE_STATE_UNAVAILABLE", message: "x" })).toContain("trạng thái giấy phép");
     expect(licenseErrorText({ code: "PERMISSION_DENIED", message: "x" })).toContain("không có quyền");
-    expect(licenseErrorText({ code: "LICENSE_REQUIRED", message: "x" })).toContain("Đăng nhập");
-  });
-
-  it("maps sign-in error codes to neutral messages", () => {
-    expect(loginErrorText({ code: "LOGIN_FAILED", message: "x" })).toContain("không đúng");
-    expect(loginErrorText({ code: "NETWORK_UNAVAILABLE", message: "x" })).toContain("mạng");
-    expect(loginErrorText(new Error("boom"))).toBe("boom");
+    expect(licenseErrorText({ code: "LICENSE_REQUIRED", message: "x" })).toContain("PortableSoftwareHub");
   });
 });
 

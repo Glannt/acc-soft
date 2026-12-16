@@ -1,4 +1,5 @@
 import { invoke as rawInvoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import * as mock from "./mock";
@@ -69,15 +70,31 @@ export function licenseStatus(): Promise<LicenseView> {
      mock.licenseStatus();
 }
 
-/** The password is passed through once and never kept. */
-export function licenseLogin(accountId: string, password: string): Promise<LicenseView> {
-  return isDesktop
-    ? invoke<LicenseView>("license_login", { accountId, password })
-    : mock.licenseLogin(accountId, password);
-}
+/** Same name as `LICENSE_CHANGED_EVENT` in `license_client.rs`. */
+const LICENSE_CHANGED = "license-changed";
 
-export function licenseLogout(): Promise<LicenseView> {
-  return isDesktop ? invoke<LicenseView>("license_logout") : mock.licenseLogout();
+/**
+ * Calls `onChange` when the launcher signs in, switches account or signs out
+ * (CR-039: the app watches its inbox). Returns the stop function; the browser
+ * preview has no launcher, so it never fires there.
+ */
+export function onLicenseChanged(onChange: () => void): () => void {
+  if (!isDesktop) {
+    return () => undefined;
+  }
+  let stopped = false;
+  let unlisten: (() => void) | null = null;
+  void listen(LICENSE_CHANGED, onChange).then((stop) => {
+    if (stopped) {
+      stop();
+    } else {
+      unlisten = stop;
+    }
+  });
+  return () => {
+    stopped = true;
+    unlisten?.();
+  };
 }
 
 export function licenseRefresh(): Promise<LicenseView> {

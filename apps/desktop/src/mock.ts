@@ -344,7 +344,7 @@ const MOCK_READ_ONLY: Record<string, LicenseView["reason"]> = {
   clock: "CLOCK_ROLLBACK",
 };
 
-// `?license=signedout` shows the sign-in screen; `expired|blocked|clock` the read-only banner.
+// `?license=signedout` shows the waiting screen (open from PortableSoftwareHub); `expired|blocked|clock` the read-only banner.
 const flag = new URLSearchParams(typeof location === "undefined" ? "" : location.search).get("license");
 let mockView: LicenseView =
   flag === "signedout" ? SIGNED_OUT : mockSession(flag ? (MOCK_READ_ONLY[flag] ?? null) : null);
@@ -353,21 +353,11 @@ export async function licenseStatus(): Promise<LicenseView> {
   return mockView;
 }
 
-/** The preview refuses the password `wrong` with LOGIN_FAILED; anything else signs in. */
-export async function licenseLogin(_accountId: string, password: string): Promise<LicenseView> {
-  if (password === "wrong") {
-    throw { code: "LOGIN_FAILED", message: "Mã tài khoản hoặc mật khẩu không đúng." };
-  }
-  mockView = mockSession(null);
-  return mockView;
-}
-
-export async function licenseLogout(): Promise<LicenseView> {
-  mockView = SIGNED_OUT;
-  return mockView;
-}
-
+/** `?license=offline`: a full session whose "Làm mới" fails, to show the error toast. */
 export async function licenseRefresh(): Promise<LicenseView> {
+  if (flag === "offline") {
+    throw { code: "NETWORK_UNAVAILABLE", message: "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại." };
+  }
   mockView = mockSession(null);
   return mockView;
 }
