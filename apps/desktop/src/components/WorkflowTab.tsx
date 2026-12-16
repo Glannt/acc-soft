@@ -28,6 +28,7 @@ import { RunFindings } from './RunFindings';
 import { RunWorkflowModal } from './RunWorkflowModal';
 import { StepSummary } from './StepSummary';
 import { useLicense } from '../lib/useLicense';
+import { creatorLabel } from '../lib/license';
 import { diffLines, paramValueText } from '../lib/plainWorkflow';
 import type { Side } from '../lib/plainWorkflow';
 import {
@@ -137,7 +138,7 @@ export function WorkflowTab({
   initialRunId = null,
   startCreating = false,
 }: WorkflowTabProps = {}) {
-  const { can } = useLicense();
+  const { can, view: license } = useLicense();
   const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
   // Empty until the list says which workflow opens first (WF-096: there may be none).
   const [key, setKey] = useState(initialKey);
@@ -1646,9 +1647,9 @@ export function WorkflowTab({
                   </dd>
                 </div>
                 <div>
-                  {/* G-3: no user accounts yet; every change is the local user's. */}
+                  {/* LIC-023: the account logged on the creation event. */}
                   <dt>Người tạo</dt>
-                  <dd>Người dùng cục bộ</dd>
+                  <dd>{creatorLabel(stats?.createdBy, license)}</dd>
                 </div>
                 <div>
                   <dt>Phiên bản mới nhất</dt>

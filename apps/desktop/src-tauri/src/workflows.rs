@@ -192,6 +192,17 @@ pub fn get_workflow_stats(
 ) -> Result<WorkflowStatsView, CommandError> {
     crate::license_gate::require(&state, licensing::Perm::RunView)?;
     let database = lock_database(&state)?;
+    let created_by = workflow_store::workflow_events(&database.conn, &key)
+        .map_err(|error| store_error(&error))?
+        .into_iter()
+        .find(|e| {
+            matches!(
+                e.kind,
+                workflow_store::WorkflowEventKind::Created
+                    | workflow_store::WorkflowEventKind::ClonedFrom
+            )
+        })
+        .map(|e| e.actor);
     workflow_store::run_stats(&database.conn, &key)
         .map(|stats| WorkflowStatsView {
             total: stats.total,
@@ -200,6 +211,7 @@ pub fn get_workflow_stats(
             failed: stats.failed,
             average_duration_ms: stats.average_duration_ms,
             last_run: stats.last_run.map(run_view),
+            created_by,
         })
         .map_err(|error| store_error(&error))
 }

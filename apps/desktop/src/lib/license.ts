@@ -90,3 +90,20 @@ export function pollLicense(
     target.removeEventListener("focus", tick);
   };
 }
+
+/**
+ * LIC-023: who created a workflow. The signed-in account shows its display
+ * name; data saved before sign-in existed was the local user's.
+ */
+export function creatorLabel(createdBy: string | null | undefined, view: LicenseView | null): string {
+  if (!createdBy) {
+    return "—";
+  }
+  if (createdBy === "LOCAL_USER") {
+    return "Người dùng cục bộ";
+  }
+  if (view?.accountId === createdBy && view.displayName) {
+    return `${view.displayName} (${createdBy})`;
+  }
+  return createdBy;
+}
