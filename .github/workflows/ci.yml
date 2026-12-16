@@ -91,6 +91,20 @@ jobs:
           git checkout --quiet --detach refs/remotes/origin/ci
           git log --oneline -1
 
+      # license-format comes from the private repo Glannt/portal-kit; github.token
+      # cannot read another repository. PORTAL_KIT_TOKEN: read-only token for it.
+      - name: Access portal-kit (private dependency)
+        shell: bash
+        env:
+          PORTAL_KIT_TOKEN: ${{ secrets.PORTAL_KIT_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PORTAL_KIT_TOKEN" ]; then
+            echo "::error::Secret PORTAL_KIT_TOKEN chưa có: cargo không tải được license-format từ Glannt/portal-kit (private)."
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${PORTAL_KIT_TOKEN}@github.com/Glannt/portal-kit".insteadOf "https://github.com/Glannt/portal-kit"
+
       - name: Install Tauri Linux system libraries
         run: |
           sudo apt-get update
@@ -147,6 +161,20 @@ jobs:
           git fetch --no-tags --prune --depth=1 origin "+$REF:refs/remotes/origin/ci"
           git checkout --quiet --detach refs/remotes/origin/ci
           git log --oneline -1
+
+      # license-format comes from the private repo Glannt/portal-kit; github.token
+      # cannot read another repository. PORTAL_KIT_TOKEN: read-only token for it.
+      - name: Access portal-kit (private dependency)
+        shell: bash
+        env:
+          PORTAL_KIT_TOKEN: ${{ secrets.PORTAL_KIT_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PORTAL_KIT_TOKEN" ]; then
+            echo "::error::Secret PORTAL_KIT_TOKEN chưa có: cargo không tải được license-format từ Glannt/portal-kit (private)."
+            exit 1
+          fi
+          git config --global url."https://x-access-token:${PORTAL_KIT_TOKEN}@github.com/Glannt/portal-kit".insteadOf "https://github.com/Glannt/portal-kit"
 
       - uses: dtolnay/rust-toolchain@stable
 
