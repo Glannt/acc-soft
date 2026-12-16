@@ -1,8 +1,9 @@
 //! Sign-in, ticket refresh and the PSH inbox (CR-020, LIC-007).
 //!
 //! Talks to the licensing Worker over HTTPS through the [`Http`] trait so tests
-//! never touch the network. Passwords live only in the `license_login` call and
-//! are never logged or stored; tickets are never logged.
+//! never touch the network. Tickets are never logged. Since CR-039 the app has no
+//! sign-in of its own: the PSH launcher signs in and drops tickets (and a sign-out
+//! marker) into the inbox, which is watched while the app runs.
 
 use std::fs;
 use std::path::Path;
@@ -13,7 +14,7 @@ use chrono::{DateTime, Utc};
 use licensing::{LicensingError, Mode, ReadOnlyReason, Session};
 use serde::Serialize;
 use serde_json::{Value, json};
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::AppState;
 use crate::commands::CommandError;
@@ -23,6 +24,12 @@ const WORKER_URL: &str = "https://portal-worker.tongnguyenthanhdo.workers.dev";
 const INBOX_MAX_BYTES: u64 = 64 * 1024;
 /// Chosen here (ADR-015 leaves the period open).
 const REFRESH_EVERY: StdDuration = StdDuration::from_secs(6 * 60 * 60);
+/// Dropped by PSH when the launcher signs out; holds the account id (CR-039).
+const SIGNOUT_FILE: &str = "psh-portal.signout";
+/// How often the inbox is read while the app runs (local folder, cheap).
+const INBOX_POLL: StdDuration = StdDuration::from_secs(2);
+/// Emitted to the UI when an inbox ticket or sign-out changed the session.
+pub const LICENSE_CHANGED_EVENT: &str = "license-changed";
 
 // ---------------------------------------------------------------- transport
 
@@ -147,6 +154,7 @@ fn err(code: &'static str, message: &str) -> CommandError {
     }
 }
 
+#[cfg(test)]
 fn network_unavailable() -> CommandError {
     err(
         "NETWORK_UNAVAILABLE",
@@ -154,6 +162,7 @@ fn network_unavailable() -> CommandError {
     )
 }
 
+#[cfg(test)]
 fn login_error(reply: &Reply) -> CommandError {
     let code = serde_json::from_str::<Value>(&reply.body)
         .ok()
@@ -294,6 +303,7 @@ fn ticket_of(reply: &Reply) -> Option<String> {
 
 // ----------------------------------------------------------------- use cases
 
+#[cfg(test)]
 fn login_with(
     http: &dyn Http,
     verify: &Verify,
@@ -423,6 +433,8 @@ fn logout_with(state: &AppState) -> Result<LicenseView, CommandError> {
 pub struct InboxSummary {
     pub applied: usize,
     pub rejected: usize,
+    /// A launcher sign-out for the account in use cleared the session.
+    pub signed_out: bool,
 }
 
 fn move_to(file: &Path, dir: &Path) {
@@ -449,6 +461,40 @@ fn process_inbox(state: &AppState, verify: &Verify, inbox: &Path) -> InboxSummar
         log::warn!("inbox folders not created");
         return summary;
     }
+    let marker = inbox.join(SIGNOUT_FILE);
+    if fs::symlink_metadata(&marker).is_ok_and(|m| m.file_type().is_file()) {
+        let account = read_capped(&marker).map(|t| t.trim().to_owned());
+        let current = state
+            .session
+            .lock()
+            .ok()
+            .and_then(|s| s.as_ref().map(|s| s.account_id.clone()));
+        // The stored ticket too: a session that failed to verify at start still has one.
+        let stored = state.database.lock().ok().and_then(|db| {
+            license_store::load_ticket(&db.conn)
+                .ok()
+                .flatten()
+                .map(|t| t.account_id)
+        });
+        // A marker for another account is stale (that account already left): ignored.
+        let matches = account.is_some() && (account == current || account == stored);
+        let done = !matches
+            || match logout_with(state) {
+                Ok(_) => {
+                    summary.signed_out = true;
+                    log::info!("launcher signed out: session cleared");
+                    true
+                }
+                // Marker kept: the next poll tries again, so a sign-out is never lost.
+                Err(error) => {
+                    log::warn!("launcher sign-out not applied: code={}", error.code);
+                    false
+                }
+            };
+        if done {
+            move_to(&marker, &processed);
+        }
+    }
     let Ok(entries) = fs::read_dir(inbox) else {
         return summary;
     };
@@ -464,7 +510,15 @@ fn process_inbox(state: &AppState, verify: &Verify, inbox: &Path) -> InboxSummar
         })
         .collect();
     files.sort();
+    if files.is_empty() {
+        return summary;
+    }
     for file in files {
+        // PSH re-delivers the ticket in use before each "Mở": not new, not rejected.
+        if read_capped(&file).is_some_and(|text| is_current_ticket(state, text.trim())) {
+            move_to(&file, &processed);
+            continue;
+        }
         let ok =
             read_capped(&file).is_some_and(|text| install_inbox_ticket(state, verify, text.trim()));
         if ok {
@@ -481,6 +535,15 @@ fn process_inbox(state: &AppState, verify: &Verify, inbox: &Path) -> InboxSummar
         summary.rejected
     );
     summary
+}
+
+fn is_current_ticket(state: &AppState, ticket: &str) -> bool {
+    state.database.lock().is_ok_and(|db| {
+        license_store::load_ticket(&db.conn)
+            .ok()
+            .flatten()
+            .is_some_and(|t| t.ticket == ticket)
+    })
 }
 
 /// Reads at most `INBOX_MAX_BYTES`; a longer file is refused, not truncated.
@@ -546,10 +609,25 @@ fn install_inbox_ticket(state: &AppState, verify: &Verify, ticket: &str) -> bool
     true
 }
 
-/// App start: read the inbox now (local, quick), then refresh in the
-/// background every 6 hours. Never blocks startup; failures only log a code.
+/// App start: read the inbox now (local, quick), keep reading it every
+/// `INBOX_POLL` so a launcher sign-in, account switch or sign-out shows at once,
+/// and refresh in the background every 6 hours. Never blocks startup; failures
+/// only log a code.
 pub fn start(app: &AppHandle, inbox: &Path) {
     process_inbox(&app.state::<AppState>(), &verify_embedded, inbox);
+    let watcher = app.clone();
+    let watched = inbox.to_path_buf();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(INBOX_POLL);
+            let s = process_inbox(&watcher.state::<AppState>(), &verify_embedded, &watched);
+            if (s.applied > 0 || s.signed_out)
+                && let Err(error) = watcher.emit(LICENSE_CHANGED_EVENT, ())
+            {
+                log::warn!("license change not sent to the UI: {error}");
+            }
+        }
+    });
     let app = app.clone();
     std::thread::spawn(move || {
         loop {
@@ -582,29 +660,6 @@ where
 #[tauri::command]
 pub fn license_status(state: State<'_, AppState>) -> Result<LicenseView, CommandError> {
     view(&state)
-}
-
-#[tauri::command]
-pub async fn license_login<R: tauri::Runtime>(
-    app: AppHandle<R>,
-    account_id: String,
-    password: String,
-) -> Result<LicenseView, CommandError> {
-    blocking(app, move |state| {
-        login_with(
-            &ReqwestHttp,
-            &verify_embedded,
-            state,
-            &account_id,
-            &password,
-        )
-    })
-    .await
-}
-
-#[tauri::command]
-pub fn license_logout(state: State<'_, AppState>) -> Result<LicenseView, CommandError> {
-    logout_with(&state)
 }
 
 #[tauri::command]
@@ -857,6 +912,49 @@ mod tests {
     }
 
     #[test]
+    fn launcher_sign_out_clears_only_the_matching_account() {
+        let (d, s) = state();
+        let inbox = d.path().join("inbox");
+        login(&ok(&good(1)), &s).unwrap();
+        drop_file(&inbox, SIGNOUT_FILE, "someone-else\r\n");
+        assert!(!process_inbox(&s, &verify, &inbox).signed_out);
+        assert!(view(&s).unwrap().signed_in);
+        assert!(
+            !inbox.join(SIGNOUT_FILE).exists(),
+            "stale marker is moved away"
+        );
+
+        drop_file(&inbox, SIGNOUT_FILE, "acc-1\r\n");
+        assert!(process_inbox(&s, &verify, &inbox).signed_out);
+        assert!(!view(&s).unwrap().signed_in);
+        assert!(stored(&s).is_none());
+
+        // A marker still matches a stored ticket when the session is gone.
+        login(&ok(&good(1)), &s).unwrap();
+        *s.session.lock().unwrap() = None;
+        drop_file(&inbox, SIGNOUT_FILE, "acc-1");
+        assert!(process_inbox(&s, &verify, &inbox).signed_out);
+        assert!(stored(&s).is_none());
+
+        // Signing in at the launcher again delivers a fresh ticket.
+        drop_file(&inbox, "psh-portal.key", &good(0));
+        assert_eq!(process_inbox(&s, &verify, &inbox).applied, 1);
+        assert!(view(&s).unwrap().signed_in);
+    }
+
+    #[test]
+    fn the_ticket_in_use_delivered_again_is_neither_applied_nor_rejected() {
+        let (d, s) = state();
+        let inbox = d.path().join("inbox");
+        let current = good(1);
+        login(&ok(&current), &s).unwrap();
+        drop_file(&inbox, "psh-portal.key", &current);
+        let summary = process_inbox(&s, &verify, &inbox);
+        assert_eq!((summary.applied, summary.rejected), (0, 0));
+        assert!(inbox.join("processed").join("psh-portal.key").exists());
+    }
+
+    #[test]
     fn inbox_applies_valid_rejects_foreign_junk_and_older() {
         let (d, s) = state();
         let inbox = d.path().join("inbox");
@@ -876,7 +974,8 @@ mod tests {
             summary,
             InboxSummary {
                 applied: 0,
-                rejected: 4
+                rejected: 4,
+                signed_out: false,
             }
         );
         assert_eq!(stored(&s).unwrap().ticket, current);
@@ -890,7 +989,8 @@ mod tests {
             summary,
             InboxSummary {
                 applied: 1,
-                rejected: 0
+                rejected: 0,
+                signed_out: false,
             }
         );
         let row = stored(&s).unwrap();

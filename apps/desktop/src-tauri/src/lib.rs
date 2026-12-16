@@ -61,8 +61,6 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
     builder.invoke_handler(tauri::generate_handler![
         commands::app_status,
         license_client::license_status,
-        license_client::license_login,
-        license_client::license_logout,
         license_client::license_refresh,
         commands::load_audit_run,
         commands::get_finding_detail,

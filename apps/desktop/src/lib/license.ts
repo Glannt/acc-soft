@@ -47,15 +47,8 @@ export function can(view: LicenseView | null, perm: PermCode): boolean {
   return view.mode !== "READ_ONLY" || perm === "run.view" || perm === "license.view";
 }
 
-const LOGIN_ERRORS: Record<string, string> = {
-  LOGIN_FAILED: "Mã tài khoản hoặc mật khẩu không đúng.",
-  LOGIN_LOCKED: "Tài khoản tạm khóa do đăng nhập sai nhiều lần. Thử lại sau.",
-  ACCOUNT_BLOCKED: "Tài khoản đang bị chặn. Liên hệ quản trị viên.",
-  NETWORK_UNAVAILABLE: "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.",
-};
-
 const STATE_ERRORS: Record<string, string> = {
-  LICENSE_REQUIRED: "Chưa có vé hợp lệ. Đăng nhập để tiếp tục.",
+  LICENSE_REQUIRED: "Chưa có vé hợp lệ. Mở Sổ Cái từ PortableSoftwareHub.",
   PERMISSION_DENIED: "Tài khoản không có quyền thực hiện thao tác này.",
   LICENSE_STATE_UNAVAILABLE: "Chưa đọc được trạng thái giấy phép trên máy này. Thử lại sau.",
 };
@@ -66,10 +59,6 @@ export function licenseErrorText(error: unknown): string {
   return (code && STATE_ERRORS[code]) || errorMessage(error);
 }
 
-export function loginErrorText(error: unknown): string {
-  const code = errorCode(error);
-  return (code && LOGIN_ERRORS[code]) || errorMessage(error);
-}
 
 /**
  * Re-reads the license status every `everyMs` and whenever `target` gets
