@@ -47,6 +47,7 @@ Câu hỏi còn mở khác: `docs/history.md` §11.1.
 | LIC-002…007 | Giấy phép offline trong app | P0 | `IN_REVIEW` | CR-020, ADR-015 |
 | LIC-008, PSH-100/101 | Phát hành qua PSH, manifest ký (trừ ghim app) | P0 | `IN_REVIEW` | CR-020 §4, ADR-015; PSH: PortableSoftwareHub#1 |
 | PSH-104/105 | Quản lý tài khoản, hướng dẫn vận hành | P0 | `TODO` | CR-020 §4 |
+| CR-039 | Đăng nhập một lần qua launcher; quản trị tài khoản, key kích hoạt, khóa phát hành trong PSH (PK-10…13, PSH-104, PSH-110…116, LIC-020…024) | P0 | `TODO` (CR `DRAFT`, chờ duyệt) | CR-039 |
 | WIN-001 | Lưu / khôi phục cỡ, vị trí, phóng to cửa sổ (`tauri-plugin-window-state`); chưa thử trên Windows thật | P1 | `IN_REVIEW` | spec §7 |
 | WF-211 | Ô chọn cột chia ngăn Chung / Nhóm / Từng phép so | P2 | `IN_REVIEW` | CR-029 |
 
