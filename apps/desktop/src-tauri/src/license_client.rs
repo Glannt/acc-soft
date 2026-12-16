@@ -469,12 +469,31 @@ fn process_inbox(state: &AppState, verify: &Verify, inbox: &Path) -> InboxSummar
             .lock()
             .ok()
             .and_then(|s| s.as_ref().map(|s| s.account_id.clone()));
+        // The stored ticket too: a session that failed to verify at start still has one.
+        let stored = state.database.lock().ok().and_then(|db| {
+            license_store::load_ticket(&db.conn)
+                .ok()
+                .flatten()
+                .map(|t| t.account_id)
+        });
         // A marker for another account is stale (that account already left): ignored.
-        if account.is_some() && account == current {
-            summary.signed_out = logout_with(state).is_ok();
-            log::info!("launcher signed out: session cleared");
+        let matches = account.is_some() && (account == current || account == stored);
+        let done = !matches
+            || match logout_with(state) {
+                Ok(_) => {
+                    summary.signed_out = true;
+                    log::info!("launcher signed out: session cleared");
+                    true
+                }
+                // Marker kept: the next poll tries again, so a sign-out is never lost.
+                Err(error) => {
+                    log::warn!("launcher sign-out not applied: code={}", error.code);
+                    false
+                }
+            };
+        if done {
+            move_to(&marker, &processed);
         }
-        move_to(&marker, &processed);
     }
     let Ok(entries) = fs::read_dir(inbox) else {
         return summary;
@@ -908,6 +927,13 @@ mod tests {
         drop_file(&inbox, SIGNOUT_FILE, "acc-1\r\n");
         assert!(process_inbox(&s, &verify, &inbox).signed_out);
         assert!(!view(&s).unwrap().signed_in);
+        assert!(stored(&s).is_none());
+
+        // A marker still matches a stored ticket when the session is gone.
+        login(&ok(&good(1)), &s).unwrap();
+        *s.session.lock().unwrap() = None;
+        drop_file(&inbox, SIGNOUT_FILE, "acc-1");
+        assert!(process_inbox(&s, &verify, &inbox).signed_out);
         assert!(stored(&s).is_none());
 
         // Signing in at the launcher again delivers a fresh ticket.
