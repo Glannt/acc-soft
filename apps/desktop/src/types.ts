@@ -332,6 +332,8 @@ export interface WorkflowStats {
   /** `null` = no run with readable times; never 0 for unknown. */
   averageDurationMs: number | null;
   lastRun: WorkflowRun | null;
+  /** LIC-023: account id that created or cloned it; `LOCAL_USER` before sign-in existed; `null` if not logged. */
+  createdBy: string | null;
 }
 export type NodeRunStatus = "SUCCEEDED" | "FAILED" | "SKIPPED" | "INSUFFICIENT_DATA";
 export type SkipKind = "UPSTREAM_FAILED" | "BLOCKED" | "BRANCH_NOT_TAKEN";

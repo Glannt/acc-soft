@@ -393,6 +393,10 @@ fn a_user_workflow_run_is_logged_read_and_rerun_through_ipc() {
     let stats = invoke(&webview, "get_workflow_stats", json!({ "key": key })).unwrap();
     assert_eq!(stats["total"], runs.as_array().unwrap().len());
     assert_eq!(stats["lastRun"]["id"], again["workflowRunId"]);
+    assert!(
+        stats["createdBy"].is_string(),
+        "LIC-023: creator from the creation event"
+    );
     let detail = invoke(
         &webview,
         "get_workflow_run",
