@@ -63,7 +63,7 @@ Admin không tự cấp quyền mình không có (quy tắc `delegable` hiện c
 - Launcher: mở lên là màn hình **Đăng nhập** / **Kích hoạt bằng key**; chưa đăng nhập thì không vào trang nào.
 - Mất mạng: có vé còn hạn thì vào được; cài, cập nhật, quản trị cần mạng.
 - Launcher giao vé vào inbox của mọi app đã cài khi đăng nhập, khi làm mới vé và ngay trước khi **Mở** một app.
-- Đăng xuất launcher: xóa vé đã giao (`psh-portal.key`) của mọi app; app đang mở về màn hình chờ.
+- Đăng xuất launcher: xóa vé chưa đọc (`psh-portal.key`) và ghi `psh-portal.signout` (nội dung: id tài khoản) vào inbox của mọi app đã từng chạy. App đọc tệp này: nếu đúng tài khoản đang dùng thì xóa vé đã lưu và về màn hình chờ. Lần giao vé sau, launcher xóa `psh-portal.signout` trước khi ghi vé. Cần tệp riêng vì app đọc xong vé thì chuyển vé khỏi inbox, xóa `psh-portal.key` không đủ báo đăng xuất.
 - acc-soft: bỏ LoginScreen. Không có vé hợp lệ → màn hình "Mở Sổ Cái từ PortableSoftwareHub". Theo dõi inbox khi đang chạy; vé của tài khoản khác → chuyển tài khoản; vé bị xóa → về màn hình chờ. Menu tài khoản: bỏ **Đăng xuất** (đăng xuất ở launcher), giữ **Giấy phép**.
 - acc-soft vẫn tự làm mới vé với Worker (6 giờ) để chạy được khi launcher đóng.
 
@@ -97,7 +97,7 @@ Admin không tự cấp quyền mình không có (quy tắc `delegable` hiện c
 | Mã | Việc | Phụ thuộc |
 | -- | ---- | --------- |
 | LIC-020 | Bỏ LoginScreen; màn hình chờ "Mở Sổ Cái từ PortableSoftwareHub" | PSH-112 |
-| LIC-021 | Theo dõi inbox khi đang chạy; chuyển tài khoản; vé bị xóa → màn hình chờ | PSH-112 |
+| LIC-021 | Theo dõi inbox khi đang chạy; chuyển tài khoản; `psh-portal.signout` → màn hình chờ | PSH-112 |
 | LIC-022 | Menu tài khoản: bỏ Đăng xuất | LIC-020 |
 | LIC-023 | Sửa "Người tạo: Người dùng cục bộ" ở thẻ Tổng quan (`WorkflowTab.tsx:1651`) | — |
 | LIC-024 | Cập nhật CR-020 lên bản 4, ADR-015, hướng dẫn người dùng | LIC-020…022 |
