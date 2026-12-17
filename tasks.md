@@ -3,7 +3,7 @@
 | Thuộc tính | Giá trị |
 |---|---|
 | Phiên bản | 1.0.0 — chỉ việc còn mở |
-| Ngày | 15/12/2026 |
+| Ngày | 17/12/2026 |
 | Thay thế | `tasks.md` 0.1.0 (backlog Phase 0–7). Việc đã xong: `docs/history.md` |
 | Đầu vào | `spec.md` 1.0.0, `plan.md` 1.0.0 |
 
@@ -46,8 +46,16 @@ Câu hỏi còn mở khác: `docs/history.md` §11.1.
 | CR-036 | Hộp Đối soát theo bước, toast | P2 | `IN_REVIEW` | history §4, §8 |
 | LIC-002…007 | Giấy phép offline trong app | P0 | `IN_REVIEW` | CR-020, ADR-015 |
 | LIC-008, PSH-100/101 | Phát hành qua PSH, manifest ký (trừ ghim app) | P0 | `IN_REVIEW` | CR-020 §4, ADR-015; PSH: PortableSoftwareHub#1 |
-| PSH-104/105 | Quản lý tài khoản, hướng dẫn vận hành | P0 | `TODO` | CR-020 §4 |
-| CR-039 | Đăng nhập một lần qua launcher; quản trị tài khoản, key kích hoạt, khóa phát hành trong PSH (PK-10…13, PSH-104, PSH-110…116, LIC-020…024) | P0 | `TODO` (CR `DRAFT`, chờ duyệt) | CR-039 |
+| CR-039 | Đăng nhập một lần qua launcher; quản trị tài khoản, key kích hoạt, khóa phát hành trong PSH (PK-10…13, PSH-104, PSH-110…116, LIC-020…024) | P0 | `IN_PROGRESS` (CR `APPROVED` 17/12/2026); từng phần ở các dòng dưới | CR-039 |
+| PK-10…13 | Worker: `portal:products`, `/v1/admin/products`, key kích hoạt + `/v1/activate`, tạo tài khoản kèm vai trò mẫu, test, README | P0 | `DONE` (portal-kit#2; deploy Cloudflare 17/12/2026, migration 0002) | CR-039 §5 |
+| PSH-110…112, PSH-114 | Đăng nhập bắt buộc ở launcher, kích hoạt bằng key, giao vé / đăng xuất cả app, thông báo lỗi tiếng Việt | P0 | `IN_REVIEW` (PortableSoftwareHub#6, chưa thử giao diện thật) | CR-039 §5 |
+| PSH-104, PSH-113 | Trang Quản trị: Tài khoản, Sản phẩm, khóa phát hành | P0 | `IN_REVIEW` (PortableSoftwareHub#7, chưa thử với Worker thật) | CR-039 §5 |
+| PSH-115 | Bộ cài và trang tải launcher (GitHub Release); phải phát hành trước bản acc-soft có LIC-020 | P0 | `TODO` | CR-039 §5 |
+| PSH-105 | Hướng dẫn vận hành (giữ khóa gốc, đổi khóa Worker, thêm app; theo CR-039) | P0 | `TODO` | CR-020 §4, CR-039 §5 |
+| PSH-116 | Ký manifest trong launcher | P2 | `TODO` | CR-039 §4.3 |
+| LIC-020…022 | acc-soft: bỏ LoginScreen, màn hình chờ, theo dõi hộp thư, `psh-portal.signout`, bỏ Đăng xuất | P0 | `IN_REVIEW` (#41) | CR-039 §5 |
+| LIC-023 | Thẻ Tổng quan hiện đúng người tạo quy trình | P0 | `IN_REVIEW` (#42) | CR-039 §5 |
+| LIC-024 | CR-020 bản 4, ADR-015 sửa đổi 3; hướng dẫn người dùng ở `glannt-docs` còn mở | P0 | `DONE` phần tài liệu acc-soft; hướng dẫn người dùng `TODO` | CR-039 §5 |
 | WIN-001 | Lưu / khôi phục cỡ, vị trí, phóng to cửa sổ (`tauri-plugin-window-state`); chưa thử trên Windows thật | P1 | `IN_REVIEW` | spec §7 |
 | WF-211 | Ô chọn cột chia ngăn Chung / Nhóm / Từng phép so | P2 | `IN_REVIEW` | CR-029 |
 

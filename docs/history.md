@@ -181,7 +181,8 @@ Bản gộp CR-001…CR-037 và ADR-001…016, cập nhật 15/12/2026. Chỉ gh
 - Mẫu vai trò owner, admin, account, sale, online_sale (bảng tick ở CR-020 §3.4, Q-20.1, Q-20.12).
 - Nhiều tài khoản trên một máy dùng chung dữ liệu máy; nhật ký ghi id tài khoản; một tài khoản dùng nhiều máy (CR-020 Q-20.3, Q-20.16, ADR-015).
 - Chặn tài khoản có hiệu lực tới máy tối đa 7 ngày sau; đây là kiểm soát truy cập thông thường, không chống bẻ khóa (CR-020 §3.8, ADR-015 §10).
-- PortableSoftwareHub (PSH) là launcher: một lần đăng nhập, ghi vé vào `%APPDATA%\<appDataId>\licenses\inbox\`; app chỉ đọc hộp thư khi khởi động (CR-020 §3.6, ADR-015).
+- PortableSoftwareHub (PSH) là launcher: một lần đăng nhập, ghi vé vào `%APPDATA%\<appDataId>\licenses\inbox\` (CR-020 §3.6, ADR-015).
+- Đăng nhập **chỉ ở launcher** (CR-039, duyệt 17/12/2026): acc-soft không có màn hình đăng nhập, không có vé thì màn hình chờ "Mở Sổ Cái từ PortableSoftwareHub"; theo dõi hộp thư khi đang chạy; đăng xuất PSH ghi `psh-portal.signout` → app về màn hình chờ. Kích hoạt tài khoản bằng key; trang Quản trị (Tài khoản, Sản phẩm, khóa phát hành) trong PSH thay lệnh `wrangler`/`keytool` (CR-020 bản 4 §3.5–3.7, ADR-015 sửa đổi 3).
 - Phát hành kèm `manifest.json` ký bằng khóa phát hành riêng của app (`portal.manifest/1`); `productName` = `Sổ Cái` (CR-020 LIC-008, ADR-015 §5.3, `docs/operations/release.md`).
 - Dữ liệu workbook không rời máy; Worker chỉ giữ tài khoản, quyền, nhật ký quản trị (CR-020 §1). Đồng bộ cấu hình lên cloud là `PROPOSED` (CR-031).
 
