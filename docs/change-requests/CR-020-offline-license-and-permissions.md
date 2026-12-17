@@ -3,10 +3,10 @@
 | Thuộc tính      | Giá trị                                                                                                                                                                                                                                                                                  |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Mã              | CR-020                                                                                                                                                                                                                                                                                   |
-| Ngày            | 2026-12-09 (bản 3: 2026-12-12)                                                                                                                                                                                                                                                           |
+| Ngày            | 2026-12-09 (bản 3: 2026-12-12; bản 4: 2026-12-17)                                                                                                                                                                                                                                        |
 | Người yêu cầu   | Chủ dự án                                                                                                                                                                                                                                                                                |
-| Người phê duyệt | Chủ dự án — **đã duyệt 12/12/2026** (bản 3)                                                                                                                                                                                                                                              |
-| Trạng thái      | `APPROVED` 12/12/2026 bản 3 — owner đã trả lời Q-20.1…Q-20.18; kế hoạch 3 (LIC-002…007) đã code, `IN_REVIEW` chờ owner thử tay (14/12/2026); kế hoạch 4 (LIC-008, PSH-100, PSH-101) đã code, `IN_REVIEW` (15/12/2026)                                                                                                                                                                                                 |
+| Người phê duyệt | Chủ dự án — **đã duyệt 12/12/2026** (bản 3); bản 4 theo CR-039 duyệt 17/12/2026                                                                                                                                                                                                          |
+| Trạng thái      | `APPROVED` 12/12/2026 bản 3 — owner đã trả lời Q-20.1…Q-20.18; kế hoạch 3 (LIC-002…007) đã code, `IN_REVIEW` chờ owner thử tay (14/12/2026); kế hoạch 4 (LIC-008, PSH-100, PSH-101) đã code, `IN_REVIEW` (15/12/2026); **bản 4** (17/12/2026): §3.5, §3.6, §3.7 sửa theo CR-039 (đăng nhập ở launcher, quản trị trong PSH), xem §7                                                                                                                                                                                                 |
 | Sửa đổi         | `spec.md` §11.4 "phân quyền theo permission; vai trò chỉ là mẫu gán sẵn" và Q-017 (đã sửa khi duyệt bản 2); ADR-015 sửa đổi 2; repo `Glannt/portal-kit` (crate `license-format` + crate `portal-worker`); repo PortableSoftwareHub (PSH) thành launcher có mô-đun "Quản lý tài khoản"       |
 | Không thay đổi  | Ngữ nghĩa đối soát, tiền, tiêu chí, golden fixtures; dữ liệu workbook không rời máy                                                                                                                                                                                                      |
 
@@ -80,6 +80,9 @@ Vé không mang số phiên bản key và không mang trạng thái bị chặn/
 | `POST /v1/refresh` `{ticket}`            | Tài khoản `ACTIVE` → vé mới; ngược lại HTTP 403 mã `ACCOUNT_BLOCKED`                                                                  |
 | `GET /v1/catalog`                        | Danh mục `portal.catalog/1` ký bằng khóa Worker (kiểm qua cert do khóa gốc ký), **không có `seq`**                                    |
 | `/v1/admin/accounts`                     | Liệt kê, tạo, sửa, chặn, mở chặn, đặt lại mật khẩu, đặt quyền. Cần vé hợp lệ mang `portal:admin` hoặc `portal:owner`                  |
+| `POST /v1/admin/accounts/{id}/activation-key` | Bản 4 (CR-039 §4.2): cấp key kích hoạt mới cho tài khoản; key cũ chưa dùng bị hủy                                                 |
+| `POST /v1/activate` `{accountId, key, password}` | Bản 4 (CR-039 §4.2): key đúng, còn hạn, chưa dùng → đặt mật khẩu, đánh dấu key đã dùng, trả vé; ngược lại `ACTIVATION_FAILED` |
+| `GET/POST/PATCH /v1/admin/products`      | Bản 4 (CR-039 §4.3): thêm, sửa sản phẩm; đăng ký, đổi khóa phát hành. Cần `portal:products` hoặc `portal:owner`                      |
 
 - Admin chỉ cấp được quyền **chính mình đang có**; owner cấp bất kỳ. Quy tắc ngoài các điểm này: **chưa quyết**.
 - Mọi thao tác quản trị ghi vào `audit`.
@@ -90,7 +93,7 @@ Vé không mang số phiên bản key và không mang trạng thái bị chặn/
 
 - Mỗi app định nghĩa **danh mục permission đóng** (mã ổn định, tiếng Anh), lưu trong `products.permissions`. Mỗi lệnh Tauri kiểm permission ở **Rust** (UI chỉ ẩn/khóa nút).
 - Quyền trong vé có dạng `<product.id>:<code>`. App chỉ đọc quyền có tiền tố của nó; quyền lạ trong tiền tố của nó → từ chối vé.
-- Quyền quản trị cổng: `portal:admin`, `portal:owner` (tiền tố `portal` dành riêng cho PSH/Worker, không phải app trong danh mục). Mẫu vai trò cho `portal:*`: chưa quyết.
+- Quyền quản trị cổng: `portal:admin`, `portal:owner`, `portal:products` (bản 4, CR-039 §4.1: thêm, sửa sản phẩm, khóa phát hành; owner cấp) (tiền tố `portal` dành riêng cho PSH/Worker, không phải app trong danh mục). Mẫu vai trò cho `portal:*`: chưa quyết.
 
 Danh mục permission của acc-soft (mã ngắn; trong vé mang tiền tố `acc-soft:`):
 
@@ -123,7 +126,10 @@ Mẫu vai trò → permission (owner chốt 10/12/2026, Q-20.1; admin vẫn tick
 ### 3.5. Hành vi của app
 
 - App (acc-soft và app sau này) nhúng khóa công khai gốc; vé hợp lệ (`now < expiresAt`) → chạy **offline**.
-- **Làm mới** khi có mạng: lúc khởi động và định kỳ (chu kỳ **chưa quyết**). Đăng nhập lần đầu **cần mạng**. App tự đăng nhập được, không bắt buộc qua PSH.
+- **Đăng nhập ở launcher (bản 4, CR-039 §4.4, Q-39.3):** app **không có màn hình đăng nhập riêng**; vé đến từ PSH qua hộp thư. Không có vé hợp lệ → màn hình chờ "Mở Sổ Cái từ PortableSoftwareHub". Máy không có launcher thì không dùng được acc-soft.
+- App theo dõi hộp thư **khi đang chạy**: vé của tài khoản khác → chuyển tài khoản; vé bị xóa → về màn hình chờ.
+- **Đăng xuất ở launcher là đăng xuất mọi app** (Q-39.4): PSH ghi `psh-portal.signout` (id tài khoản) vào hộp thư; đúng tài khoản đang dùng thì app xóa vé đã lưu và về màn hình chờ. Menu tài khoản trong app bỏ **Đăng xuất**, giữ **Giấy phép**.
+- **Làm mới** khi có mạng: lúc khởi động và định kỳ (chu kỳ **chưa quyết**); app vẫn tự làm mới vé với Worker để chạy được khi launcher đóng. Đăng nhập lần đầu **cần mạng**.
 - Vé hết hạn mà không có mạng, hoặc Worker trả `ACCOUNT_BLOCKED` → **chế độ chỉ xem** (Q-20.15): chỉ còn `run.view` và `license.view`.
 - **Chống lùi đồng hồ:** app lưu thời điểm lớn nhất từng thấy; chi tiết **chưa quyết**.
 - Mỗi lần chạy, sửa, xuất ghi tài khoản vào nhật ký (audit trail đã có). Nhiều tài khoản trên một máy dùng chung dữ liệu máy (Q-20.16).
@@ -131,14 +137,20 @@ Mẫu vai trò → permission (owner chốt 10/12/2026, Q-20.1; admin vẫn tick
 ### 3.6. PortableSoftwareHub là launcher
 
 - Một lần đăng nhập cho mọi app; PSH ghi vé vào hộp thư của **từng app first-party đã cài**: `%APPDATA%\<appDataId>\licenses\inbox\`. `appDataId` lấy từ danh mục.
+- **Bản 4 (CR-039 §4.4):** mở PSH là màn hình **Đăng nhập** / **Kích hoạt bằng key**; chưa đăng nhập thì không vào trang nào. Mất mạng: có vé còn hạn (7 ngày, Q-39.5) thì vào được; cài, cập nhật, quản trị cần mạng. PSH giao vé khi đăng nhập, khi làm mới vé và ngay trước khi **Mở** một app. Đăng xuất: xóa vé chưa đọc (`psh-portal.key`) và ghi `psh-portal.signout` vào hộp thư của mọi app đã từng chạy; lần giao vé sau xóa `psh-portal.signout` trước khi ghi vé.
+- **Kích hoạt bằng key (bản 4, CR-039 §4.2):** khách nhập mã tài khoản, key, mật khẩu mới. Key là chuỗi ngẫu nhiên, admin thấy **một lần**, Worker chỉ lưu bản băm; dùng một lần, hạn mặc định 7 ngày (admin chọn được). Quên mật khẩu: admin cấp key mới. Key sai, hết hạn, đã dùng: cùng mã `ACTIVATION_FAILED`, tính vào khóa đăng nhập 5 lần / 15 phút.
 - Danh mục, cài, cập nhật, ghim, mở app: từ danh mục ký số + `manifest.json` của từng app (`portal.manifest/1`, ký bằng `release_key` của app). Kênh tải: Q-20.5, Q-20.10.
-- Mô-đun **"Quản lý tài khoản"** chỉ hiện khi vé có `portal:admin` hoặc `portal:owner`: tài khoản, tick quyền từ mẫu vai trò, chặn/mở, đặt lại mật khẩu, nhập/xuất Excel.
+- Mục **Quản trị** (bản 4, thay việc dùng lệnh `wrangler d1 execute`, `keytool`; CR-039 §1, §4.1, §4.3):
+  - **Tài khoản** (`portal:admin` hoặc `portal:owner`): tạo tài khoản bằng mật khẩu hoặc bằng **key kích hoạt**, tick quyền từ mẫu vai trò, chặn/mở, cấp key mới. Admin không tự cấp quyền mình không có. Nhập/xuất Excel (bản 3) chưa có trong CR-039.
+  - **Sản phẩm** (`portal:products` hoặc `portal:owner`; không có quyền thì không thấy trang): thêm, sửa sản phẩm (mã, `app_data_id`, tên, `manifest_url`, quyền, vai trò mẫu).
+  - **Khóa phát hành**: PSH sinh cặp Ed25519 trên máy người làm; khóa riêng lưu ra tệp người đó chọn (cảnh báo cất ngoài máy, mất là phải đổi khóa); chỉ khóa công khai gửi lên Worker (`release_key`). Đổi khóa: đăng ký khóa công khai mới, manifest ký bằng khóa cũ không còn được nhận. Ký manifest trong PSH (thay `keytool sign-manifest`): P2, làm sau (PSH-116).
+  - Owner đầu tiên vẫn tạo bằng lệnh một lần khi dựng Worker (README `portal-kit` §2).
 - PSH gọi Worker qua HTTPS: cần ADR ở PSH (PSH-100) thay thế phần local-only của ADR-0005 cho mục đích này.
 - PSH là Vue, app là React: không chia sẻ UI; chỉ chia sẻ crate Rust `license-format` (git dependency ghim tag).
 
 ### 3.7. Thêm app mới vào cổng
 
-Thêm một dòng vào bảng `products` (qua admin); app mới nhúng khóa công khai gốc và dùng `license-format`. Không build lại PSH, không đổi định dạng vé. Quy trình đầy đủ ở PSH-105.
+Người có `portal:products` thêm sản phẩm ở trang **Sản phẩm** của PSH và tạo khóa phát hành ngay tại đó (bản 4, CR-039 §4.3; không còn chèn dòng `products` bằng lệnh). App mới nhúng khóa công khai gốc và dùng `license-format`. Không build lại PSH, không đổi định dạng vé. Quy trình đầy đủ ở PSH-105.
 
 ### 3.8. Đánh đổi (chấp nhận)
 
@@ -181,8 +193,10 @@ Thêm một dòng vào bảng `products` (qua admin); app mới nhúng khóa cô
 | ------- | ------------------------------------------------------------------------------- | ---------- |
 | PSH-100 | ADR: PSH gọi Worker qua HTTPS (thay thế ADR-0005 local-only cho mục đích này)    | `IN_REVIEW` (ADR-0010 của PSH, owner chấp nhận 15/12/2026) |
 | PSH-101 | Launcher: danh mục/cài/cập nhật/ghim/mở từ danh mục ký + manifest               | `IN_REVIEW` trừ ghim app (chưa làm, Q-20.26) |
-| PSH-104 | Mô-đun "Quản lý tài khoản"                                                      | Chưa làm |
+| PSH-104 | Mô-đun "Quản lý tài khoản" (phạm vi bản 4: CR-039)                             | `IN_REVIEW` (PortableSoftwareHub#7, 16/12/2026) |
 | PSH-105 | Hướng dẫn vận hành: giữ khóa gốc, đổi khóa Worker, thêm app mới                  | Chưa làm |
+
+Task của bản 4 (PK-10…13, PSH-110…116, LIC-020…024): CR-039 §5, trạng thái ở `tasks.md`.
 
 ## 5. Hỏi đáp với owner
 
@@ -240,3 +254,13 @@ Bỏ vì owner (12/12/2026) chọn D1 + Worker: gọn hơn và bớt phần qu�
 - `catalog.json` có `seq`: danh mục ký bằng khóa Worker, không `seq`.
 - Dependency `argon2`, `chacha20poly1305`, `keyring` (nay chỉ còn là ứng viên ở PK-W2) và các task PK-002 cũ, PSH-102, PSH-103, PSH-106, phần tải sổ của LIC-007: thay bằng danh sách task §4.
 - Các điểm tự chốt cũ của §3.9 không còn áp dụng (thu hồi admin, sổ do admin ký, khóa phát hành sinh trong kho khóa owner, sao lưu không khôi phục `registry_state`); điểm còn đúng đã nằm ở §3.4 (`config.*.edit`, `license.view`), §3.6 (PSH-100) và ADR-015 (thời điểm UTC, RFC 3339).
+
+## 7. Thay đổi so với bản 3 (bản 4, 17/12/2026, theo CR-039)
+
+Owner duyệt CR-039 ngày 17/12/2026 (Q-39.1…Q-39.5):
+
+- §3.5: bỏ "app tự đăng nhập được, không bắt buộc qua PSH". Đăng nhập chỉ ở launcher; acc-soft không có màn hình đăng nhập, theo dõi hộp thư khi đang chạy, đăng xuất ở launcher là đăng xuất mọi app (`psh-portal.signout`).
+- §3.6: PSH bắt đăng nhập khi mở, vào offline bằng vé còn hạn; thêm **Kích hoạt bằng key**; mục **Quản trị** gồm Tài khoản, Sản phẩm, khóa phát hành sinh trên máy người làm.
+- §3.3, §3.4: thêm `POST /v1/activate`, `POST /v1/admin/accounts/{id}/activation-key`, `/v1/admin/products`, quyền `portal:products`.
+- §3.7: thêm app qua trang Sản phẩm thay cho lệnh `wrangler d1 execute`, `keytool`.
+- Không đổi: định dạng vé và chứng chỉ (`license-format`), hạn vé 7 ngày, chế độ chỉ xem.

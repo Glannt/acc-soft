@@ -2,7 +2,7 @@
 
 | Thuộc tính        | Giá trị |
 | ----------------- | ------- |
-| Trạng thái        | `DRAFT` 16/12/2026 — chờ chủ dự án duyệt |
+| Trạng thái        | `APPROVED` 17/12/2026 — chủ dự án duyệt theo thiết kế §4 (bản nháp 16/12/2026); đã sửa CR-020 lên bản 4, ADR-015 sửa đổi 3, `tasks.md` (LIC-024) |
 | Yêu cầu           | Chủ dự án, 16/12/2026 |
 | Sửa đổi nếu duyệt | CR-020 (bản 3 → bản 4: §3.5 đăng nhập trong app, §3.6 PSH, §3.7 thêm app); ADR-015; `tasks.md`; repo `Glannt/portal-kit` (Worker, keytool); repo `Glannt/PortableSoftwareHub` (launcher); hướng dẫn trong `Glannt/glannt-docs` |
 | Không thay đổi    | Định dạng vé và chứng chỉ (`license-format`), ngữ nghĩa đối soát, dữ liệu workbook không rời máy |
@@ -100,7 +100,7 @@ Admin không tự cấp quyền mình không có (quy tắc `delegable` hiện c
 | LIC-021 | Theo dõi inbox khi đang chạy; chuyển tài khoản; `psh-portal.signout` → màn hình chờ | PSH-112 |
 | LIC-022 | Menu tài khoản: bỏ Đăng xuất | LIC-020 |
 | LIC-023 | Sửa "Người tạo: Người dùng cục bộ" ở thẻ Tổng quan (`WorkflowTab.tsx:1651`) | — |
-| LIC-024 | Cập nhật CR-020 lên bản 4, ADR-015, hướng dẫn người dùng | LIC-020…022 |
+| LIC-024 | Cập nhật CR-020 lên bản 4, ADR-015, hướng dẫn người dùng (hướng dẫn người dùng ở `Glannt/glannt-docs`, làm riêng) | LIC-020…022 |
 
 Thứ tự: PK-10…12 và PSH-110, PSH-112 song song → PSH-111, PSH-104, PSH-113, LIC-020…022 → PK-13, PSH-114 → PSH-115 → LIC-024, PSH-105.
 
