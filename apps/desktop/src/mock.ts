@@ -34,6 +34,15 @@ export {
   renameWorkflow,
   restoreWorkflow,
 } from "./mockWorkflow";
+export {
+  dismissReceivedWorkflow,
+  findRecipient,
+  listReceivedWorkflows,
+  prepareWorkflowCopy,
+  receiveWorkflow,
+  sendWorkflowCopy,
+  sharingSettings,
+} from "./mockTransfers";
 import {
   defaultDaily,
   defaultInvoice,

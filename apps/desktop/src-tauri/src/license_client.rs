@@ -6,6 +6,7 @@
 //! marker) into the inbox, which is watched while the app runs.
 
 use std::fs;
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration as StdDuration;
 
@@ -22,6 +23,8 @@ use crate::license_gate;
 
 const WORKER_URL: &str = "https://portal-worker.tongnguyenthanhdo.workers.dev";
 const INBOX_MAX_BYTES: u64 = 64 * 1024;
+/// Largest server reply read; a workflow package is at most 128 KiB (CR-040).
+const REPLY_MAX_BYTES: u64 = 512 * 1024;
 /// Chosen here (ADR-015 leaves the period open).
 const REFRESH_EVERY: StdDuration = StdDuration::from_secs(6 * 60 * 60);
 /// Dropped by PSH when the launcher signs out; holds the account id (CR-039).
@@ -84,7 +87,13 @@ impl Http for ReqwestHttp {
             .and_then(|v| v.to_str().ok())
             .and_then(|v| DateTime::parse_from_rfc2822(v).ok())
             .map(|d| d.with_timezone(&Utc));
-        let body = response.text().map_err(|_| NetError)?;
+        let mut body = String::new();
+        std::io::Read::take(response, REPLY_MAX_BYTES + 1)
+            .read_to_string(&mut body)
+            .map_err(|_| NetError)?;
+        if body.len() as u64 > REPLY_MAX_BYTES {
+            return Err(NetError);
+        }
         Ok(Reply { status, body, date })
     }
 }
@@ -548,7 +557,6 @@ fn is_current_ticket(state: &AppState, ticket: &str) -> bool {
 
 /// Reads at most `INBOX_MAX_BYTES`; a longer file is refused, not truncated.
 fn read_capped(path: &Path) -> Option<String> {
-    use std::io::Read;
     let mut text = String::new();
     fs::File::open(path)
         .ok()?
@@ -646,7 +654,7 @@ pub fn start(app: &AppHandle, inbox: &Path) {
 
 // ----------------------------------------------------------------- commands
 
-async fn blocking<R, T, F>(app: AppHandle<R>, work: F) -> Result<T, CommandError>
+pub(crate) async fn blocking<R, T, F>(app: AppHandle<R>, work: F) -> Result<T, CommandError>
 where
     R: tauri::Runtime,
     T: Send + 'static,

@@ -1,7 +1,7 @@
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Inbox, Plus } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 
-import { errorMessage, getWorkflowStats, listWorkflowVersions, listWorkflows } from "../api";
+import { errorMessage, getWorkflowStats, listReceivedWorkflows, listWorkflowVersions, listWorkflows } from "../api";
 import { formatDateTime, formatNumber } from "../lib/format";
 import { runStatusLabels, runStatusTone } from "../lib/workflow";
 import type { WorkflowStats, WorkflowSummary } from "../types";
@@ -14,6 +14,7 @@ import { Checkbox } from "./ui/checkbox";
 import { Field, FieldLabel } from "./ui/field";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 import { useToast } from "../lib/toast";
+import { ReceivedWorkflowsModal } from "./WorkflowSharing";
 
 interface Card {
   workflow: WorkflowSummary;
@@ -53,6 +54,22 @@ export function WorkflowList({ onOpen, onCreate }: WorkflowListProps) {
   const [query, setQuery] = useState("");
   const [showArchived, setShowArchived] = useState(false);
   const archivedId = useId();
+  const canReceive = can("workflow.run");
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [waiting, setWaiting] = useState(0);
+  useEffect(() => {
+    if (!canReceive) {
+      return;
+    }
+    let cancelled = false;
+    // Only the badge: sharing off or no network says so when the box is opened.
+    listReceivedWorkflows()
+      .then((items) => !cancelled && setWaiting(items.length))
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [canReceive]);
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -89,11 +106,27 @@ export function WorkflowList({ onOpen, onCreate }: WorkflowListProps) {
           <h2 id="wf-list-title">Quy trình</h2>
           <p className="panel-lede">Bấm một quy trình để xem sơ đồ, sửa, chạy và xem các lần chạy.</p>
         </div>
-        <Button variant="default" onClick={onCreate} disabled={!can("workflow.edit")}>
-          <Plus size={16} aria-hidden />
-          Quy trình mới
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() => setInboxOpen(true)}
+            disabled={!canReceive}
+            aria-label={waiting > 0 ? `Được gửi, ${waiting} đang chờ` : undefined}
+          >
+            <Inbox size={16} aria-hidden />
+            Được gửi
+            {waiting > 0 && <Badge tone="info">{waiting}</Badge>}
+          </Button>
+          <Button variant="default" onClick={onCreate} disabled={!can("workflow.edit")}>
+            <Plus size={16} aria-hidden />
+            Quy trình mới
+          </Button>
+        </div>
       </div>
+
+      {inboxOpen && (
+        <ReceivedWorkflowsModal onCount={setWaiting} onOpen={onOpen} onClose={() => setInboxOpen(false)} />
+      )}
 
       <div className="wf-list-tools">
         <SearchBox value={query} onChange={setQuery} label="Tìm quy trình" placeholder="Tìm theo tên hoặc mã" />

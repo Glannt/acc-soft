@@ -113,7 +113,7 @@ Bảng của một tệp nhiều bảng (CR-038): tham số chữ `table` (bư�
 
 ## 6. Desktop (src-tauri)
 
-- 49 lệnh IPC, mỗi lệnh qua `license_gate::require` với permission trong `COMMAND_PERMS`.
+- 54 lệnh IPC, mỗi lệnh qua `license_gate::require` với permission trong `COMMAND_PERMS`.
 - Lỗi trả `CommandError { code, message }`; không gửi giá trị ô qua log.
 - Giấy phép: vé lưu ở SQLite; làm mới mỗi 6 giờ tới Worker; đọc hộp thư `<app_data>/licenses/inbox` do PSH ghi; đồng hồ lùi > 5 phút → chỉ xem.
 - Log: `tauri-plugin-log`, thư mục log `acc-soft`, mức Info, 5 MB × 5 tệp.
@@ -126,6 +126,7 @@ Bảng của một tệp nhiều bảng (CR-038): tham số chữ `table` (bư�
 - `RunWorkflowModal`: chọn tệp, chạy, xem kết quả trên sơ đồ, lưu lần chạy.
 - Thông báo: `useToast` (`lib/toast.ts`) trên sonner.
 - **Chế độ mock**: ngoài Tauri, `api.ts` dùng `mock*.ts` để UI chạy trong trình duyệt và Playwright. Một số mock chép lại logic Rust (đánh dấu `shortcut:`); kết quả thật luôn từ lõi.
+- `WorkflowSharing`: hộp Gửi cho người khác và màn Được gửi (CR-040); gọi Worker qua `transfers.rs`, không giữ khóa cơ sở dữ liệu khi chờ mạng.
 - UI không tính lại công thức tiền.
 
 ## 8. Kiểm thử

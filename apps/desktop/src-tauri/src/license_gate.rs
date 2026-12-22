@@ -66,6 +66,15 @@ pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("archive_workflow", Some(WorkflowEdit)),
     ("restore_workflow", Some(WorkflowEdit)),
     ("save_source_schema", Some(WorkflowEdit)),
+    // CR-040: the server also asks for `workflow.run` or `workflow.edit`.
+    ("sharing_settings", Some(WorkflowView)),
+    ("prepare_workflow_copy", Some(WorkflowEdit)),
+    ("find_recipient", Some(WorkflowEdit)),
+    ("send_workflow_copy", Some(WorkflowEdit)),
+    // CR-040 §4.2: receiving only adds a workflow, so running is enough.
+    ("list_received_workflows", Some(WorkflowRun)),
+    ("receive_workflow", Some(WorkflowRun)),
+    ("dismiss_received_workflow", Some(WorkflowRun)),
     ("save_reconcile_set", Some(ConfigReconcileEdit)),
     ("save_criteria_set", Some(ConfigCriteriaEdit)),
     ("save_library_criterion", Some(ConfigCriteriaEdit)),
@@ -314,6 +323,7 @@ mod tests {
             include_str!("commands.rs"),
             include_str!("workflows.rs"),
             include_str!("definitions.rs"),
+            include_str!("transfers.rs"),
         ];
         let marker = concat!("#[tauri::", "command]");
         let mut seen = BTreeSet::new();

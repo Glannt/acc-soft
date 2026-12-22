@@ -5,6 +5,7 @@ import {
   Ellipsis,
   GitBranchPlus,
   Pencil,
+  Send,
   SquarePen,
 } from 'lucide-react';
 import { Button } from './ui/button';
@@ -33,6 +34,7 @@ export function WorkflowMenu({
   onRename,
   onClone,
   onNewVersion,
+  onSend,
   onArchive,
   onRestore,
 }: {
@@ -45,6 +47,7 @@ export function WorkflowMenu({
   onRename: () => void;
   onClone: () => void;
   onNewVersion: () => void;
+  onSend: () => void;
   onArchive: () => void;
   onRestore: () => void;
 }) {
@@ -66,7 +69,7 @@ export function WorkflowMenu({
           </DropdownMenuTrigger>
         </TooltipTrigger>
         <TooltipContent>
-          Sửa, đổi tên, nhân bản, tạo phiên bản, lưu trữ
+          Sửa, đổi tên, nhân bản, tạo phiên bản, gửi, lưu trữ
         </TooltipContent>
       </Tooltip>
       <DropdownMenuContent
@@ -94,6 +97,12 @@ export function WorkflowMenu({
             onSelect={onNewVersion}
           >
             <GitBranchPlus /> Tạo phiên bản mới
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!canVersion}
+            onSelect={onSend}
+          >
+            <Send /> Gửi cho người khác…
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
