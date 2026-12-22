@@ -19,6 +19,7 @@ Owner là người duy nhất chạy các bước dưới đây: khóa phát hà
 
 ## Ghi chú
 
+- Máy thiếu WebView2: bộ cài tự tải từ Microsoft (cần mạng); không tải được thì dừng với mã lỗi, không cài dở. CI kiểm cả hai trường hợp bằng `scripts/test-installer.ps1`.
 - Bộ cài chưa ký Authenticode; PSH chỉ bắt buộc SHA-256 trong manifest khớp (quyết định tạm của kế hoạch 4, chờ owner xác nhận).
 - `productName` = `Sổ Cái` để khóa gỡ cài đặt HKCU trùng `displayName` trong danh mục; tệp chạy là `so-cai.exe`.
 
