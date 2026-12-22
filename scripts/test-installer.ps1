@@ -1,6 +1,6 @@
 #Requires -Version 7.0
 # Kiểm bộ cài trên máy chưa có WebView2: mất mạng thì dừng và báo lỗi, có mạng thì tự tải.
-# Gỡ WebView2 và sửa tệp hosts của máy, nên chỉ chạy trên máy CI dùng một lần.
+# Gỡ WebView2 và đổi tường lửa của máy, nên chỉ chạy trên máy CI dùng một lần.
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Chỉ chạy trên GitHub Actions: script gỡ WebView2 của máy.' }
 
@@ -30,17 +30,15 @@ if ($old) {
 Write-Host "WebView2 sau khi gỡ: '$(Get-WebView2Version)'"
 if (Get-WebView2Version) { throw 'Chưa gỡ được WebView2 nên không kiểm được gì.' }
 
-$hosts = "$env:SystemRoot\System32\drivers\etc\hosts"
-$before = [IO.File]::ReadAllText($hosts)
+# Tệp hosts không có tác dụng trên máy GitHub, nên chặn bằng tường lửa.
+Set-NetFirewallProfile -All -Enabled True
+$rule = New-NetFirewallRule -DisplayName 'so-cai-test' -Direction Outbound -Action Block -Program $setup.FullName
 try {
-  [IO.File]::WriteAllText($hosts, "$before`r`n127.0.0.1 go.microsoft.com`r`n")
-  Clear-DnsClientCache
   $code = Install-App
   Write-Host "Mất mạng: mã thoát $code"
   if ($code -eq 0 -or (Test-Path $exe)) { throw 'Thiếu WebView2 và mất mạng mà bộ cài vẫn báo xong.' }
 } finally {
-  [IO.File]::WriteAllText($hosts, $before)
-  Clear-DnsClientCache
+  $rule | Remove-NetFirewallRule
 }
 
 $code = Install-App
