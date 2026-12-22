@@ -2,6 +2,7 @@
 //! receiving one (CR-040). Packages and tickets are never logged; the network
 //! is never called while the database is locked.
 
+use audit_core::definition_store::DefinitionError;
 use audit_core::workflow_copy::{self, CopyError, TextGroup};
 use audit_core::workflow_store::WorkflowStoreError;
 use audit_infrastructure::license_store;
@@ -21,7 +22,9 @@ fn err(code: &'static str, message: &str) -> CommandError {
 }
 
 fn copy_error(error: &CopyError) -> CommandError {
-    if let CopyError::Workflow(WorkflowStoreError::Sqlite(inner)) = error {
+    if let CopyError::Workflow(WorkflowStoreError::Sqlite(inner))
+    | CopyError::Definition(DefinitionError::Sqlite(inner)) = error
+    {
         return CommandError::database("Không đọc hay lưu được quy trình", inner);
     }
     CommandError {
@@ -484,6 +487,27 @@ mod tests {
         assert_eq!(receive_with(&server, &b, "b", "t1").unwrap(), first);
         assert_eq!(names(&b).len(), 1);
         assert!(server.held.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_full_disk_while_receiving_leaves_the_item_to_try_again() {
+        let server = Server::default();
+        let (_a, a, key) = sender();
+        let (_b, b) = state("b");
+        send(&server, &a, &key).unwrap();
+        b.database
+            .lock()
+            .unwrap()
+            .conn
+            .execute_batch(
+                "CREATE TRIGGER stop BEFORE INSERT ON config_definition
+                 BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+            )
+            .unwrap();
+        let error = receive_with(&server, &b, "b", "t1").unwrap_err();
+        assert_eq!(error.code, "DATABASE_ERROR");
+        assert!(names(&b).is_empty());
+        assert_eq!(server.held.lock().unwrap().len(), 1);
     }
 
     #[test]

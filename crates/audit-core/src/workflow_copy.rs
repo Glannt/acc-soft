@@ -123,11 +123,7 @@ pub fn pack(conn: &Connection, key: &str, version: i64) -> Result<Value, CopyErr
                     })?;
             node["params"][version_param] = json!(stored.version);
             let mut definition = definition_store::validate_definition(kind, &stored.definition)?;
-            for criterion in definition["criteria"].as_array_mut().into_iter().flatten() {
-                if let Some(criterion) = criterion.as_object_mut() {
-                    criterion.remove("lib");
-                }
-            }
+            drop_library_links(&mut definition);
             definitions.insert((kind.as_str(), def_key, stored.version), definition);
         }
     }
@@ -142,6 +138,15 @@ pub fn pack(conn: &Connection, key: &str, version: i64) -> Result<Value, CopyErr
         return Err(CopyError::TooLarge);
     }
     Ok(package)
+}
+
+/// A library criterion belongs to one database; its key means nothing in another.
+fn drop_library_links(definition: &mut Value) {
+    for criterion in definition["criteria"].as_array_mut().into_iter().flatten() {
+        if let Some(criterion) = criterion.as_object_mut() {
+            criterion.remove("lib");
+        }
+    }
 }
 
 /// SHA-256 of a package, so what is sent is what the sender read.
@@ -258,6 +263,7 @@ fn checked(package: &Value) -> Result<Checked, CopyError> {
                 "WORKFLOW_SCHEMA_INVALID"
                     | "WORKFLOW_SCHEMA_VERSION"
                     | "NODE_TYPE_UNKNOWN"
+                    | "NODE_RESERVED"
                     | "PARAM_UNKNOWN"
                     | "EDGE_PORT_UNKNOWN"
             )
@@ -282,7 +288,7 @@ fn checked(package: &Value) -> Result<Checked, CopyError> {
         };
         let kind = DefinitionKind::parse(kind).ok_or(CopyError::Unsupported)?;
         let sent = &item["definition"];
-        let read = definition_store::validate_definition(kind, sent).map_err(|error| {
+        let mut read = definition_store::validate_definition(kind, sent).map_err(|error| {
             let newer = error
                 .details()
                 .iter()
@@ -298,6 +304,7 @@ fn checked(package: &Value) -> Result<Checked, CopyError> {
         if !keeps_all(sent, &read) {
             return Err(CopyError::Unsupported);
         }
+        drop_library_links(&mut read);
         let reference = (kind.as_str(), key.to_string(), version);
         if definitions.insert(reference, (kind, read)).is_some() {
             return Err(CopyError::Corrupt);

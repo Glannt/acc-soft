@@ -121,7 +121,7 @@ Mọi endpoint là `POST`, vé nằm trong thân như `/v1/refresh`:
 - Người gửi bị chặn sau khi gửi: mục đã gửi vẫn nhận được, vì đó là bản sao đã giao.
 - Giới hạn: thân yêu cầu `send` 160 KiB, endpoint khác giữ 16 KiB; hộp nhận tối đa 50 mục, từ một người gửi tối đa 10. Vượt: `INBOX_FULL`. Kiểm và ghi trong cùng một câu `INSERT … SELECT … WHERE`, chỉ đếm mục còn hạn.
 - Hết hạn sau 30 ngày: không hiện, không lấy được; bị xóa khi có người gửi hoặc mở hộp nhận.
-- `audit`: gửi, xóa; ghi mã hai tài khoản và mã lượt gửi, không ghi tên quy trình hay nội dung. Vé và gói không vào log ở cả hai phía.
+- `audit`: gửi, xóa (tự hết hạn thì không ghi); ghi mã hai tài khoản và mã lượt gửi, không ghi tên quy trình hay nội dung. Vé và gói không vào log ở cả hai phía.
 - App gọi mạng ngoài luồng giao diện, không giữ khóa cơ sở dữ liệu khi chờ, và giới hạn cỡ phản hồi.
 
 Giới hạn chấp nhận: người quản trị D1 đọc được gói trong lúc chờ nhận; đã gửi thì không rút lại được.

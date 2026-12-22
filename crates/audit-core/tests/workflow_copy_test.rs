@@ -264,7 +264,21 @@ fn library_links_are_not_sent() {
     )
     .unwrap();
     let key = list_workflows(&conn).unwrap()[0].key.clone();
-    assert!(!pack(&conn, &key, 1).unwrap().to_string().contains("lib-ao"));
+    let mut package = pack(&conn, &key, 1).unwrap();
+    assert!(!package.to_string().contains("lib-ao"));
+
+    // A package made by hand does not reach the recipient's library either.
+    definition(&mut package, "CRITERIA_SET")["definition"]["criteria"][0]["lib"] = json!("lib-ao");
+    let mut b = database();
+    receive(&mut b, "b", "t1", &package).unwrap();
+    let linked: i64 = b
+        .query_row(
+            "SELECT COUNT(*) FROM config_definition WHERE definition_json LIKE '%lib-ao%'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(linked, 0);
 }
 
 #[test]

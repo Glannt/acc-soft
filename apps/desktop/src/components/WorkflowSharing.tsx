@@ -3,6 +3,7 @@ import { toast } from "sonner";
 
 import {
   dismissReceivedWorkflow,
+  errorCode,
   errorMessage,
   findRecipient,
   listReceivedWorkflows,
@@ -71,6 +72,9 @@ function SharingDialog({
     </Dialog>
   );
 }
+
+/** Switched off on another machine: this screen must show the switch again. */
+const isSharingOff = (cause: unknown) => errorCode(cause) === "SHARING_OFF";
 
 /** The account's switch, read from the server when the dialog opens (CR-040 §4.3). */
 function useSharing() {
@@ -162,6 +166,9 @@ export function SendWorkflowModal({
       setFound({ person: await findRecipient(code), transferId: crypto.randomUUID() });
     } catch (cause) {
       setCodeError(errorMessage(cause));
+      if (isSharingOff(cause)) {
+        state.read();
+      }
     } finally {
       setBusy(false);
     }
@@ -185,6 +192,9 @@ export function SendWorkflowModal({
       setFound(null);
     } catch (cause) {
       toast.error("Chưa gửi được", { description: errorMessage(cause) });
+      if (isSharingOff(cause)) {
+        state.read();
+      }
     } finally {
       setBusy(false);
     }
@@ -294,7 +304,9 @@ export function ReceivedWorkflowsModal({
 }) {
   const id = useId();
   const state = useSharing();
-  const enabled = state.sharing?.enabled ?? false;
+  const { read } = state;
+  /** `null` until the server answers. */
+  const enabled = state.sharing?.enabled ?? null;
   const [items, setItems] = useState<ReceivedWorkflow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -307,14 +319,18 @@ export function ReceivedWorkflowsModal({
       setItems(next);
       onCount(next.length);
     } catch (cause) {
-      setError(errorMessage(cause));
+      if (isSharingOff(cause)) {
+        read();
+      } else {
+        setError(errorMessage(cause));
+      }
     }
-  }, [onCount]);
+  }, [onCount, read]);
 
   useEffect(() => {
     if (enabled) {
       void load();
-    } else {
+    } else if (enabled === false) {
       setItems(null);
       onCount(0);
     }
@@ -328,6 +344,8 @@ export function ReceivedWorkflowsModal({
       onOpen(key);
     } catch (cause) {
       toast.error("Chưa nhận được", { description: errorMessage(cause) });
+      // The item may be gone: received on another machine, or expired.
+      await load();
       setBusy(false);
     }
   };
