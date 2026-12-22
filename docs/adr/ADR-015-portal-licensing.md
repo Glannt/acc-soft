@@ -226,6 +226,15 @@ Owner duyệt [`CR-039`](../change-requests/CR-039-launcher-sso-admin-keys.md) (
 
 Rủi ro chấp nhận (CR-039 §6): người có `portal:products` quyết định được PSH cài gì lên máy khách, chỉ cấp cho người tin cậy; khóa riêng phát hành nằm trên máy người tạo, mất máy là phải đổi khóa; máy không có launcher thì không dùng được acc-soft.
 
+## Sửa đổi 4 theo CR-040 (owner duyệt 22/12/2026)
+
+Owner duyệt [`CR-040`](../change-requests/CR-040-send-workflow-copy.md). Không đổi định dạng vé và danh mục quyền: bản app cũ từ chối vé có mã quyền lạ, nên không thêm mã mới.
+
+- **Worker giữ tạm quy trình đang gửi** (bảng `workflow_sharing`, `workflow_transfers`, migration `0003`): xóa khi người nhận nhận hoặc bỏ qua, hoặc sau 30 ngày. Không giữ dòng dữ liệu, tệp hay kết quả.
+- Sáu endpoint `POST /v1/transfers/*` xác thực bằng vé trong body; trạng thái tài khoản, quyền và công tắc đọc từ D1 lúc gọi, không theo danh sách quyền trong vé.
+- Gửi cần `acc-soft:workflow.edit`, nhận cần `acc-soft:workflow.run`; `portal:owner` không tự có hai quyền này.
+- Thứ tự khi phát hành: migration `0003` → Worker → bản app mới.
+
 ## Thay đổi so với bản 2
 
 Bỏ vì owner (12/12/2026) chọn D1 + Worker (CR-020 bản 3):

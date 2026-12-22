@@ -70,6 +70,10 @@ fn server_error(status: u16, body: &str) -> CommandError {
             "TRANSFER_NOT_FOUND",
             "Mục này không còn. Có thể đã được nhận, bỏ qua hoặc hết hạn.",
         ),
+        Some("BAD_REQUEST" | "TRANSFER_CONFLICT") => err(
+            "TRANSFER_REJECTED",
+            "Máy chủ không nhận yêu cầu này. Nếu tên quy trình có biểu tượng cảm xúc, đổi tên rồi gửi lại.",
+        ),
         _ => {
             log::warn!("transfer call failed: status={status}");
             unreachable_server()
@@ -537,6 +541,8 @@ mod tests {
             ),
             (Some((409, "INBOX_FULL")), "INBOX_FULL"),
             (Some((413, "COPY_TOO_LARGE")), "COPY_TOO_LARGE"),
+            (Some((400, "BAD_REQUEST")), "TRANSFER_REJECTED"),
+            (Some((409, "TRANSFER_CONFLICT")), "TRANSFER_REJECTED"),
         ] {
             let server = Server {
                 fail: Some(("send", answer)),

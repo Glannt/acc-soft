@@ -1,0 +1,111 @@
+import { expect, test, type Page } from "@playwright/test";
+import { openWorkflowScreen } from "./open";
+
+// CR-040 on the browser preview: made-up people, no server.
+
+const toast = (page: Page) => page.locator("[data-sonner-toast]");
+const sharing = (page: Page) => page.getByRole("switch", { name: "Cho phép chia sẻ quy trình" });
+const openInbox = (page: Page) => page.getByRole("button", { name: /^Được gửi/ }).click();
+
+async function openSend(page: Page) {
+  await page.getByRole("button", { name: "Thao tác với quy trình" }).click();
+  await page.getByRole("menuitem", { name: "Gửi cho người khác…" }).click();
+}
+
+test("the switch is off at first; on shows the code and what is waiting", async ({ page }) => {
+  await page.goto("/");
+  await openInbox(page);
+  await expect(sharing(page)).not.toBeChecked();
+  await expect(page.getByText("Cho phép nhận và gửi quy trình từ người khác")).toBeVisible();
+  await expect(page.getByLabel("Mã nhận của bạn")).toHaveCount(0);
+
+  await sharing(page).click();
+  await expect(page.getByLabel("Mã nhận của bạn")).toHaveValue("K7M2-9QXP");
+  await expect(page.getByRole("list", { name: "Quy trình đang chờ" }).getByRole("listitem")).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Được gửi, 2 đang chờ" })).toBeVisible();
+
+  await openInbox(page);
+  await sharing(page).click();
+  await expect(page.getByLabel("Mã nhận của bạn")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Nhận", exact: true })).toHaveCount(0);
+});
+
+test("receiving opens the new workflow; the same name gets a number", async ({ page }) => {
+  const receive = async () => {
+    await openInbox(page);
+    if (!(await sharing(page).isChecked())) {
+      await sharing(page).click();
+    }
+    await page.getByRole("button", { name: "Nhận", exact: true }).first().click();
+  };
+  await page.goto("/");
+  await openInbox(page);
+  await sharing(page).click();
+  await page.getByRole("button", { name: "Nhận", exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: "Đối soát cuối ngày", level: 2, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
+  await expect(page.getByRole("button", { name: "Được gửi, 1 đang chờ" })).toBeVisible();
+  await receive();
+  await expect(page.getByRole("heading", { name: "Đối soát cuối ngày (2)", level: 2 })).toBeVisible();
+});
+
+test("ignoring asks first, then removes the item", async ({ page }) => {
+  await page.goto("/");
+  await openInbox(page);
+  await sharing(page).click();
+  const items = page.getByRole("list", { name: "Quy trình đang chờ" }).getByRole("listitem");
+  await items.first().getByRole("button", { name: "Bỏ qua" }).click();
+  const question = page.getByRole("alertdialog");
+  await question.getByRole("button", { name: "Đóng" }).click();
+  await expect(items).toHaveCount(2);
+  await items.first().getByRole("button", { name: "Bỏ qua" }).click();
+  await question.getByRole("button", { name: "Bỏ qua" }).click();
+  await expect(items).toHaveCount(1);
+  await expect(items).toContainText("Lan gửi");
+});
+
+test("sending: switch first, review the texts, find the person, send", async ({ page }) => {
+  await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
+  await openSend(page);
+  await expect(page.getByLabel("Mã nhận của người nhận")).toHaveCount(0);
+  await sharing(page).click();
+
+  await expect(page.getByText("Đừng gửi nếu có tên khách")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Danh sách chữ sẽ được gửi" }).getByRole("listitem")).not.toHaveCount(0);
+  const code = page.getByLabel("Mã nhận của người nhận");
+  const send = page.getByRole("button", { name: /^Gửi/ });
+  const find = page.getByRole("button", { name: "Tìm", exact: true });
+  await expect(send).toBeDisabled();
+
+  await code.fill("AAAA-AAAA");
+  await find.click();
+  await expect(page.getByText("Không có mã nhận này.")).toBeVisible();
+  await expect(send).toBeDisabled();
+  await code.fill("K7M2-9QXP");
+  await find.click();
+  await expect(page.getByText("Đây là mã nhận của chính bạn.")).toBeVisible();
+
+  await code.fill("QH4T-8WNC");
+  await find.click();
+  await expect(page.getByText("Hoa · QH4T-8WNC")).toBeVisible();
+  await expect(send).toBeEnabled();
+  // Another code, even of someone with the same name, must be looked up again.
+  await code.fill("R3VD-6JKF");
+  await expect(send).toBeDisabled();
+  await find.click();
+  await expect(page.getByText("Hoa · R3VD-6JKF")).toBeVisible();
+  await send.click();
+  await expect(toast(page)).toContainText("Đã gửi cho Hoa");
+  await expect(code).toHaveValue("");
+  await expect(send).toBeDisabled();
+});
+
+test("without a network: the reason and a retry, the list still works", async ({ page }) => {
+  await page.goto("/?sharing=offline");
+  await expect(page.getByRole("main").getByRole("listitem").first()).toBeVisible();
+  await expect(toast(page)).toHaveCount(0);
+  await openInbox(page);
+  await expect(page.getByRole("alert")).toContainText("Không kết nối được máy chủ");
+  await expect(page.getByRole("button", { name: "Thử lại" })).toBeVisible();
+});

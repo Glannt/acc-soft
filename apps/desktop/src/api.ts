@@ -40,6 +40,10 @@ import type {
   VersionDraft,
   OperatorInfo,
   LicenseView,
+  Sharing,
+  Recipient,
+  CopyPreview,
+  ReceivedWorkflow,
 } from "./types";
 
 export const isDesktop =
@@ -335,6 +339,49 @@ export function archiveWorkflow(key: string): Promise<void> {
 /** "Hiện lại" an archived workflow (WF-086). */
 export function restoreWorkflow(key: string): Promise<void> {
   return isDesktop ? invoke<void>("restore_workflow", { key }) : mock.restoreWorkflow(key);
+}
+
+// CR-040: a workflow is sent to another account as an independent copy.
+
+/** The switch "Cho phép chia sẻ quy trình"; sets it when `enabled` is given. */
+export function sharingSettings(enabled?: boolean): Promise<Sharing> {
+  return isDesktop ? invoke<Sharing>("sharing_settings", { enabled }) : mock.sharingSettings(enabled);
+}
+
+/** Every text a copy of this version would carry. */
+export function prepareWorkflowCopy(key: string, version: number): Promise<CopyPreview> {
+  return isDesktop
+    ? invoke<CopyPreview>("prepare_workflow_copy", { key, version })
+    : mock.prepareWorkflowCopy(key, version);
+}
+
+export function findRecipient(code: string): Promise<Recipient> {
+  return isDesktop ? invoke<Recipient>("find_recipient", { code }) : mock.findRecipient(code);
+}
+
+/** `id` names this sending: a retry with the same id arrives once. */
+export function sendWorkflowCopy(sending: {
+  id: string;
+  key: string;
+  version: number;
+  sha256: string;
+  code: string;
+}): Promise<void> {
+  return isDesktop ? invoke<void>("send_workflow_copy", sending) : mock.sendWorkflowCopy();
+}
+
+export function listReceivedWorkflows(): Promise<ReceivedWorkflow[]> {
+  return isDesktop ? invoke<ReceivedWorkflow[]>("list_received_workflows") : mock.listReceivedWorkflows();
+}
+
+/** "Nhận": the key of the new workflow. */
+export function receiveWorkflow(id: string): Promise<string> {
+  return isDesktop ? invoke<string>("receive_workflow", { id }) : mock.receiveWorkflow(id);
+}
+
+/** "Bỏ qua". */
+export function dismissReceivedWorkflow(id: string): Promise<void> {
+  return isDesktop ? invoke<void>("dismiss_received_workflow", { id }) : mock.dismissReceivedWorkflow(id);
 }
 
 /** The newest version of every Excel file schema (WF-073). */

@@ -42,7 +42,7 @@ Nguyên tắc:
 - OCR bill giấy; kê khai thuế; nối API KiotViet.
 - Xử lý hủy / trả hàng xuyên kỳ.
 - Bước viết code, HTTP, plugin trong quy trình.
-- Đồng bộ cấu hình lên cloud (CR-031, chưa duyệt).
+- Đồng bộ cấu hình lên cloud (CR-031, chưa duyệt). Gửi một bản sao quy trình cho tài khoản khác thì có (§5.1, CR-040); không có quy trình dùng chung.
 
 ## 3. Người dùng và quyền
 
@@ -52,8 +52,8 @@ Nguyên tắc:
 | Permission | Cho phép |
 |---|---|
 | `workflow.view` | Xem quy trình, sơ đồ, cấu hình |
-| `workflow.edit` | Tạo / sửa / đổi tên / lưu trữ quy trình, khai báo cột |
-| `workflow.run` | Chạy, chạy thử, lưu lần chạy, đổi trạng thái phát hiện (tạm, Q-20.20) |
+| `workflow.edit` | Tạo / sửa / đổi tên / lưu trữ quy trình, khai báo cột; gửi bản sao quy trình (CR-040) |
+| `workflow.run` | Chạy, chạy thử, lưu lần chạy, đổi trạng thái phát hiện (tạm, Q-20.20); nhận bản sao quy trình được gửi (CR-040) |
 | `run.view` | Xem lần chạy đã lưu và phát hiện |
 | `run.export` | Xuất kết quả (chưa có lệnh) |
 | `config.reconcile.edit` | Sửa cấu hình đối soát |
@@ -88,6 +88,9 @@ Nguyên tắc:
 - Tạo quy trình mới (tên 1–80 ký tự, không trùng quy trình chưa lưu trữ), nhân bản, đổi tên, lưu trữ, đưa lại. Mỗi việc ghi sự kiện.
 - Trang quy trình có 4 tab: Tổng quan (số lần chạy, tỷ lệ xong không lỗi, thời gian trung bình), Sơ đồ, Phiên bản, Lịch sử.
 - Phiên bản cũ: Xem, Sửa, **Khôi phục** (= tạo phiên bản mới chép từ bản đó).
+- **Gửi cho người khác** (CR-040): gửi bản sao độc lập của phiên bản đang xem tới mã nhận riêng của tài khoản kia. Trước khi gửi, hộp hiện mọi chữ có trong bản gửi. Người nhận bấm **Nhận** ở **Được gửi** thì có quy trình mới cùng cấu hình riêng; trùng tên thì thêm " (2)". Bản gửi không có tệp, kết quả chạy, nháp, vé hay tên tác giả.
+- Công tắc **Cho phép chia sẻ quy trình** mặc định tắt; tắt thì không gửi, không nhận và mã không tìm được. Quyền và công tắc do máy chủ kiểm.
+- Bản nhận được kiểm toàn bộ trước khi lưu, lưu trong một giao dịch: hỏng, thiếu cấu hình hoặc tạo từ bản app mới hơn thì từ chối, không lưu dở.
 
 ### 5.2 Sơ đồ và trình sửa (WF-FR-001, WF-FR-007)
 

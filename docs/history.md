@@ -43,6 +43,7 @@ Bản gộp CR-001…CR-037 và ADR-001…016, cập nhật 15/12/2026. Chỉ gh
 - Báo cáo cuối ngày KiotViet: chỉ dòng chứng từ (HD…, TH…, CHHD…) vào bảng; dòng tổng, tiêu đề nhóm, tổng giảm giá liệt kê riêng (CR-004 §4.1).
 - `payment_method` của một hóa đơn trong báo cáo cuối ngày = nhãn dòng tiêu đề gần nhất phía trên: `TM`, `CK`, `Ví`, `Thẻ`, `Khác`; dòng ngân hàng dưới CK cho `CK`. Không có tiêu đề → ô trống kèm `PAYMENT_GROUP_UNKNOWN`, không ghi `ALL`. Thêm cột `payment_group_row` (số dòng Excel của tiêu đề). `payment_group` giữ, cùng giá trị với `payment_method` (CR-028).
 - Báo cáo cuối ngày ra nhiều bảng (CR-038, duyệt 15/12/2026): nhận mẫu "Mã chứng từ" và "Mã giao dịch" theo ô tiêu đề cột mã; bảng Chứng từ + bảng tổng do người dùng gom từ nhóm dòng (Tổng phần / Phương thức / Tài khoản × Hóa đơn / Trả hàng), tối đa 8 bảng; dòng 324 mặc định vào bảng Trả hàng (Q-38.1); dòng chỉ có nhãn bỏ khỏi bảng, ghi chú (Q-38.2); tài khoản con chung bảng với phương thức, cột Loại dòng (Q-38.3). Danh sách phương thức thanh toán (nhãn ở cột mã) do người dùng khai, mặc định TM, CK, Ví, Thẻ, Khác; lõi quét theo danh sách (CR-038 §3.6). Các bước có ô Bảng; trống = bảng Chứng từ, bảng đó tắt thì `TABLE_UNKNOWN` (không tự sang bảng tổng: cùng tên cột, khác dòng).
+- Gửi quy trình cho tài khoản khác là gửi **bản sao độc lập**, không dùng chung, không cập nhật, không thu hồi; địa chỉ là mã nhận ngẫu nhiên `XXXX-XXXX` của từng tài khoản, vì tên hiển thị có thể trùng; công tắc mặc định tắt (CR-040, duyệt 22/12/2026).
 - Đây là nơi báo cáo **liệt kê** hóa đơn, không chứng minh tiền đã nhận. Hóa đơn hai phương thức có hai dòng, giữ nguyên, không gộp (CR-028 §3, DISC-009).
 - Tệp nhiều ngày (cả tháng / năm) nằm trong MVP; khóa theo Mã (hoặc Ngày + Mã) (CR-016 §1, §2.1 phần còn lại theo CR-018).
 - Lưu "Tạo" khi khai báo mới, "Lưu" khi đã có (xem §9). Sau khi lưu: thông báo bằng toast (CR-036).
@@ -184,7 +185,7 @@ Bản gộp CR-001…CR-037 và ADR-001…016, cập nhật 15/12/2026. Chỉ gh
 - PortableSoftwareHub (PSH) là launcher: một lần đăng nhập, ghi vé vào `%APPDATA%\<appDataId>\licenses\inbox\` (CR-020 §3.6, ADR-015).
 - Đăng nhập **chỉ ở launcher** (CR-039, duyệt 17/12/2026): acc-soft không có màn hình đăng nhập, không có vé thì màn hình chờ "Mở Sổ Cái từ PortableSoftwareHub"; theo dõi hộp thư khi đang chạy; đăng xuất PSH ghi `psh-portal.signout` → app về màn hình chờ. Kích hoạt tài khoản bằng key; trang Quản trị (Tài khoản, Sản phẩm, khóa phát hành) trong PSH thay lệnh `wrangler`/`keytool` (CR-020 bản 4 §3.5–3.7, ADR-015 sửa đổi 3).
 - Phát hành kèm `manifest.json` ký bằng khóa phát hành riêng của app (`portal.manifest/1`); `productName` = `Sổ Cái` (CR-020 LIC-008, ADR-015 §5.3, `docs/operations/release.md`).
-- Dữ liệu workbook không rời máy; Worker chỉ giữ tài khoản, quyền, nhật ký quản trị (CR-020 §1). Đồng bộ cấu hình lên cloud là `PROPOSED` (CR-031).
+- Dữ liệu workbook không rời máy; Worker chỉ giữ tài khoản, quyền, nhật ký quản trị (CR-020 §1) và bản sao quy trình đang chờ người nhận, tối đa 30 ngày (CR-040). Đồng bộ cấu hình lên cloud là `PROPOSED` (CR-031).
 
 ## 8. Giao diện
 

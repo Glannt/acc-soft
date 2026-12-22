@@ -1066,3 +1066,29 @@ export interface LicenseView {
   mode: "FULL" | "READ_ONLY" | null;
   reason: "EXPIRED" | "BLOCKED" | "CLOCK_ROLLBACK" | null;
 }
+
+/** CR-040: the account's switch "Cho phép chia sẻ quy trình"; `code` is `null` while off. */
+export interface Sharing {
+  enabled: boolean;
+  code: string | null;
+}
+
+/** Who a receive code belongs to. */
+export interface Recipient {
+  displayName: string;
+  code: string;
+}
+
+/** Every text a copy would carry, by the part it is in. */
+export interface CopyPreview {
+  sha256: string;
+  groups: { part: string; texts: string[] }[];
+}
+
+/** One workflow waiting in the inbox. */
+export interface ReceivedWorkflow {
+  id: string;
+  name: string;
+  senderName: string;
+  createdAt: string;
+}

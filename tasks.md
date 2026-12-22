@@ -56,6 +56,9 @@ Câu hỏi còn mở khác: `docs/history.md` §11.1.
 | LIC-020…022 | acc-soft: bỏ LoginScreen, màn hình chờ, theo dõi hộp thư, `psh-portal.signout`, bỏ Đăng xuất | P0 | `IN_REVIEW` (#41) | CR-039 §5 |
 | LIC-023 | Thẻ Tổng quan hiện đúng người tạo quy trình | P0 | `IN_REVIEW` (#42) | CR-039 §5 |
 | LIC-024 | CR-020 bản 4, ADR-015 sửa đổi 3; hướng dẫn người dùng ở `glannt-docs` còn mở | P0 | `DONE` phần tài liệu acc-soft; hướng dẫn người dùng `TODO` | CR-039 §5 |
+| PK-20 | Worker: migration `0003`, sáu endpoint `/v1/transfers/*`, test trên `MemStore` và D1 local | P1 | `IN_REVIEW` (portal-kit nhánh `feat/workflow-transfers`; chưa migration, chưa deploy) | CR-040 §7 |
+| CPY-001…003 | Gửi và nhận bản sao quy trình: lõi `workflow_copy.rs`, lệnh `transfers.rs`, hộp gửi, màn Được gửi, công tắc | P1 | `IN_REVIEW` (nhánh `feat/cr-040-share-workflow`) | CR-040 §7 |
+| CPY-004 | Chạy thử đủ quy trình với Worker và D1 local, hai cơ sở dữ liệu app | P1 | `TODO` | CR-040 §7 |
 | WIN-001 | Lưu / khôi phục cỡ, vị trí, phóng to cửa sổ (`tauri-plugin-window-state`); chưa thử trên Windows thật | P1 | `IN_REVIEW` | spec §7 |
 | WF-211 | Ô chọn cột chia ngăn Chung / Nhóm / Từng phép so | P2 | `IN_REVIEW` | CR-029 |
 

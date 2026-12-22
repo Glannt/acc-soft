@@ -64,6 +64,7 @@ import type {
 import { Badge } from './Badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { WorkflowMenu } from './WorkflowMenu';
+import { SendWorkflowModal } from './WorkflowSharing';
 import { AccountButton } from './Sidebar';
 import { TechnicalToggle, useTechnicalView } from './TechnicalToggle';
 import { WorkflowDiagram } from './WorkflowDiagram';
@@ -191,6 +192,7 @@ export function WorkflowTab({
   const [naming, setNaming] = useState<'new' | 'clone' | 'rename' | null>(
     startCreating ? 'new' : null,
   );
+  const [sending, setSending] = useState(false);
   const nameForm = useForm<NameValues>({
     resolver: zodResolver(nameSchema),
     defaultValues: { name: '' },
@@ -1529,6 +1531,7 @@ export function WorkflowTab({
               setTab('diagram');
               void startNewVersion();
             }}
+            onSend={() => setSending(true)}
             onArchive={() => void setArchived(true)}
             onRestore={() => void setArchived(false)}
           />
@@ -1595,6 +1598,15 @@ export function WorkflowTab({
               </Button>
             </div>
           </form>
+        )}
+
+        {viewed && sending && (
+          <SendWorkflowModal
+            workflowKey={key}
+            name={workflowName}
+            version={viewed.version.version}
+            onClose={() => setSending(false)}
+          />
         )}
 
         {viewed && runOpen && (
