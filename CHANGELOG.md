@@ -2,6 +2,29 @@
 
 Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, schema và quy tắc được đánh số riêng.
 
+## 0.3.0 — chưa phát hành
+
+### Gửi quy trình cho người khác (CR-040)
+
+- Menu của quy trình có **Gửi cho người khác…**: gửi một bản sao độc lập tới mã nhận riêng của tài khoản kia. Trước khi gửi, hộp hiện mọi chữ có trong bản gửi để soát. Tệp Excel, dữ liệu và kết quả chạy không được gửi.
+- Màn **Được gửi** ở danh sách quy trình: nhận hoặc bỏ qua. Bản nhận chạy được ngay trên tệp của mình, không phải khai báo lại; trùng tên thì thêm " (2)".
+- Công tắc **Cho phép chia sẻ quy trình** mặc định tắt; người gửi và người nhận đều phải bật.
+
+### Đăng nhập qua PortableSoftwareHub (CR-039)
+
+- Sổ Cái không còn màn hình đăng nhập và nút Đăng xuất riêng. Đăng nhập, đổi tài khoản và đăng xuất ở PortableSoftwareHub.
+
+### Khác
+
+- Thẻ Tổng quan hiện đúng người tạo quy trình.
+- Biểu tượng ứng dụng mới.
+
+### Lưu ý khi nâng cấp
+
+- Cài PortableSoftwareHub v0.1.0 trở lên **trước** khi cập nhật Sổ Cái: không có Hub thì không đăng nhập được.
+- Người gửi cần quyền `workflow.edit`, người nhận cần `workflow.run`. Tài khoản owner cũng phải được cấp hai quyền này.
+- Quy trình gửi đi nằm trên máy chủ cho tới khi được nhận hoặc bỏ qua, tối đa 30 ngày.
+
 ## 0.2.0 — bản thử (candidate), 12/12/2026
 
 Chưa phải bản production (AGENTS.md §13): CR-028, CR-029, CR-030 còn chờ duyệt, chưa có golden test được kế toán duyệt và chưa có nghiệm thu của kế toán. Chỉ dùng với dữ liệu thử hoặc dữ liệu đã được phép dùng.
