@@ -8,6 +8,7 @@ mod db;
 mod definitions;
 mod license_client;
 mod license_gate;
+mod transfers;
 mod views;
 mod window;
 mod workflows;
@@ -61,8 +62,6 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
     builder.invoke_handler(tauri::generate_handler![
         commands::app_status,
         license_client::license_status,
-        license_client::license_login,
-        license_client::license_logout,
         license_client::license_refresh,
         commands::load_audit_run,
         commands::get_finding_detail,
@@ -90,6 +89,13 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         workflows::rename_workflow,
         workflows::archive_workflow,
         workflows::restore_workflow,
+        transfers::sharing_settings,
+        transfers::prepare_workflow_copy,
+        transfers::find_recipient,
+        transfers::send_workflow_copy,
+        transfers::list_received_workflows,
+        transfers::receive_workflow,
+        transfers::dismiss_received_workflow,
         definitions::inspect_workbook_columns,
         definitions::list_source_schemas,
         definitions::save_source_schema,

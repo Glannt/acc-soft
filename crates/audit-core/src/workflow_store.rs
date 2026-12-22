@@ -19,7 +19,7 @@ use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
 use crate::workflow::{Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
 use import_engine::time::now_vietnam_iso;
 
-fn sha256(text: &str) -> String {
+pub(crate) fn sha256(text: &str) -> String {
     use std::fmt::Write;
     Sha256::digest(text.as_bytes())
         .iter()
@@ -458,7 +458,7 @@ pub fn overwrite_version(
 }
 
 /// The (kind, key param, version param) of each configuration a step reads.
-const DEFINITION_PARAMS: [(DefinitionKind, &str, &str); 3] = [
+pub(crate) const DEFINITION_PARAMS: [(DefinitionKind, &str, &str); 3] = [
     (DefinitionKind::SourceSchema, "schema", "schema_version"),
     (DefinitionKind::ReconcileSet, "set", "set_version"),
     (DefinitionKind::CriteriaSet, "criteria", "criteria_version"),
@@ -592,11 +592,30 @@ pub fn create_workflow_from(
     if let Some((source_key, _)) = source {
         workflow_id(conn, source_key)?.ok_or(WorkflowStoreError::NotFound)?;
     }
+    let event = match source {
+        Some(source) => WorkflowEventKind::ClonedFrom.with_source(actor, source),
+        None => WorkflowEventKind::Created.event(actor),
+    };
+    let tx = conn.unchecked_transaction()?;
+    let key = insert_workflow(&tx, &name, definition, event)?;
+    tx.commit()?;
+    log::info!("workflow created: key={key}");
+    Ok(key)
+}
+
+/// Writes a new workflow (`name` already checked) and its version 1 inside
+/// the caller's transaction; returns its key.
+pub(crate) fn insert_workflow(
+    tx: &Transaction<'_>,
+    name: &str,
+    definition: &str,
+    event: WorkflowEvent,
+) -> Result<String, WorkflowStoreError> {
     // The definition carries the workflow's name too; keep the two equal.
     // Unreadable JSON is left as it is for the validator to report.
     let definition = match serde_json::from_str::<Value>(definition) {
         Ok(Value::Object(mut object)) => {
-            object.insert("name".to_string(), Value::String(name.clone()));
+            object.insert("name".to_string(), Value::String(name.to_string()));
             Value::Object(object).to_string()
         }
         _ => definition.to_string(),
@@ -607,34 +626,27 @@ pub fn create_workflow_from(
         return Err(WorkflowStoreError::Invalid(problems));
     }
     let validated = validate_json(&definition).map_err(WorkflowStoreError::Invalid)?;
-    let tx = conn.unchecked_transaction()?;
     let id = Uuid::new_v4().to_string();
     tx.execute(
         "INSERT INTO workflow (id, key, name, created_at) VALUES (?1, ?2, ?3, ?4)",
         params![id, key, name, now_vietnam_iso()],
     )?;
     insert_version(
-        &tx,
+        tx,
         &id,
         &definition,
         validated.workflow.schema_version,
         Origin::User,
         None,
     )?;
-    let event = match source {
-        Some(source) => WorkflowEventKind::ClonedFrom.with_source(actor, source),
-        None => WorkflowEventKind::Created.event(actor),
-    };
     record_event(
-        &tx,
+        tx,
         &id,
         &WorkflowEvent {
-            new_name: Some(name.clone()),
+            new_name: Some(name.to_string()),
             ..event
         },
     )?;
-    tx.commit()?;
-    log::info!("workflow created: key={key}");
     Ok(key)
 }
 
@@ -680,7 +692,7 @@ impl WorkflowEventKind {
         }
     }
 
-    fn with_source(self, actor: &str, (key, version): (&str, i64)) -> WorkflowEvent {
+    pub(crate) fn with_source(self, actor: &str, (key, version): (&str, i64)) -> WorkflowEvent {
         WorkflowEvent {
             source_key: Some(key.to_string()),
             source_version: Some(version),
@@ -740,6 +752,40 @@ fn checked_name(
         return Err(WorkflowStoreError::NameTaken);
     }
     Ok(name.to_string())
+}
+
+/// `name`, or `name (2)`, `name (3)`… when a live workflow has it; cut to
+/// fit [`MAX_WORKFLOW_NAME_CHARS`].
+pub(crate) fn free_name(conn: &Connection, name: &str) -> Result<String, WorkflowStoreError> {
+    let mut number = 1;
+    loop {
+        let suffix = match number {
+            1 => String::new(),
+            _ => format!(" ({number})"),
+        };
+        let room = MAX_WORKFLOW_NAME_CHARS - suffix.chars().count();
+        let base: String = name.trim().chars().take(room).collect();
+        match checked_name(conn, &format!("{}{suffix}", base.trim_end()), None) {
+            Err(WorkflowStoreError::NameTaken) => number += 1,
+            done => return done,
+        }
+    }
+}
+
+/// The name `key` is shown by and the definition of its saved `version`.
+pub(crate) fn shown_version(
+    conn: &Connection,
+    key: &str,
+    version: i64,
+) -> Result<(String, String), WorkflowStoreError> {
+    let id = existing_version(conn, key, version)?;
+    let text = definition_json(conn, &id, version)?.ok_or(WorkflowStoreError::VersionNotFound)?;
+    let name = list_workflows(conn)?
+        .into_iter()
+        .find(|w| w.key == key)
+        .map(|w| w.name)
+        .ok_or(WorkflowStoreError::NotFound)?;
+    Ok((name, text))
 }
 
 fn is_archived(conn: &Connection, workflow_id: &str) -> rusqlite::Result<bool> {

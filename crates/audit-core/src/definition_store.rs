@@ -380,8 +380,22 @@ pub fn save_draft(
     definition: &Value,
     reason: Option<&str>,
 ) -> Result<i64, DefinitionError> {
-    let (text, hash, reason) = prepared(kind, key, definition, reason)?;
     let tx = conn.transaction()?;
+    let version = insert_draft(&tx, actor, kind, key, definition, reason)?;
+    tx.commit()?;
+    Ok(version)
+}
+
+/// [`save_draft`] inside the caller's transaction.
+pub(crate) fn insert_draft(
+    tx: &Transaction<'_>,
+    actor: &str,
+    kind: DefinitionKind,
+    key: &str,
+    definition: &Value,
+    reason: Option<&str>,
+) -> Result<i64, DefinitionError> {
+    let (text, hash, reason) = prepared(kind, key, definition, reason)?;
     let newest: Option<(i64, String)> = tx
         .query_row(
             "SELECT version, sha256 FROM config_definition
@@ -412,7 +426,7 @@ pub fn save_draft(
         ],
     )?;
     record(
-        &tx,
+        tx,
         actor,
         kind,
         key,
@@ -420,7 +434,6 @@ pub fn save_draft(
         DefinitionStatus::Draft,
         reason.as_deref(),
     )?;
-    tx.commit()?;
     Ok(version)
 }
 

@@ -92,6 +92,7 @@ test("⋯ holds edit, rename, copy, new version and archive; Tạo phiên bản 
     "Đổi tên…",
     "Nhân bản thành quy trình mới…",
     "Tạo phiên bản mới",
+    "Gửi cho người khác…",
     "Lưu trữ",
   ]);
   await page.getByRole("menuitem", { name: "Tạo phiên bản mới" }).click();

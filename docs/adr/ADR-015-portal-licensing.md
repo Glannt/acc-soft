@@ -1,9 +1,9 @@
 # ADR-015 — Vé ký số, Worker trên Cloudflare D1, danh mục và manifest của cổng nhiều sản phẩm
 
-- **Status:** Accepted (project owner, 12/12/2026, bản sửa đổi 2 theo CR-020 bản 3)
+- **Status:** Accepted (project owner, 12/12/2026, bản sửa đổi 2 theo CR-020 bản 3); sửa đổi 3 theo CR-039 (owner duyệt 17/12/2026), xem mục "Sửa đổi 3"
 - **Date:** 2026-12-12
 - **Deciders:** Project owner
-- **Change request:** [`CR-020`](../change-requests/CR-020-offline-license-and-permissions.md) bản 3 (§3, §6; task LIC-001)
+- **Change request:** [`CR-020`](../change-requests/CR-020-offline-license-and-permissions.md) bản 3 (§3, §6; task LIC-001); bản 4 và [`CR-039`](../change-requests/CR-039-launcher-sso-admin-keys.md) (task LIC-024)
 - **Related:** ADR-001…005 (Tauri/Rust, SQLite, tiền số nguyên), `AGENTS.md` §2 (thêm dependency), §6.3 (dữ liệu cá nhân), §10, §12
 
 > **Owner cần đọc kỹ / cần quyết**
@@ -59,7 +59,7 @@ Phương án 3.
 - Dạng `<product.id>:<code>`. `product.id` khớp `^[a-z0-9]+(-[a-z0-9]+)*$`, dài 2–32. `code` khớp `^[a-z0-9]+(\.[a-z0-9]+)*$`.
 - Ký tự `*` (`<product.id>:*`) chỉ hợp lệ trong `scope` của chứng chỉ, không hợp lệ trong vé.
 - Mỗi app chỉ đọc quyền có tiền tố của nó. Quyền lạ trong tiền tố của nó → `LICENSE_UNKNOWN_PERMISSION`. Quyền trùng → gộp. Vé không còn quyền nào của app → `LICENSE_NO_PRODUCT_ACCESS`.
-- Tiền tố `portal` dành riêng cho quyền quản trị cổng (`portal:admin`, `portal:owner`), không phải app trong danh mục.
+- Tiền tố `portal` dành riêng cho quyền quản trị cổng (`portal:admin`, `portal:owner`, `portal:products` từ sửa đổi 3), không phải app trong danh mục.
 
 ### 5. Ba định dạng
 
@@ -121,7 +121,7 @@ Kiểm bằng `releaseKey` của sản phẩm (không phải khóa gốc); `prod
 - Endpoint: `POST /v1/login`, `POST /v1/refresh` (tài khoản không `ACTIVE` → 403 `ACCOUNT_BLOCKED`), `GET /v1/catalog`, `/v1/admin/accounts` (cần vé có `portal:admin` hoặc `portal:owner`). Admin chỉ cấp quyền mình có; owner cấp bất kỳ; quy tắc khác: chưa quyết. `audit` không chứa dữ liệu cá nhân.
 - Mật khẩu băm trong D1, admin đặt lại. Thuật toán: **chưa quyết**, phải vừa 10 ms CPU/yêu cầu của Workers Free; ứng viên PBKDF2-SHA256 qua WebCrypto, argon2 tham số thấp; đo ở PK-W2.
 - App: vé còn hạn → chạy offline; làm mới khi có mạng (chu kỳ chưa quyết); vé hết hạn không mạng hoặc Worker báo bị chặn → chỉ xem (`run.view`, `license.view`); lưu thời điểm lớn nhất từng thấy để chống lùi đồng hồ (chi tiết chưa quyết).
-- PSH là launcher: ghi vé vào `%APPDATA%\<appDataId>\licenses\inbox\` của từng app đã cài; mô-đun quản trị chỉ hiện với `portal:admin`/`portal:owner`. PSH gọi Worker qua HTTPS cần ADR riêng ở PSH (PSH-100).
+- PSH là launcher: ghi vé vào `%APPDATA%\<appDataId>\licenses\inbox\` của từng app đã cài; mô-đun quản trị chỉ hiện với `portal:admin`/`portal:owner`. PSH gọi Worker qua HTTPS cần ADR riêng ở PSH (PSH-100). Đăng nhập chỉ ở launcher, quản trị và khóa phát hành trong PSH: xem "Sửa đổi 3".
 - Hạn mức miễn phí (developers.cloudflare.com, đọc 12/12/2026): Workers Free 100.000 yêu cầu/ngày, 10 ms CPU/yêu cầu; D1 Free 5 triệu dòng đọc/ngày, 100.000 dòng ghi/ngày, 5 GB lưu trữ (500 MB/cơ sở dữ liệu); giới hạn áp dụng từ 01/09/2026.
 
 ### 8. Mã lỗi ổn định
@@ -211,6 +211,29 @@ Phía PSH: owner chấp nhận cùng ADR-0010 của PSH (15/12/2026). Phía acc-
 - **PSH cài/cập nhật:** manifest tải từ `manifestUrl` của danh mục đã ký (chỉ `https://`, ≤ 4 MiB), kiểm bằng `verify_manifest` với `releaseKey` của sản phẩm; chọn tài sản đầu tiên tên kết thúc `-setup.exe`; SHA-256 phải khớp trước khi ghi đĩa; Authenticode `NOTSIGNED` được (tài sản cổng), chữ ký hỏng chặn; chạy `<tệp> /S`; sau đó `DisplayVersion` phải bằng bản manifest, nếu không → `PORTAL_INSTALL_FAILED`. Tệp tạm luôn bị xóa. Phiên bản: chuỗi khác là "có bản khác" (chống quay lui chưa quyết).
 - **PSH giao vé:** sau đăng nhập/làm mới/cài, ghi vé vào `%APPDATA%\<appDataId>\licenses\inbox\psh-portal.key` (tệp tạm rồi đổi tên, ghi đè lần sau) cho sản phẩm đã cài mà vé có permission. acc-soft đọc hộp thư khi khởi động như LIC-007.
 - **PSH mở app:** chạy tệp `DisplayIcon`, không đối số, không shell; không cần phiên PSH.
+
+## Sửa đổi 3 theo CR-039 (owner duyệt 17/12/2026)
+
+Owner duyệt [`CR-039`](../change-requests/CR-039-launcher-sso-admin-keys.md) (Q-39.1…Q-39.5). Không đổi định dạng vé, chứng chỉ, danh mục, manifest (§1–§6) và mã lỗi thư viện (§8). Thay các điểm sau:
+
+- **Đăng nhập một lần ở launcher:** acc-soft bỏ màn hình đăng nhập riêng (Q-39.3); không có vé hợp lệ → màn hình chờ "Mở Sổ Cái từ PortableSoftwareHub". PSH mở lên là **Đăng nhập** / **Kích hoạt bằng key**; mất mạng vẫn vào được khi vé còn hạn (Q-39.5).
+- **Giao vé và đăng xuất:** PSH giao `psh-portal.key` khi đăng nhập, làm mới và ngay trước khi **Mở** app. Đăng xuất PSH xóa vé chưa đọc và ghi `psh-portal.signout` (id tài khoản) vào hộp thư của mọi app đã từng chạy; app đúng tài khoản thì xóa vé đã lưu, về màn hình chờ (Q-39.4). Lần giao vé sau, PSH xóa `psh-portal.signout` trước khi ghi vé.
+- **Hộp thư:** thay điểm "chỉ đọc khi khởi động" ở mục "Quyết định khi làm LIC-002…007": app theo dõi hộp thư khi đang chạy; vé của tài khoản khác → chuyển tài khoản; vé bị xóa → về màn hình chờ. App vẫn tự làm mới vé với Worker mỗi 6 giờ.
+- **Quyền `portal:products`** (owner cấp): thêm, sửa sản phẩm; đăng ký, đổi khóa phát hành. Admin không tự cấp quyền mình không có.
+- **Key kích hoạt:** admin tạo tài khoản bằng mật khẩu hoặc key. Key ngẫu nhiên, hiện một lần, Worker chỉ lưu băm (bảng `activation_keys`, migration 0002), dùng một lần, hạn mặc định 7 ngày. `POST /v1/activate {accountId, key, password}` → vé; `POST /v1/admin/accounts/{id}/activation-key` cấp key mới, hủy key cũ chưa dùng. Sai, hết hạn, đã dùng: cùng mã `ACTIVATION_FAILED`, tính vào khóa đăng nhập 5 lần / 15 phút.
+- **Sản phẩm và khóa phát hành trong PSH** thay `wrangler d1 execute` và `keytool`: `GET/POST/PATCH /v1/admin/products` (kiểm `release_key` 32 byte, `manifest_url` https, JSON quyền/vai trò; ghi `audit`). PSH sinh cặp Ed25519 trên máy người làm; khóa riêng ghi ra tệp người đó chọn; chỉ khóa công khai gửi lên Worker. Đổi khóa: manifest ký bằng khóa cũ không còn được nhận. Ký manifest trong PSH: P2 (PSH-116); tới lúc đó vẫn dùng `keytool sign-manifest`.
+- Owner đầu tiên vẫn tạo bằng lệnh một lần khi dựng Worker.
+
+Rủi ro chấp nhận (CR-039 §6): người có `portal:products` quyết định được PSH cài gì lên máy khách, chỉ cấp cho người tin cậy; khóa riêng phát hành nằm trên máy người tạo, mất máy là phải đổi khóa; máy không có launcher thì không dùng được acc-soft.
+
+## Sửa đổi 4 theo CR-040 (owner duyệt 22/12/2026)
+
+Owner duyệt [`CR-040`](../change-requests/CR-040-send-workflow-copy.md). Không đổi định dạng vé và danh mục quyền: bản app cũ từ chối vé có mã quyền lạ, nên không thêm mã mới.
+
+- **Worker giữ tạm quy trình đang gửi** (bảng `workflow_sharing`, `workflow_transfers`, migration `0003`): xóa khi người nhận nhận hoặc bỏ qua, hoặc sau 30 ngày. Không giữ dòng dữ liệu, tệp hay kết quả.
+- Sáu endpoint `POST /v1/transfers/*` xác thực bằng vé trong body; trạng thái tài khoản, quyền và công tắc đọc từ D1 lúc gọi, không theo danh sách quyền trong vé.
+- Gửi cần `acc-soft:workflow.edit`, nhận cần `acc-soft:workflow.run`; `portal:owner` không tự có hai quyền này.
+- Thứ tự khi phát hành: migration `0003` → Worker → bản app mới.
 
 ## Thay đổi so với bản 2
 

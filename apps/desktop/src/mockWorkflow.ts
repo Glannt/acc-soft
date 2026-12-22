@@ -288,6 +288,7 @@ export async function getWorkflowStats(key: string): Promise<WorkflowStats> {
     averageDurationMs:
       durations.length > 0 ? Math.round(durations.reduce((sum, ms) => sum + ms, 0) / durations.length) : null,
     lastRun: runs[0] ? structuredClone(runs[0]) : null,
+    createdBy: "ketoan01",
   };
 }
 

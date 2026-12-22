@@ -168,6 +168,9 @@ pub struct WorkflowStatsView {
     pub failed: i64,
     pub average_duration_ms: Option<i64>,
     pub last_run: Option<WorkflowRunView>,
+    /// Account id that created (or cloned) the workflow; `LOCAL_USER` for data from before
+    /// sign-in existed; `None` when no creation event was logged (LIC-023).
+    pub created_by: Option<String>,
 }
 
 /// One logged workflow run (WF-031).

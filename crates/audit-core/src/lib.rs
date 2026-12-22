@@ -19,6 +19,7 @@ pub mod repository;
 pub mod rules;
 pub mod user_steps;
 pub mod workflow;
+pub mod workflow_copy;
 pub mod workflow_store;
 
 pub use finding::{Finding, Severity};

@@ -332,6 +332,8 @@ export interface WorkflowStats {
   /** `null` = no run with readable times; never 0 for unknown. */
   averageDurationMs: number | null;
   lastRun: WorkflowRun | null;
+  /** LIC-023: account id that created or cloned it; `LOCAL_USER` before sign-in existed; `null` if not logged. */
+  createdBy: string | null;
 }
 export type NodeRunStatus = "SUCCEEDED" | "FAILED" | "SKIPPED" | "INSUFFICIENT_DATA";
 export type SkipKind = "UPSTREAM_FAILED" | "BLOCKED" | "BRANCH_NOT_TAKEN";
@@ -1063,4 +1065,30 @@ export interface LicenseView {
   /** `null` while signed out. */
   mode: "FULL" | "READ_ONLY" | null;
   reason: "EXPIRED" | "BLOCKED" | "CLOCK_ROLLBACK" | null;
+}
+
+/** CR-040: the account's switch "Cho phép chia sẻ quy trình"; `code` is `null` while off. */
+export interface Sharing {
+  enabled: boolean;
+  code: string | null;
+}
+
+/** Who a receive code belongs to. */
+export interface Recipient {
+  displayName: string;
+  code: string;
+}
+
+/** Every text a copy would carry, by the part it is in. */
+export interface CopyPreview {
+  sha256: string;
+  groups: { part: string; texts: string[] }[];
+}
+
+/** One workflow waiting in the inbox. */
+export interface ReceivedWorkflow {
+  id: string;
+  name: string;
+  senderName: string;
+  createdAt: string;
 }
