@@ -197,10 +197,14 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
-      # Unsigned build of the executable only; installers come with release work.
-      - name: Build desktop executable
+      # Unsigned; the signed release is built by scripts/release.ps1.
+      - name: Build desktop executable and installer
         working-directory: apps/desktop
-        run: npm run tauri -- build --no-bundle
+        run: npm run tauri -- build --bundles nsis
+
+      - name: Install on a machine without WebView2
+        shell: pwsh
+        run: scripts/test-installer.ps1
 
       - uses: actions/upload-artifact@v4
         with:
