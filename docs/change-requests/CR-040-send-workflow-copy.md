@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | `DRAFT` rev 3, 22/12/2026 — đã soát độc lập, chờ chủ dự án duyệt |
+| Trạng thái | `APPROVED` rev 4, 22/12/2026 — chủ dự án duyệt, thêm công tắc §4.3. Chưa duyệt: chạy migration trên D1 thật, deploy Worker, phát hành |
 | Yêu cầu | Chủ dự án, 22/12/2026 |
 | Sửa đổi nếu duyệt | `spec.md` §2.2, §3, §5.1; `plan.md`; `tasks.md`; ADR-015 (Worker giữ tạm quy trình đang gửi); repo `Glannt/portal-kit` (`portal-worker`, migration `0003`) |
 | Quan hệ CR-031 | Không làm sao lưu / đồng bộ cấu hình; phần đó vẫn `PROPOSED` ở CR-031 |
@@ -57,9 +57,16 @@ Không dùng mã tài khoản (`accounts.id`) vì đó là tên đăng nhập: �
 4. **Bỏ qua** → hỏi lại, rồi xóa khỏi hộp nhận.
 5. Mất mạng: báo rõ và có **Thử lại**; quy trình đã nhận chạy offline.
 
-Mã của mình: màn **Được gửi** hiện "Mã nhận của bạn" và nút **Sao chép**.
-
 Quyền nhận: `workflow.run`. Đây là ngoại lệ có chủ ý: nhận tạo quy trình và cấu hình mới mà không cần `workflow.edit` hay `config.*.edit`, vì không đổi gì đã có. Kế toán nhận và chạy được; sửa, đổi tên, lưu trữ vẫn cần quyền sửa.
+
+### 4.3 Công tắc (chủ dự án, 22/12/2026)
+
+Đầu màn **Được gửi** có công tắc **Cho phép chia sẻ quy trình**, mô tả "Cho phép nhận và gửi quy trình từ người khác".
+
+- Mặc định **tắt**; lưu trên máy chủ theo tài khoản, nên như nhau trên mọi máy.
+- **Bật**: hiện "Mã nhận của bạn", nút **Sao chép** và hộp nhận. Lần bật đầu máy chủ cấp mã; tắt rồi bật lại vẫn mã cũ.
+- **Tắt**: ẩn mã và hộp nhận; người khác tìm mã này thấy "Không có mã nhận này"; máy chủ từ chối cả gửi lẫn nhận. Mục đang chờ không bị xóa, hiện lại khi bật nếu còn hạn.
+- Mở **Gửi cho người khác…** khi đang tắt: hộp hiện công tắc này trước, bật xong mới gửi được.
 
 ## 5. Thiết kế
 
@@ -93,14 +100,14 @@ Lưu xong mới báo máy chủ xóa. Nếu bước xóa lỗi, lần sau thấy
 
 Migration `0003`:
 
-- `receive_codes(account_id PRIMARY KEY, code UNIQUE)`
+- `workflow_sharing(account_id PRIMARY KEY, code UNIQUE, enabled)`
 - `workflow_transfers(id, sender_id, recipient_id, name, package, created_at, expires_at)`
 
 Mọi endpoint là `POST`, vé nằm trong thân như `/v1/refresh`:
 
 | Endpoint | Quyền | Việc |
 |---|---|---|
-| `/v1/transfers/my-code` | `workflow.run` | Trả mã nhận của mình; chưa có thì cấp |
+| `/v1/transfers/settings` `{enabled?}` | `workflow.run` hoặc `workflow.edit` | Có `enabled` thì đổi công tắc; trả `{enabled, code}`, `code` là `null` khi tắt |
 | `/v1/transfers/find` `{code}` | `workflow.edit` | Trả tên hiển thị |
 | `/v1/transfers/send` `{id, code, name, package}` | `workflow.edit` | Gửi; `id` do app sinh, gửi lại cùng `id` không tạo lượt thứ hai |
 | `/v1/transfers/inbox` | `workflow.run` | Hộp nhận của mình, không kèm gói |
@@ -108,6 +115,7 @@ Mọi endpoint là `POST`, vé nằm trong thân như `/v1/refresh`:
 | `/v1/transfers/done` `{id}` | `workflow.run`, đúng người nhận | Đã nhận hoặc bỏ qua: xóa; đã xóa rồi cũng coi là xong |
 
 - Chỉ nhận vé còn hạn. Trạng thái tài khoản và quyền đọc lại từ D1 bằng một hàm dùng chung với API quản trị, không tin danh sách quyền trong vé.
+- Công tắc của người gọi đang tắt: mọi endpoint trừ `settings` trả `SHARING_OFF`. Công tắc của người nhận đang tắt: `find` và `send` trả `RECIPIENT_NOT_FOUND` như mã không tồn tại.
 - Không phải người nhận: `404`, giống như mã không tồn tại.
 - Người nhận bị chặn hoặc không có `workflow.run`: `RECIPIENT_UNAVAILABLE`. Gửi cho mình: `RECIPIENT_SELF`.
 - Người gửi bị chặn sau khi gửi: mục đã gửi vẫn nhận được, vì đó là bản sao đã giao.
@@ -134,6 +142,7 @@ Giới hạn chấp nhận: người quản trị D1 đọc được gói trong 
 | AC-CPY-010 | Gửi lại cùng lượt, bấm Nhận hai lần, hoặc xóa trên máy chủ lỗi: chỉ có một quy trình mới |
 | AC-CPY-011 | Hộp đầy và mục hết hạn xử lý đúng §5.3 |
 | AC-CPY-012 | Mất mạng hoặc máy chủ lỗi: báo tiếng Việt, không treo giao diện, không lưu dở |
+| AC-CPY-014 | Công tắc mặc định tắt; khi tắt, gửi, tìm và nhận đều bị máy chủ từ chối; bật lại vẫn mã cũ và mục đang chờ còn đó |
 | AC-CPY-013 | Vé Worker mới cấp không có mã quyền mới |
 
 ## 7. Task
@@ -143,7 +152,7 @@ Giới hạn chấp nhận: người quản trị D1 đọc được gói trong 
 | PK-20 | portal-kit | Migration `0003`, `Store`, 6 endpoint, test trên `MemStore` và D1 local | duyệt CR |
 | CPY-001 | acc-soft | Tạo, kiểm và lưu gói trong `audit-core`; test AC-CPY-001…007 | duyệt CR |
 | CPY-002 | acc-soft | Lệnh Tauri và gọi Worker (dùng lại `Http.post`, thời gian chờ 10 giây); thêm tệp lệnh mới vào test quét quyền của `license_gate.rs` | PK-20, CPY-001 |
-| CPY-003 | acc-soft | Hộp gửi, màn Được gửi (có mã nhận) | CPY-002 |
+| CPY-003 | acc-soft | Hộp gửi, màn Được gửi (có công tắc và mã nhận) | CPY-002 |
 | CPY-004 | cả hai | Chạy đủ quy trình với Worker và D1 local, hai cơ sở dữ liệu app | CPY-003 |
 
 Migration trên D1 thật và deploy Worker: **chỉ khi chủ dự án đồng ý riêng**. Thứ tự: migration `0003` → Worker → bản app mới. Quay lui: deploy lại Worker cũ; bảng mới không ảnh hưởng bảng cũ.
