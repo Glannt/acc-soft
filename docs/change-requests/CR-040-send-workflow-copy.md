@@ -2,11 +2,14 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Trạng thái | `DRAFT` rev 2, 22/12/2026 — chờ chủ dự án duyệt |
+| Trạng thái | `DRAFT` rev 3, 22/12/2026 — đã soát độc lập, chờ chủ dự án duyệt |
 | Yêu cầu | Chủ dự án, 22/12/2026 |
 | Sửa đổi nếu duyệt | `spec.md` §2.2, §3, §5.1; `plan.md`; `tasks.md`; ADR-015 (Worker giữ tạm quy trình đang gửi); repo `Glannt/portal-kit` (`portal-worker`, migration `0003`) |
 | Quan hệ CR-031 | Không làm sao lưu / đồng bộ cấu hình; phần đó vẫn `PROPOSED` ở CR-031 |
-| Không thay đổi | Dữ liệu workbook không rời máy; ngữ nghĩa đối soát, tiền, golden fixtures; định dạng vé; danh mục quyền |
+| Người duyệt | Chủ dự án |
+| Pháp lý / kế toán | Không có: không thêm hay đổi công thức, quy tắc |
+| Tương thích | Không đổi dữ liệu sẵn có ở app; Worker chỉ thêm bảng; app cũ không bị ảnh hưởng |
+| Không thay đổi | Dòng dữ liệu, tệp và kết quả không rời máy (chỉ cấu hình được gửi: tên cột, tên sheet và chữ người dùng đã gõ hoặc chọn); ngữ nghĩa đối soát, tiền, golden fixtures; định dạng vé; danh mục quyền |
 
 ## 1. Yêu cầu và quyết định của chủ dự án (22/12/2026)
 
@@ -15,7 +18,9 @@
 - Chia sẻ là **tạo một quy trình mới giống quy trình này rồi gửi cho người đó**, không phải dùng chung một quy trình. Vì vậy không có theo dõi bản gốc, "Có bản mới", cập nhật hay thu hồi (rev 1 hiểu sai).
 - Gửi trong hệ thống. Phải tránh gửi nhầm khi hai người trùng tên: kiểm trùng tên, **hoặc** mỗi người một mã riêng, dán mã vào là gửi được.
 
-Chọn cách mã riêng: **mã tài khoản** hiện có (`accounts.id`) đã là khóa chính nên không thể trùng, không đổi được, và app đã hiện ở hộp Giấy phép. Tên hiển thị thì trùng được, nên chỉ dùng để người gửi xác nhận, không dùng để tìm người. Không cần sinh thêm loại mã mới.
+Chọn cách mã riêng: mỗi tài khoản có một **mã nhận** ngẫu nhiên 8 ký tự, ví dụ `K7M2-9QXP`, do máy chủ cấp một lần và không trùng.
+
+Không dùng mã tài khoản (`accounts.id`) vì đó là tên đăng nhập: đoán được, gõ nhầm có thể trúng người thật khác, và ai biết nó có thể làm khóa đăng nhập 15 phút. Tên hiển thị trùng được, nên chỉ để người gửi xác nhận.
 
 ## 2. Hiện trạng
 
@@ -39,22 +44,22 @@ Chọn cách mã riêng: **mã tài khoản** hiện có (`accounts.id`) đã l�
 
 ### 4.1 Gửi
 
-1. Menu của quy trình → **Gửi cho người khác…** (cần `workflow.edit`).
-2. Hộp hiện phiên bản sẽ gửi (bản đã lưu mới nhất, không gồm nháp) và **các chữ bạn đã gõ** để soát, kèm câu "Đừng gửi nếu có tên khách, số điện thoại hoặc số tài khoản".
-3. Dán mã người nhận → **Tìm** → hiện "‹Tên› · ‹mã›". Không thấy mã: "Không có tài khoản này". Không gửi cho chính mình.
+1. Menu của quy trình → **Gửi cho người khác…** (cần `workflow.edit`). Đang xem phiên bản nào thì gửi phiên bản đó; mở từ danh sách thì gửi bản mới nhất.
+2. Hộp hiện phiên bản sẽ gửi (không gồm nháp) và **mọi chữ có trong gói** để soát, lấy bằng cách duyệt toàn bộ gói nên không sót trường nào, kèm câu "Đừng gửi nếu có tên khách, số điện thoại hoặc số tài khoản".
+3. Dán mã nhận → **Tìm** → hiện "‹Tên› · ‹mã nhận›". Không thấy: "Không có mã nhận này". Không gửi cho chính mình. Sửa ô mã thì phải Tìm lại mới gửi được.
 4. **Gửi** → toast "Đã gửi cho ‹Tên›". Gửi cho người khác thì lặp lại bước 3; hộp vẫn mở.
 
 ### 4.2 Nhận
 
 1. Nút **Được gửi** ở danh sách quy trình, có số đang chờ. App hỏi máy chủ khi mở danh sách và khi bấm nút, không hỏi định kỳ.
-2. Mỗi dòng: tên quy trình, tên và mã người gửi, ngày gửi, **Nhận** / **Bỏ qua**.
-3. **Nhận** → tạo quy trình mới trên máy và mở nó. Trùng tên thì thêm " (2)", " (3)"…; đổi tên như mọi quy trình.
+2. Mỗi dòng: tên quy trình, tên người gửi, ngày gửi, **Nhận** / **Bỏ qua**.
+3. **Nhận** → tạo quy trình mới trên máy và mở nó. Trùng tên thì thêm " (2)", " (3)"…, cắt bớt tên để vừa 80 ký tự.
 4. **Bỏ qua** → hỏi lại, rồi xóa khỏi hộp nhận.
 5. Mất mạng: báo rõ và có **Thử lại**; quy trình đã nhận chạy offline.
 
-Mã của mình: hộp Giấy phép có thêm nút **Sao chép mã** cạnh mã tài khoản.
+Mã của mình: màn **Được gửi** hiện "Mã nhận của bạn" và nút **Sao chép**.
 
-Quyền nhận: `workflow.run`, vì nhận chỉ thêm quy trình mới, không đổi cấu hình có sẵn. Kế toán nhận và chạy được; sửa thì theo quyền sửa sẵn có của tài khoản đó.
+Quyền nhận: `workflow.run`. Đây là ngoại lệ có chủ ý: nhận tạo quy trình và cấu hình mới mà không cần `workflow.edit` hay `config.*.edit`, vì không đổi gì đã có. Kế toán nhận và chạy được; sửa, đổi tên, lưu trữ vẫn cần quyền sửa.
 
 ## 5. Thiết kế
 
@@ -62,9 +67,9 @@ Quyền nhận: `workflow.run`, vì nhận chỉ thêm quy trình mới, không 
 
 JSON `acc-soft.workflow-copy/1`: `format`, `workflow`, `definitions[] {kind, key, version, definition}`.
 
-- Khi tạo: ghim phiên bản của mọi bước, chỉ lấy định nghĩa bước dùng tới, bỏ `lib`, chuẩn hóa JSON. Thiếu hoặc không chạy được định nghĩa nào thì không cho gửi.
+- Khi tạo: ghim phiên bản của mọi bước, chỉ lấy định nghĩa bước dùng tới, bỏ `lib`, chuẩn hóa JSON. `workflow.name` là tên đang hiện, không phải tên cũ trước khi đổi. Thiếu hoặc không chạy được định nghĩa nào thì không cho gửi, nêu tên bước.
 - Không đưa vào: người tạo, lý do sửa, sự kiện, nháp, lần chạy, phát hiện, tên / hash tệp nguồn, vé.
-- Tối đa 128 KiB, 100 định nghĩa.
+- `package` là đối tượng JSON, tối đa 128 KiB; quá thì `COPY_TOO_LARGE`.
 
 ### 5.2 Kiểm tra trước khi lưu (app, trong lõi Rust)
 
@@ -72,61 +77,73 @@ Gói từ máy chủ là dữ liệu không tin cậy. Từ chối cả gói, kh
 
 | Tình huống | Mã |
 |---|---|
-| Định dạng lạ, bước lạ hoặc trường bản app này không biết (đọc rồi ghi lại không ra đúng nội dung cũ) | `COPY_FORMAT_UNSUPPORTED` — "Cần cập nhật Sổ Cái" |
+| Định dạng lạ, bước lạ, phép thử lạ, hoặc đọc rồi ghi lại bị **mất hay đổi** một khóa đã có. Khóa mặc định được thêm vào thì chấp nhận | `COPY_FORMAT_UNSUPPORTED` — "Cần cập nhật Sổ Cái" |
 | Quá cỡ, JSON hỏng | `COPY_CORRUPT` |
 | Bước nêu định nghĩa không có trong gói | `COPY_INCOMPLETE`, nêu tên bước |
+| Định nghĩa thừa, trùng (loại, mã, phiên bản), hoặc loại `CRITERION` | `COPY_CORRUPT` |
 | Sơ đồ hoặc định nghĩa không qua bộ kiểm hiện có | mã lỗi hiện có |
 
 Bị từ chối thì mục vẫn ở hộp nhận, để nhận lại sau khi cập nhật app.
 
-Lưu trong **một transaction**: mỗi định nghĩa có mã mới, phiên bản 1; sơ đồ trỏ sang mã mới. Không ghi đè và không dùng chung cấu hình sẵn có, kể cả khi giống hệt, vì "Lưu" ghi đè tại chỗ sẽ làm đổi quy trình khác. Sự kiện `CREATED` ghi `source_key` = mã lượt gửi.
+Lưu trong **một transaction**: mỗi (loại, mã cũ, phiên bản) có một mã mới, phiên bản 1; sơ đồ trỏ sang mã mới. Hàm lưu hiện có tự mở transaction, nên tách phần ghi để dùng chung. Không ghi đè và không dùng chung cấu hình sẵn có, kể cả khi giống hệt, vì "Lưu" ghi đè tại chỗ sẽ làm đổi quy trình khác. Tên cấu hình có thể trùng trong danh sách cấu hình; chấp nhận ở bản đầu. Sự kiện `CREATED` ghi `source_key` = mã lượt gửi.
 
-Lưu xong mới báo máy chủ xóa. Nếu bước xóa lỗi, lần sau thấy `source_key` đã có thì chỉ xóa lại, không tạo quy trình thứ hai.
+Lưu xong mới báo máy chủ xóa. Nếu bước xóa lỗi, lần sau thấy `source_key` đã có thì chỉ xóa lại, không tạo quy trình thứ hai. Kiểm `source_key` nằm trong cùng transaction với ghi, nên bấm đúp cũng chỉ ra một bản. Một lượt Nhận dùng một vé từ đầu tới cuối.
 
 ### 5.3 Worker
 
-Migration `0003`: `workflow_transfers(id, sender_id, recipient_id, name, package, created_at, expires_at)`.
+Migration `0003`:
+
+- `receive_codes(account_id PRIMARY KEY, code UNIQUE)`
+- `workflow_transfers(id, sender_id, recipient_id, name, package, created_at, expires_at)`
+
+Mọi endpoint là `POST`, vé nằm trong thân như `/v1/refresh`:
 
 | Endpoint | Quyền | Việc |
 |---|---|---|
-| `POST /v1/transfers/recipient` `{accountId}` | `workflow.edit` | Trả tên hiển thị của mã đó |
-| `POST /v1/transfers` `{recipientId, name, package}` | `workflow.edit` | Gửi |
-| `GET /v1/transfers` | `workflow.run` | Hộp nhận của mình, không kèm gói |
-| `GET /v1/transfers/{id}` | `workflow.run`, đúng người nhận | Lấy gói |
-| `DELETE /v1/transfers/{id}` | `workflow.run`, đúng người nhận | Đã nhận hoặc bỏ qua: xóa |
+| `/v1/transfers/my-code` | `workflow.run` | Trả mã nhận của mình; chưa có thì cấp |
+| `/v1/transfers/find` `{code}` | `workflow.edit` | Trả tên hiển thị |
+| `/v1/transfers/send` `{id, code, name, package}` | `workflow.edit` | Gửi; `id` do app sinh, gửi lại cùng `id` không tạo lượt thứ hai |
+| `/v1/transfers/inbox` | `workflow.run` | Hộp nhận của mình, không kèm gói |
+| `/v1/transfers/get` `{id}` | `workflow.run`, đúng người nhận | Lấy gói |
+| `/v1/transfers/done` `{id}` | `workflow.run`, đúng người nhận | Đã nhận hoặc bỏ qua: xóa; đã xóa rồi cũng coi là xong |
 
-- Xác thực bằng vé còn hạn như API quản trị; trạng thái và quyền đọc lại từ D1, không tin danh sách quyền trong vé.
+- Chỉ nhận vé còn hạn. Trạng thái tài khoản và quyền đọc lại từ D1 bằng một hàm dùng chung với API quản trị, không tin danh sách quyền trong vé.
 - Không phải người nhận: `404`, giống như mã không tồn tại.
-- Người nhận bị chặn hoặc không có `workflow.run`: `RECIPIENT_UNAVAILABLE`, không gửi.
-- Giới hạn: gói 128 KiB (chỉ endpoint gửi; endpoint khác giữ 16 KiB); mỗi hộp nhận tối đa 50 mục, mỗi người gửi tối đa 50 mục đang chờ.
-- Chưa nhận sau 30 ngày thì hết hạn; dòng hết hạn không hiện nữa và bị xóa ở lần gửi kế tiếp. Nhận xong thì nội dung bị xóa ngay.
+- Người nhận bị chặn hoặc không có `workflow.run`: `RECIPIENT_UNAVAILABLE`. Gửi cho mình: `RECIPIENT_SELF`.
+- Người gửi bị chặn sau khi gửi: mục đã gửi vẫn nhận được, vì đó là bản sao đã giao.
+- Giới hạn: thân yêu cầu `send` 160 KiB, endpoint khác giữ 16 KiB; hộp nhận tối đa 50 mục, từ một người gửi tối đa 10. Vượt: `INBOX_FULL`. Kiểm và ghi trong cùng một câu `INSERT … SELECT … WHERE`, chỉ đếm mục còn hạn.
+- Hết hạn sau 30 ngày: không hiện, không lấy được; bị xóa khi có người gửi hoặc mở hộp nhận.
 - `audit`: gửi, xóa; ghi mã hai tài khoản và mã lượt gửi, không ghi tên quy trình hay nội dung. Vé và gói không vào log ở cả hai phía.
+- App gọi mạng ngoài luồng giao diện, không giữ khóa cơ sở dữ liệu khi chờ, và giới hạn cỡ phản hồi.
 
-Giới hạn chấp nhận: người có `workflow.edit` đoán đúng một mã thì thấy tên hiển thị của tài khoản đó; người quản trị D1 đọc được gói trong lúc chờ nhận.
+Giới hạn chấp nhận: người quản trị D1 đọc được gói trong lúc chờ nhận; đã gửi thì không rút lại được.
 
 ## 6. Tiêu chí nghiệm thu
 
 | Mã | Tiêu chí |
 |---|---|
-| AC-CPY-001 | A gửi; B có cơ sở dữ liệu trống nhận, chọn tệp và chạy ra cùng kết quả, không khai báo gì |
+| AC-CPY-001 | A gửi; B có cơ sở dữ liệu trống nhận, chọn cùng tệp và chạy ra cùng số phát hiện, mức độ, câu báo và giá trị (mã cấu hình khác nhau), không khai báo gì |
 | AC-CPY-002 | B sửa bản nhận: quy trình của A không đổi, và ngược lại |
-| AC-CPY-003 | Gói không có khóa nào ngoài §5.1; test liệt kê đủ khóa |
-| AC-CPY-004 | Trùng tên quy trình: thêm số; cấu hình sẵn có không đổi SHA-256 |
-| AC-CPY-005 | Mỗi tình huống ở §5.2 bị từ chối và số dòng trong cơ sở dữ liệu không đổi |
-| AC-CPY-006 | Hai tài khoản trùng tên hiển thị: gói tới đúng mã đã dán; màn hình luôn hiện cả tên và mã |
-| AC-CPY-007 | Người khác, tài khoản bị chặn, vé hết hạn, thiếu quyền: máy chủ từ chối dù gọi thẳng API |
-| AC-CPY-008 | Xóa trên máy chủ lỗi sau khi lưu: nhận lại không tạo bản thứ hai |
-| AC-CPY-009 | Mất mạng hoặc máy chủ lỗi: báo tiếng Việt, không treo giao diện, không lưu dở |
-| AC-CPY-010 | App 0.2.0 vẫn đăng nhập được sau khi Worker mới chạy |
+| AC-CPY-003 | Gói không có khóa nào ngoài §5.1; quy trình đã đổi tên không lộ tên cũ |
+| AC-CPY-004 | Hộp soát hiện đủ mọi chữ có trong gói |
+| AC-CPY-005 | Trùng tên, kể cả tên đủ 80 ký tự: vẫn nhận được; cấu hình sẵn có không đổi SHA-256 |
+| AC-CPY-006 | Mỗi tình huống ở §5.2, và lỗi giữa chừng khi ghi: số dòng trong cơ sở dữ liệu không đổi |
+| AC-CPY-007 | Gói thiếu trường có giá trị mặc định vẫn nhận được; hai bước dùng hai phiên bản của cùng cấu hình vẫn chạy đúng |
+| AC-CPY-008 | Hai tài khoản trùng tên hiển thị có mã nhận khác nhau; gói tới đúng mã đã dán; đổi ô mã thì nút Gửi tắt |
+| AC-CPY-009 | Người khác, tài khoản bị chặn, vé hết hạn, thiếu quyền, gửi cho mình: máy chủ từ chối dù gọi thẳng API |
+| AC-CPY-010 | Gửi lại cùng lượt, bấm Nhận hai lần, hoặc xóa trên máy chủ lỗi: chỉ có một quy trình mới |
+| AC-CPY-011 | Hộp đầy và mục hết hạn xử lý đúng §5.3 |
+| AC-CPY-012 | Mất mạng hoặc máy chủ lỗi: báo tiếng Việt, không treo giao diện, không lưu dở |
+| AC-CPY-013 | Vé Worker mới cấp không có mã quyền mới |
 
 ## 7. Task
 
 | Mã | Repo | Việc | Phụ thuộc |
 |---|---|---|---|
-| PK-20 | portal-kit | Migration `0003`, `Store`, 5 endpoint, test trên `MemStore` và D1 local | duyệt CR |
-| CPY-001 | acc-soft | Tạo, kiểm và lưu gói trong `audit-core`; test AC-CPY-001…005 | duyệt CR |
-| CPY-002 | acc-soft | Lệnh Tauri và gọi Worker (dùng lại `Http`, thời gian chờ 10 giây) | PK-20, CPY-001 |
-| CPY-003 | acc-soft | Hộp gửi, hộp nhận, nút Sao chép mã | CPY-002 |
+| PK-20 | portal-kit | Migration `0003`, `Store`, 6 endpoint, test trên `MemStore` và D1 local | duyệt CR |
+| CPY-001 | acc-soft | Tạo, kiểm và lưu gói trong `audit-core`; test AC-CPY-001…007 | duyệt CR |
+| CPY-002 | acc-soft | Lệnh Tauri và gọi Worker (dùng lại `Http.post`, thời gian chờ 10 giây); thêm tệp lệnh mới vào test quét quyền của `license_gate.rs` | PK-20, CPY-001 |
+| CPY-003 | acc-soft | Hộp gửi, màn Được gửi (có mã nhận) | CPY-002 |
 | CPY-004 | cả hai | Chạy đủ quy trình với Worker và D1 local, hai cơ sở dữ liệu app | CPY-003 |
 
 Migration trên D1 thật và deploy Worker: **chỉ khi chủ dự án đồng ý riêng**. Thứ tự: migration `0003` → Worker → bản app mới. Quay lui: deploy lại Worker cũ; bảng mới không ảnh hưởng bảng cũ.
