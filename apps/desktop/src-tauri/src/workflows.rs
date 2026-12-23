@@ -230,6 +230,8 @@ pub fn get_workflow_run(
             inputs: detail.inputs.map(inputs_view),
             nodes: detail.nodes.into_iter().map(node_run_view).collect(),
             graph: graph_view(detail.graph),
+            definitions: crate::definitions::run_definitions(detail.definitions),
+            snapshot_exact: detail.snapshot_exact,
         })
         .map_err(|error| store_error(&error))
 }
@@ -335,33 +337,6 @@ pub fn check_workflow(
     )))
 }
 
-/// "Lưu thành phiên bản": saves a checked definition as a new version
-/// (WF-020); the draft of `base_version`, when given, is then removed (CR-007).
-#[tauri::command]
-pub fn save_workflow_draft(
-    key: String,
-    definition: serde_json::Value,
-    note: Option<String>,
-    base_version: Option<i64>,
-    state: State<'_, AppState>,
-) -> Result<i64, CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
-    let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
-    let database = lock_database(&state)?;
-    let saved = workflow_store::save_draft(
-        &database.conn,
-        &key,
-        &definition.to_string(),
-        note.as_deref(),
-    )
-    .map_err(|error| store_error(&error))?;
-    if let Some(base) = base_version {
-        workflow_store::discard_version_draft(&database.conn, &key, base)
-            .map_err(|error| store_error(&error))?;
-    }
-    Ok(saved)
-}
-
 /// CR-023 §3.5 "Lưu": rewrites `version` in place (no new version) and
 /// removes its draft.
 #[tauri::command]
@@ -375,31 +350,6 @@ pub fn overwrite_workflow_version(
     let database = lock_database(&state)?;
     workflow_store::overwrite_version(&database.conn, &key, version, &definition.to_string())
         .map_err(|error| store_error(&error))
-}
-
-/// CR-023 §3.5 "Tạo phiên bản mới": `version` keeps the configuration
-/// versions it uses; the new version, from `definition`, gets its own.
-/// Returns the new version.
-#[tauri::command]
-pub fn create_workflow_version(
-    key: String,
-    version: i64,
-    definition: serde_json::Value,
-    note: Option<String>,
-    state: State<'_, AppState>,
-) -> Result<i64, CommandError> {
-    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
-    let note = note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
-    let mut database = lock_database(&state)?;
-    workflow_store::new_version(
-        &mut database.conn,
-        &actor,
-        &key,
-        version,
-        &definition.to_string(),
-        note.as_deref(),
-    )
-    .map_err(|error| store_error(&error))
 }
 
 /// The working draft of one version (CR-007, WF-101), if any.

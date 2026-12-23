@@ -17,8 +17,6 @@ import {
   listWorkflows,
   renameWorkflow,
   restoreWorkflow,
-  saveWorkflowDraft,
-  createWorkflowVersion,
   loadAuditRun,
   rerunWorkflowRun,
   getVersionDraft,
@@ -27,6 +25,7 @@ import { RunResultTables } from './ResultTable';
 import { RunFindings } from './RunFindings';
 import { RunWorkflowModal } from './RunWorkflowModal';
 import { StepSummary } from './StepSummary';
+import { RunDefinitions } from '../lib/runDefinitions';
 import { useLicense } from '../lib/useLicense';
 import { creatorLabel } from '../lib/license';
 import { diffLines, paramValueText } from '../lib/plainWorkflow';
@@ -500,33 +499,6 @@ export function WorkflowTab({
     }
   };
 
-  // CR-023 §3.5: the only way to make a version. The version on screen keeps the configuration it
-  // uses now; the new one gets its own copy of each, which "Lưu" then rewrites.
-  const startNewVersion = async () => {
-    if (!viewed || acting) {
-      return;
-    }
-    setActing(true);
-    try {
-      const made = await createWorkflowVersion(
-        key,
-        viewed.version.version,
-        definitionFromGraph(viewed, schemaVersion),
-        null,
-      );
-      setVersion(made);
-      reload();
-      setNotice({
-        title: 'Đã tạo phiên bản',
-        text: `Đã tạo v${made} từ v${viewed.version.version}. Bấm Sửa để sửa v${made}.`,
-      });
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setActing(false);
-    }
-  };
-
   // WF-164: which versions have a draft, for the Phiên bản tab.
   const [drafted, setDrafted] = useState<Set<number>>(new Set());
   useEffect(() => {
@@ -553,47 +525,6 @@ export function WorkflowTab({
       cancelled = true;
     };
   }, [key, versions, editing]);
-
-  // WF-164: "Khôi phục" asks first, then saves a copy of the old version as the newest.
-  const [restoring, setRestoring] = useState<number | null>(null);
-  const restoreVersion = async (from: number) => {
-    if (acting || !catalog) {
-      return;
-    }
-    setActing(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const old = await getWorkflowGraph(key, from);
-      if (
-        old.nodes.some(
-          (node) => !catalog.nodes.some((spec) => spec.kind === node.kind),
-        )
-      ) {
-        setError(
-          `v${from} có bước không còn trong danh mục nên không khôi phục được; vẫn xem được sơ đồ và lần chạy cũ.`,
-        );
-        return;
-      }
-      const made = await saveWorkflowDraft(
-        key,
-        definitionFromGraph(old, schemaVersion),
-        `Khôi phục từ v${from}`,
-        from,
-      );
-      setRestoring(null);
-      setVersions(await listWorkflowVersions(key));
-      setVersion(made);
-      setNotice({
-        title: 'Đã khôi phục',
-        text: `Đã tạo v${made} giống hệt v${from}. Các phiên bản và lần chạy cũ giữ nguyên.`,
-      });
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setActing(false);
-    }
-  };
 
   /** "Sửa" on a row: the editor opens on that version (or its draft). */
   const editVersion = async (target: number) => {
@@ -1172,6 +1103,7 @@ export function WorkflowTab({
   if (runView) {
     // WF-134 (CR-015 §3.2): the run's own page. Every number comes from the core's run log.
     return (
+      <RunDefinitions.Provider value={detail?.definitions ?? null}>
       <section
         className='panel wf-panel wf-detail wf-run-page'
         aria-label={workflowName || 'Quy trình'}
@@ -1222,6 +1154,12 @@ export function WorkflowTab({
                 </span>
               ))}
             </p>
+            {detail && !detail.snapshotExact && (
+              <p className='muted'>
+                Lần chạy từ trước khi lịch sử tự giữ sơ đồ: sơ đồ này được chép
+                lại khi nâng cấp, có thể khác lúc chạy.
+              </p>
+            )}
           </div>
           <span className='wf-tools-gap' />
           <TechnicalToggle
@@ -1238,7 +1176,7 @@ export function WorkflowTab({
               }
               title={
                 selectedRun.rerunnable
-                  ? 'Chạy lại với đúng những gì lần này đã dùng'
+                  ? 'Chạy lại các tệp của lần này với nội dung quy trình hiện tại'
                   : 'Lần chạy này được ghi trước khi lưu đầu vào nên không chạy lại được'
               }
             >
@@ -1368,6 +1306,7 @@ export function WorkflowTab({
           </aside>
         </div>
       </section>
+      </RunDefinitions.Provider>
     );
   }
 
@@ -1520,17 +1459,13 @@ export function WorkflowTab({
               viewed !== null && catalog !== null && !removedStep && !acting
             }
             canCopy={viewed !== null}
-            canVersion={viewed !== null && catalog !== null && !removedStep}
+            canSend={viewed !== null && catalog !== null && !removedStep}
             onEdit={() => {
               setTab('diagram');
               void startEdit();
             }}
             onRename={() => startNaming('rename')}
             onClone={() => startNaming('clone')}
-            onNewVersion={() => {
-              setTab('diagram');
-              void startNewVersion();
-            }}
             onSend={() => setSending(true)}
             onArchive={() => void setArchived(true)}
             onRestore={() => void setArchived(false)}
@@ -1614,6 +1549,7 @@ export function WorkflowTab({
             workflowKey={key}
             version={viewed.version.version}
             nodes={viewed.nodes}
+            edges={viewed.edges}
             onClose={() => setRunOpen(false)}
             onOpenRun={(id) => {
               setRunOpen(false);
@@ -1781,37 +1717,7 @@ export function WorkflowTab({
           value='versions'
           className='wf-tab-page'
         >
-          {/* WF-164 (CR-015 §5.4): versions are never changed or deleted; an old one comes back as a new copy. */}
-          {restoring !== null && (
-            <div
-              className='wf-confirm'
-              role='alertdialog'
-              aria-labelledby='wf-restore-title'
-            >
-              <strong id='wf-restore-title'>
-                Khôi phục v{restoring} thành v{(versions[0]?.version ?? 0) + 1}?
-              </strong>
-              <span>
-                Phiên bản mới chép y nguyên sơ đồ của v{restoring}. Không phiên
-                bản nào bị ghi đè hay xóa; các lần chạy cũ giữ nguyên.
-              </span>
-              <div className='wf-actions'>
-                <Button
-                  variant='default'
-                  disabled={acting}
-                  onClick={() => void restoreVersion(restoring)}
-                >
-                  {acting ? 'Đang khôi phục…' : `Khôi phục v${restoring}`}
-                </Button>
-                <Button
-                  variant='outline'
-                  onClick={() => setRestoring(null)}
-                >
-                  Hủy
-                </Button>
-              </div>
-            </div>
-          )}
+          {/* CR-041: "Lưu" makes no version; the ones made before stay to look at, or to copy into a workflow of their own. */}
           <div className='table-frame'>
             <table className='wf-table'>
               <caption className='sr-only'>
@@ -1867,7 +1773,7 @@ export function WorkflowTab({
                       >
                         Xem
                       </Button>
-                      {index === 0 ? (
+                      {index === 0 && (
                         <Button
                           variant='outline'
                           aria-label={`Sửa v${item.version}`}
@@ -1875,15 +1781,6 @@ export function WorkflowTab({
                           onClick={() => void editVersion(item.version)}
                         >
                           Sửa
-                        </Button>
-                      ) : (
-                        <Button
-                          variant='outline'
-                          aria-label={`Khôi phục v${item.version}`}
-                          disabled={!can('workflow.edit') || !catalog || acting}
-                          onClick={() => setRestoring(item.version)}
-                        >
-                          Khôi phục
                         </Button>
                       )}
                     </td>

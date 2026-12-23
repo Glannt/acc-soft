@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
   editorMenuItem,
-  makeNewVersion,
   openWorkflowScreen,
   startEditing,
   startNewWorkflow,
@@ -39,19 +38,6 @@ async function createWorkflow(page: Page, name: string) {
     page.getByRole('group', { name: 'Quản lý quy trình' }),
   ).toBeVisible();
   await expect(versionSelect(page)).toHaveAttribute('data-value', '1');
-}
-
-/** The house Select opens its own list; pick like a user does. */
-async function pickVersion(page: Page, version: number) {
-  await versionSelect(page).click();
-  await page
-    .getByRole('listbox')
-    .getByRole('option', { name: new RegExp(`^v${version}( |$)`) })
-    .click();
-  await expect(versionSelect(page)).toHaveAttribute(
-    'data-value',
-    String(version),
-  );
 }
 
 async function versionsListed(page: Page) {
@@ -103,9 +89,6 @@ test('one header line, then the version bar, then the canvas down to the bottom 
   await expect(
     page.getByRole('button', { name: 'Sửa', exact: true }),
   ).toHaveCount(0);
-  await expect(
-    page.getByRole('button', { name: 'Tạo phiên bản mới' }),
-  ).toHaveCount(0);
   const stage = await at(page.locator('.wf-view-stage'));
   expect(stage.y).toBeGreaterThan(run.y + run.height - 1);
   expect(stage.y + stage.height).toBeGreaterThan(
@@ -123,7 +106,7 @@ test('a version with removed steps is view-only', async ({ page }) => {
     page.getByRole('menuitem', { name: 'Sửa', exact: true }),
   ).toBeDisabled();
   await expect(
-    page.getByRole('menuitem', { name: 'Tạo phiên bản mới' }),
+    page.getByRole('menuitem', { name: 'Gửi cho người khác…' }),
   ).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(
@@ -131,12 +114,11 @@ test('a version with removed steps is view-only', async ({ page }) => {
   ).toBeVisible();
 });
 
-test('the ⋯ menu (Lưu, Hủy) and the note stay in view while editing', async ({ page }) => {
+test('the ⋯ menu (Lưu, Hủy) stays in view while editing', async ({ page }) => {
   await createWorkflow(page, 'Thanh lưu');
   await startEditing(page);
   const menu = page.getByRole('button', { name: 'Thao tác với bản đang sửa' });
   await expect(menu).toBeInViewport();
-  await expect(page.getByLabel('Ghi chú cho phiên bản')).toBeInViewport();
   await page.mouse.wheel(0, 3000);
   await page.waitForTimeout(200);
   await expect(menu).toBeInViewport();
@@ -216,7 +198,6 @@ test('Ctrl+S keeps a draft; Ctrl+Shift+S saves the version', async ({
   await createWorkflow(page, 'Phím tắt');
   await startEditing(page);
   await setDescription(page, 'lưu bằng phím');
-  await page.getByLabel('Ghi chú cho phiên bản').click();
   await page.keyboard.press('Control+s');
   await expect(page.getByText(/Bản nháp lưu lúc/)).toBeVisible();
   await expect(await saveVersion(page)).toBeEnabled();
@@ -245,16 +226,6 @@ test('CR-023: Lưu overwrites the version and clears the draft', async ({
   await expect(page.getByText('Có bản nháp')).toHaveCount(0);
   await startEditing(page);
   await expectDescription(page, 'đổi theo quy định mới');
-});
-
-test('CR-023: Tạo phiên bản mới makes the next version at once', async ({
-  page,
-}) => {
-  await createWorkflow(page, 'Sao chép');
-  await makeNewVersion(page);
-  await expect(versionSelect(page)).toHaveAttribute('data-value', '2');
-  await expect(page.getByText('Đã tạo v2 từ v1')).toBeVisible();
-  expect(await versionsListed(page)).toEqual(['v2', 'v1']);
 });
 
 test('So sánh với shows only in the technical view', async ({ page }) => {
@@ -473,6 +444,25 @@ test('CR-019: Chạy thử runs the draft and says nothing is stored', async ({
   await expect(detail).toHaveCount(0);
 });
 
+test('running a saved version shows its result on the diagram, step by step', async ({
+  page,
+}) => {
+  await createWorkflow(page, 'Xem kết quả');
+  await page.getByRole('button', { name: 'Chạy v1…' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Chạy', exact: true }).click();
+  const onDiagram = dialog.getByRole('group', { name: 'Kết quả trên sơ đồ' });
+  await onDiagram.locator('.wf-node').first().click();
+  const detail = page.getByRole('dialog').filter({ hasText: 'Chi tiết bước' });
+  await expect(detail.getByRole('heading', { name: 'Lần chạy' })).toBeVisible();
+  await detail.getByRole('button', { name: 'Đóng' }).click();
+  // Owner 23/12/2026: no "Chưa lưu" box over the result.
+  await expect(dialog.getByText('Chưa lưu', { exact: true })).toHaveCount(0);
+  await expect(
+    dialog.getByRole('button', { name: 'Lưu lần đối soát' }),
+  ).toHaveCount(0);
+});
+
 test('CR-019: why Lưu thành phiên bản is off, in words', async ({ page }) => {
   await createWorkflow(page, 'Lý do');
   await startEditing(page);
@@ -506,43 +496,6 @@ test('the canvas zooms in steps and fits its frame, viewing and editing', async 
   const editZoom = page.getByRole('group', { name: 'Thu phóng sơ đồ' });
   await editZoom.getByRole('button', { name: 'Thu nhỏ' }).click();
   await expect(editZoom).toContainText('75 %');
-});
-
-test('Phiên bản: Khôi phục v1 makes v3 the same as v1; nothing is overwritten', async ({
-  page,
-}) => {
-  await createWorkflow(page, 'Khôi phục');
-  await makeNewVersion(page);
-  await expect(versionSelect(page)).toHaveAttribute('data-value', '2');
-  await expect(page.getByRole('button', { name: 'Chạy v2…' })).toBeVisible();
-  await startEditing(page);
-  await setDescription(page, 'bản 2');
-  await (await saveVersion(page)).click();
-  await expect(versionSelect(page)).toHaveAttribute('data-value', '2');
-
-  await page.getByRole('tab', { name: 'Phiên bản' }).click();
-  const row = (version: number) =>
-    page.getByRole('row', { name: new RegExp(`^v${version} `) });
-  await expect(row(2).getByText('Mới nhất')).toBeVisible();
-  await expect(row(1).getByText('Đã lưu')).toBeVisible();
-  await expect(
-    row(2).getByRole('button', { name: 'Khôi phục v2' }),
-  ).toHaveCount(0);
-
-  await row(1).getByRole('button', { name: 'Khôi phục v1' }).click();
-  await expect(page.getByText('Khôi phục v1 thành v3?')).toBeVisible();
-  await page
-    .getByRole('alertdialog')
-    .getByRole('button', { name: 'Khôi phục v1' })
-    .click();
-  await expect(page.getByText('Đã tạo v3 giống hệt v1.')).toBeVisible();
-  await expect(row(3).getByText('Mới nhất')).toBeVisible();
-  await expect(row(3)).toContainText('Khôi phục từ v1');
-  await expect(page.getByRole('row')).toHaveCount(4); // header + v3, v2, v1
-
-  // v3 has v1's diagram: no description, where v2 has one.
-  await page.getByRole('tab', { name: 'Tổng quan' }).click();
-  await expect(page.getByText('Chưa có mô tả')).toBeVisible();
 });
 
 test('Phiên bản: Sửa on the newest row opens the editor on it', async ({

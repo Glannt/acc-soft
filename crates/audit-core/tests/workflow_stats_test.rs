@@ -10,9 +10,9 @@ use rusqlite::{Connection, params};
 /// Logs a run with fixed times (runs are append-only, so the test inserts).
 fn log_run(conn: &Connection, key: &str, id: &str, status: &str, started: &str, completed: &str) {
     conn.execute(
-        "INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
-                                   started_at, completed_at)
-         SELECT ?2, id, 1, '2026-12-03', 'manual', ?3, ?4, ?5 FROM workflow WHERE key = ?1",
+        "INSERT INTO workflow_run (id, workflow_key, version, business_date, trigger, status,
+                                   started_at, completed_at, snapshot_json)
+         VALUES (?2, ?1, 1, '2026-12-03', 'manual', ?3, ?4, ?5, '{}')",
         params![key, id, status, started, completed],
     )
     .unwrap();

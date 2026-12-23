@@ -79,9 +79,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         workflows::load_run_results,
         workflows::get_workflow_catalog,
         workflows::check_workflow,
-        workflows::save_workflow_draft,
         workflows::overwrite_workflow_version,
-        workflows::create_workflow_version,
         workflows::get_version_draft,
         workflows::save_version_draft,
         workflows::discard_version_draft,
@@ -136,6 +134,20 @@ fn logging() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .build()
 }
 
+/// Where `tauri dev` keeps the database: in the repository (`samples/local`,
+/// ignored by git), so development never touches the data of the app installed
+/// on the same machine.
+#[cfg(dev)]
+fn database_dir(_app_data: &std::path::Path) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../samples/local/app-data")
+}
+
+/// Where the installed app keeps the database.
+#[cfg(not(dev))]
+fn database_dir(app_data: &std::path::Path) -> std::path::PathBuf {
+    app_data.to_path_buf()
+}
+
 /// Starts the Tauri application.
 pub fn run() {
     with_commands(tauri::Builder::default())
@@ -153,8 +165,8 @@ pub fn run() {
             let data_dir = app.path().app_data_dir().map_err(|error| {
                 std::io::Error::other(format!("cannot resolve app data directory: {error}"))
             })?;
-            let database =
-                Database::open(data_dir.join("audit.sqlite")).map_err(std::io::Error::other)?;
+            let database = Database::open(database_dir(&data_dir).join("audit.sqlite"))
+                .map_err(std::io::Error::other)?;
             // The path holds the Windows user name, so it is not logged.
             log::info!("database ready");
             let (session, watermark) =
@@ -162,6 +174,7 @@ pub fn run() {
             let state = AppState::new(database, session);
             state.seed_watermark(watermark);
             app.manage(state);
+            // The launcher always delivers tickets to the app data directory.
             license_client::start(
                 &app.handle().clone(),
                 &data_dir.join("licenses").join("inbox"),

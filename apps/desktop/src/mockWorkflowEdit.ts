@@ -258,24 +258,6 @@ export async function discardVersionDraft(key: string, version: number): Promise
   drafts.delete(`${key}@${version}`);
 }
 
-export async function saveWorkflowDraft(key: string, definition: WorkflowDefinition, note: string | null, baseVersion: number | null = null): Promise<number> {
-  await wait(120);
-  const problems = await checkWorkflow(definition);
-  if (problems.length > 0) {
-    throw { code: "WORKFLOW_INVALID", message: problems.map((p) => p.message).join(" ") };
-  }
-  const all = entriesOf(key);
-  const next = Math.max(0, ...all.map((entry) => entry.info.version)) + 1;
-  all.push({
-    info: { version: next, status: "DRAFT", origin: "USER", sha256: next.toString(16).padStart(64, "0"), note, createdAt: new Date().toISOString() },
-    definition: structuredClone(definition),
-  });
-  if (baseVersion !== null) {
-    drafts.delete(`${key}@${baseVersion}`);
-  }
-  return next;
-}
-
 /** Creates a workflow whose v1 draft is `definition` (WF-086), like the core. */
 export async function createWorkflow(name: string, definition: WorkflowDefinition): Promise<string> {
   await wait(80);
@@ -995,6 +977,19 @@ export function seedOrderWorkflow(): Promise<void> {
   return orderSeed;
 }
 
+/** Every step without data: the canvas shows the steps, never invented counts. */
+function stepsWithoutData(definition: WorkflowDefinition | undefined): EditorRun["nodes"] {
+  return (definition?.nodes ?? []).map((node) => ({
+    nodeId: node.id,
+    nodeKind: node.type,
+    status: "INSUFFICIENT_DATA" as const,
+    errorCode: null,
+    recordsIn: 0,
+    recordsOut: 0,
+    ruleCodes: [],
+  }));
+}
+
 /** CR-019: the editor's unsaved definition; the browser reads no file either. */
 export async function runWorkflowDraft(
   definition: WorkflowDefinition,
@@ -1002,35 +997,12 @@ export async function runWorkflowDraft(
   files: Record<string, string>,
 ): Promise<EditorRun> {
   const run = await runWorkflowFromEditor("", 0, date, files);
-  // Every step without data: the canvas shows the steps, never invented counts.
-  return {
-    ...run,
-    nodes: definition.nodes.map((node) => ({
-      nodeId: node.id,
-      nodeKind: node.type,
-      status: "INSUFFICIENT_DATA" as const,
-      errorCode: null,
-      recordsIn: 0,
-      recordsOut: 0,
-      ruleCodes: [],
-    })),
-  };
-}
-
-/** CR-023: the browser reads no file, so there is nothing to store. */
-export async function saveWorkflowRun(
-  _key: string,
-  _version: number,
-  _date: string,
-  _inputs: unknown,
-): Promise<EditorRun> {
-  await wait(200);
-  throw { code: "RERUN_NOT_POSSIBLE", message: "Trình duyệt không đọc được tệp Excel nên không lưu được lần chạy." };
+  return { ...run, nodes: stepsWithoutData(definition) };
 }
 
 export async function runWorkflowFromEditor(
-  _key: string,
-  _version: number,
+  key: string,
+  version: number,
   _date: string,
   _files: Record<string, string>,
 ): Promise<EditorRun> {
@@ -1042,7 +1014,7 @@ export async function runWorkflowFromEditor(
       "Trình duyệt không đọc được tệp Excel nên không có kết quả. Mở app desktop để chạy trên tệp thật.",
     ],
     status: "FAILED",
-    nodes: [],
+    nodes: stepsWithoutData(find(key, version)?.definition),
     workflowRunId: null,
     auditRunId: null,
     findings: [],
@@ -1064,9 +1036,4 @@ export async function overwriteWorkflowVersion(key: string, version: number, def
   }
   entry.definition = structuredClone(definition);
   drafts.delete(`${key}@${version}`);
-}
-
-/** CR-023 §3.5 "Tạo phiên bản mới". shortcut: the preview does not copy configuration versions; the core does. */
-export async function createWorkflowVersion(key: string, version: number, definition: WorkflowDefinition, note: string | null): Promise<number> {
-  return saveWorkflowDraft(key, definition, note, version);
 }

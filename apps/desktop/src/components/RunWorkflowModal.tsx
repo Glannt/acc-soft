@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import { chooseWorkbook, errorMessage, runWorkflowDraft, runWorkflowFromEditor, saveWorkflowRun } from "../api";
+import { chooseWorkbook, errorMessage, runWorkflowDraft, runWorkflowFromEditor } from "../api";
 import { Badge } from "./Badge";
 import { FileDetailModal, RowsTable, SourceRowsView } from "./FileDetailModal";
 import { PAGE_SIZE, pageLabel, sourceCellText } from "../lib/sourceRows";
@@ -37,7 +37,7 @@ const runStatusLabels: Record<EditorRun["status"], string> = {
   FAILED: "Không chạy được",
 };
 
-/** CR-023 "Luôn lưu khi chạy", kept on this computer. */
+/** CR-023 "Luôn lưu khi chạy", kept on this computer; on unless turned off (CR-041). */
 const ALWAYS_SAVE_KEY = "acc-soft.run.always-save";
 
 /** Today in Vietnam (UTC+7), `YYYY-MM-DD`. */
@@ -53,6 +53,7 @@ interface RunWorkflowModalProps {
   workflowKey: string;
   version: number;
   nodes: WorkflowNode[];
+  edges: WorkflowGraph["edges"];
   onClose: () => void;
   /** Shows a stored run with its findings in the Workflow tab (WF-098). */
   onOpenRun: (workflowRunId: string) => void;
@@ -62,11 +63,10 @@ interface RunWorkflowModalProps {
 
 /**
  * Runs a saved version with one file per file step (WF-078). CR-023: the
- * result stays in memory only (closing the dialog drops it) until "Lưu lần
- * đối soát", or at once with "Luôn lưu khi chạy". A draft's run is never
- * stored: its version is not saved yet.
+ * result stays in memory only (closing the dialog drops it) unless "Luôn lưu
+ * khi chạy" is on. A draft's run is never stored: its version is not saved yet.
  */
-export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenRun, draft }: RunWorkflowModalProps) {
+export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, onOpenRun, draft }: RunWorkflowModalProps) {
   const fileSteps = nodes.filter((node) => FILE_STEPS.has(node.kind));
   // The name of the file declaration (e.g. "HDTH"), like the diagram shows it.
   const names = useStepNames(stepRefsKey(fileSteps));
@@ -83,8 +83,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
   useToast(error, "error", "Không chạy được");
   // WF-097: the "Tệp Excel" step whose picked file is shown in detail.
   const [detailOf, setDetailOf] = useState<WorkflowNode | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [alwaysSave, setAlwaysSave] = useState(() => localStorage.getItem(ALWAYS_SAVE_KEY) === "1");
+  const [alwaysSave, setAlwaysSave] = useState(() => localStorage.getItem(ALWAYS_SAVE_KEY) !== "0");
   const toggleAlwaysSave = (on: boolean) => {
     setAlwaysSave(on);
     localStorage.setItem(ALWAYS_SAVE_KEY, on ? "1" : "0");
@@ -112,21 +111,6 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
       setError(errorMessage(cause));
     } finally {
       setRunning(false);
-    }
-  };
-
-  const save = async () => {
-    if (!result?.inputs) {
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      setResult(await saveWorkflowRun(workflowKey, version, date, result.inputs));
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setSaving(false);
     }
   };
 
@@ -189,17 +173,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
                     {result.trialReasons.join(" ")} Bấm Lưu rồi chạy từ phiên bản đó để lưu lần chạy.
                   </AlertDescription>
                 </Alert>
-              ) : !result.workflowRunId ? (
-                <Alert className="mt-4" role="status">
-                  <AlertTitle>Chưa lưu</AlertTitle>
-                  <AlertDescription>
-                    Kết quả chỉ nằm trong bộ nhớ; đóng hộp này là bỏ đi. Bấm “Lưu lần đối soát” để xem lại và xác minh sau.
-                  </AlertDescription>
-                  <Button variant="outline" className="col-start-2 mt-2 justify-self-start" disabled={!result.inputs || saving} onClick={() => void save()}>
-                    {saving ? "Đang lưu…" : "Lưu lần đối soát"}
-                  </Button>
-                </Alert>
-              ) : (
+              ) : result.workflowRunId ? (
                 <Alert className="mt-4" role="status">
                   <AlertTitle>
                     {result.auditRunId ? "Đã lưu" : "Chưa lưu được"}
@@ -219,7 +193,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
                     </Button>
                   )}
                 </Alert>
-              )}
+              ) : null}
               {result.status === "COMPLETED" && stopped.length === 0 && result.findings.length === 0 ? (
                 <Alert className="mt-4 border-in-line bg-in-wash text-in-text" role="status">
                   <AlertTitle>✓ Không phát hiện sai sót</AlertTitle>
@@ -242,8 +216,8 @@ export function RunWorkflowModal({ workflowKey, version, nodes, onClose, onOpenR
                   ))}
                 </ul>
               )}
-              {draft && result.nodes.length > 0 && (
-                <RunOnDiagram draft={draft} nodes={nodes} result={result} version={version} workflowKey={workflowKey} files={files} />
+              {result.nodes.length > 0 && (
+                <RunOnDiagram trial={!!draft} edges={edges} nodes={nodes} result={result} version={version} workflowKey={workflowKey} files={files} />
               )}
               {result.findings.length > 0 && (
                 <div className="table-frame">
@@ -330,11 +304,12 @@ const nodeStatusLabels: Record<WorkflowNodeRun["status"], string> = {
 };
 
 /**
- * CR-022: the trial run on the diagram of the definition it ran; a picked
+ * CR-022: the run on the diagram of the definition it ran; a picked
  * step shows its status, counts and its own findings on the right.
  */
 function RunOnDiagram({
-  draft,
+  trial,
+  edges,
   nodes,
   result,
   version,
@@ -343,7 +318,8 @@ function RunOnDiagram({
 }: {
   /** Step id → the file picked for it: a "Tệp Excel" step shows what it read. */
   files: Record<string, string>;
-  draft: WorkflowDefinition;
+  trial: boolean;
+  edges: WorkflowGraph["edges"];
   nodes: WorkflowNode[];
   result: EditorRun;
   version: number;
@@ -352,18 +328,12 @@ function RunOnDiagram({
   const [selected, setSelected] = useState<string | null>(null);
   const [zoom, setZoom] = useState<Zoom>(1);
   const graph: WorkflowGraph = {
-    key: `trial:${workflowKey}`,
-    name: draft.name,
+    key: `run:${workflowKey}`,
+    name: "kết quả chạy",
     description: null,
     version: { version, status: "DRAFT", origin: "USER", sha256: "", note: null, createdAt: "" },
     nodes,
-    edges: draft.edges.map((edge) => ({
-      fromNode: edge.from.node,
-      fromPort: edge.from.port,
-      toNode: edge.to.node,
-      toPort: edge.to.port,
-      dataLabel: "",
-    })),
+    edges,
   };
   const steps = new Map<string, WorkflowNodeRun>(
     result.nodes.map((node, seq) => [
@@ -385,6 +355,7 @@ function RunOnDiagram({
     ]),
   );
   const step = selected ? steps.get(selected) ?? null : null;
+  const runLabel = trial ? "Lần chạy thử" : "Lần chạy";
   const label = nodes.find((node) => node.id === selected)?.label ?? selected;
   const own = step ? result.findings.filter((finding) => step.ruleCodes.includes(finding.ruleCode)) : [];
   const picked = nodes.find((node) => node.id === selected) ?? null;
@@ -422,8 +393,8 @@ function RunOnDiagram({
             <ModalBody>
             <div className="step-detail">
             <StepSummary node={picked} nodes={nodes} edges={graph.edges} />
-            <section className="step-detail-run" aria-label="Lần chạy thử">
-            <h4 className="run-diagram-title">Lần chạy thử</h4>
+            <section className="step-detail-run" aria-label={runLabel}>
+            <h4 className="run-diagram-title">{runLabel}</h4>
             <dl className="wf-facts">
               <div>
                 <dt>Trạng thái</dt>

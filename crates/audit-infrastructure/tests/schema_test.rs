@@ -345,9 +345,9 @@ fn workflow_runs_are_logged_append_only_and_linked_to_the_audit_run() {
          INSERT INTO workflow_version (workflow_id, version, status, schema_version,
                                        definition_json, sha256, note, created_at)
          VALUES ('w1', 1, 'ACTIVE', 1, '{}', 'abc', NULL, 'now');
-         INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
-                                   started_at, completed_at, audit_run_id)
-         VALUES ('r1', 'w1', 1, '2026-12-03', 'manual', 'PARTIAL', 'a', 'b', NULL);
+         INSERT INTO workflow_run (id, workflow_key, version, business_date, trigger, status,
+                                   started_at, completed_at, audit_run_id, snapshot_json)
+         VALUES ('r1', 'k', 1, '2026-12-03', 'manual', 'PARTIAL', 'a', 'b', NULL, '{}');
          INSERT INTO workflow_node_run (run_id, seq, node_id, node_kind, status, skip_json,
                                         error_code, records_in, records_out, duration_ms,
                                         missing_inputs_json)
@@ -385,26 +385,90 @@ fn workflow_runs_are_logged_append_only_and_linked_to_the_audit_run() {
     }
 
     let bad_status = conn.execute(
-        "INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
-                                   started_at, completed_at)
-         VALUES ('r2', 'w1', 1, '2026-12-03', 'manual', 'DONE', 'a', 'b')",
+        "INSERT INTO workflow_run (id, workflow_key, version, business_date, trigger, status,
+                                   started_at, completed_at, snapshot_json)
+         VALUES ('r2', 'k', 1, '2026-12-03', 'manual', 'DONE', 'a', 'b', '{}')",
         [],
     );
     assert!(bad_status.is_err(), "status is checked");
     let unknown_run = conn.execute(
-        "INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
-                                   started_at, completed_at, audit_run_id)
-         VALUES ('r3', 'w1', 1, '2026-12-03', 'manual', 'COMPLETED', 'a', 'b', 'no-such-run')",
+        "INSERT INTO workflow_run (id, workflow_key, version, business_date, trigger, status,
+                                   started_at, completed_at, audit_run_id, snapshot_json)
+         VALUES ('r3', 'k', 1, '2026-12-03', 'manual', 'COMPLETED', 'a', 'b', 'no-such-run', '{}')",
         [],
     );
     assert!(unknown_run.is_err(), "audit_run_id must exist");
-    let unknown_version = conn.execute(
-        "INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
-                                   started_at, completed_at)
-         VALUES ('r4', 'w1', 9, '2026-12-03', 'manual', 'COMPLETED', 'a', 'b')",
-        [],
+    // CR-041: the history does not depend on the workflow.
+    let references: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM pragma_foreign_key_list('workflow_run')
+             WHERE \"table\" LIKE 'workflow%' AND \"table\" <> 'workflow_run'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(references, 0);
+}
+
+// CR-041: an upgrade keeps every run, copies its workflow, and copies a
+// configuration only when it still has the SHA-256 the run recorded.
+#[test]
+fn the_history_upgrade_keeps_every_run_with_a_copy_of_what_it_ran() {
+    let mut conn = open_in_memory().unwrap();
+    for migration in audit_infrastructure::MIGRATIONS
+        .iter()
+        .filter(|m| m.version < 19)
+    {
+        conn.execute_batch(migration.sql).unwrap();
+    }
+    conn.execute_batch(
+        r#"CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL,
+                                          applied_at TEXT NOT NULL) STRICT;
+         WITH RECURSIVE n(v) AS (SELECT 1 UNION ALL SELECT v + 1 FROM n WHERE v < 18)
+         INSERT INTO schema_migrations SELECT v, 'x', 'now' FROM n;
+         INSERT INTO workflow VALUES ('w1', 'k', 'n', 'now');
+         INSERT INTO workflow_version (workflow_id, version, status, schema_version,
+                                       definition_json, sha256, note, created_at, origin)
+         VALUES ('w1', 1, 'DRAFT', 1, '{"name":"Quy trình"}', 'wsha', NULL, 'now', 'USER');
+         INSERT INTO config_definition (kind, def_key, version, definition_json, sha256, author,
+                                        created_at)
+         VALUES ('SOURCE_SCHEMA', 'same', 1, '{"name":"A"}', printf('%064d', 1), 'u', 'now'),
+                ('SOURCE_SCHEMA', 'edited', 1, '{"name":"B2"}', printf('%064d', 3), 'u', 'now');
+         INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
+                                   started_at, completed_at, inputs_json, rerun_of)
+         VALUES ('r1', 'w1', 1, '2026-12-03', 'manual', 'COMPLETED', 'a', 'b',
+                 '{"definitions":[{"kind":"SOURCE_SCHEMA","key":"same","version":1,"sha256":"' || printf('%064d', 1) || '"},
+                                  {"kind":"SOURCE_SCHEMA","key":"edited","version":1,"sha256":"' || printf('%064d', 2) || '"}]}',
+                 NULL),
+                ('r2', 'w1', 1, '2026-12-03', 'rerun', 'COMPLETED', 'c', 'd', NULL, 'r1');
+         INSERT INTO workflow_node_run (run_id, seq, node_id, node_kind, status, records_in,
+                                        records_out, duration_ms, missing_inputs_json)
+         VALUES ('r1', 0, 'start', 'trigger.manual', 'SUCCEEDED', 0, 0, 1, '[]');"#,
+    )
+    .unwrap();
+    audit_infrastructure::apply_migrations(&mut conn).unwrap();
+
+    let read = |sql: &str| -> String { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
+    assert_eq!(read("SELECT group_concat(id) FROM workflow_run"), "r1,r2");
+    assert_eq!(
+        read("SELECT workflow_key FROM workflow_run WHERE id = 'r1'"),
+        "k"
     );
-    assert!(unknown_version.is_err(), "the workflow version must exist");
+    assert_eq!(
+        read("SELECT rerun_of FROM workflow_run WHERE id = 'r2'"),
+        "r1"
+    );
+    assert_eq!(read("SELECT run_id FROM workflow_node_run"), "r1");
+    assert_eq!(
+        read(
+            "SELECT replace(snapshot_json, printf('%064d', 1), 'sha-a') FROM workflow_run WHERE id = 'r1'"
+        ),
+        r#"{"definition":{"name":"Quy trình"},"sha256":"wsha","definitions":[{"kind":"SOURCE_SCHEMA","key":"same","version":1,"sha256":"sha-a","definition":{"name":"A"}}],"copied_at_upgrade":true}"#
+    );
+    assert_eq!(
+        read("SELECT snapshot_json ->> '$.definitions' FROM workflow_run WHERE id = 'r2'"),
+        "[]"
+    );
 }
 
 #[test]

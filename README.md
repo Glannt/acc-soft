@@ -65,7 +65,7 @@ npm install
 npm test
 npm run build
 
-# Chạy desktop thật (SQLite cục bộ)
+# Chạy desktop thật (SQLite và cache WebView2 ở samples/local/app-data)
 npm run tauri dev
 
 # Chỉ xem giao diện trong trình duyệt với dữ liệu mẫu
@@ -73,6 +73,8 @@ npm run dev
 ```
 
 CI (`.github/workflows/ci.yml`) chạy đúng các lệnh trên cho mọi pull request và cho `main`/`dev`, kèm bản build `audit-desktop.exe` cho Windows dưới dạng artifact.
+
+Bản chạy bằng `npm run tauri dev` lưu dữ liệu trong `samples/local/app-data` (đã gitignore), tách khỏi bản cài đặt. Bản cài đặt lưu ở `%APPDATA%\com.accsoft.kiotviet-audit`. Vé đăng nhập từ PortableSoftwareHub luôn nhận ở `%APPDATA%`.
 
 Chế độ trình duyệt được dán nhãn **Bản xem trước** và không ghi vào SQLite. Chỉ bản desktop mới mở cơ sở dữ liệu thật.
 

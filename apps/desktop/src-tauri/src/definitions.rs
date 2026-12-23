@@ -92,6 +92,27 @@ fn with_columns(mut view: DefinitionView) -> DefinitionView {
     view
 }
 
+/// CR-041: the configurations a logged run read, as they were, by kind.
+#[derive(Debug, Default, Serialize)]
+pub struct RunDefinitionsView {
+    pub schemas: Vec<DefinitionView>,
+    pub sets: Vec<DefinitionView>,
+    pub criteria: Vec<DefinitionView>,
+}
+
+pub(crate) fn run_definitions(stored: Vec<StoredDefinition>) -> RunDefinitionsView {
+    let mut views = RunDefinitionsView::default();
+    for item in stored {
+        match item.kind {
+            DefinitionKind::SourceSchema => views.schemas.push(with_columns(view(item))),
+            DefinitionKind::ReconcileSet => views.sets.push(view(item)),
+            DefinitionKind::CriteriaSet => views.criteria.push(view(item)),
+            DefinitionKind::Criterion => {}
+        }
+    }
+    views
+}
+
 fn store_error(error: &DefinitionError) -> CommandError {
     if let DefinitionError::Sqlite(inner) = error {
         return CommandError::database("Không đọc được định nghĩa", inner);

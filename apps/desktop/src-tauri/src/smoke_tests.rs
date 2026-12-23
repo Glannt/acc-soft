@@ -404,6 +404,12 @@ fn a_user_workflow_run_is_logged_read_and_rerun_through_ipc() {
     )
     .unwrap();
     assert_eq!(detail["run"]["status"], "COMPLETED");
+    // CR-041: the run brings its own copy of the configurations it read.
+    assert_eq!(detail["snapshotExact"], true);
+    assert_eq!(
+        detail["definitions"]["criteria"][0]["key"], "ao",
+        "{detail}"
+    );
     let step = detail["nodes"]
         .as_array()
         .unwrap()
@@ -611,14 +617,7 @@ fn a_workflow_is_edited_and_saved_as_draft_through_ipc() {
     .unwrap();
     assert_eq!(problems, json!([]));
 
-    // Unchanged → refused; a moved step and a new name → a new draft.
-    let error = invoke(
-        &webview,
-        "save_workflow_draft",
-        json!({ "key": key, "definition": definition }),
-    )
-    .unwrap_err();
-    assert_eq!(error["code"], "WORKFLOW_UNCHANGED");
+    // A moved step and a new name.
     definition["name"] = json!("Kiểm tra tệp (sửa)");
     definition["nodes"][0]["position"] = json!({ "x": 40, "y": 40 });
     // CR-007: "Lưu nháp" keeps a draft of v1 without making a version.
@@ -638,25 +637,22 @@ fn a_workflow_is_edited_and_saved_as_draft_through_ipc() {
     assert_eq!(draft["definition"], definition);
     let versions = invoke(&webview, "list_workflow_versions", json!({ "key": key })).unwrap();
     assert_eq!(versions.as_array().map(Vec::len), Some(1), "{versions}");
-    let version = invoke(
+    invoke(
         &webview,
-        "save_workflow_draft",
-        json!({ "key": key, "definition": definition, "note": "  Dời bước  ", "baseVersion": 1 }),
+        "overwrite_workflow_version",
+        json!({ "key": key, "version": 1, "definition": definition }),
     )
     .unwrap();
-    assert_eq!(version, 2);
     let draft = invoke(
         &webview,
         "get_version_draft",
         json!({ "key": key, "version": 1 }),
     )
     .unwrap();
-    assert!(
-        draft.is_null(),
-        "saving as a version removes the draft: {draft}"
-    );
+    assert!(draft.is_null(), "saving removes the draft: {draft}");
     let versions = invoke(&webview, "list_workflow_versions", json!({ "key": key })).unwrap();
-    assert_eq!(versions.as_array().map(Vec::len), Some(2), "{versions}");
+    // CR-041: "Lưu" never makes a version.
+    assert_eq!(versions.as_array().map(Vec::len), Some(1), "{versions}");
 
     // A kind outside the CR-005 catalog: refused with a located problem.
     let mut broken = definition.clone();
@@ -672,8 +668,8 @@ fn a_workflow_is_edited_and_saved_as_draft_through_ipc() {
     );
     let error = invoke(
         &webview,
-        "save_workflow_draft",
-        json!({ "key": key, "definition": broken }),
+        "overwrite_workflow_version",
+        json!({ "key": key, "version": 1, "definition": broken }),
     )
     .unwrap_err();
     assert_eq!(error["code"], "WORKFLOW_INVALID");
@@ -1416,10 +1412,12 @@ fn update_order_seed_in_app_data() {
             _ => {}
         }
     }
-    let version = invoke(
+    let versions = invoke(&webview, "list_workflow_versions", json!({ "key": key })).unwrap();
+    let version = versions[0]["version"].clone();
+    invoke(
         &webview,
-        "save_workflow_draft",
-        json!({ "key": key, "definition": definition, "note": reason }),
+        "overwrite_workflow_version",
+        json!({ "key": key, "version": version, "definition": definition }),
     )
     .unwrap();
     eprintln!(

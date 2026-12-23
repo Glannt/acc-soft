@@ -3,7 +3,6 @@ import {
   ArchiveRestore,
   Copy,
   Ellipsis,
-  GitBranchPlus,
   Pencil,
   Send,
   SquarePen,
@@ -21,19 +20,18 @@ import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 
 /**
  * The "…" menu of the workflow on screen (WF-086, WF-FR-015; WF-161): edit the
- * version on screen, rename, copy into a new workflow, new version, archive or
- * bring back. Radix gives the menu roles, arrow keys, Esc and focus return.
+ * version on screen, rename, copy into a new workflow, send, archive or bring
+ * back. Radix gives the menu roles, arrow keys, Esc and focus return.
  */
 export function WorkflowMenu({
   disabled,
   archived,
   canEdit,
   canCopy,
-  canVersion,
+  canSend,
   onEdit,
   onRename,
   onClone,
-  onNewVersion,
   onSend,
   onArchive,
   onRestore,
@@ -42,11 +40,10 @@ export function WorkflowMenu({
   archived: boolean;
   canEdit: boolean;
   canCopy: boolean;
-  canVersion: boolean;
+  canSend: boolean;
   onEdit: () => void;
   onRename: () => void;
   onClone: () => void;
-  onNewVersion: () => void;
   onSend: () => void;
   onArchive: () => void;
   onRestore: () => void;
@@ -69,7 +66,7 @@ export function WorkflowMenu({
           </DropdownMenuTrigger>
         </TooltipTrigger>
         <TooltipContent>
-          Sửa, đổi tên, nhân bản, tạo phiên bản, gửi, lưu trữ
+          Sửa, đổi tên, nhân bản, gửi, lưu trữ
         </TooltipContent>
       </Tooltip>
       <DropdownMenuContent
@@ -93,13 +90,7 @@ export function WorkflowMenu({
             <Copy /> Nhân bản thành quy trình mới…
           </DropdownMenuItem>
           <DropdownMenuItem
-            disabled={!canVersion}
-            onSelect={onNewVersion}
-          >
-            <GitBranchPlus /> Tạo phiên bản mới
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={!canVersion}
+            disabled={!canSend}
             onSelect={onSend}
           >
             <Send /> Gửi cho người khác…

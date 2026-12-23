@@ -2301,17 +2301,6 @@ tr.is-clickable:focus-visible {
   white-space: nowrap;
 }
 
-/* The note takes what the buttons leave, so the bar stays on one line. */
-.wf-detail-bar .wf-note {
-  flex: 1 1 140px;
-  min-width: 120px;
-  max-width: 360px;
-}
-
-.wf-detail-bar .wf-note input {
-  padding: 6px 10px;
-}
-
 .wf-editor-stage {
   display: grid;
   flex: 1;

@@ -28,7 +28,7 @@ test("a workflow is renamed, archived and brought back", async ({ page }) => {
 
   await menu(page).click();
   await page.getByRole("menuitem", { name: "Đổi tên…" }).click();
-  const name = page.getByLabel("Tên mới của quy trình");
+  const name = page.getByLabel("Tên mới");
   await expect(name).toHaveValue("Quản lý");
   await expect(page.getByRole("button", { name: "Đổi tên", exact: true })).toBeDisabled();
   await name.fill("Đã đổi tên");
@@ -60,7 +60,7 @@ test("a rename to a name in use is refused", async ({ page }) => {
   await createWorkflow(page, "Tên B");
   await menu(page).click();
   await page.getByRole("menuitem", { name: "Đổi tên…" }).click();
-  await page.getByLabel("Tên mới của quy trình").fill("tên a");
+  await page.getByLabel("Tên mới").fill("tên a");
   await page.getByRole("button", { name: "Đổi tên", exact: true }).click();
   await expect(page.getByText("Đã có quy trình mang tên này")).toBeVisible();
 });

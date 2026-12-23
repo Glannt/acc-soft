@@ -2,26 +2,19 @@ import { useEffect, useState } from "react";
 
 import { listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
 import { severityLabels } from "../lib/audit";
+import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
 import { COLUMN_TYPES } from "../lib/sourceSchema";
 import type {
-  CriteriaSetDefinition,
   DefinitionVersion,
-  ReconcileSetDefinition,
   ReconcileTerm,
   Severity,
-  SourceSchemaDefinition,
+  StepDefinitions,
   WorkflowEdge,
   WorkflowNode,
 } from "../types";
 
 /** How many columns or rules are listed before "và n nữa". */
 const LIST_LIMIT = 12;
-
-type Saved = {
-  schemas: DefinitionVersion<SourceSchemaDefinition>[];
-  sets: DefinitionVersion<ReconcileSetDefinition>[];
-  criteria: DefinitionVersion<CriteriaSetDefinition>[];
-};
 
 /** The version a step uses: its pinned one, else the newest (CR-005). */
 function used<T>(all: DefinitionVersion<T>[], key: unknown, version: unknown): DefinitionVersion<T> | null {
@@ -64,16 +57,17 @@ export function StepSummary({
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
 }) {
-  const [saved, setSaved] = useState<Saved | null>(null);
+  const [saved, setSaved] = useState<StepDefinitions | null>(null);
+  const run = useRunDefinitions();
   useEffect(() => {
     let live = true;
     Promise.all([listSourceSchemas(), listReconcileSets(), listCriteriaSets()])
-      .then(([schemas, sets, criteria]) => live && setSaved({ schemas, sets, criteria }))
-      .catch(() => live && setSaved({ schemas: [], sets: [], criteria: [] }));
+      .then(([schemas, sets, criteria]) => live && setSaved(withRunDefinitions({ schemas, sets, criteria }, run)))
+      .catch(() => live && setSaved(run ?? { schemas: [], sets: [], criteria: [] }));
     return () => {
       live = false;
     };
-  }, [node.id, node.params]);
+  }, [node.id, node.params, run]);
 
   const from = edges.filter((edge) => edge.toNode === node.id);
   const to = edges.filter((edge) => edge.fromNode === node.id);
@@ -286,9 +280,23 @@ export function StepSummary({
     );
   }
 
+  // CR-041: a run older than its own copies shows today's configuration; say so.
+  const kept: Record<string, [{ key: string }[], unknown] | undefined> = run
+    ? {
+        "source.excel": [run.schemas, node.params.schema],
+        "reconcile.tables": [run.sets, node.params.set],
+        "check.criteria": [run.criteria, node.params.criteria],
+      }
+    : {};
+  const ref = kept[node.kind];
+  const notKept = ref !== undefined && !ref[0].some((item) => item.key === ref[1]);
+
   return (
     <div className="wf-summary">
       {body}
+      {notKept && (
+        <p className="muted">Lần chạy này không giữ cấu hình của bước; phần trên là cấu hình hiện tại, có thể khác lúc chạy.</p>
+      )}
       <dl className="wf-facts">
         <div>
           <dt>Nhận từ</dt>

@@ -232,7 +232,7 @@ pub struct WorkflowInputsView {
     pub sources: Vec<WorkflowSourceView>,
 }
 
-/// A run with each step and the version it ran (WF-031).
+/// A run with each step and its own copy of what it ran (WF-031, CR-041).
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkflowRunDetailView {
@@ -240,6 +240,9 @@ pub struct WorkflowRunDetailView {
     pub inputs: Option<WorkflowInputsView>,
     pub nodes: Vec<WorkflowNodeRunView>,
     pub graph: WorkflowGraphView,
+    pub definitions: crate::definitions::RunDefinitionsView,
+    /// False for a run older than CR-041: its diagram was copied at the upgrade.
+    pub snapshot_exact: bool,
 }
 
 /// The working draft of one version (CR-007, WF-101).
