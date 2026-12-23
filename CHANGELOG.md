@@ -2,7 +2,24 @@
 
 Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, schema và quy tắc được đánh số riêng.
 
-## 0.3.0 — chưa phát hành
+## 0.3.1 — chưa phát hành
+
+### Kết quả chạy
+
+- Chạy một phiên bản đã lưu giờ hiện kết quả trên sơ đồ: trạng thái, số dòng vào / ra của từng bước và bảng kết quả, bấm bước để xem chi tiết. Trước đây chỉ **Chạy thử** có phần này.
+- Bỏ khung “Chưa lưu” và nút “Lưu lần đối soát”. **Luôn lưu khi chạy** giờ bật sẵn, tắt được ở cuối hộp chạy.
+
+### Lưu và Lịch sử (CR-041)
+
+- **Lưu** luôn ghi đè quy trình, không tăng phiên bản. Bỏ “Tạo phiên bản mới” và “Khôi phục”; cần hai biến thể thì dùng **Nhân bản thành quy trình mới**. Phiên bản tạo trước đây còn nguyên, xem được ở tab Phiên bản.
+- Mỗi lần chạy trong Lịch sử giữ bản riêng của sơ đồ, cấu hình, kết quả, tên và SHA-256 từng tệp, nên sửa quy trình không làm đổi lần chạy cũ. Nội dung tệp Excel không được giữ.
+
+### Lưu ý khi nâng cấp
+
+- **Sao lưu dữ liệu trước khi cài**: thư mục `%APPDATA%\com.accsoft.kiotviet-audit`. Bản này đổi cấu trúc dữ liệu (migration `0019`); không quay lại 0.3.0 trên dữ liệu đã nâng cấp.
+- Lần chạy có từ trước giữ nguyên kết quả. Sơ đồ của chúng được chép lại khi nâng cấp và có ghi chú có thể khác lúc chạy.
+
+## 0.3.0 — 22/12/2026
 
 ### Gửi quy trình cho người khác (CR-040)
 
