@@ -4,7 +4,6 @@ import {
   ChevronsRight,
   CircleHelp,
   Ellipsis,
-  FilePlus2,
   Pencil,
   Save,
   Trash2,
@@ -32,7 +31,6 @@ import {
   errorMessage,
   saveVersionDraft,
   overwriteWorkflowVersion,
-  createWorkflowVersion,
 } from '../api';
 import { useLicense } from '../lib/useLicense';
 import {
@@ -262,8 +260,6 @@ export function WorkflowEditor({
   const [selection, setSelection] = useState<Selection>(null);
   const [problems, setProblems] = useState<WorkflowProblem[] | null>(null);
   const [checking, setChecking] = useState(false);
-  // Uncontrolled: typing the note must not redraw the whole editor (10/12/2026).
-  const noteRef = useRef<HTMLInputElement>(null);
   const id = useId();
   const [saving, setSaving] = useState(false);
   // CR-007: the draft as last stored, to tell whether "Lưu nháp" has anything to save.
@@ -499,12 +495,6 @@ export function WorkflowEditor({
     problems.length === 0 &&
     !checking &&
     !saving;
-  const canCreateVersion =
-    workflowKey !== null &&
-    problems !== null &&
-    problems.length === 0 &&
-    !checking &&
-    !saving;
   // A draft may still have problems: it is work in progress (CR-007).
   const draftDirty = !sameDefinition(definition, draftStored);
   // CR-019: why "Lưu" is off, in words.
@@ -622,30 +612,6 @@ export function WorkflowEditor({
     }
   };
 
-  // CR-023 §3.5: the only way to make a version; v{base} keeps the configuration it uses now.
-  const createVersion = async () => {
-    if (!workflowKey || !canCreateVersion) {
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      onSaved(
-        await createWorkflowVersion(
-          workflowKey,
-          baseVersion,
-          definition,
-          noteRef.current?.value.trim() || null,
-        ),
-        workflowKey,
-      );
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const saveDraft = async () => {
     if (!workflowKey || !canSaveDraft) {
       return;
@@ -691,7 +657,7 @@ export function WorkflowEditor({
     }
   };
 
-  // Owner 14/12/2026: Ctrl+S = Lưu nháp, Ctrl+Shift+S = Lưu, also from the note box.
+  // Owner 14/12/2026: Ctrl+S = Lưu nháp, Ctrl+Shift+S = Lưu.
   // Owner 15/12/2026: Esc or Ctrl+W = Hủy. Not inside a step's dialog, a menu or a
   // list: those keep their own keys (Esc closes them first).
   const shortcuts = useRef({ save, saveDraft, canSave, canSaveDraft, requestCancel });
@@ -1001,9 +967,8 @@ export function WorkflowEditor({
               </li>
               <li>
                 <strong>Lưu:</strong> “Lưu nháp” giữ bản đang sửa (còn lỗi vẫn
-                lưu được). “Lưu” ghi đè phiên bản đang sửa, không tạo phiên bản.
-                Chỉ “Tạo phiên bản mới” mới tạo phiên bản (kèm bản riêng của
-                cột, đối soát, tiêu chí).
+                lưu được). “Lưu” ghi đè quy trình. Lần chạy cũ trong Lịch
+                sử giữ bản riêng nên không đổi.
               </li>
             </ul>
           </PopoverContent>
@@ -1014,18 +979,6 @@ export function WorkflowEditor({
           onChange={technical.setOn}
         />
         <span className='wf-tools-gap' />
-        <Field className='wf-note'>
-          {/*<FieldLabel htmlFor={`${id}-note`}>Ghi chú cho phiên bản</FieldLabel>*/}
-          <Input
-            id={`${id}-note`}
-            aria-label='Ghi chú cho phiên bản'
-            type='text'
-            ref={noteRef}
-            defaultValue=''
-            maxLength={300}
-            placeholder='Ghi chú cho phiên bản'
-          />
-        </Field>
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -1049,7 +1002,7 @@ export function WorkflowEditor({
                 variant='outline'
                 size='icon'
                 aria-label='Thao tác với bản đang sửa'
-                title={saving ? 'Đang lưu…' : (saveBlocked ?? 'Lưu, lưu nháp, tạo phiên bản mới, hủy')}
+                title={saving ? 'Đang lưu…' : (saveBlocked ?? 'Lưu, lưu nháp, hủy')}
               >
                 <Ellipsis />
               </Button>
@@ -1077,13 +1030,6 @@ export function WorkflowEditor({
               >
                 <Save /> Lưu nháp
                 <DropdownMenuShortcut aria-hidden>Ctrl+S</DropdownMenuShortcut>
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={!canCreateVersion}
-                title={`v${baseVersion} giữ nguyên cấu hình đang dùng; phiên bản mới có bản cấu hình riêng`}
-                onSelect={() => void createVersion()}
-              >
-                <FilePlus2 /> Tạo phiên bản mới
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={draftAt === null || saving}
@@ -1634,7 +1580,7 @@ export function WorkflowEditor({
           <p className='muted wf-hint wf-save-hint'>
             {workflowKey === null
               ? 'Quy trình mới: bấm Lưu để tạo v1; bấm Hủy thì không lưu gì.'
-              : `Sửa v${baseVersion}. Lưu nháp: giữ bản đang sửa, chưa dùng khi chạy. Lưu: ghi đè v${baseVersion}. Tạo phiên bản mới: v${baseVersion} giữ nguyên cấu hình đang dùng, bản mới có cấu hình riêng.`}
+              : `Sửa v${baseVersion}. Lưu nháp: giữ bản đang sửa, chưa dùng khi chạy. Lưu: ghi đè v${baseVersion}.`}
             {draftAt !== null &&
               ` Bản nháp lưu lúc ${new Date(draftAt).toLocaleString('vi-VN')}${draftDirty ? ' · có thay đổi chưa lưu' : ''}.`}
           </p>
@@ -1671,6 +1617,13 @@ export function WorkflowEditor({
               params: node.params,
               x: node.position?.x ?? null,
               y: node.position?.y ?? null,
+            }))}
+            edges={definition.edges.map((edge) => ({
+              fromNode: edge.from.node,
+              fromPort: edge.from.port,
+              toNode: edge.to.node,
+              toPort: edge.to.port,
+              dataLabel: '',
             }))}
             onClose={() => setTrialOpen(false)}
             onOpenRun={() => undefined}

@@ -144,6 +144,8 @@ export function recordWorkflowRun(run: AuditRun, rerunOf: string | null): void {
     },
     nodes: steps(run),
     graph,
+    definitions: { schemas: [], sets: [], criteria: [] },
+    snapshotExact: true,
   };
   log = [entry, ...log];
 }
@@ -227,6 +229,8 @@ function seedOrderRun(): void {
         rerunOf: null,
         rerunnable: false,
       },
+      definitions: { schemas: [], sets: [], criteria: [] },
+      snapshotExact: true,
       inputs: null,
       // Preview sample only: every step logged as done; counts are not made up, so 0.
       nodes: graph.nodes.map((node, seq) => ({

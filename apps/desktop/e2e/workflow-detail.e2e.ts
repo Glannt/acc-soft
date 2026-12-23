@@ -31,7 +31,7 @@ test("Tổng quan: what the workflow is, and its runs as the core counts them", 
   await expect(fact(page, "Phiên bản mới nhất")).toHaveText(/^v1 · lưu lúc /); // loaded
   const saved = (await fact(page, "Phiên bản mới nhất").textContent())!.replace(/^v1 · lưu lúc /, "");
   await expect(fact(page, "Ngày tạo")).toHaveText(saved);
-  await expect(fact(page, "Người tạo")).toHaveText("Người dùng cục bộ");
+  await expect(fact(page, "Người tạo")).toHaveText("Người dùng cục bộ (ketoan01)");
   await expect(fact(page, "Phiên bản mới nhất")).toHaveText(/^v1 · lưu lúc /);
   await expect(fact(page, "Số phiên bản")).toHaveText("1");
   await expect(fact(page, "Số lần chạy")).toHaveText("1");
@@ -85,16 +85,13 @@ test("Lịch sử opens a run; coming back lands on Lịch sử again", async ({
   await expect(page.getByRole("tab", { name: "Lịch sử" })).toHaveAttribute("aria-selected", "true");
 });
 
-test("⋯ holds edit, rename, copy, new version and archive; Tạo phiên bản mới makes v2", async ({ page }) => {
+test("⋯ holds edit, rename, copy, send and archive; nothing makes a version", async ({ page }) => {
   await page.getByRole("button", { name: "Thao tác với quy trình" }).click();
   await expect(page.getByRole("menuitem")).toHaveText([
     "Sửa",
     "Đổi tên…",
     "Nhân bản thành quy trình mới…",
-    "Tạo phiên bản mới",
     "Gửi cho người khác…",
     "Lưu trữ",
   ]);
-  await page.getByRole("menuitem", { name: "Tạo phiên bản mới" }).click();
-  await expect(page.getByText("Đã tạo v2 từ v1. Bấm Sửa để sửa v2.")).toBeVisible();
 });

@@ -470,8 +470,8 @@ fn prepared(
 
 /// CR-023 §3.5 "Lưu" (owner decision, 10/12/2026): rewrites the content of
 /// the newest version of `key` in place and returns its number; v1 when the
-/// key has none. A new version is made only by [`copy_version`] ("Tạo phiên
-/// bản mới"). The rewrite is recorded as a `DRAFT` event, so an approval of
+/// key has none. Nothing makes a second version any more (CR-041). The
+/// rewrite is recorded as a `DRAFT` event, so an approval of
 /// the old content never carries over to the new one.
 ///
 /// # Errors
@@ -648,58 +648,6 @@ pub fn archive_library_criterion(
             reason,
         ),
     }
-}
-
-/// CR-023 §3.5 "Tạo phiên bản mới": a new version of `key` with the content
-/// of `version`, as `DRAFT`; returns its number. `version` itself stays as
-/// it is, and is no longer the newest, so "Lưu" no longer rewrites it.
-///
-/// # Errors
-///
-/// Unknown version, database errors.
-pub fn copy_version(
-    conn: &mut Connection,
-    actor: &str,
-    kind: DefinitionKind,
-    key: &str,
-    version: i64,
-) -> Result<i64, DefinitionError> {
-    let source = load(conn, kind, key, version)?;
-    let text = canonical(&source.definition);
-    let hash = sha256(&text);
-    let tx = conn.transaction()?;
-    let next: i64 = tx.query_row(
-        "SELECT COALESCE(MAX(version), 0) + 1 FROM config_definition WHERE kind = ?1 AND def_key = ?2",
-        params![kind.as_str(), key],
-        |row| row.get(0),
-    )?;
-    let reason = format!("Tạo từ v{version}");
-    tx.execute(
-        "INSERT INTO config_definition
-             (kind, def_key, version, definition_json, sha256, author, change_reason, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![
-            kind.as_str(),
-            key,
-            next,
-            text,
-            hash,
-            actor,
-            reason,
-            now_vietnam_iso()
-        ],
-    )?;
-    record(
-        &tx,
-        actor,
-        kind,
-        key,
-        next,
-        DefinitionStatus::Draft,
-        Some(&reason),
-    )?;
-    tx.commit()?;
-    Ok(next)
 }
 
 /// Moves a version to `to`. `VALIDATED` re-checks the stored definition;

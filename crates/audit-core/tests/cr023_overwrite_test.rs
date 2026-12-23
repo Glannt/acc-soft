@@ -5,7 +5,9 @@
 mod common;
 
 use audit_core::definition_store::{self, DefinitionKind};
-use audit_core::workflow_store::{new_version, overwrite_version, versions};
+use audit_core::workflow_store::{
+    archive_workflow, overwrite_version, run_detail, run_from_editor, versions,
+};
 use common::{user_workflow, user_workflow_definition};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -19,16 +21,6 @@ fn stored(conn: &Connection, version: i64) -> Value {
         )
         .unwrap();
     serde_json::from_str(&text).unwrap()
-}
-
-fn pin(definition: &Value, node: &str, param: &str) -> i64 {
-    let node = definition["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|n| n["id"] == node)
-        .unwrap();
-    node["params"][param].as_i64().unwrap()
 }
 
 #[test]
@@ -79,49 +71,47 @@ fn saving_rewrites_the_version_and_its_configuration_in_place() {
     );
 }
 
+// CR-041: the history keeps its own copy of the workflow and its
+// configurations, so "Lưu" never changes what an old run shows.
 #[test]
-fn a_new_version_gets_its_own_configuration_and_the_old_one_stays() {
+fn an_old_run_still_shows_what_it_ran_after_everything_is_overwritten() {
+    let dir = tempfile::tempdir().unwrap();
+    let (lines, report) = common::user_workbooks(dir.path());
     let mut conn = common::database();
     let key = user_workflow(&mut conn);
-    let made = new_version(
-        &mut conn,
-        "LOCAL_USER",
-        &key,
-        1,
-        &user_workflow_definition().to_string(),
-        None,
-    )
-    .unwrap();
-    assert_eq!(made, 2);
+    let files = common::user_files(&lines, &report);
+    let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
+    let run_id = run.workflow_run_id.unwrap();
+    let before = run_detail(&conn, &run_id).unwrap();
+    assert!(before.snapshot_exact);
+    assert!(before.graph.nodes.iter().any(|n| n.id == "ao"));
 
-    let old = stored(&conn, 1);
-    let new = stored(&conn, 2);
-    // "lines" and "ao" read different configurations; "pair" its set.
-    for (node, param) in [
-        ("lines", "schema_version"),
-        ("pair", "set_version"),
-        ("ao", "criteria_version"),
-    ] {
-        assert_eq!(pin(&old, node, param), 1, "{node}");
-        assert_eq!(pin(&new, node, param), 2, "{node}");
+    let mut edited = user_workflow_definition();
+    for (list, keep) in [("nodes", "id"), ("edges", "from")] {
+        edited[list].as_array_mut().unwrap().retain(|item| {
+            item[keep] != "ao" && item[keep]["node"] != "ao" && item["to"]["node"] != "ao"
+        });
     }
-    // One copy per configuration, however many steps read it.
-    let hdct = definition_store::versions(&conn, DefinitionKind::SourceSchema, "hdct").unwrap();
-    assert_eq!(hdct.len(), 2);
+    overwrite_version(&conn, &key, 1, &edited.to_string()).unwrap();
+    let kind = DefinitionKind::SourceSchema;
+    let mut schema = definition_store::load(&conn, kind, "hdct", 1)
+        .unwrap()
+        .definition;
+    schema["name"] = json!("Đã sửa");
+    definition_store::save_overwrite(&mut conn, "LOCAL_USER", kind, "hdct", &schema, None).unwrap();
+    archive_workflow(&conn, "LOCAL_USER", &key).unwrap();
 
-    // "Lưu" on the new version now rewrites v2 of the configuration, never v1.
-    let mut schema = hdct[0].definition.clone();
-    schema["name"] = json!("Chỉ ở v2");
-    let saved = definition_store::save_overwrite(
-        &mut conn,
-        "LOCAL_USER",
-        DefinitionKind::SourceSchema,
-        "hdct",
-        &schema,
-        None,
-    )
-    .unwrap();
-    assert_eq!(saved, 2);
-    let v1 = definition_store::load(&conn, DefinitionKind::SourceSchema, "hdct", 1).unwrap();
-    assert_eq!(v1.definition["name"], "Hóa đơn chi tiết");
+    let after = run_detail(&conn, &run_id).unwrap();
+    assert_eq!(after, before);
+    let hdct = after
+        .definitions
+        .iter()
+        .find(|d| d.kind == kind && d.key == "hdct")
+        .unwrap();
+    assert_eq!(hdct.definition["name"], "Hóa đơn chi tiết");
+    assert_eq!(
+        versions(&conn, &key).unwrap().len(),
+        1,
+        "no version was made"
+    );
 }

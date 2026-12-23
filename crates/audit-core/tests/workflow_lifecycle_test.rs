@@ -144,10 +144,13 @@ fn old_ledger_run(conn: &Connection) -> String {
     });
     let run_id = "run-old";
     conn.execute(
-        "INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
-                                   started_at, completed_at, audit_run_id, inputs_json, rerun_of)
-         VALUES (?1, ?2, 1, ?3, 'manual', 'PARTIAL', ?4, ?4, NULL, ?5, NULL)",
-        params![run_id, id, DAY, at, inputs.to_string()],
+        "INSERT INTO workflow_run (id, workflow_key, version, business_date, trigger, status,
+                                   started_at, completed_at, audit_run_id, inputs_json, rerun_of,
+                                   snapshot_json)
+         VALUES (?1, 'daily-audit-ledger', 1, ?2, 'manual', 'PARTIAL', ?3, ?3, NULL, ?4, NULL,
+                 json_object('definition', json(?5), 'definitions', json('[]'),
+                             'copied_at_upgrade', json('true')))",
+        params![run_id, DAY, at, inputs.to_string(), OLD_LEDGER],
     )
     .unwrap();
     let skipped = r#"{"kind":"UPSTREAM_FAILED","node":"daily"}"#;
@@ -205,6 +208,7 @@ fn an_old_run_of_a_removed_step_is_viewable_but_does_not_run_again() {
     let detail = run_detail(&conn, &run_id).unwrap();
     assert_eq!(detail.run.business_date, DAY);
     assert_eq!(detail.nodes.len(), 6);
+    assert!(!detail.snapshot_exact, "copied at the upgrade");
     let step = |id: &str| detail.nodes.iter().find(|n| n.node_id == id).unwrap();
     assert_eq!(step("step1_sale").rule_codes, ["DG06"]);
     assert_eq!(step("step2_reconcile").status, "SKIPPED");
@@ -223,7 +227,8 @@ fn an_old_run_of_a_removed_step_is_viewable_but_does_not_run_again() {
 
     // The diagram of the version opens the same way.
     let diagram = graph(&conn, "daily-audit-ledger", None).unwrap();
-    assert_eq!(diagram, detail.graph);
+    assert_eq!(diagram.nodes, detail.graph.nodes);
+    assert_eq!(diagram.edges, detail.graph.edges);
     assert_eq!(diagram.info.version, 1);
     assert_eq!(diagram.edges.len(), 6);
 

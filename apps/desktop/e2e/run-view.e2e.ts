@@ -35,9 +35,7 @@ test("a run has its own page: name, version, steps and tables, no toolbar", asyn
   await expect(results.getByRole("combobox", { name: "Số dòng mỗi trang" }).first()).toHaveText(/10/);
   await expect(page.getByRole("button", { name: "Chạy lại" })).toBeVisible();
 
-  for (const name of ["Sửa", "Tạo phiên bản mới"]) {
-    await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
-  }
+  await expect(page.getByRole("button", { name: "Sửa", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Chạy v\d+…$/ })).toHaveCount(0);
   await expect(page.getByRole("combobox", { name: "Phiên bản sơ đồ" })).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toHaveCount(0);

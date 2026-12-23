@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
+import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
 import { NODE_WIDTH } from "../lib/workflow";
 
 /** Height a badge adds below a step's title. */
@@ -40,19 +41,21 @@ export function stepRefsKey(steps: { kind: string; params: Record<string, unknow
  */
 export function useStepNames(refs: string): Map<string, string> {
   const [names, setNames] = useState(new Map<string, string>());
+  const run = useRunDefinitions();
   useEffect(() => {
     if (!refs) return;
     let live = true;
     const named = (kind: string, sets: { key: string; definition: { name: string } }[]) =>
       sets.map((s) => [`${kind}:${s.key}`, s.definition.name] as [string, string]);
     Promise.all([listSourceSchemas(), listReconcileSets(), listCriteriaSets()])
+      .then(([schemas, sets, criteria]) => withRunDefinitions({ schemas, sets, criteria }, run))
       .then(
-        ([schemas, reconciles, criteria]) =>
+        ({ schemas, sets, criteria }) =>
           live &&
           setNames(
             new Map([
               ...named("source.excel", schemas),
-              ...named("reconcile.tables", reconciles),
+              ...named("reconcile.tables", sets),
               ...named("check.criteria", criteria),
             ]),
           ),
@@ -61,7 +64,7 @@ export function useStepNames(refs: string): Map<string, string> {
     return () => {
       live = false;
     };
-  }, [refs]);
+  }, [refs, run]);
   return names;
 }
 

@@ -260,38 +260,11 @@ export function checkWorkflow(definition: WorkflowDefinition): Promise<WorkflowP
     : mock.checkWorkflow(definition);
 }
 
-/**
- * Saves a checked definition as a new version (restoring an old one) and
- * returns its number; the draft of `baseVersion`, when given, is removed (CR-007).
- */
-export function saveWorkflowDraft(
-  key: string,
-  definition: WorkflowDefinition,
-  note: string | null,
-  baseVersion: number | null = null,
-): Promise<number> {
-  return isDesktop
-    ? invoke<number>("save_workflow_draft", { key, definition, note, baseVersion })
-    : mock.saveWorkflowDraft(key, definition, note, baseVersion);
-}
-
 /** CR-023 §3.5 "Lưu": rewrites `version` in place; makes no version. */
 export function overwriteWorkflowVersion(key: string, version: number, definition: WorkflowDefinition): Promise<void> {
   return isDesktop
     ? invoke<void>("overwrite_workflow_version", { key, version, definition })
     : mock.overwriteWorkflowVersion(key, version, definition);
-}
-
-/** CR-023 §3.5 "Tạo phiên bản mới": a new version with its own configuration versions. */
-export function createWorkflowVersion(
-  key: string,
-  version: number,
-  definition: WorkflowDefinition,
-  note: string | null,
-): Promise<number> {
-  return isDesktop
-    ? invoke<number>("create_workflow_version", { key, version, definition, note })
-    : mock.createWorkflowVersion(key, version, definition, note);
 }
 
 /** The working draft of one version, if any (CR-007, WF-101). */
@@ -564,12 +537,5 @@ export function runWorkflowFromEditor(
   return isDesktop
     ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, store })
     : mock.runWorkflowFromEditor(key, version, date, files);
-}
-
-/** CR-023 "Lưu lần đối soát": stores the run shown, with the same files and definition versions. */
-export function saveWorkflowRun(key: string, version: number, date: string, inputs: unknown): Promise<EditorRun> {
-  return isDesktop
-    ? invoke<EditorRun>("save_workflow_run", { key, version, date, inputs })
-    : mock.saveWorkflowRun(key, version, date, inputs);
 }
 

@@ -13,7 +13,7 @@ use uuid::Uuid;
 use workflow_engine::execute::{NodeRun, RunStatus};
 use workflow_engine::{Node, ValidatedWorkflow, WorkflowError, validate_json};
 
-use crate::definition_store::{self, DefinitionKind, RunMode};
+use crate::definition_store::{self, DefinitionKind, DefinitionStatus, RunMode, StoredDefinition};
 use crate::finding::Finding;
 use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
 use crate::workflow::{Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
@@ -464,97 +464,6 @@ pub(crate) const DEFINITION_PARAMS: [(DefinitionKind, &str, &str); 3] = [
     (DefinitionKind::CriteriaSet, "criteria", "criteria_version"),
 ];
 
-type Pins = BTreeMap<(&'static str, String), i64>;
-
-/// The configuration versions `definition`'s steps use: pinned, else the
-/// newest. A step naming a configuration that does not exist is left out.
-fn used_versions(
-    conn: &Connection,
-    definition: &Value,
-) -> Result<Vec<(DefinitionKind, String, i64)>, WorkflowStoreError> {
-    let mut used = Vec::new();
-    for node in definition["nodes"].as_array().into_iter().flatten() {
-        for (kind, key_param, version_param) in DEFINITION_PARAMS {
-            let Some(key) = node["params"][key_param].as_str() else {
-                continue;
-            };
-            let current = match node["params"][version_param].as_i64() {
-                Some(version) => Some(version),
-                None => definition_store::versions(conn, kind, key)
-                    .map_err(|error| WorkflowStoreError::Definition(error.code()))?
-                    .first()
-                    .map(|v| v.version),
-            };
-            if let Some(current) = current {
-                used.push((kind, key.to_string(), current));
-            }
-        }
-    }
-    Ok(used)
-}
-
-/// `definition` with each step pinned to the version in `pins`.
-fn with_pins(definition: &mut Value, pins: &Pins) {
-    for node in definition["nodes"].as_array_mut().into_iter().flatten() {
-        for (kind, key_param, version_param) in DEFINITION_PARAMS {
-            let Some(key) = node["params"][key_param].as_str().map(str::to_string) else {
-                continue;
-            };
-            if let Some(version) = pins.get(&(kind.as_str(), key)) {
-                node["params"][version_param] = json!(version);
-            }
-        }
-    }
-}
-
-/// CR-023 §3.5 "Tạo phiên bản mới": `version` of `key` is fixed with the
-/// configuration versions its steps use now; the new version (from
-/// `definition`, the diagram being edited) gets one new version of each
-/// configuration it reads, which "Lưu" then rewrites. Returns the new version.
-///
-/// # Errors
-///
-/// As [`save_draft`] and [`overwrite_version`].
-pub fn new_version(
-    conn: &mut Connection,
-    actor: &str,
-    key: &str,
-    version: i64,
-    definition: &str,
-    note: Option<&str>,
-) -> Result<i64, WorkflowStoreError> {
-    let problems = check(definition);
-    if !problems.is_empty() {
-        return Err(WorkflowStoreError::Invalid(problems));
-    }
-    let id = existing_version(conn, key, version)?;
-    let base_text =
-        definition_json(conn, &id, version)?.ok_or(WorkflowStoreError::VersionNotFound)?;
-    let mut base: Value =
-        serde_json::from_str(&base_text).map_err(|_| WorkflowStoreError::Invalid(Vec::new()))?;
-    let frozen: Pins = used_versions(conn, &base)?
-        .into_iter()
-        .map(|(kind, def_key, current)| ((kind.as_str(), def_key), current))
-        .collect();
-    with_pins(&mut base, &frozen);
-    overwrite_version(conn, key, version, &base.to_string())?;
-
-    let mut next: Value =
-        serde_json::from_str(definition).map_err(|_| WorkflowStoreError::Invalid(Vec::new()))?;
-    let mut copies: Pins = BTreeMap::new();
-    for (kind, def_key, current) in used_versions(conn, &next)? {
-        if let std::collections::btree_map::Entry::Vacant(slot) =
-            copies.entry((kind.as_str(), def_key))
-        {
-            let made = definition_store::copy_version(conn, actor, kind, &slot.key().1, current)
-                .map_err(|error| WorkflowStoreError::Definition(error.code()))?;
-            slot.insert(made);
-        }
-    }
-    with_pins(&mut next, &copies);
-    save_draft(conn, key, &next.to_string(), note)
-}
-
 /// Longest name of a workflow the user creates (WF-FR-015).
 pub const MAX_WORKFLOW_NAME_CHARS: usize = 80;
 
@@ -933,6 +842,8 @@ pub struct ActiveWorkflow {
     pub key: String,
     pub version: i64,
     pub sha256: String,
+    /// The definition as stored, copied into the history of each run (CR-041).
+    pub definition: String,
     pub validated: ValidatedWorkflow,
 }
 
@@ -973,6 +884,7 @@ fn load_version(
         key: key.to_string(),
         version,
         sha256,
+        definition,
         validated,
     })
 }
@@ -989,6 +901,32 @@ pub struct RunOrigin<'a> {
     pub rerun_of: Option<&'a str>,
 }
 
+/// CR-041: what a run ran, kept with the run: the workflow and the content of
+/// every configuration it read. "Lưu" rewrites those in place, so the history
+/// never reads them again.
+fn snapshot(conn: &Connection, workflow: &ActiveWorkflow, used: &Used) -> rusqlite::Result<Value> {
+    let parse = |text: &str| -> rusqlite::Result<Value> {
+        serde_json::from_str(text)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))
+    };
+    let mut definitions = Vec::new();
+    for (kind, def) in &used.definitions {
+        let text: String = conn.query_row(
+            "SELECT definition_json FROM config_definition
+             WHERE kind = ?1 AND def_key = ?2 AND version = ?3 AND sha256 = ?4",
+            params![kind.as_str(), def.key, def.version, def.sha256],
+            |row| row.get(0),
+        )?;
+        definitions.push(json!({
+            "kind": kind.as_str(), "key": def.key, "version": def.version,
+            "sha256": def.sha256, "definition": parse(&text)?,
+        }));
+    }
+    Ok(
+        json!({ "definition": parse(&workflow.definition)?, "sha256": workflow.sha256, "definitions": definitions }),
+    )
+}
+
 /// Writes the run log once, after the run.
 ///
 /// # Errors
@@ -1003,13 +941,15 @@ pub fn record_run(
 ) -> rusqlite::Result<String> {
     let id = Uuid::new_v4().to_string();
     let tx = conn.transaction()?;
+    let snapshot = snapshot(&tx, workflow, &run.used)?;
     tx.execute(
-        "INSERT INTO workflow_run (id, workflow_id, version, business_date, trigger, status,
-                                   started_at, completed_at, audit_run_id, inputs_json, rerun_of)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        "INSERT INTO workflow_run (id, workflow_key, version, business_date, trigger, status,
+                                   started_at, completed_at, audit_run_id, inputs_json, rerun_of,
+                                   snapshot_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             id,
-            workflow.workflow_id,
+            workflow.key,
             workflow.version,
             request.date,
             origin.trigger,
@@ -1018,7 +958,8 @@ pub fn record_run(
             now_vietnam_iso(),
             run.audit_run_id,
             origin.inputs.map(Value::to_string),
-            origin.rerun_of
+            origin.rerun_of,
+            snapshot.to_string()
         ],
     )?;
     for (seq, node) in run.report.nodes.iter().enumerate() {
@@ -1104,27 +1045,21 @@ fn finish(
 /// inputs were recorded; `WORKFLOW_STEP_REMOVED` for a version with a step
 /// CR-005 removed; `WORKFLOW_FAILED` or a step's code when nothing was stored.
 pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, AuditError> {
-    type RunRow = (String, String, i64, String, Option<String>);
+    type RunRow = (String, i64, String, Option<String>);
     let row: Option<RunRow> = conn
         .query_row(
-            "SELECT run.workflow_id, workflow.key, run.version, run.business_date, run.inputs_json
-             FROM workflow_run run JOIN workflow ON workflow.id = run.workflow_id
-             WHERE run.id = ?1",
+            "SELECT workflow_key, version, business_date, inputs_json
+             FROM workflow_run WHERE id = ?1",
             [workflow_run_id],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                ))
-            },
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()?;
-    let Some((id, key, version, date, inputs)) = row else {
+    let Some((key, version, date, inputs)) = row else {
         return Err(AuditError::WorkflowRunNotFound);
     };
+    let id = workflow_id(conn, &key)?.ok_or_else(|| AuditError::Workflow {
+        code: "WORKFLOW_NOT_FOUND".to_string(),
+    })?;
     let not_possible = || AuditError::Workflow {
         code: "RERUN_NOT_POSSIBLE".to_string(),
     };
@@ -1832,7 +1767,7 @@ pub struct RunLog {
     pub rerunnable: bool,
 }
 
-const RUN_COLUMNS: &str = "run.id, workflow.key, run.version, run.business_date, run.trigger,
+const RUN_COLUMNS: &str = "run.id, run.workflow_key, run.version, run.business_date, run.trigger,
      run.status, run.started_at, run.completed_at, run.audit_run_id, run.rerun_of,
      run.inputs_json IS NOT NULL";
 
@@ -1862,17 +1797,17 @@ pub fn list_runs(
     key: &str,
     limit: usize,
 ) -> Result<Vec<RunLog>, WorkflowStoreError> {
-    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
     let mut statement = conn.prepare(&format!(
         "SELECT {RUN_COLUMNS}
-         FROM workflow_run run JOIN workflow ON workflow.id = run.workflow_id
-         WHERE run.workflow_id = ?1
+         FROM workflow_run run
+         WHERE run.workflow_key = ?1
          ORDER BY run.started_at DESC, run.rowid DESC
          LIMIT ?2"
     ))?;
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
     let runs = statement
-        .query_map(params![id, limit], run_log)?
+        .query_map(params![key, limit], run_log)?
         .collect::<rusqlite::Result<_>>()?;
     Ok(runs)
 }
@@ -1897,7 +1832,7 @@ pub struct RunStats {
 ///
 /// `WORKFLOW_NOT_FOUND` or a database error.
 pub fn run_stats(conn: &Connection, key: &str) -> Result<RunStats, WorkflowStoreError> {
-    let id = workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    workflow_id(conn, key)?.ok_or(WorkflowStoreError::NotFound)?;
     // julianday reads the stored `+07:00` offset; a time it cannot read is left out of the average.
     let (total, completed, partial, failed, average_duration_ms) = conn.query_row(
         "SELECT COUNT(*),
@@ -1905,8 +1840,8 @@ pub fn run_stats(conn: &Connection, key: &str) -> Result<RunStats, WorkflowStore
                 COUNT(*) FILTER (WHERE status = 'PARTIAL'),
                 COUNT(*) FILTER (WHERE status = 'FAILED'),
                 CAST(ROUND(AVG((julianday(completed_at) - julianday(started_at)) * 86400000.0)) AS INTEGER)
-         FROM workflow_run WHERE workflow_id = ?1",
-        params![id],
+         FROM workflow_run WHERE workflow_key = ?1",
+        params![key],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
     )?;
     let last_run = list_runs(conn, key, 1)?.into_iter().next();
@@ -1956,7 +1891,7 @@ pub struct RunInputs {
     pub sources: Vec<SourceUsed>,
 }
 
-/// A logged run with its steps and the version it ran.
+/// A logged run with its steps and its own copy of what it ran (CR-041).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RunDetail {
     pub run: RunLog,
@@ -1964,6 +1899,33 @@ pub struct RunDetail {
     pub inputs: Option<RunInputs>,
     pub nodes: Vec<NodeLog>,
     pub graph: WorkflowGraph,
+    /// The configurations it read, as they were.
+    pub definitions: Vec<StoredDefinition>,
+    /// The copy was made when the run was; false for a run older than CR-041,
+    /// copied at the upgrade: its diagram may differ from what it ran.
+    pub snapshot_exact: bool,
+}
+
+/// The configurations kept in a run's snapshot.
+fn snapshot_definitions(snapshot: &Value, run: &RunLog) -> Vec<StoredDefinition> {
+    snapshot["definitions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            Some(StoredDefinition {
+                kind: DefinitionKind::parse(item["kind"].as_str()?)?,
+                key: item["key"].as_str()?.to_string(),
+                version: item["version"].as_i64()?,
+                definition: item["definition"].clone(),
+                sha256: item["sha256"].as_str()?.to_string(),
+                status: DefinitionStatus::Draft,
+                author: String::new(),
+                change_reason: None,
+                created_at: run.started_at.clone(),
+            })
+        })
+        .collect()
 }
 
 fn inputs_from(json: &Value) -> RunInputs {
@@ -2008,24 +1970,33 @@ type NodeRow = (
 ///
 /// `WORKFLOW_RUN_NOT_FOUND` or a database error.
 pub fn run_detail(conn: &Connection, run_id: &str) -> Result<RunDetail, WorkflowStoreError> {
-    let row: Option<(RunLog, String, Option<String>)> = conn
+    let row: Option<(RunLog, Option<String>, String)> = conn
         .query_row(
             &format!(
-                "SELECT {RUN_COLUMNS}, run.workflow_id, run.inputs_json
-                 FROM workflow_run run JOIN workflow ON workflow.id = run.workflow_id
-                 WHERE run.id = ?1"
+                "SELECT {RUN_COLUMNS}, run.inputs_json, run.snapshot_json
+                 FROM workflow_run run WHERE run.id = ?1"
             ),
             [run_id],
             |row| Ok((run_log(row)?, row.get(11)?, row.get(12)?)),
         )
         .optional()?;
-    let Some((run, workflow_id, inputs_json)) = row else {
+    let Some((run, inputs_json, snapshot_json)) = row else {
         return Err(WorkflowStoreError::RunNotFound);
     };
     let inputs = inputs_json
         .and_then(|json| serde_json::from_str::<Value>(&json).ok())
         .map(|json| inputs_from(&json));
-    let (info, definition) = definition_at(conn, &workflow_id, run.version)?;
+    let snapshot: Value = serde_json::from_str(&snapshot_json)
+        .map_err(|_| WorkflowStoreError::Invalid(Vec::new()))?;
+    let definition = parse_definition(&snapshot["definition"].to_string())?;
+    let info = VersionInfo {
+        version: run.version,
+        status: VersionStatus::Draft,
+        origin: Origin::User,
+        sha256: snapshot["sha256"].as_str().unwrap_or_default().to_string(),
+        note: None,
+        created_at: run.started_at.clone(),
+    };
     let pinned = inputs.as_ref().and_then(|i| i.reconcile_profile_version);
     let mut statement = conn.prepare(
         "SELECT seq, node_id, node_kind, status, skip_json, error_code, records_in, records_out,
@@ -2076,6 +2047,8 @@ pub fn run_detail(conn: &Connection, run_id: &str) -> Result<RunDetail, Workflow
         .collect();
     let graph = graph_of(&run.key, info, definition);
     Ok(RunDetail {
+        definitions: snapshot_definitions(&snapshot, &run),
+        snapshot_exact: snapshot["copied_at_upgrade"] != json!(true),
         run,
         inputs,
         nodes,

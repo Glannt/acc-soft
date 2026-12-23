@@ -391,6 +391,17 @@ export interface WorkflowRunDetail {
   inputs: WorkflowInputs | null;
   nodes: WorkflowNodeRun[];
   graph: WorkflowGraph;
+  /** CR-041: the configurations the run read, as they were. */
+  definitions: StepDefinitions;
+  /** False for a run older than CR-041: its diagram was copied at the upgrade. */
+  snapshotExact: boolean;
+}
+
+/** The configurations workflow steps read, by kind. */
+export interface StepDefinitions {
+  schemas: DefinitionVersion<SourceSchemaDefinition>[];
+  sets: DefinitionVersion<ReconcileSetDefinition>[];
+  criteria: DefinitionVersion<CriteriaSetDefinition>[];
 }
 
 // --- Workflow editing (WF-040, WF-041) ------------------------------------

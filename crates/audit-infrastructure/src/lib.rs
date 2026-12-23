@@ -111,6 +111,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0018_criterion_library",
         sql: include_str!("../migrations/0018_criterion_library.sql"),
     },
+    Migration {
+        version: 19,
+        name: "0019_self_contained_history",
+        sql: include_str!("../migrations/0019_self_contained_history.sql"),
+    },
 ];
 
 /// Failure while applying a migration.

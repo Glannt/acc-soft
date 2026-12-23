@@ -1,2 +1,7 @@
 [net]
 git-fetch-with-cli = true
+
+# Read by `tauri dev` (cargo run): the WebView2 cache stays in the repository,
+# next to the development database, not in %LOCALAPPDATA%.
+[env]
+WEBVIEW2_USER_DATA_FOLDER = { value = "samples/local/app-data/webview", relative = true }
