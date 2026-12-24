@@ -3,7 +3,7 @@
 //! `audit-core` rules and repository for findings. Nothing here decides
 //! accounting meaning on its own.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use import_engine::persist::{self, file_sha256};
@@ -22,6 +22,7 @@ use workflow_engine::{Node, ValidatedWorkflow};
 
 use crate::criteria::{self, CriteriaSet};
 use crate::definition_store::{self, DefinitionKind, RunMode};
+use crate::excel_export;
 use crate::finding::{Finding, Severity};
 use crate::reconcile_profile::ReconcileProfile;
 use crate::reconcile_tables::{self, ReconcileSet, Side};
@@ -52,6 +53,9 @@ pub struct DayRequest {
     /// A rerun: the exact definition versions the run used, by (kind, key),
     /// whatever their status now (WF-079).
     pub replay: BTreeMap<(String, String), i64>,
+    /// CR-042 §5: the folder "Xuất Excel" writes to, picked by the user for
+    /// this run; `None` (trial, rerun) writes nothing.
+    pub output_dir: Option<PathBuf>,
 }
 
 /// Findings with what produced them, so the run can store them (CR-023).
@@ -149,6 +153,8 @@ pub struct Used {
     /// Step id → the file it read.
     pub files: BTreeMap<String, (PathBuf, FileRef)>,
     pub definitions: Vec<(DefinitionKind, DefRef)>,
+    /// CR-042 §5: the workbooks "Xuất Excel" steps wrote.
+    pub exported: Vec<PathBuf>,
 }
 
 /// Runs `workflow` for one business day.
@@ -159,10 +165,12 @@ pub fn run_workflow(
 ) -> WorkflowRun {
     let started = std::time::Instant::now();
     let mut handler = AuditHandler {
+        workflow: &workflow.workflow,
         conn,
         request,
         started_at: now_vietnam_iso(),
         used: Used::default(),
+        succeeded: BTreeSet::new(),
     };
     let mut report = execute(workflow, &mut handler);
     // CR-023: a stored run gathers every step's findings once, after the run.
@@ -205,10 +213,13 @@ pub fn run_workflow(
 }
 
 struct AuditHandler<'a> {
+    workflow: &'a workflow_engine::Workflow,
     conn: &'a mut Connection,
     request: &'a DayRequest,
     started_at: String,
     used: Used,
+    /// Steps that gave their outputs so far.
+    succeeded: BTreeSet<String>,
 }
 
 type Result<T> = std::result::Result<T, Outcome<Data>>;
@@ -349,7 +360,7 @@ impl AuditHandler<'_> {
         Ok((reference, parsed))
     }
 
-    /// `source.excel`: reads the step's file through its schema (WF-072).
+    /// `source.excel`, `source.folder`: reads the step's file through its schema (WF-072).
     fn excel_source(&mut self, node: &Node) -> Result<Outcome<Data>> {
         let (schema_ref, schema): (DefRef, SourceSchema) = self.definition(
             node,
@@ -736,6 +747,57 @@ fn totals_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
     ))
 }
 
+impl AuditHandler<'_> {
+    /// CR-042 §5 "Xuất Excel": the findings of the steps before it, on the
+    /// files those steps read.
+    fn export_excel(&mut self, node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
+        let Outcome::Succeeded { outputs, .. } = merge(inputs)? else {
+            return failed("NODE_INPUT_INVALID");
+        };
+        let Some(Data::Findings(set)) = outputs.get("findings") else {
+            return failed("NODE_INPUT_INVALID");
+        };
+        let found = set.findings.len();
+        let Some(folder) = &self.request.output_dir else {
+            return Ok(done(Vec::new(), found, 0));
+        };
+        let before = excel_export::steps_before(&self.workflow.edges, &node.id);
+        // Through a merge step too: it succeeds with what arrived.
+        let missing = self
+            .workflow
+            .nodes
+            .iter()
+            .filter(|n| before.contains(n.id.as_str()) && PRODUCERS.contains(&n.kind.as_str()))
+            .filter(|n| !self.succeeded.contains(&n.id))
+            .count();
+        let files: Vec<_> = self
+            .used
+            .files
+            .iter()
+            .filter(|(step, _)| before.contains(step.as_str()))
+            .map(|(_, file)| file)
+            .collect();
+        for (path, file) in &files {
+            // Rows are marked by number: the file must be the one checked.
+            if file_sha256(path).ok().as_deref() != Some(file.sha256.as_str()) {
+                return failed("SOURCE_FILE_CHANGED");
+            }
+        }
+        let written = excel_export::write(
+            node,
+            &self.request.date,
+            folder,
+            &set.findings,
+            &files,
+            missing,
+        )
+        .or_else(failed)?;
+        let count = written.len();
+        self.used.exported.extend(written);
+        Ok(done(Vec::new(), found, count))
+    }
+}
+
 fn findings_out(set: FindingSet, records_in: usize, records_out: usize) -> Outcome<Data> {
     done(
         vec![("findings", Data::Findings(set))],
@@ -765,7 +827,8 @@ impl NodeHandler for AuditHandler<'_> {
             "trigger.manual" => Ok(done(vec![("start", Data::Signal)], 0, 0)),
             "flow.merge_findings" => merge(inputs),
             "output.store_run" => Self::store_run(inputs),
-            "source.excel" => self.excel_source(node),
+            "output.excel" => self.export_excel(node, inputs),
+            "source.excel" | "source.folder" => self.excel_source(node),
             "reconcile.tables" => self.reconcile_tables(node, inputs),
             "check.criteria" => self.check_criteria(node, inputs),
             "table.filter" => filter_step(node, inputs),
@@ -774,6 +837,10 @@ impl NodeHandler for AuditHandler<'_> {
             // Steps outside the catalog (CR-005 removed 17) never pass validation.
             _ => failed("NODE_NOT_IMPLEMENTED"),
         };
-        outcome.unwrap_or_else(|outcome| outcome)
+        let outcome = outcome.unwrap_or_else(|outcome| outcome);
+        if matches!(outcome, Outcome::Succeeded { .. }) {
+            self.succeeded.insert(node.id.clone());
+        }
+        outcome
     }
 }

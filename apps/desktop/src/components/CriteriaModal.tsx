@@ -146,8 +146,6 @@ interface CriteriaModalProps {
   source: CheckSource | null;
   onSaved: (saved: Saved) => void;
   onClose: () => void;
-  /** Drawn inside the settings dialog instead of as its own dialog. */
-  embedded?: boolean;
 }
 
 /**
@@ -161,7 +159,6 @@ export function CriteriaModal({
   source,
   onSaved,
   onClose,
-  embedded = false,
 }: CriteriaModalProps) {
   const { can } = useLicense();
   const readOnly = useContext(ReadOnlyModal);
@@ -604,7 +601,6 @@ export function CriteriaModal({
 
   return (
     <DialogFrame
-      embedded={embedded}
       eyebrow='Bộ tiêu chí kiểm tra'
       eyebrowClassName='text-xl'
       title={stepTitle}

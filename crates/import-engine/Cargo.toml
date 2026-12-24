@@ -12,6 +12,9 @@ workspace = true
 calamine.workspace = true
 chrono.workspace = true
 log.workspace = true
+# Writes "Xuất Excel" files (CR-042 §5): calamine only reads. MIT OR Apache-2.0,
+# no network or process access; tests already used it.
+rust_xlsxwriter = "0.96.0"
 rusqlite.workspace = true
 serde.workspace = true
 serde_json = "1"
@@ -20,6 +23,5 @@ uuid.workspace = true
 
 [dev-dependencies]
 audit-infrastructure.workspace = true
-rust_xlsxwriter = "0.96.0"
 serde_json = "1.0.154"
 tempfile = "3"

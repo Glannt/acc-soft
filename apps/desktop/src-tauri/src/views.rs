@@ -117,6 +117,8 @@ pub struct WorkflowSummaryView {
     pub active_version: Option<i64>,
     /// "Lưu trữ" (WF-086): the list hides it unless asked.
     pub archived: bool,
+    /// CR-042 §2: the signed-in account made it, so may change it.
+    pub owned: bool,
 }
 
 /// One step of the diagram.

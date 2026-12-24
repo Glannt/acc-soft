@@ -1,7 +1,7 @@
 //! Refuses any workflow the engine could not run safely (WF-FR-001), listing
 //! every problem with the node or edge at fault.
 
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -52,6 +52,9 @@ pub struct ValidatedWorkflow {
     /// Node ids in topological order; ties keep declaration order, so the
     /// same definition always runs in the same order.
     pub order: Vec<String>,
+    /// CR-042 §3: steps set up wrongly, with the code of their first problem.
+    /// They fail without running. Empty unless made by [`validate_partial`].
+    pub broken: BTreeMap<String, String>,
     outputs: HashMap<(String, String), DataType>,
 }
 
@@ -72,13 +75,16 @@ impl ValidatedWorkflow {
 /// Every problem found; `WORKFLOW_SCHEMA_INVALID` alone when the JSON does
 /// not have the workflow shape.
 pub fn validate_json(json: &str) -> Result<ValidatedWorkflow, Vec<WorkflowError>> {
-    let workflow: Workflow = serde_json::from_str(json).map_err(|error| {
+    validate(parse(json)?)
+}
+
+fn parse(json: &str) -> Result<Workflow, Vec<WorkflowError>> {
+    serde_json::from_str(json).map_err(|error| {
         vec![WorkflowError::new(
             "WORKFLOW_SCHEMA_INVALID",
             format!("Định nghĩa workflow không đúng cấu trúc: {error}"),
         )]
-    })?;
-    validate(workflow)
+    })
 }
 
 fn valid_id(id: &str) -> bool {
@@ -128,6 +134,9 @@ fn check_params(
             ParamKind::Text { max } => value
                 .as_str()
                 .is_some_and(|v| !v.trim().is_empty() && v.chars().count() <= max),
+            ParamKind::Color { .. } => value
+                .as_str()
+                .is_some_and(|v| crate::catalog::parse_color(v).is_some()),
             ParamKind::List {
                 max_items,
                 max_chars,
@@ -149,6 +158,7 @@ fn check_params(
                 ParamKind::Choice { options } => format!("một trong: {}", options.join(", ")),
                 ParamKind::Version => "số phiên bản từ 1 trở lên".to_string(),
                 ParamKind::Text { max } => format!("chữ, tối đa {max} ký tự"),
+                ParamKind::Color { .. } => "màu dạng #RRGGBB".to_string(),
                 ParamKind::List {
                     max_items,
                     max_chars,
@@ -531,6 +541,55 @@ fn check_graph(workflow: &Workflow, graph: &Graph<'_>, errors: &mut Vec<Workflow
 ///
 /// Every problem found, each with a stable code and its node or edge.
 pub fn validate(workflow: Workflow) -> Result<ValidatedWorkflow, Vec<WorkflowError>> {
+    let (validated, errors) = inspect(workflow)?;
+    if errors.is_empty() {
+        Ok(validated)
+    } else {
+        Err(errors)
+    }
+}
+
+/// CR-042 §3: a workflow still being edited, to run as far as it goes. A
+/// step with a problem, or with a bad edge into it, is in
+/// [`ValidatedWorkflow::broken`]; the rest runs.
+///
+/// # Errors
+///
+/// The problems that leave no step to blame or nothing safe to run.
+pub fn validate_partial(json: &str) -> Result<ValidatedWorkflow, Vec<WorkflowError>> {
+    const FATAL: &[&str] = &[
+        "NODE_ID_INVALID",
+        "NODE_ID_DUPLICATE",
+        "NODE_TYPE_UNKNOWN",
+        "NODE_RESERVED",
+        "EDGE_NODE_UNKNOWN",
+        "TRIGGER_MISSING",
+    ];
+    let (mut validated, errors) = inspect(parse(json)?)?;
+    if errors.iter().any(|e| FATAL.contains(&e.code)) {
+        return Err(errors);
+    }
+    for error in errors {
+        // A bad edge is the problem of the step it feeds.
+        let step = error
+            .edge
+            .map(|i| validated.workflow.edges[i].to.node.clone())
+            .or(error.node);
+        if let Some(step) = step {
+            validated
+                .broken
+                .entry(step)
+                .or_insert_with(|| error.code.to_string());
+        }
+    }
+    Ok(validated)
+}
+
+/// The workflow with every problem that names what is wrong; `Err` when
+/// it cannot be looked at.
+fn inspect(
+    workflow: Workflow,
+) -> Result<(ValidatedWorkflow, Vec<WorkflowError>), Vec<WorkflowError>> {
     if workflow.schema_version != SCHEMA_VERSION {
         return Err(vec![WorkflowError::new(
             "WORKFLOW_SCHEMA_VERSION",
@@ -564,7 +623,7 @@ pub fn validate(workflow: Workflow) -> Result<ValidatedWorkflow, Vec<WorkflowErr
     let connected = check_edges(&workflow, &mut graph, &mut errors);
     check_inputs(&workflow, &graph, &connected, &mut errors);
 
-    let (order, stuck) = topological_order(&workflow, &graph);
+    let (mut order, stuck) = topological_order(&workflow, &graph);
     if stuck.is_empty() {
         check_graph(&workflow, &graph, &mut errors);
     } else {
@@ -581,26 +640,32 @@ pub fn validate(workflow: Workflow) -> Result<ValidatedWorkflow, Vec<WorkflowErr
         ));
     }
 
-    if !errors.is_empty() {
-        return Err(errors);
-    }
-
     let mut outputs = HashMap::new();
     for node in &workflow.nodes {
-        let spec = graph.specs[node.id.as_str()];
+        let Some(spec) = graph.specs.get(node.id.as_str()) else {
+            continue;
+        };
         for port in spec.outputs {
             if let Some(data) = resolve(&port.data, &node.params) {
                 outputs.insert((node.id.clone(), port.name.to_string()), data);
             }
         }
     }
+    // Steps in or after a loop have no order; only a partial run lists them.
+    let broken = stuck
+        .iter()
+        .map(|&i| (workflow.nodes[i].id.clone(), "WORKFLOW_CYCLE".to_string()))
+        .collect();
+    order.extend(stuck);
     let order = order
         .into_iter()
         .map(|i| workflow.nodes[i].id.clone())
         .collect();
-    Ok(ValidatedWorkflow {
+    let validated = ValidatedWorkflow {
         workflow,
         order,
+        broken,
         outputs,
-    })
+    };
+    Ok((validated, errors))
 }

@@ -150,16 +150,20 @@ export function recordWorkflowRun(run: AuditRun, rerunOf: string | null): void {
   log = [entry, ...log];
 }
 
+let given: Set<string> | undefined;
+
 export async function listWorkflows(): Promise<WorkflowSummary[]> {
   await wait(40);
   edit.seed(graph);
   await edit.seedOrderWorkflow();
   seedOrderRun();
+  // What came with the preview was made by someone else; what is added later is one's own.
+  given ??= new Set(edit.createdWorkflows().map((w) => w.key));
   const active = edit.find(KEY, null);
   return [
     { key: KEY, name: active?.definition.name ?? graph.name, activeVersion: active?.info.version ?? null },
     ...edit.createdWorkflows(),
-  ].map((w) => ({ ...w, name: renamed.get(w.key) ?? w.name, archived: archived.has(w.key) }));
+  ].map((w) => ({ ...w, name: renamed.get(w.key) ?? w.name, archived: archived.has(w.key), owned: w.key !== KEY && !given!.has(w.key) }));
 }
 
 // --- WF-086: rename, archive, restore, like the core ---------------------

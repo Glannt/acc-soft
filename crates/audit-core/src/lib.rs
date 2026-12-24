@@ -9,6 +9,7 @@
 pub mod compare;
 pub mod criteria;
 pub mod definition_store;
+mod excel_export;
 pub mod finding;
 pub mod grouping_migration;
 pub mod input;

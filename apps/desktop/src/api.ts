@@ -11,6 +11,7 @@ import type {
   AuditRun,
   DefinitionVersion,
   EditorRun,
+  ScannedFile,
   SourceSchemaDefinition,
   CheckInput,
   CheckPreview,
@@ -157,6 +158,19 @@ export async function chooseWorkbook(kind: WorkbookKind): Promise<string | null>
     return selected[0] ?? null;
   }
   return selected;
+}
+
+/** CR-042: a folder to read a month of files from, or to write "Xuất Excel" files to. */
+export async function chooseFolder(title: string): Promise<string | null> {
+  if (!isDesktop) {
+    return "D:/KiotViet/Tháng 12";
+  }
+  const selected = await open({ multiple: false, directory: true, title });
+  return Array.isArray(selected) ? (selected[0] ?? null) : selected;
+}
+
+export function scanRunFolder(folder: string): Promise<ScannedFile[]> {
+  return isDesktop ? invoke<ScannedFile[]>("scan_run_folder", { folder }) : mock.scanRunFolder(folder);
 }
 
 /** Re-opens a stored run without running the rules again. */
@@ -533,9 +547,10 @@ export function runWorkflowFromEditor(
   date: string,
   files: Record<string, string>,
   store = false,
+  outputDir: string | null = null,
 ): Promise<EditorRun> {
   return isDesktop
-    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, store })
+    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, store, outputDir })
     : mock.runWorkflowFromEditor(key, version, date, files);
 }
 

@@ -50,6 +50,36 @@ test("receiving opens the new workflow; the same name gets a number", async ({ p
   await expect(page.getByRole("heading", { name: "Đối soát cuối ngày (2)", level: 2 })).toBeVisible();
 });
 
+// CR-042 §2: the role "account" may only run others' workflows, but a received one is its own.
+test("an account edits and renames what it received, without the technical view", async ({ page }) => {
+  await page.goto("/?license=account");
+  const technical = page.getByRole("button", { name: /^Kỹ thuật/ });
+  await page.getByRole("main").getByRole("listitem").first().getByRole("button").click();
+  const actions = page.getByRole("button", { name: "Thao tác với quy trình" });
+  // Someone else's workflow: only "Luôn lưu khi chạy" can be changed.
+  await actions.click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Luôn lưu khi chạy" })).toBeEnabled();
+  for (const item of await page.getByRole("menuitem").all()) {
+    await expect(item).toBeDisabled();
+  }
+  await page.keyboard.press("Escape");
+  await expect(technical).toHaveCount(0);
+  await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
+
+  await openInbox(page);
+  await sharing(page).click();
+  await page.getByRole("button", { name: "Nhận", exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: "Đối soát cuối ngày", level: 2, exact: true })).toBeVisible();
+  await actions.click();
+  await expect(page.getByRole("menuitem", { name: "Đổi tên…" })).toBeEnabled();
+  await page.getByRole("menuitem", { name: "Sửa", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Sơ đồ đang sửa" })).toBeVisible();
+  await expect(technical).toHaveCount(0);
+  await page.getByRole("button", { name: "Thao tác với bản đang sửa" }).click();
+  await expect(page.getByRole("menuitem", { name: "Lưu", exact: true })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /phiên bản mới/ })).toHaveCount(0);
+});
+
 test("ignoring asks first, then removes the item", async ({ page }) => {
   await page.goto("/");
   await openInbox(page);

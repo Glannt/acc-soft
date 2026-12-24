@@ -235,6 +235,7 @@ export {
   readSourceRows,
   reportTableCatalog,
   runWorkflowFromEditor,
+  scanRunFolder,
   runWorkflowDraft,
   saveReconcileSet,
   saveSourceSchema,
@@ -337,7 +338,11 @@ function mockSession(reason: LicenseView["reason"]): LicenseView {
     signedIn: true,
     accountId: "ketoan01",
     displayName: "Người dùng cục bộ",
-    perms: reason ? ["run.view", "license.view"] : ALL_PERMS,
+    perms: reason
+      ? ["run.view", "license.view"]
+      : flag === "account"
+        ? ["workflow.view", "workflow.run", "run.view", "run.export", "license.view"]
+        : ALL_PERMS,
     expiresAt: "2026-12-21T00:00:00Z",
     mode: reason ? "READ_ONLY" : "FULL",
     reason,
@@ -350,7 +355,7 @@ const MOCK_READ_ONLY: Record<string, LicenseView["reason"]> = {
   clock: "CLOCK_ROLLBACK",
 };
 
-// `?license=signedout` shows the waiting screen (open from PortableSoftwareHub); `expired|blocked|clock` the read-only banner.
+// `?license=signedout` shows the waiting screen (open from PortableSoftwareHub); `expired|blocked|clock` the read-only banner; `account` the role of that name.
 const flag = new URLSearchParams(typeof location === "undefined" ? "" : location.search).get("license");
 let mockView: LicenseView =
   flag === "signedout" ? SIGNED_OUT : mockSession(flag ? (MOCK_READ_ONLY[flag] ?? null) : null);

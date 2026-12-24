@@ -5,6 +5,7 @@ import { formatNumber } from "../lib/format";
 import { PAGE_SIZE, pageLabel, sourceCellText } from "../lib/sourceRows";
 import type { SchemaColumn, SourceRecord, SourceRows } from "../types";
 import type { Mark } from "../lib/resultTable";
+import { CopyCode } from "./CopyCode";
 import { SearchBox } from "./SearchBox";
 import { TableIssues } from "./TableIssues";
 import { TablePager } from "./TablePager";
@@ -248,7 +249,13 @@ export function RowsTable({
                 {grouped ? sourceRowsText(record) : record.row}
               </td>
               {columns.map((column) => (
-                <td key={column.key}>{sourceCellText(record.cells[column.key])}</td>
+                <td key={column.key}>
+                  {column.type === "CODE" ? (
+                    <CopyCode value={sourceCellText(record.cells[column.key])} />
+                  ) : (
+                    sourceCellText(record.cells[column.key])
+                  )}
+                </td>
               ))}
             </tr>
           ))}

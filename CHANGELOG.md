@@ -2,7 +2,34 @@
 
 Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, schema và quy tắc được đánh số riêng.
 
-## 0.3.1 — chưa phát hành
+## 0.3.2 — 24/12/2026
+
+### Quy trình được gửi (CR-042)
+
+- Người nhận sửa, lưu, đổi tên, lưu trữ, nhân bản được quy trình mình nhận, cả cấu hình đi kèm. Sửa quy trình của người khác vẫn cần quyền sửa.
+- Lần chạy vừa lưu hiện ngay trong **Lịch sử** khi đóng hộp chạy. Quy trình được gửi không kèm lần chạy của người gửi.
+
+### Chạy
+
+- Chạy tới đâu hay tới đó: thiếu tệp hoặc (khi **Chạy thử**) bước cấu hình sai thì bước đó đỏ kèm lý do, nhánh khác vẫn chạy và xanh.
+- Bước mới **Thư mục Excel**, cạnh Tệp Excel: khi chạy chọn cả thư mục, app ghép tệp theo ngày trong tên (`hóa đơn 1.12.2026`), mỗi ngày một lần chạy. Tên không rõ ngày thì liệt kê riêng, hai tệp cùng ngày thì bạn chọn.
+- Bước mới **Xuất Excel** sau Kiểm tra, Đối soát: đặt tên tệp, chọn màu dòng Lỗi / Cảnh báo / Thông tin, xuất tệp mới có cột ghi chú hoặc bản sao tô màu của tệp đã nạp. Không sửa tệp đã nạp, không ghi đè tệp có sẵn.
+
+### Hộp chạy và bảng
+
+- **Luôn lưu khi chạy** là công tắc trong menu ⋯; khi tắt, hộp chạy có công tắc **Lưu khi chạy** cho riêng lần đó.
+- Chọn Ngày bán bằng lịch; chọn bảng kết quả hiển thị; nút sao chép cạnh mỗi mã trong bảng.
+- **Cài đặt** không còn mục Bộ tiêu chí; cấu hình trong bước Kiểm tra.
+- Nút **Kỹ thuật** chỉ còn hiện với owner và admin.
+
+### Lưu ý khi nâng cấp (CR-043)
+
+- **Mỗi quy trình chỉ còn bản mới nhất** (migration `0020`): các phiên bản cũ và nháp chưa lưu của chúng bị xóa. Lịch sử chạy giữ nguyên, lần chạy của bản cũ vẫn chạy lại được.
+- App tự sao lưu dữ liệu vào `%APPDATA%\com.accsoft.kiotviet-audit\backup` trước khi nâng cấp và kiểm bản sao lưu; nâng cấp hỏng thì dữ liệu giữ nguyên. Lần nâng cấp sau xóa bản sao lưu này: cần các phiên bản cũ thì chép nó ra chỗ khác.
+- Không quay lại 0.3.1 trên dữ liệu đã nâng cấp.
+- Bản 0.3.1 trở về trước không mở được quy trình có bước Xuất Excel hoặc Thư mục Excel; người nhận cần cập nhật.
+
+## 0.3.1 — 23/12/2026
 
 ### Kết quả chạy
 

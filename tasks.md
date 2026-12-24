@@ -59,6 +59,8 @@ Câu hỏi còn mở khác: `docs/history.md` §11.1.
 | PK-20 | Worker: migration `0003`, sáu endpoint `/v1/transfers/*`, test trên `MemStore` và D1 local | P1 | `DONE` (portal-kit#3; migration `0003` và deploy Cloudflare 22/12/2026) | CR-040 §7 |
 | CPY-001…003 | Gửi và nhận bản sao quy trình: lõi `workflow_copy.rs`, lệnh `transfers.rs`, hộp gửi, màn Được gửi, công tắc | P1 | `DONE` (#45) | CR-040 §7 |
 | CPY-004 | Chạy thử đủ quy trình với Worker và D1 local, hai cơ sở dữ liệu app | P1 | `DONE` 22/12/2026: hai app bản demo, Worker và D1 local, ra cùng phát hiện | CR-040 §7 |
+| SHF-001 | Người tạo sửa quy trình của mình; chạy tới đâu hay tới đó; bước Thư mục Excel, Xuất Excel; ẩn Kỹ thuật với tài khoản thường | P1 | `IN_REVIEW` (nhánh `feature/cr-042-share-folder-output`) | CR-042 |
+| SHF-002 | Sao lưu và nâng cấp database an toàn (máy, D1); hộp chạy: lịch, lọc bảng, sao chép mã | P1 | `IN_REVIEW` (nhánh `feature/cr-042-share-folder-output`) | CR-043 |
 | HIS-001 | Lịch sử tự giữ sơ đồ và cấu hình, bỏ khóa ngoại tới quy trình; Lưu không tạo phiên bản; kết quả từng bước khi chạy bản đã lưu | P1 | `IN_REVIEW` (nhánh `chore/release-0.3.1`) | CR-041 |
 | WIN-001 | Lưu / khôi phục cỡ, vị trí, phóng to cửa sổ (`tauri-plugin-window-state`); chưa thử trên Windows thật | P1 | `IN_REVIEW` | spec §7 |
 | WF-211 | Ô chọn cột chia ngăn Chung / Nhóm / Từng phép so | P2 | `IN_REVIEW` | CR-029 |

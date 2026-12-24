@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
 import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
+import { EXCEL_KIND, FOLDER_KIND } from "../lib/tableFilter";
 import { NODE_WIDTH } from "../lib/workflow";
 
 /** Height a badge adds below a step's title. */
@@ -21,16 +22,18 @@ export interface StepRef {
 
 /** The saved definition a step uses ("" when not chosen yet), or null when the step has no badge. */
 export function stepRefOf(node: { params: Record<string, unknown> }, kind: string): StepRef | null {
-  const badge = BADGED[kind];
+  // "Thư mục Excel" uses the same column declarations as "Tệp Excel".
+  const of = kind === FOLDER_KIND ? EXCEL_KIND : kind;
+  const badge = BADGED[of];
   if (!badge) return null;
   const key = node.params[badge.param];
-  return { kind, key: typeof key === "string" ? key : "" };
+  return { kind: of, key: typeof key === "string" ? key : "" };
 }
 
 /** A string that changes when any badged step's definition or pinned version changes. */
 export function stepRefsKey(steps: { kind: string; params: Record<string, unknown> }[]): string {
   return steps
-    .filter((step) => BADGED[step.kind])
+    .filter((step) => stepRefOf(step, step.kind) !== null)
     .map((step) => `${step.kind}:${JSON.stringify(step.params)}`)
     .join("|");
 }

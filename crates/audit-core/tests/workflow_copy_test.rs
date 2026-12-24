@@ -6,8 +6,8 @@ use audit_core::Finding;
 use audit_core::definition_store::{self, DefinitionKind};
 use audit_core::workflow_copy::{CopyError, MAX_PACKAGE_BYTES, pack, receive, texts};
 use audit_core::workflow_store::{
-    archive_workflow, create_workflow, list_workflows, rename_workflow, run_from_editor,
-    save_version_draft, versions,
+    archive_workflow, create_workflow, is_owner, list_runs, list_workflows, overwrite_version,
+    rename_workflow, run_from_editor, save_version_draft, versions,
 };
 use common::{database, user_files, user_workbooks, user_workflow, user_workflow_definition};
 use rusqlite::Connection;
@@ -468,4 +468,64 @@ fn the_review_list_shows_every_text_the_user_typed() {
     for technical in ["CONTAINS_KEYWORD", "source.excel", "MONEY"] {
         assert!(!all.contains(&technical), "{technical}");
     }
+}
+
+/// CR-042 AC-1, AC-2: the received copy belongs to its receiver, who changes
+/// it and finds their own runs in its history; the sender's stay the sender's.
+#[test]
+fn the_receiver_owns_the_copy_and_sees_their_own_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let (left, right) = user_workbooks(dir.path());
+    let files = user_files(&left, &right);
+    let (mut conn, key, package) = sent();
+    run_from_editor(&mut conn, &key, 1, DAY, &files, true).unwrap();
+    let copy = receive(&mut conn, "b", "t1", &package).unwrap();
+
+    assert!(is_owner(&conn, &copy, "b").unwrap());
+    assert!(!is_owner(&conn, &copy, "a").unwrap());
+    assert!(!is_owner(&conn, &key, "b").unwrap());
+    let theirs = pack(&conn, &copy, 1).unwrap();
+    for definition in theirs["definitions"].as_array().unwrap() {
+        let kind = DefinitionKind::parse(definition["kind"].as_str().unwrap()).unwrap();
+        let owns = |key: &str| definition_store::is_owner_or_new(&conn, kind, key, "b").unwrap();
+        assert!(owns(definition["key"].as_str().unwrap()));
+        assert!(owns("not-made-yet"));
+    }
+    for definition in package["definitions"].as_array().unwrap() {
+        let kind = DefinitionKind::parse(definition["kind"].as_str().unwrap()).unwrap();
+        let key = definition["key"].as_str().unwrap();
+        assert!(!definition_store::is_owner_or_new(&conn, kind, key, "b").unwrap());
+    }
+
+    assert_eq!(list_runs(&conn, &copy, 10).unwrap().len(), 0);
+    run_from_editor(&mut conn, &copy, 1, DAY, &files, true).unwrap();
+    assert_eq!(list_runs(&conn, &copy, 10).unwrap().len(), 1);
+
+    // "Lưu nháp" leaves what runs as it is; "Lưu" writes over it, no new version.
+    let current = |conn: &Connection| -> String {
+        conn.query_row(
+            "SELECT v.definition_json FROM workflow_version v
+             JOIN workflow w ON w.id = v.workflow_id WHERE w.key = ?1",
+            [&copy],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    let before = current(&conn);
+    let mut edited: Value = serde_json::from_str(&before).unwrap();
+    edited["nodes"][0]["position"] = json!({ "x": 5, "y": 5 });
+    save_version_draft(&conn, &copy, 1, &edited.to_string()).unwrap();
+    assert_eq!(current(&conn), before);
+    overwrite_version(&conn, &copy, 1, &edited.to_string()).unwrap();
+    assert_ne!(current(&conn), before);
+    assert_eq!(versions(&conn, &copy).unwrap().len(), 1);
+    rename_workflow(&conn, "b", &copy, "Tên của tôi").unwrap();
+    let names: Vec<String> = list_workflows(&conn)
+        .unwrap()
+        .into_iter()
+        .map(|w| w.name)
+        .collect();
+    assert!(names.contains(&"Tên của tôi".to_string()), "{names:?}");
+    // The run made before the edit is still there.
+    assert_eq!(list_runs(&conn, &copy, 10).unwrap().len(), 1);
 }

@@ -47,6 +47,13 @@ export function can(view: LicenseView | null, perm: PermCode): boolean {
   return view.mode !== "READ_ONLY" || perm === "run.view" || perm === "license.view";
 }
 
+const OWNER_PERMS: ReadonlySet<PermCode> = new Set(["workflow.edit", "config.reconcile.edit", "config.criteria.edit"]);
+
+/** CR-042 §2: `can` inside a workflow this account made; `workflow.run` is enough to change it. */
+export function canAsOwner(view: LicenseView | null, perm: PermCode): boolean {
+  return can(view, perm) || (OWNER_PERMS.has(perm) && can(view, "workflow.run"));
+}
+
 const STATE_ERRORS: Record<string, string> = {
   LICENSE_REQUIRED: "Chưa có vé hợp lệ. Mở Sổ Cái từ PortableSoftwareHub.",
   PERMISSION_DENIED: "Tài khoản không có quyền thực hiện thao tác này.",

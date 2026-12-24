@@ -4,14 +4,15 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
+use workflow_engine::catalog::reads_workbook;
 use workflow_engine::execute::{NodeRun, RunStatus};
-use workflow_engine::{Node, ValidatedWorkflow, WorkflowError, validate_json};
+use workflow_engine::{Node, ValidatedWorkflow, WorkflowError, validate_json, validate_partial};
 
 use crate::definition_store::{self, DefinitionKind, DefinitionStatus, RunMode, StoredDefinition};
 use crate::finding::Finding;
@@ -559,6 +560,21 @@ pub(crate) fn insert_workflow(
     Ok(key)
 }
 
+/// CR-042 §2: `true` when `actor` made workflow `key` (new, copied or
+/// received). Workflows from before the event log have no maker.
+///
+/// # Errors
+///
+/// A database error.
+pub fn is_owner(conn: &Connection, key: &str, actor: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM workflow_event e JOIN workflow w ON w.id = e.workflow_id
+                        WHERE w.key = ?1 AND e.kind IN ('CREATED', 'CLONED_FROM') AND e.actor = ?2)",
+        [key, actor],
+        |row| row.get(0),
+    )
+}
+
 /// What happened to a workflow (WF-086). Append-only, migration 0014.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkflowEventKind {
@@ -862,8 +878,39 @@ fn load_version(
         )
         .optional()?
         .ok_or_else(|| AuditError::Workflow {
-            code: "WORKFLOW_VERSION_NOT_FOUND".to_string(),
+            code: VERSION_NOT_FOUND.to_string(),
         })?;
+    ready_to_run(workflow_id, key, version, sha256, definition)
+}
+
+const VERSION_NOT_FOUND: &str = "WORKFLOW_VERSION_NOT_FOUND";
+
+/// The workflow a logged run kept a copy of, for a version that is gone:
+/// the upgrade to one version per workflow (CR-043 §4) removed the older ones.
+fn load_from_run(
+    conn: &Connection,
+    run_id: &str,
+    workflow_id: &str,
+    key: &str,
+    version: i64,
+) -> Result<ActiveWorkflow, AuditError> {
+    let (sha256, definition): (String, String) = conn.query_row(
+        "SELECT json_extract(snapshot_json, '$.sha256'),
+                json_extract(snapshot_json, '$.definition')
+         FROM workflow_run WHERE id = ?1",
+        [run_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    ready_to_run(workflow_id, key, version, sha256, definition)
+}
+
+fn ready_to_run(
+    workflow_id: &str,
+    key: &str,
+    version: i64,
+    sha256: String,
+    definition: String,
+) -> Result<ActiveWorkflow, AuditError> {
     // CR-005: a version with a removed step stays viewable but never runs again.
     let removed = parse_definition(&definition).is_ok_and(|workflow| {
         workflow
@@ -1066,7 +1113,12 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
     let inputs: Value = inputs
         .and_then(|json| serde_json::from_str(&json).ok())
         .ok_or_else(not_possible)?;
-    let workflow = load_version(conn, &id, &key, version)?;
+    let workflow = match load_version(conn, &id, &key, version) {
+        Err(AuditError::Workflow { code }) if code == VERSION_NOT_FOUND => {
+            load_from_run(conn, workflow_run_id, &id, &key, version)?
+        }
+        found => found?,
+    };
     let request = DayRequest {
         date: date.clone(),
         // The same files, refused if their SHA-256 changed (WF-078).
@@ -1118,6 +1170,8 @@ pub struct EditorRun {
     /// CR-023: the files (with SHA-256) and definition versions a run of a
     /// saved version used, to store it later; `None` for a draft.
     pub inputs: Option<Value>,
+    /// CR-042 §5: the workbooks "Xuất Excel" steps wrote.
+    pub exported: Vec<PathBuf>,
 }
 
 fn reconciles_of(run: &WorkflowRun) -> Vec<crate::user_steps::UserReconciled> {
@@ -1374,6 +1428,24 @@ pub fn run_from_editor(
     files: &BTreeMap<String, PathBuf>,
     store: bool,
 ) -> Result<EditorRun, AuditError> {
+    run_and_export(conn, key, version, date, files, store, None)
+}
+
+/// [`run_from_editor`], with "Xuất Excel" steps writing into `output_dir`
+/// (CR-042 §5).
+///
+/// # Errors
+///
+/// As [`run_from_editor`].
+pub fn run_and_export(
+    conn: &mut Connection,
+    key: &str,
+    version: i64,
+    date: &str,
+    files: &BTreeMap<String, PathBuf>,
+    store: bool,
+    output_dir: Option<&Path>,
+) -> Result<EditorRun, AuditError> {
     let excel = files
         .iter()
         .map(|(node, path)| {
@@ -1386,7 +1458,13 @@ pub fn run_from_editor(
             )
         })
         .collect();
-    run_version(conn, key, version, date, &excel, BTreeMap::new(), store)
+    let request = DayRequest {
+        date: date.to_string(),
+        excel,
+        output_dir: output_dir.map(Path::to_path_buf),
+        ..DayRequest::default()
+    };
+    run_version(conn, key, version, request, store)
 }
 
 /// CR-023 "Lưu lần đối soát": runs again what [`run_from_editor`] showed,
@@ -1431,24 +1509,21 @@ pub fn save_editor_run(
             return Err(refuse("DEFINITION_CHANGED"));
         }
     }
-    run_version(
-        conn,
-        key,
-        version,
-        date,
-        &excel,
-        replayed_definitions(inputs),
-        true,
-    )
+    // The files were written when the run was shown; not again here.
+    let request = DayRequest {
+        date: date.to_string(),
+        excel,
+        replay: replayed_definitions(inputs),
+        ..DayRequest::default()
+    };
+    run_version(conn, key, version, request, true)
 }
 
 fn run_version(
     conn: &mut Connection,
     key: &str,
     version: i64,
-    date: &str,
-    excel: &BTreeMap<String, ExcelInput>,
-    replay: BTreeMap<(String, String), i64>,
+    mut request: DayRequest,
     store: bool,
 ) -> Result<EditorRun, AuditError> {
     let missing = |code: &str| AuditError::Workflow {
@@ -1464,18 +1539,14 @@ fn run_version(
     } else {
         RunMode::Trial
     };
-    let mut request = DayRequest {
-        date: date.to_string(),
-        mode,
-        replay,
-        ..DayRequest::default()
-    };
+    request.mode = mode;
     // Only files for this version's "Tệp Excel" steps are read.
-    for node in &workflow.validated.workflow.nodes {
-        if let (Some(input), "source.excel") = (excel.get(&node.id), node.kind.as_str()) {
-            request.excel.insert(node.id.clone(), input.clone());
-        }
-    }
+    let steps = &workflow.validated.workflow.nodes;
+    request.excel.retain(|id, _| {
+        steps
+            .iter()
+            .any(|node| node.id == *id && reads_workbook(&node.kind))
+    });
     let started_at = now_vietnam_iso();
     let rule_codes = rule_codes_by_node(conn, &workflow.validated.workflow.nodes);
     let run = run_workflow(conn, &workflow.validated, &request);
@@ -1508,6 +1579,7 @@ fn run_version(
         audit_run_id: run.audit_run_id,
         rule_codes,
         inputs: Some(inputs),
+        exported: run.used.exported,
     })
 }
 
@@ -1525,7 +1597,8 @@ pub fn run_draft(
     date: &str,
     files: &BTreeMap<String, PathBuf>,
 ) -> Result<EditorRun, AuditError> {
-    let validated = validate_json(definition).map_err(|_| AuditError::Workflow {
+    // CR-042 §3: a draft runs as far as it goes; its wrong steps fail.
+    let validated = validate_partial(definition).map_err(|_| AuditError::Workflow {
         code: "WORKFLOW_INVALID".to_string(),
     })?;
     let mut request = DayRequest {
@@ -1534,7 +1607,7 @@ pub fn run_draft(
         ..DayRequest::default()
     };
     for node in &validated.workflow.nodes {
-        if let (Some(path), "source.excel") = (files.get(&node.id), node.kind.as_str()) {
+        if let (Some(path), true) = (files.get(&node.id), reads_workbook(&node.kind)) {
             request.excel.insert(
                 node.id.clone(),
                 ExcelInput {
@@ -1561,6 +1634,7 @@ pub fn run_draft(
         audit_run_id: None,
         rule_codes,
         inputs: None,
+        exported: Vec::new(),
     })
 }
 // ---------------------------------------------------------------------------

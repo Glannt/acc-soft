@@ -136,21 +136,23 @@ fn inputs_view(inputs: RunInputs) -> WorkflowInputsView {
 pub fn list_workflows(
     state: State<'_, AppState>,
 ) -> Result<Vec<WorkflowSummaryView>, CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
+    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     let database = lock_database(&state)?;
+    let unreadable = |error| CommandError::database("Không đọc được workflow", &error);
     workflow_store::list_workflows(&database.conn)
-        .map(|workflows| {
-            workflows
-                .into_iter()
-                .map(|w| WorkflowSummaryView {
-                    key: w.key,
-                    name: w.name,
-                    active_version: w.active_version,
-                    archived: w.archived,
-                })
-                .collect()
+        .map_err(unreadable)?
+        .into_iter()
+        .map(|w| {
+            Ok(WorkflowSummaryView {
+                owned: workflow_store::is_owner(&database.conn, &w.key, &actor)
+                    .map_err(unreadable)?,
+                key: w.key,
+                name: w.name,
+                active_version: w.active_version,
+                archived: w.archived,
+            })
         })
-        .map_err(|error| CommandError::database("Không đọc được workflow", &error))
+        .collect()
 }
 
 /// One version of a workflow as a diagram; the active one when `version`
@@ -346,7 +348,9 @@ pub fn overwrite_workflow_version(
     definition: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    crate::license_gate::require_or_owner(&state, licensing::Perm::WorkflowEdit, |conn, actor| {
+        workflow_store::is_owner(conn, &key, actor)
+    })?;
     let database = lock_database(&state)?;
     workflow_store::overwrite_version(&database.conn, &key, version, &definition.to_string())
         .map_err(|error| store_error(&error))
@@ -379,7 +383,9 @@ pub fn save_version_draft(
     definition: serde_json::Value,
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    crate::license_gate::require_or_owner(&state, licensing::Perm::WorkflowEdit, |conn, actor| {
+        workflow_store::is_owner(conn, &key, actor)
+    })?;
     let database = lock_database(&state)?;
     workflow_store::save_version_draft(&database.conn, &key, version, &definition.to_string())
         .map_err(|error| store_error(&error))
@@ -392,7 +398,9 @@ pub fn discard_version_draft(
     version: i64,
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    crate::license_gate::require_or_owner(&state, licensing::Perm::WorkflowEdit, |conn, actor| {
+        workflow_store::is_owner(conn, &key, actor)
+    })?;
     let database = lock_database(&state)?;
     workflow_store::discard_version_draft(&database.conn, &key, version)
         .map_err(|error| store_error(&error))
@@ -409,7 +417,19 @@ pub fn create_workflow(
     source_version: Option<i64>,
     state: State<'_, AppState>,
 ) -> Result<String, CommandError> {
-    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    // CR-042 §2: a copy of one's own workflow; a new one still needs the permission.
+    let actor = crate::license_gate::require_or_owner(
+        &state,
+        licensing::Perm::WorkflowEdit,
+        |conn, actor| {
+            source_key
+                .as_deref()
+                .zip(source_version)
+                .map_or(Ok(false), |(key, _)| {
+                    workflow_store::is_owner(conn, key, actor)
+                })
+        },
+    )?;
     let database = lock_database(&state)?;
     let source = source_key.as_deref().zip(source_version);
     workflow_store::create_workflow_from(
@@ -429,7 +449,11 @@ pub fn rename_workflow(
     name: String,
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
-    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    let actor = crate::license_gate::require_or_owner(
+        &state,
+        licensing::Perm::WorkflowEdit,
+        |conn, actor| workflow_store::is_owner(conn, &key, actor),
+    )?;
     let database = lock_database(&state)?;
     workflow_store::rename_workflow(&database.conn, &actor, &key, &name)
         .map_err(|error| store_error(&error))
@@ -438,7 +462,11 @@ pub fn rename_workflow(
 /// "Lưu trữ": hidden from the default list, never deleted (WF-086).
 #[tauri::command]
 pub fn archive_workflow(key: String, state: State<'_, AppState>) -> Result<(), CommandError> {
-    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    let actor = crate::license_gate::require_or_owner(
+        &state,
+        licensing::Perm::WorkflowEdit,
+        |conn, actor| workflow_store::is_owner(conn, &key, actor),
+    )?;
     let database = lock_database(&state)?;
     workflow_store::archive_workflow(&database.conn, &actor, &key)
         .map_err(|error| store_error(&error))
@@ -447,7 +475,11 @@ pub fn archive_workflow(key: String, state: State<'_, AppState>) -> Result<(), C
 /// "Hiện lại" an archived workflow (WF-086).
 #[tauri::command]
 pub fn restore_workflow(key: String, state: State<'_, AppState>) -> Result<(), CommandError> {
-    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    let actor = crate::license_gate::require_or_owner(
+        &state,
+        licensing::Perm::WorkflowEdit,
+        |conn, actor| workflow_store::is_owner(conn, &key, actor),
+    )?;
     let database = lock_database(&state)?;
     workflow_store::restore_workflow(&database.conn, &actor, &key)
         .map_err(|error| store_error(&error))
@@ -514,6 +546,8 @@ pub struct EditorRunView {
     pub filters: Vec<FilterTableView>,
     /// Each "Kiểm tra" step's input lines and every record's result.
     pub check_tables: Vec<CheckTableView>,
+    /// CR-042 §5: the workbooks written, as full paths.
+    pub exported: Vec<String>,
 }
 
 /// A "Kiểm tra" step after a run: the lines it read and each record's result.
@@ -595,9 +629,14 @@ pub fn run_workflow_from_editor(
     date: String,
     files: std::collections::BTreeMap<String, String>,
     store: Option<bool>,
+    output_dir: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<EditorRunView, CommandError> {
     crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
+    // CR-042 §5: "Xuất Excel" takes data out of the app.
+    if output_dir.is_some() {
+        crate::license_gate::require(&state, licensing::Perm::RunExport)?;
+    }
     let date = date.trim().to_string();
     if !crate::commands::is_iso_date(&date) {
         return Err(crate::commands::invalid_date(&date));
@@ -607,13 +646,14 @@ pub fn run_workflow_from_editor(
         .map(|(node, path)| (node, std::path::PathBuf::from(path)))
         .collect();
     let mut database = lock_database(&state)?;
-    let run = workflow_store::run_from_editor(
+    let run = workflow_store::run_and_export(
         &mut database.conn,
         &key,
         version,
         &date,
         &files,
         store.unwrap_or(false),
+        output_dir.as_deref().map(std::path::Path::new),
     )
     .map_err(|error| crate::commands::audit_error(&error))?;
     Ok(editor_run_view(run))
@@ -683,6 +723,11 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
                 rule_codes: rule_codes.remove(&node.node_id).unwrap_or_default(),
                 node_id: node.node_id,
             })
+            .collect(),
+        exported: run
+            .exported
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
             .collect(),
         workflow_run_id: run.workflow_run_id,
         audit_run_id: run.audit_run_id,

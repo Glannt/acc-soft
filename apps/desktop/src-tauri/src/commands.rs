@@ -200,6 +200,34 @@ pub(crate) fn audit_error(error: &repository::AuditError) -> CommandError {
     }
 }
 
+/// CR-042 §4: the workbooks directly in a folder the user picked, with the
+/// day each name gives. No file is opened; names and paths are not logged.
+#[tauri::command]
+pub fn scan_run_folder(
+    folder: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<import_engine::folder_scan::ScannedFile>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
+    import_engine::folder_scan::scan_folder(std::path::Path::new(&folder)).map_err(|error| {
+        let (code, message) = if error.kind() == std::io::ErrorKind::QuotaExceeded {
+            (
+                "FOLDER_TOO_LARGE",
+                format!(
+                    "Thư mục có quá {} tệp Excel. Chia nhỏ theo tháng rồi chọn lại.",
+                    import_engine::folder_scan::MAX_FILES
+                ),
+            )
+        } else {
+            (
+                "FOLDER_UNREADABLE",
+                "Không đọc được thư mục này. Kiểm tra thư mục còn đó và bạn có quyền mở."
+                    .to_string(),
+            )
+        };
+        CommandError { code, message }
+    })
+}
+
 /// Runs a logged run again with exactly what it used (WF-021): same
 /// workflow version, definition versions and files.
 #[tauri::command]

@@ -117,9 +117,10 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "audit-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "audit-infrastructure",
+ "calamine",
  "chrono",
  "import-engine",
  "log",
@@ -131,11 +132,12 @@ dependencies = [
  "tempfile",
  "uuid",
  "workflow-engine",
+ "zip 9.9.0",
 ]
 
 [[package]]
 name = "audit-desktop"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "audit-core",
  "audit-infrastructure",
@@ -163,7 +165,7 @@ dependencies = [
 
 [[package]]
 name = "audit-infrastructure"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "chrono",
  "rusqlite",
@@ -1817,7 +1819,7 @@ dependencies = [
 
 [[package]]
 name = "import-engine"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "audit-infrastructure",
  "calamine",
@@ -2204,7 +2206,7 @@ dependencies = [
 
 [[package]]
 name = "licensing"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -5079,7 +5081,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 
 [[package]]
 name = "workflow-engine"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serde_json",

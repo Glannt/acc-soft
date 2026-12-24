@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 import { LICENSE_DENIED_EVENT, licenseRefresh, licenseStatus, onLicenseChanged } from "../api";
 import type { LicenseView } from "../types";
-import { can as hasPerm, licenseErrorText, pollLicense, type PermCode } from "./license";
+import { can as hasPerm, canAsOwner, licenseErrorText, pollLicense, type PermCode } from "./license";
 
 interface LicenseApi {
   /** `null` until the first answer. */
@@ -59,6 +59,16 @@ export function LicenseProvider({ children }: { children: ReactNode }) {
   );
 
   return <LicenseContext.Provider value={api}>{children}</LicenseContext.Provider>;
+}
+
+/** CR-042 §2: what is inside belongs to a workflow this account made when `owned`. */
+export function OwnerLicense({ owned, children }: { owned: boolean; children: ReactNode }) {
+  const api = useLicense();
+  const own = useMemo<LicenseApi>(
+    () => (owned ? { ...api, can: (perm) => canAsOwner(api.view, perm) } : api),
+    [api, owned],
+  );
+  return <LicenseContext.Provider value={own}>{children}</LicenseContext.Provider>;
 }
 
 export function useLicense(): LicenseApi {

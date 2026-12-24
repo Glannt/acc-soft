@@ -14,6 +14,7 @@ import {
 import { formatDate, formatDateTime, formatNumber, formatSignedMoney, policyLabel } from "../lib/format";
 import type { AuditRun, Finding, ReviewStatus } from "../types";
 import { matchesSearch } from "../lib/search";
+import { CopyCode } from "./CopyCode";
 import { Badge } from "./Badge";
 import { SearchBox } from "./SearchBox";
 import { FilterField, FilterMenu, FilterSwitch } from "./FilterMenu";
@@ -182,7 +183,9 @@ export function RunFindings({ run, onChanged }: RunFindingsProps) {
                     {finding.origin === USER_DEFINED && <Badge tone="neutral">{USER_RULE_LABEL}</Badge>}
                   </td>
                   <td>
-                    <span className="code">{finding.invoiceCode ?? "—"}</span>
+                    <span className="code">
+                      <CopyCode value={finding.invoiceCode ?? "—"} />
+                    </span>
                   </td>
                   <td className="nowrap">{finding.record ?? findingLocation(finding)}</td>
                   <td className="audit-message">{finding.message}</td>

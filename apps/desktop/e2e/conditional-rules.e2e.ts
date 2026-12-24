@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openWorkflowScreen, startNewWorkflow } from "./open";
+import { openWorkflowScreen, startEditing, startNewWorkflow } from "./open";
 
 // WF-127 (CR-014 §3–§5, CR-033): the "Nếu – thì" criteria editor on the browser
 // preview. SALE R1–R2 are built on a declared file with two column groups, the
@@ -7,8 +7,7 @@ import { openWorkflowScreen, startNewWorkflow } from "./open";
 // opens read-only. Results and validation are the Rust core's.
 
 const excel = (page: Page) => page.getByRole("dialog", { name: /Tệp Excel/ });
-const settings = (page: Page) =>
-  page.getByRole("dialog", { name: "Bộ tiêu chí kiểm tra" });
+const criteria = (page: Page) => page.getByRole("dialog", { name: /^Kiểm tra/ });
 const columnRow = (page: Page, label: string) =>
   excel(page)
     .locator("tbody tr")
@@ -29,11 +28,27 @@ async function pick(page: Page, select: Locator, option: string | RegExp) {
     .click();
 }
 
-async function openSettings(page: Page) {
-  await page.getByRole("button", { name: /Người dùng cục bộ/ }).click();
-  await page.getByRole("menuitem", { name: "Cài đặt" }).click();
-  await page.getByRole("button", { name: /Bộ tiêu chí kiểm tra/ }).click();
-  await expect(settings(page)).toBeVisible();
+const step = (page: Page, name: RegExp) =>
+  page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name });
+
+/** Criteria sets are set up in a "Kiểm tra" step only (owner, 23/12/2026). */
+async function openCriteria(page: Page) {
+  await step(page, /^Kiểm tra/).last().click();
+  await page.getByRole("button", { name: "Bộ tiêu chí…" }).click();
+  await expect(criteria(page)).toBeVisible();
+}
+
+/** Adds a "Kiểm tra" step reading the file step given, and opens its criteria. */
+async function addCheck(page: Page, file: Locator) {
+  await page.getByRole("button", { name: "Thêm bước Kiểm tra" }).click();
+  // The new step lands over it; its left edge stays free.
+  await file.click({ position: { x: 8, y: 8 } });
+  const inspector = page.getByRole("complementary", { name: "Thuộc tính" });
+  await inspector.getByRole("combobox", { name: /^Nối .* tới$/ }).first().click();
+  await page.getByRole("listbox").getByRole("option", { name: /^Kiểm tra/ }).last().click();
+  await inspector.getByRole("button", { name: "Nối", exact: true }).first().click();
+  // Once it has data to read, the dialog opens by itself.
+  await expect(criteria(page)).toBeVisible();
 }
 
 test.beforeEach(async ({ page }) => {
@@ -78,13 +93,8 @@ test("builds SALE rules from library criteria, nests one, shows the diagram, pre
     page.getByText(/Đã lưu khai báo cột “Hóa đơn SALE” v1/),
   ).toBeVisible();
 
-  await openSettings(page);
-  const s = settings(page);
-  await pick(
-    page,
-    s.getByRole("combobox", { name: "Tệp Excel", exact: true }),
-    /^Hóa đơn SALE \(HDS\)/,
-  );
+  await addCheck(page, step(page, /^Tệp Excel/).first());
+  const s = criteria(page);
   await s.getByLabel("Tên bộ tiêu chí").fill("SALE theo nhóm cột");
 
   // CR-033: criteria are made once in the shared library (left), then used in rules.
@@ -211,16 +221,11 @@ test("builds SALE rules from library criteria, nests one, shows the diagram, pre
 
   await s.getByRole("button", { name: "Lưu", exact: true }).click();
   await expect(
-    page.getByText(/Đã lưu bộ tiêu chí “sale_theo_nhom_cot” v1/),
+    page.getByText(/Đã lưu bộ tiêu chí v1/),
   ).toBeVisible();
-  await s.getByRole("tab", { name: "Quy tắc" }).click();
 
   // Reopened, the rules are as saved, R1b still inside R1.
-  await pick(
-    page,
-    s.getByRole("combobox", { name: "Bộ tiêu chí", exact: true }),
-    /^SALE theo nhóm cột · v1/,
-  );
+  await openCriteria(page);
   await expect(
     s.getByRole("article", { name: "R1", exact: true }).getByTestId("nested-rule"),
   ).toHaveText(/Quy tắc 1\.1 · R1b/);
@@ -252,13 +257,10 @@ test("an old criteria set opens read-only and can be rewritten the new way", asy
 }) => {
   // The seeded workflows load first; the end-of-day report is one of their files.
   await expect(page.getByRole("group", { name: "Quản lý quy trình" })).toBeVisible();
-  await openSettings(page);
-  const s = settings(page);
-  await pick(
-    page,
-    s.getByRole("combobox", { name: "Tệp Excel", exact: true }),
-    /^Báo cáo cuối ngày \(hóa đơn\) \(BC\)/,
-  );
+  await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
+  await startEditing(page);
+  await addCheck(page, page.locator('[data-node-id="bc"]'));
+  const s = criteria(page);
   await pick(
     page,
     s.getByRole("combobox", { name: "Bộ tiêu chí", exact: true }),

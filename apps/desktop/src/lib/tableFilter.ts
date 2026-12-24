@@ -8,6 +8,10 @@ import type { Definition } from "./workflowEditor";
 
 export const FILTER_KIND = "table.filter";
 export const EXCEL_KIND = "source.excel";
+/** CR-042 §4: one file per day from a folder. */
+export const FOLDER_KIND = "source.folder";
+/** Steps that read a workbook through a column declaration. */
+export const readsWorkbook = (kind: string) => kind === EXCEL_KIND || kind === FOLDER_KIND;
 /** Limits of the step's parameters (`catalog.rs`). */
 export const MAX_FILTER_COLUMNS = 200;
 export const MAX_FILTER_VALUES = 50;
@@ -65,7 +69,7 @@ export function tableSource(
       return null;
     }
     seen.add(from.id);
-    if (from.type === EXCEL_KIND) {
+    if (readsWorkbook(from.type)) {
       const reader = definition.nodes.find((n) => n.id === at.node);
       const key = reader?.params[tableParamOf(at.port)];
       return { source: from, steps: steps.reverse(), tableKey: typeof key === "string" && key ? key : undefined };

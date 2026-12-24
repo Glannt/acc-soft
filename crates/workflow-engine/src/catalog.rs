@@ -67,6 +67,8 @@ pub enum ParamKind {
     Version,
     /// Free text up to `max` characters (a folder, a label).
     Text { max: usize },
+    /// CR-042: a fill colour, `#RRGGBB`; absent = `default`.
+    Color { default: &'static str },
     /// CR-023: a list of 1..=`max_items` non-empty texts of at most
     /// `max_chars` characters each (column keys, values to keep).
     List { max_items: usize, max_chars: usize },
@@ -228,6 +230,23 @@ pub const CATALOG: &[NodeSpec] = &[
         kind: "source.excel",
         label: "Tệp Excel",
         description: "Tệp Excel bạn tự khai báo cột. Đọc theo khai báo đã lưu; nối vào bước Đối soát.",
+        status: NodeStatus::Available,
+        inputs: NEEDS_START,
+        outputs: &[output("table", DataType::SourceTable)],
+        params: &[
+            ParamSpec {
+                name: "schema",
+                label: "Khai báo cột",
+                kind: ParamKind::Text { max: 64 },
+                required: true,
+            },
+            version("schema_version", "Phiên bản khai báo cột"),
+        ],
+    },
+    NodeSpec {
+        kind: "source.folder",
+        label: "Thư mục Excel",
+        description: "Nhiều tệp Excel cùng một khai báo cột, ví dụ hóa đơn cả tháng. Khi chạy bạn chọn thư mục; app ghép tệp theo ngày trong tên và chạy từng ngày, mỗi ngày một tệp.",
         status: NodeStatus::Available,
         inputs: NEEDS_START,
         outputs: &[output("table", DataType::SourceTable)],
@@ -419,6 +438,38 @@ pub const CATALOG: &[NodeSpec] = &[
     },
     // --- Output --------------------------------------------------------------
     NodeSpec {
+        kind: "output.excel",
+        label: "Xuất Excel",
+        description: "Ghi kết quả của các bước Kiểm tra, Đối soát ra tệp Excel mới, tô màu dòng theo mức độ. Thư mục lưu chọn khi chạy. Không sửa tệp đã nạp, không ghi đè tệp có sẵn.",
+        status: NodeStatus::Available,
+        inputs: &[PortSpec {
+            name: "findings",
+            data: PortType::Fixed(DataType::Findings),
+            required: true,
+            many: true,
+        }],
+        outputs: &[],
+        params: &[
+            ParamSpec {
+                name: "mode",
+                label: "Kiểu tệp",
+                kind: ParamKind::Choice {
+                    options: &["report", "copy"],
+                },
+                required: false,
+            },
+            ParamSpec {
+                name: "name",
+                label: "Tên tệp",
+                kind: ParamKind::Text { max: 80 },
+                required: false,
+            },
+            color_param("error_color", "Màu dòng Lỗi", "#FFC7CE"),
+            color_param("warning_color", "Màu dòng Cảnh báo", "#FFEB9C"),
+            color_param("info_color", "Màu dòng Thông tin", "#BDD7EE"),
+        ],
+    },
+    NodeSpec {
         kind: "output.store_run",
         label: "Lưu lần đối soát",
         description: "Bản cũ: kết quả giờ được gom tự động và lưu bằng nút “Lưu lần đối soát”.",
@@ -428,6 +479,31 @@ pub const CATALOG: &[NodeSpec] = &[
         params: &[],
     },
 ];
+
+const fn color_param(name: &'static str, label: &'static str, default: &'static str) -> ParamSpec {
+    ParamSpec {
+        name,
+        label,
+        kind: ParamKind::Color { default },
+        required: false,
+    }
+}
+
+/// `#RRGGBB` as a number; `None` for anything else.
+#[must_use]
+pub fn parse_color(value: &str) -> Option<u32> {
+    let hex = value.strip_prefix('#')?;
+    (hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then(|| u32::from_str_radix(hex, 16).ok())
+        .flatten()
+}
+
+/// Whether a step reads one workbook given for the run: "Tệp Excel", or
+/// "Thư mục Excel" (CR-042 §4: that day's file of the folder).
+#[must_use]
+pub fn reads_workbook(kind: &str) -> bool {
+    matches!(kind, "source.excel" | "source.folder")
+}
 
 /// The spec of a node type, if it is in the catalog.
 #[must_use]

@@ -2,6 +2,7 @@ import { CodeXml } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { canUseTechnicalView } from "../lib/plainWorkflow";
+import { useLicense } from "../lib/useLicense";
 import { Toggle } from "./ui/toggle";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
@@ -21,7 +22,7 @@ function readStored(): boolean {
  * machine. Always off when the user may not use the technical view.
  */
 export function useTechnicalView(): { allowed: boolean; on: boolean; setOn: (on: boolean) => void } {
-  const allowed = canUseTechnicalView();
+  const allowed = canUseTechnicalView(useLicense().view);
   const [stored, setStored] = useState(readStored);
   const setOn = useCallback((on: boolean) => {
     setStored(on);

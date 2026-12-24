@@ -1,4 +1,6 @@
-use audit_infrastructure::{apply_migrations, open_at, open_in_memory};
+use audit_infrastructure::{
+    MIGRATIONS, apply_migrations, open_at, open_in_memory, schema_drift, upgrade,
+};
 use rusqlite::{Connection, params};
 
 const TS: &str = "2026-12-04T00:00:00Z";
@@ -560,11 +562,14 @@ fn the_standard_returns_mapping_never_replaces_one_the_user_saved() {
 #[test]
 fn migrations_0010_and_0013_keep_old_runs_and_drop_the_import_ledger() {
     let mut conn = open_in_memory().unwrap();
-    conn.execute_batch(
-        "CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL,
-                                         applied_at TEXT NOT NULL) STRICT;",
-    )
-    .unwrap();
+    let bookkeeping: String = migrated()
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE name = 'schema_migrations'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    conn.execute_batch(&bookkeeping).unwrap();
     for migration in audit_infrastructure::MIGRATIONS
         .iter()
         .filter(|m| m.version <= 9)
@@ -669,4 +674,176 @@ fn migration_0012_stores_reconcile_tables_append_only() {
         conn.execute("UPDATE reconcile_result SET node_id = 'x'", [])
             .is_err()
     );
+}
+
+/// A database as an older build left it, with one of its rows.
+fn older_database(path: &std::path::Path, version: i64) -> Connection {
+    let conn = open_at(path).unwrap();
+    let bookkeeping: String = migrated()
+        .query_row(
+            "SELECT sql FROM sqlite_master WHERE name = 'schema_migrations'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    conn.execute_batch(&bookkeeping).unwrap();
+    for migration in MIGRATIONS.iter().filter(|m| m.version <= version) {
+        conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+        conn.execute_batch(migration.sql).unwrap();
+        conn.execute(
+            "INSERT INTO schema_migrations VALUES (?1, ?2, 'then')",
+            rusqlite::params![migration.version, migration.name],
+        )
+        .unwrap();
+    }
+    conn
+}
+
+fn files(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn an_upgrade_keeps_one_checked_copy_and_only_deletes_its_own_older_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let backups = dir.path().join("backup");
+    std::fs::create_dir(&backups).unwrap();
+    std::fs::write(backups.join("audit-truoc-nang-cap-v1-old.sqlite"), "old").unwrap();
+    std::fs::write(backups.join("cua-toi.sqlite"), "mine").unwrap();
+    let mut conn = older_database(&dir.path().join("audit.sqlite"), 18);
+
+    let copy = upgrade(&mut conn, &backups).unwrap().expect("a copy");
+    let version = |conn: &Connection| -> i64 {
+        conn.query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(version(&open_at(&copy).unwrap()), 18);
+    assert_eq!(version(&conn), MIGRATIONS.last().unwrap().version);
+    assert_eq!(schema_drift(&conn).unwrap(), Vec::<String>::new());
+    let kept: Vec<String> = files(&backups)
+        .into_iter()
+        .filter(|name| name.ends_with(".sqlite"))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            copy.file_name().unwrap().to_str().unwrap().to_string(),
+            "cua-toi.sqlite".to_string()
+        ]
+    );
+
+    // Nothing pending: no new copy.
+    assert!(upgrade(&mut conn, &backups).unwrap().is_none());
+}
+
+#[test]
+fn the_upgrade_keeps_only_the_newest_version_of_each_workflow() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = older_database(&dir.path().join("audit.sqlite"), 19);
+    conn.execute_batch(
+        "INSERT INTO workflow (id, key, name, created_at)
+         VALUES ('a', 'ka', 'Tên đầu', 't'), ('b', 'kb', 'Một bản', 't');
+         INSERT INTO workflow_version (workflow_id, version, status, schema_version,
+                                       definition_json, sha256, created_at)
+         VALUES ('a', 1, 'DRAFT', 1, '{\"name\":\"Cũ\"}', 'x1', 't'),
+                ('a', 2, 'DRAFT', 1, '{\"name\":\"Đang dùng\"}', 'x2', 't'),
+                ('a', 3, 'DRAFT', 1, '{\"name\":\"Mới\"}', 'x3', 't'),
+                ('b', 1, 'DRAFT', 1, '{\"name\":\"Một bản\"}', 'y1', 't');
+         INSERT INTO workflow_version_event (workflow_id, version, status, created_at)
+         VALUES ('a', 2, 'ACTIVE', 't'), ('a', 3, 'DRAFT', 't'), ('b', 1, 'ACTIVE', 't');
+         INSERT INTO workflow_draft (workflow_id, base_version, definition_json, updated_at)
+         VALUES ('a', 2, '{}', 't'), ('a', 3, '{}', 't'), ('b', 1, '{}', 't');
+         INSERT INTO workflow_run (id, workflow_key, version, business_date, trigger, status,
+                                   started_at, completed_at, snapshot_json)
+         VALUES ('r', 'ka', 1, '2026-12-03', 'manual', 'COMPLETED', 't', 't', '{}');",
+    )
+    .unwrap();
+    apply_migrations(&mut conn).unwrap();
+
+    let rows = |sql: &str| -> Vec<String> {
+        conn.prepare(sql)
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    };
+    let kept = ["a3", "b1"];
+    assert_eq!(
+        rows("SELECT workflow_id || version FROM workflow_version ORDER BY 1"),
+        kept
+    );
+    assert_eq!(
+        rows("SELECT workflow_id || version FROM workflow_version_event ORDER BY 1"),
+        kept
+    );
+    assert_eq!(
+        rows("SELECT workflow_id || base_version FROM workflow_draft ORDER BY 1"),
+        kept
+    );
+    // The history stays, and so does the name the workflow was shown by.
+    assert_eq!(rows("SELECT id || version FROM workflow_run"), ["r1"]);
+    assert_eq!(
+        rows("SELECT workflow_id || new_name FROM workflow_event"),
+        ["aĐang dùng"]
+    );
+    // Still protected afterwards.
+    assert!(conn.execute("DELETE FROM workflow_version", []).is_err());
+    assert!(
+        conn.execute("DELETE FROM workflow_version_event", [])
+            .is_err()
+    );
+}
+
+#[test]
+fn a_new_database_is_not_copied() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = open_at(&dir.path().join("audit.sqlite")).unwrap();
+    assert!(
+        upgrade(&mut conn, &dir.path().join("backup"))
+            .unwrap()
+            .is_none()
+    );
+    assert!(!dir.path().join("backup").exists());
+}
+
+#[test]
+fn a_failed_copy_migrates_and_deletes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = older_database(&dir.path().join("audit.sqlite"), 18);
+    // A file where the directory should be.
+    let backups = dir.path().join("backup");
+    std::fs::write(&backups, "x").unwrap();
+    let error = upgrade(&mut conn, &backups).unwrap_err();
+    assert_eq!(error.code(), "DATABASE_BACKUP_FAILED");
+    let version: i64 = conn
+        .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(version, 18);
+}
+
+#[test]
+fn a_failed_migration_leaves_the_database_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = older_database(&dir.path().join("audit.sqlite"), 16);
+    // 0019 cannot create its table; 0017 and 0018 before it must go back too.
+    conn.execute_batch("CREATE TABLE workflow_run_new (x INTEGER)")
+        .unwrap();
+    assert!(upgrade(&mut conn, &dir.path().join("backup")).is_err());
+    let version: i64 = conn
+        .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(version, 16);
 }

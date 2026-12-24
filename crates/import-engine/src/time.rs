@@ -69,6 +69,11 @@ pub fn parse_dmy_datetime(value: &str) -> Option<NaiveDateTime> {
 /// `None` when the name carries no valid `d.m.y` token.
 #[must_use]
 pub fn parse_file_name_date(file_name: &str) -> Option<NaiveDate> {
+    file_name_dates(file_name).pop()
+}
+
+/// Every `d.m.y` day in a file name, as [`parse_file_name_date`] reads them.
+pub(crate) fn file_name_dates(file_name: &str) -> Vec<NaiveDate> {
     let base = file_name.rsplit(['/', '\\']).next().unwrap_or(file_name);
     let stem = base
         .rsplit_once('.')
@@ -79,7 +84,7 @@ pub fn parse_file_name_date(file_name: &str) -> Option<NaiveDate> {
 
     stem.split(|c: char| !(c.is_ascii_digit() || c == '.'))
         .filter_map(parse_dotted_dmy)
-        .next_back()
+        .collect()
 }
 
 fn parse_dotted_dmy(token: &str) -> Option<NaiveDate> {
