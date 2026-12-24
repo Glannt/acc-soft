@@ -106,6 +106,7 @@ fn node_run_view(node: NodeLog) -> WorkflowNodeRunView {
         node_kind: node.node_kind,
         status: node.status,
         error_code: node.error_code,
+        error_file: node.error_file,
         records_in: node.records_in,
         records_out: node.records_out,
         duration_ms: node.duration_ms,
@@ -497,6 +498,8 @@ pub struct EditorNodeView {
     pub node_kind: String,
     pub status: &'static str,
     pub error_code: Option<String>,
+    /// LNK-003: the file that stopped the step.
+    pub error_file: Option<String>,
     pub records_in: usize,
     pub records_out: usize,
     /// CR-019: the finding codes this step produces.
@@ -576,6 +579,7 @@ fn filter_view(t: audit_core::workflow_store::FilterTable) -> FilterTableView {
     FilterTableView {
         node_id: t.node_id,
         file_name: t.file_name,
+        files: t.files,
         sheet: t.sheet,
         columns: t.columns,
         total: t.total,
@@ -617,8 +621,8 @@ fn editor_finding(finding: audit_core::Finding) -> EditorFindingView {
     }
 }
 
-/// Runs a saved version of a workflow for `date` with one file per file
-/// step, keyed by step id. CR-023: kept in memory only, unless `store`
+/// Runs a saved version of a workflow for `date` with the files of
+/// each file step, keyed by step id. CR-023: kept in memory only, unless `store`
 /// ("Luôn lưu khi chạy"); the result's `inputs` let "Lưu lần đối soát"
 /// ([`save_workflow_run`]) store it later. Logs carry step ids, codes and
 /// counts only, never paths or cell values.
@@ -627,7 +631,7 @@ pub fn run_workflow_from_editor(
     key: String,
     version: i64,
     date: String,
-    files: std::collections::BTreeMap<String, String>,
+    files: std::collections::BTreeMap<String, Vec<String>>,
     store: Option<bool>,
     output_dir: Option<String>,
     state: State<'_, AppState>,
@@ -643,7 +647,7 @@ pub fn run_workflow_from_editor(
     }
     let files = files
         .into_iter()
-        .map(|(node, path)| (node, std::path::PathBuf::from(path)))
+        .map(|(node, paths)| (node, paths.into_iter().map(Into::into).collect()))
         .collect();
     let mut database = lock_database(&state)?;
     let run = workflow_store::run_and_export(
@@ -687,7 +691,7 @@ pub fn save_workflow_run(
 pub fn run_workflow_draft(
     definition: serde_json::Value,
     date: String,
-    files: std::collections::BTreeMap<String, String>,
+    files: std::collections::BTreeMap<String, Vec<String>>,
     state: State<'_, AppState>,
 ) -> Result<EditorRunView, CommandError> {
     crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
@@ -697,7 +701,7 @@ pub fn run_workflow_draft(
     }
     let files = files
         .into_iter()
-        .map(|(node, path)| (node, std::path::PathBuf::from(path)))
+        .map(|(node, paths)| (node, paths.into_iter().map(Into::into).collect()))
         .collect();
     let mut database = lock_database(&state)?;
     let run = workflow_store::run_draft(&mut database.conn, &definition.to_string(), &date, &files)
@@ -707,6 +711,7 @@ pub fn run_workflow_draft(
 
 fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
     let mut rule_codes = run.rule_codes;
+    let mut problem_files = run.problem_files;
     EditorRunView {
         trial: run.mode == audit_core::definition_store::RunMode::Trial,
         trial_reasons: run.trial_reasons,
@@ -718,6 +723,7 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
                 status: node.status.as_str(),
                 node_kind: node.node_kind,
                 error_code: node.error_code,
+                error_file: problem_files.remove(&node.node_id),
                 records_in: node.records_in,
                 records_out: node.records_out,
                 rule_codes: rule_codes.remove(&node.node_id).unwrap_or_default(),
@@ -745,11 +751,13 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
             .map(|table| RunReconcileView {
                 left: RunTableSideView {
                     file_name: audit_core::user_steps::file_names(&table.left),
+                    files: table.left.iter().map(|f| f.file_name.clone()).collect(),
                     sheet: audit_core::user_steps::sheet_names(&table.left),
                     name: table.left_name,
                 },
                 right: RunTableSideView {
                     file_name: audit_core::user_steps::file_names(&table.right),
+                    files: table.right.iter().map(|f| f.file_name.clone()).collect(),
                     sheet: audit_core::user_steps::sheet_names(&table.right),
                     name: table.right_name,
                 },
@@ -789,6 +797,8 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
 #[serde(rename_all = "camelCase")]
 pub struct RunTableSideView {
     pub file_name: String,
+    /// Every file by its number in the rows (LNK-003).
+    pub files: Vec<String>,
     pub sheet: String,
     /// The schema name the step read the file with.
     pub name: String,
@@ -888,6 +898,13 @@ pub fn load_run_results(
         .map_err(|error| CommandError::database("Không đọc được bảng đối soát", &error))?;
     let side = |file: &serde_json::Value| RunTableSideView {
         file_name: file["file_name"].as_str().unwrap_or_default().to_string(),
+        // Several files are listed under `files`; one is the side itself.
+        files: file["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|f| f["file_name"].as_str().map(str::to_string))
+            .collect(),
         sheet: file["sheet"].as_str().unwrap_or_default().to_string(),
         name: file["name"].as_str().unwrap_or_default().to_string(),
     };
@@ -917,6 +934,8 @@ pub fn load_run_results(
 pub struct FilterTableView {
     pub node_id: String,
     pub file_name: String,
+    /// Every file by its number in the rows (LNK-003).
+    pub files: Vec<String>,
     pub sheet: String,
     pub columns: Vec<import_engine::source_schema::ColumnSpec>,
     pub total: usize,

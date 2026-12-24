@@ -40,7 +40,7 @@ fn definition(params: &Value) -> Value {
 fn export(
     conn: &mut Connection,
     params: &Value,
-    files: &BTreeMap<String, PathBuf>,
+    files: &BTreeMap<String, Vec<PathBuf>>,
     to: &Path,
 ) -> EditorRun {
     let definition = definition(params).to_string();
@@ -207,7 +207,7 @@ fn a_trial_writes_nothing_and_a_bad_folder_only_fails_its_step() {
     assert!(run.audit_run_id.is_some(), "the results are stored anyway");
 
     // One file missing: what there is, said to be incomplete.
-    let one = BTreeMap::from([("lines".to_string(), left)]);
+    let one = BTreeMap::from([("lines".to_string(), vec![left])]);
     let out = tempfile::tempdir().unwrap();
     let run = export(&mut conn, &json!({}), &one, out.path());
     let list = sheet(&run.exported[0], "Kết quả đối soát");

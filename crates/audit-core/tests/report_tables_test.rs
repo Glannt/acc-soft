@@ -89,7 +89,7 @@ fn each_step_reads_the_table_it_names() {
         ]
     });
     let key = create_workflow(&conn, "LOCAL_USER", "Bảng", &workflow.to_string()).unwrap();
-    let files = BTreeMap::from([("report".to_string(), file)]);
+    let files = BTreeMap::from([("report".to_string(), vec![file])]);
     let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, false).unwrap();
     let node = |id: &str| run.nodes.iter().find(|n| n.node_id == id).unwrap();
 
@@ -145,7 +145,7 @@ fn no_table_named_with_documents_off_fails() {
         ]
     });
     let key = create_workflow(&conn, "LOCAL_USER", "Tắt", &workflow.to_string()).unwrap();
-    let files = BTreeMap::from([("report".to_string(), file)]);
+    let files = BTreeMap::from([("report".to_string(), vec![file])]);
     let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, false).unwrap();
     let plain = run.nodes.iter().find(|n| n.node_id == "plain").unwrap();
     assert_eq!(plain.status, NodeRunStatus::Failed);

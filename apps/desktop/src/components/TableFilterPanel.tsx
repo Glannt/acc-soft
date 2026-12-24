@@ -5,7 +5,7 @@ import { SearchBox } from "./SearchBox";
 
 import { chooseWorkbook, errorMessage, listSourceSchemas, readSourceRows } from "../api";
 import { fileName } from "../lib/format";
-import { sourceCellText } from "../lib/sourceRows";
+import { rowsLabel, sourceCellText } from "../lib/sourceRows";
 import { columnsAfter, fileTableColumns, filterParams, parseValues, tableSource, textList } from "../lib/tableFilter";
 import { GROUP_KIND } from "../lib/tableGroup";
 import type { Definition } from "../lib/workflowEditor";
@@ -209,8 +209,8 @@ function TableFilterModal({
                       </tr>
                     ) : (
                       sample.rows.map((record) => (
-                        <tr key={record.row}>
-                          <td>{record.row}</td>
+                        <tr key={String(record.row)}>
+                          <td>{rowsLabel([record.row])}</td>
                           {shownColumns.map((column) => (
                             <td key={column.key} className={kept.includes(column.key) ? "" : "opacity-50"}>
                               {sourceCellText(record.cells[column.key])}

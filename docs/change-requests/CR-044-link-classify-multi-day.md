@@ -53,6 +53,15 @@
 - Cùng mã đơn ở hai tệp: không gộp, không bỏ, báo "Cần kiểm tra" (theo đề xuất CR-018 Q-4, WF-172).
 - Mỗi dòng giữ tệp nguồn, sheet và số dòng. Lần chạy lưu SHA-256 của từng tệp.
 
+**Đã làm (LNK-003):**
+
+- Tham số `mode`: `each_day` (mặc định) hoặc `merged`; `code_column` là **Cột mã đơn** do người dùng chọn, bắt buộc khi gộp. Mã có ở nhiều tệp ra một kết quả mức Cảnh báo cho mỗi mã, liệt kê từng tệp và dòng. Bước có thêm cổng **Kết quả** để nối vào Xuất Excel; không nối thì kết quả vẫn hiện và vẫn được lưu.
+- Hai tệp giống hệt nhau (cùng SHA-256): bước dừng, nêu tên hai tệp.
+- Bước dừng vì một tệp thì không ghi tệp nào vào lần chạy, nên chạy lại không thể đọc thiếu ngày.
+- Tệp chỉ có một phần nằm trong khoảng vẫn được đọc đủ mọi dòng và được nêu rõ. Muốn bỏ dòng ngoài khoảng thì lọc theo cột Thời gian ở bước sau.
+- Thư mục chứa lẫn hai loại tệp: dùng ô **Chỉ tệp có tên chứa**, hoặc bỏ chọn từng tệp.
+- Lần chạy nhiều ngày được ghi vào **Đến ngày** muộn nhất, vì Lịch sử chỉ giữ một ngày cho mỗi lần chạy.
+
 ## 4. Bước "Ghép bảng" (`table.link`)
 
 Nối mỗi dòng bảng trái với **mọi** dòng bảng phải thỏa điều kiện. Bước không kết luận đúng sai.

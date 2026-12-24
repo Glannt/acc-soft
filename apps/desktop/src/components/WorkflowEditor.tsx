@@ -77,6 +77,7 @@ import {
   readsWorkbook,
   tableSource,
 } from '../lib/tableFilter';
+import { FolderModeFields } from './FolderModeFields';
 import { TablePickers } from './TablePickers';
 import type { CheckSource } from './CriteriaModal';
 import { TechnicalToggle } from './TechnicalToggle';
@@ -1272,6 +1273,12 @@ export function WorkflowEditor({
                         onClick={() =>
                           apply({
                             ...definition,
+                            // A file step has no "Kết quả" port.
+                            edges: definition.edges.filter(
+                              (e) =>
+                                e.from.node !== selectedNode.id ||
+                                e.from.port === 'table',
+                            ),
                             nodes: definition.nodes.map((n) =>
                               n.id === selectedNode.id
                                 ? {
@@ -1280,6 +1287,12 @@ export function WorkflowEditor({
                                       n.type === EXCEL_KIND
                                         ? FOLDER_KIND
                                         : EXCEL_KIND,
+                                    // Only what both kinds take (CR-044: a folder has more).
+                                    params: Object.fromEntries(
+                                      Object.entries(n.params).filter(([name]) =>
+                                        SCHEMA_PARAMS.includes(name),
+                                      ),
+                                    ),
                                   }
                                 : n,
                             ),
@@ -1290,6 +1303,20 @@ export function WorkflowEditor({
                           ? 'Đổi sang Thư mục Excel'
                           : 'Đổi sang Tệp Excel'}
                       </Button>
+                      {selectedNode.type === FOLDER_KIND && !technical.on && (
+                        <FolderModeFields
+                          key={selectedNode.id}
+                          params={selectedNode.params}
+                          onChange={(params) =>
+                            apply({
+                              ...definition,
+                              nodes: definition.nodes.map((n) =>
+                                n.id === selectedNode.id ? { ...n, params } : n,
+                              ),
+                            })
+                          }
+                        />
+                      )}
                     </>
                   )}
                   {selectedNode.type === TABLE_RECONCILE_KIND && (
@@ -1402,6 +1429,7 @@ export function WorkflowEditor({
                             SET_PARAMS.includes(param.name)) ||
                           (selectedNode.type === CHECK_KIND &&
                             CRITERIA_PARAMS.includes(param.name)) ||
+                          selectedNode.type === FOLDER_KIND ||
                           selectedNode.type === FILTER_KIND ||
                           selectedNode.type === GROUP_KIND
                         ) &&
@@ -1772,7 +1800,7 @@ function ParamField({
       </Field>
     );
   }
-  if (param.kind.kind === 'choice' && param.name === 'mode') {
+  if (param.kind.kind === 'choice' && param.kind.options.includes('report')) {
     // CR-042 §5: "Xuất Excel" picks its kind of file on tabs.
     const mode = typeof value === 'string' ? value : param.kind.options[0];
     return (

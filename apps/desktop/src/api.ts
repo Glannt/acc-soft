@@ -530,7 +530,7 @@ export function previewCriteria(input: CheckInput, definition: CriteriaSetDefini
 export function runWorkflowDraft(
   definition: WorkflowDefinition,
   date: string,
-  files: Record<string, string>,
+  files: Record<string, string[]>,
 ): Promise<EditorRun> {
   return isDesktop
     ? invoke<EditorRun>("run_workflow_draft", { definition, date, files })
@@ -538,14 +538,14 @@ export function runWorkflowDraft(
 }
 
 /**
- * Runs a saved workflow version with one file per file step (WF-078).
+ * Runs a saved workflow version with the files of each file step (WF-078).
  * CR-023: kept in memory only unless `store` ("Luôn lưu khi chạy").
  */
 export function runWorkflowFromEditor(
   key: string,
   version: number,
   date: string,
-  files: Record<string, string>,
+  files: Record<string, string[]>,
   store = false,
   outputDir: string | null = null,
 ): Promise<EditorRun> {

@@ -143,6 +143,30 @@ impl SourceTable {
     pub fn is_usable(&self) -> bool {
         !self.issues.iter().any(|issue| issue.blocking)
     }
+
+    /// Adds the lines of the same table read from another file, which is
+    /// number `file` of this table's files (LNK-003). Nothing is merged or
+    /// dropped; every row keeps its number in its own file.
+    pub fn append(&mut self, mut other: Self, file: u16) {
+        for record in &mut other.records {
+            record.row.file = file;
+            for row in &mut record.group_rows {
+                row.file = file;
+            }
+            for cell in record.cells.values_mut() {
+                if let Some(row) = &mut cell.row {
+                    row.file = file;
+                }
+            }
+        }
+        for row in other.issues.iter_mut().flat_map(|i| &mut i.rows) {
+            row.file = file;
+        }
+        self.records.append(&mut other.records);
+        self.issues.append(&mut other.issues);
+        self.blank_rows += other.blank_rows;
+        self.filtered_rows += other.filtered_rows;
+    }
 }
 
 /// CR-038: one table read from a file, with its key, name and columns.

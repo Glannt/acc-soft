@@ -279,6 +279,19 @@ fn check_nodes<'w>(workflow: &'w Workflow, errors: &mut Vec<WorkflowError>) -> G
             );
         }
         check_params(id, spec, &node.params, errors);
+        if catalog::merges_days(&node.kind, &node.params)
+            && !node.params.contains_key("code_column")
+        {
+            errors.push(
+                WorkflowError::new(
+                    "PARAM_MISSING",
+                    format!(
+                        "Bước “{id}” gộp nhiều ngày nên cần chọn “Cột mã đơn” để báo mã có ở nhiều tệp."
+                    ),
+                )
+                .at_node(id),
+            );
+        }
         specs.insert(id, spec);
     }
     Graph {

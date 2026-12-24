@@ -99,7 +99,7 @@ fn a_run_reads_step_by_step_with_the_codes_each_check_step_produced() {
     let key = user_workflow(&mut conn);
 
     // No report file: its step fails, the reconcile branch is skipped.
-    let files: BTreeMap<_, _> = [("lines".to_string(), lines)].into();
+    let files: BTreeMap<_, _> = [("lines".to_string(), vec![lines])].into();
     let first = run_from_editor(&mut conn, &key, 1, DAY, &files, true).unwrap();
     let first_id = first.workflow_run_id.clone().unwrap();
     let detail = run_detail(&conn, &first_id).unwrap();

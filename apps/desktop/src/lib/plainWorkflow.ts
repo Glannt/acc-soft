@@ -35,6 +35,12 @@ export const exportModes: Record<string, string> = {
   copy: "Tệp đã nạp, tô màu",
 };
 
+/** CR-044 §3: how a "Thư mục Excel" step runs. */
+export const folderModes: Record<string, string> = {
+  each_day: "Từng ngày",
+  merged: "Gộp các ngày",
+};
+
 /** A parameter value as a user reads it ("invoice_detail" → "Chi tiết hóa đơn"). */
 export function paramValueText(name: string, value: unknown): string {
   if (typeof value === "string") {
@@ -42,7 +48,7 @@ export function paramValueText(name: string, value: unknown): string {
       return fileLabels[value] ?? value;
     }
     if (name === "mode") {
-      return exportModes[value] ?? value;
+      return exportModes[value] ?? folderModes[value] ?? value;
     }
     if (name === "min_severity") {
       return severityLabels[value] ?? value;

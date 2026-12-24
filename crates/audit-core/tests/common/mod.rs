@@ -320,10 +320,10 @@ pub fn user_workflow(conn: &mut Connection) -> String {
 }
 
 /// The files of `user_workbooks` by "Tệp Excel" step.
-pub fn user_files(lines: &Path, report: &Path) -> BTreeMap<String, PathBuf> {
+pub fn user_files(lines: &Path, report: &Path) -> BTreeMap<String, Vec<PathBuf>> {
     [
-        ("lines".to_string(), lines.to_path_buf()),
-        ("report".to_string(), report.to_path_buf()),
+        ("lines".to_string(), vec![lines.to_path_buf()]),
+        ("report".to_string(), vec![report.to_path_buf()]),
     ]
     .into()
 }

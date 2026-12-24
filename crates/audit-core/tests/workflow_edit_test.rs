@@ -112,8 +112,8 @@ fn renamed_steps_and_a_renamed_workflow_still_run_the_same() {
 
     // The file goes to the step by its new id.
     let files: BTreeMap<_, _> = [
-        ("hoa_don".to_string(), left.clone()),
-        ("report".to_string(), right.clone()),
+        ("hoa_don".to_string(), vec![left.clone()]),
+        ("report".to_string(), vec![right.clone()]),
     ]
     .into();
     let after = run_from_editor(&mut conn, &key, version, DAY, &files, true).unwrap();

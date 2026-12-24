@@ -365,6 +365,8 @@ export interface WorkflowNodeRun {
   skipKind: SkipKind | null;
   skipNode: string | null;
   errorCode: string | null;
+  /** CR-044: the file that stopped the step. */
+  errorFile?: string | null;
   recordsIn: number;
   recordsOut: number;
   durationMs: number;
@@ -653,8 +655,8 @@ export type MatchOutcome = "FULL_MATCH" | "PARTIAL_MATCH" | "NO_MATCH" | "INSUFF
 export interface ReconcileRow {
   key: string[];
   presence: "BOTH" | "LEFT_ONLY" | "RIGHT_ONLY";
-  left_rows: number[];
-  right_rows: number[];
+  left_rows: SourceRow[];
+  right_rows: SourceRow[];
   left_duplicate: boolean;
   right_duplicate: boolean;
   comparisons: {
@@ -679,12 +681,15 @@ export interface ReconcileTableData {
   labels?: Record<string, string>;
 }
 
+/** An Excel row: its number, or `[file, row]` in any file but the first of a table read from several. */
+export type SourceRow = number | [number, number];
+
 /** A problem found while reading a file through its schema; no cell values. */
 export interface TableIssue {
   code: string;
   blocking: boolean;
   column: string | null;
-  rows: number[];
+  rows: SourceRow[];
   message: string;
 }
 
@@ -915,6 +920,8 @@ export interface EditorRunNode {
   nodeKind: string;
   status: "SUCCEEDED" | "FAILED" | "SKIPPED" | "INSUFFICIENT_DATA";
   errorCode: string | null;
+  /** CR-044: the file that stopped the step. */
+  errorFile?: string | null;
   recordsIn: number;
   recordsOut: number;
   /** CR-022: the finding codes this step produces. */
@@ -936,6 +943,8 @@ export interface ScannedFile {
   path: string;
   name: string;
   date: string | null;
+  /** First and last day the name gives; `null` when it is not clear. */
+  days: [string, string] | null;
 }
 
 /** A run started from the editor: a trial (nothing stored) or a real run. */
@@ -969,15 +978,15 @@ export interface SourceCell {
   raw: string | null;
   value: CellValue;
   column: string;
-  row?: number;
+  row?: SourceRow;
 }
 
 /** One kept row of the file, by column key. */
 export interface SourceRecord {
-  row: number;
+  row: SourceRow;
   cells: Record<string, SourceCell>;
   /** CR-027: every source row of a record a "Gom nhóm" step made; absent for a sheet row. */
-  group_rows?: number[];
+  group_rows?: SourceRow[];
 }
 
 /** One page of a file read through a step's schema (WF-097). */
@@ -1011,8 +1020,8 @@ export interface RunReconcile {
   nodeId: string;
   setKey: string;
   setVersion: number;
-  left: { fileName: string; sheet: string; name: string };
-  right: { fileName: string; sheet: string; name: string };
+  left: { fileName: string; files?: string[]; sheet: string; name: string };
+  right: { fileName: string; files?: string[]; sheet: string; name: string };
   table: ReconcileTableData;
 }
 
@@ -1069,6 +1078,8 @@ export interface CheckRecordResult {
 export interface FilterTable {
   nodeId: string;
   fileName: string;
+  /** Every file by its number in the rows; absent in runs saved before CR-044. */
+  files?: string[];
   sheet: string;
   columns: SchemaColumn[];
   total: number;

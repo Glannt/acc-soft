@@ -132,6 +132,16 @@ const stepCodes: Record<string, string> = {
   SOURCE_FILE_NOT_GIVEN: "Chưa chọn tệp",
   // CR-042 §3: a draft's step that is not set up right yet.
   SOURCE_FILE_CHANGED: "Tệp đã thay đổi sau khi đọc; chạy lại với tệp hiện tại",
+  // CR-044 §3: several files in one table.
+  SOURCE_FILE_NOT_ONE: "Bước chỉ đọc một tệp mỗi lần chạy; chọn “Gộp các ngày” để đọc nhiều tệp",
+  SOURCE_FILES_IDENTICAL: "Hai tệp giống hệt nhau; bỏ một tệp rồi chạy lại",
+  SOURCE_TOO_MANY_FILES: "Quá nhiều tệp trong một lần chạy",
+  CODE_COLUMN_UNKNOWN: "Khai báo cột không có cột đã chọn ở “Cột mã đơn”",
+  HEADER_NOT_FOUND: "Tệp không có dòng tiêu đề như khai báo cột",
+  HEADER_MISSING: "Tệp không có dòng tiêu đề như khai báo cột",
+  COLUMN_MISSING: "Tệp thiếu cột bắt buộc trong khai báo cột",
+  SHEET_EMPTY: "Trang tính trống",
+  PRESET_NOT_RECOGNIZED: "Tệp không đúng mẫu đã chọn trong khai báo cột",
   EXPORT_SOURCE_UNREADABLE: "Không đọc lại được tệp nguồn để xuất",
   EXPORT_WRITE_FAILED: "Không ghi được tệp Excel; kiểm tra thư mục lưu còn đó và ghi được",
   PARAM_MISSING: "Bước chưa cấu hình xong",
@@ -161,6 +171,12 @@ const stepCodes: Record<string, string> = {
   FINDINGS_NOT_STORED:
     "Cấu hình đối soát đang bật báo kết quả (đơn chỉ có ở một tệp hoặc phép so không khớp), nhưng cổng “Kết quả” của bước chưa nối tới “Lưu lần đối soát” trong phiên bản quy trình này",
 };
+
+/** What stopped a step, with its file when one did; `null` for a code without words and without a file. */
+export function stepErrorText(step: { errorCode: string | null; errorFile?: string | null }): string | null {
+  const text = stepCodeText(step.errorCode);
+  return step.errorFile ? `${text ?? "Bước dừng ở một tệp"}. Tệp: ${step.errorFile}` : text;
+}
 
 export function stepCodeText(code: string | null): string | null {
   if (!code) {

@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { errorMessage, readSourceRows } from "../api";
 import { formatNumber } from "../lib/format";
-import { PAGE_SIZE, pageLabel, sourceCellText } from "../lib/sourceRows";
+import { PAGE_SIZE, pageLabel, rowsLabel, sourceCellText } from "../lib/sourceRows";
 import type { SchemaColumn, SourceRecord, SourceRows } from "../types";
 import type { Mark } from "../lib/resultTable";
 import { CopyCode } from "./CopyCode";
@@ -180,9 +180,9 @@ export function FileDetailModal({ path, schema, schemaVersion, stepLabel, onClos
 
 /** A table of source rows by column, with the Excel row first (WF-097, CR-023). */
 /** The source rows of a grouped record, the first ten then "…". */
-const sourceRowsText = (record: SourceRecord) => {
+const sourceRowsText = (record: SourceRecord, files?: string[]) => {
   const rows = record.group_rows?.length ? record.group_rows : [record.row];
-  return `${rows.slice(0, 10).join(", ")}${rows.length > 10 ? `… (${rows.length} dòng)` : ""}`;
+  return `${rowsLabel(rows.slice(0, 10), files)}${rows.length > 10 ? `… (${rows.length} dòng)` : ""}`;
 };
 
 export function RowsTable({
@@ -190,12 +190,15 @@ export function RowsTable({
   rows,
   caption,
   marks,
+  files,
 }: {
   columns: SchemaColumn[];
   rows: SourceRecord[];
   caption: string;
   /** A check's result for each row, shown first. */
   marks?: (Mark | undefined)[];
+  /** Every file by its number in the rows, when there are several. */
+  files?: string[];
 }) {
   // CR-027: a grouped record names every source row of its group.
   const grouped = rows.some((record) => (record.group_rows?.length ?? 0) > 0);
@@ -239,14 +242,14 @@ export function RowsTable({
         </thead>
         <tbody>
           {rows.map((record, index) => (
-            <tr key={record.row}>
+            <tr key={String(record.row)}>
               {marks && (
                 <td className={marks[index] ? `mark-col result-cell result-${marks[index].tone}` : "mark-col"}>
                   {marks[index] ? `${marks[index].symbol} ${marks[index].label}` : "—"}
                 </td>
               )}
               <td className={marks ? "sticky-col-2" : undefined} style={rowStyle}>
-                {grouped ? sourceRowsText(record) : record.row}
+                {sourceRowsText(record, files)}
               </td>
               {columns.map((column) => (
                 <td key={column.key}>
