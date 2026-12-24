@@ -185,3 +185,54 @@ pub(crate) fn write(
             .map_err(code)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::user_steps::DefRef;
+    use serde_json::json;
+
+    /// LNK-002: row 2 of one day's file is not row 2 of another day's.
+    #[test]
+    fn a_row_is_marked_only_in_its_own_file() {
+        let read = |name: &str, sha: &str| {
+            let schema = DefRef {
+                key: "hdct".into(),
+                version: 1,
+                sha256: "s".into(),
+            };
+            let file = FileRef {
+                file_name: name.into(),
+                sha256: sha.into(),
+                sheet: "Sheet1".into(),
+                schema,
+            };
+            (PathBuf::from(name), file)
+        };
+        let (first, second) = (read("HD 1.12.xlsx", "a"), read("HD 2.12.xlsx", "b"));
+        let finding = Finding {
+            rule_code: "c".into(),
+            severity: Severity::Error,
+            title: "T".into(),
+            message: "M".into(),
+            invoice_code: None,
+            daily_rows: Vec::new(),
+            detail_rows: Vec::new(),
+            product_name: None,
+            expected: None,
+            actual: None,
+            difference: None,
+            evidence: json!({ "sources": [
+                { "file_name": "HD 2.12.xlsx", "sha256": "b", "sheet": "Sheet1", "rows": [2] }
+            ] }),
+        };
+        let node: Node =
+            serde_json::from_value(json!({ "id": "x", "type": "output.excel" })).unwrap();
+        let marked = sources(&node, &[finding], &[&first, &second]);
+        let rows: Vec<Vec<u32>> = marked
+            .iter()
+            .map(|s| s.sheets["Sheet1"].keys().copied().collect())
+            .collect();
+        assert_eq!(rows, [vec![], vec![2]]);
+    }
+}

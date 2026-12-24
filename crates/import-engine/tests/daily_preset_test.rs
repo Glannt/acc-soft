@@ -9,7 +9,7 @@ use import_engine::source_schema::{
     default_daily_tables,
 };
 use import_engine::source_table::{
-    CellValue, NamedTable, SourceTable, TableRecord, read_table, read_tables,
+    CellValue, NamedTable, SourceRow, SourceTable, TableRecord, read_table, read_tables,
 };
 
 fn text(row: u32, col: u32, value: &str) -> Cell<Data> {
@@ -135,7 +135,7 @@ fn only_document_rows_become_records_with_their_place_in_the_file() {
     );
 }
 
-fn issue_rows(table: &SourceTable, code: &str) -> Vec<u32> {
+fn issue_rows(table: &SourceTable, code: &str) -> Vec<SourceRow> {
     table
         .issues
         .iter()
@@ -145,7 +145,7 @@ fn issue_rows(table: &SourceTable, code: &str) -> Vec<u32> {
 }
 
 fn rows_of(table: &NamedTable) -> Vec<u32> {
-    table.table.records.iter().map(|r| r.row).collect()
+    table.table.records.iter().map(|r| r.row.row).collect()
 }
 
 fn text_of(record: &TableRecord, key: &str) -> Option<String> {
@@ -196,7 +196,7 @@ fn subtotal_and_group_rows_go_to_the_default_total_tables() {
         section.cells["discount_amount"].value,
         CellValue::Money(-50_000)
     );
-    assert_eq!(section.cells["discount_amount"].row, Some(13));
+    assert_eq!(section.cells["discount_amount"].row, Some(13.into()));
     assert_eq!(
         section.cells["document_count"].value,
         CellValue::Decimal("12".into())
@@ -320,7 +320,7 @@ fn rows_under_a_method_are_its_accounts_and_label_only_rows_are_headings() {
         .iter()
         .map(|r| {
             (
-                r.row,
+                r.row.row,
                 text_of(r, "record_type").unwrap(),
                 text_of(r, "payment_method").unwrap(),
             )
@@ -421,7 +421,7 @@ fn each_document_carries_the_payment_group_it_sits_under() {
     assert_eq!(group("HD900202"), CellValue::Text("TM".into()));
     // The group cell points at the group heading row (1-based) in column B.
     let cell = &record(&table, "HD900201").cells["payment_group"];
-    assert_eq!((cell.column.as_str(), cell.row), ("B", Some(77)));
+    assert_eq!((cell.column.as_str(), cell.row), ("B", Some(77.into())));
     // CR-028: the payment method is that heading, not "ALL", and the heading's
     // Excel row is a column of its own.
     let method = |code: &str| value(record(&table, code), "payment_method");
@@ -551,8 +551,14 @@ fn the_real_report_gives_one_record_per_document_row_without_invalid_amounts() {
     let tables = read_tables(&range, &sheet, &preset(None));
     let totals: usize = tables[1..].iter().map(|t| t.table.records.len()).sum();
     assert_eq!(excluded + documents.len() + totals, parsed.len());
-    let rows =
-        |index: usize| -> Vec<u32> { tables[index].table.records.iter().map(|r| r.row).collect() };
+    let rows = |index: usize| -> Vec<u32> {
+        tables[index]
+            .table
+            .records
+            .iter()
+            .map(|r| r.row.row)
+            .collect()
+    };
     assert_eq!(rows(1), vec![12]);
     assert_eq!(rows(2), vec![14, 77, 248, 249, 251, 252]);
     assert_eq!(rows(3), vec![324, 326, 332, 336, 337]);
@@ -564,7 +570,7 @@ fn the_real_report_gives_one_record_per_document_row_without_invalid_amounts() {
         "every document of the real report sits under a group"
     );
     for (record, row) in table.records.iter().zip(documents) {
-        assert_eq!(i64::from(record.row), row.source_row);
+        assert_eq!(i64::from(record.row.row), row.source_row);
         let money = |key: &str| match record.cells[key].value {
             CellValue::Money(v) => Some(v),
             _ => None,
@@ -642,7 +648,7 @@ fn a_payment_method_the_user_lists_is_read_as_one() {
             .table
             .records
             .iter()
-            .map(|r| (r.row, text_of(r, "record_type").unwrap()))
+            .map(|r| (r.row.row, text_of(r, "record_type").unwrap()))
             .collect();
         let documents = &tables[0].table;
         (totals, text_of(record(documents, "HD2"), "payment_method"))

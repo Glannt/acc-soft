@@ -59,7 +59,7 @@ fn money(amount: Option<i64>) -> CellValue {
 fn record(row: u32, staff: Option<&str>, paid: CellValue, debt: CellValue) -> TableRecord {
     let staff = staff.map_or(CellValue::Missing, |s| CellValue::Text(s.into()));
     TableRecord {
-        row,
+        row: row.into(),
         cells: BTreeMap::from([
             (
                 "document_code".to_string(),
@@ -137,7 +137,7 @@ fn summary(results: &[RecordResult]) -> Vec<(u32, Outcome, Option<Severity>, Vec
                 .filter(|(_, t)| *t == Truth::True)
                 .map(|(id, _)| id.clone())
                 .collect();
-            (r.rows[0], r.outcome, r.severity, failed)
+            (r.rows[0].row, r.outcome, r.severity, failed)
         })
         .collect()
 }
@@ -198,7 +198,7 @@ fn each_prefix_row_passes_fails_or_lacks_data() {
 fn findings_name_the_prefix_and_columns_and_never_the_staff_value() {
     let set = parse(&table_set(true));
     let input = UserTable {
-        file: FileRef {
+        files: vec![FileRef {
             file_name: "bc.xls".into(),
             sha256: "f".repeat(64),
             sheet: "Sheet1".into(),
@@ -207,7 +207,7 @@ fn findings_name_the_prefix_and_columns_and_never_the_staff_value() {
                 version: 1,
                 sha256: "s".repeat(64),
             },
-        },
+        }],
         schema: daily_schema(),
         columns: columns(),
         table: SourceTable {

@@ -744,13 +744,13 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
             .into_iter()
             .map(|table| RunReconcileView {
                 left: RunTableSideView {
-                    file_name: table.left.file_name.clone(),
-                    sheet: table.left.sheet.clone(),
+                    file_name: audit_core::user_steps::file_names(&table.left),
+                    sheet: audit_core::user_steps::sheet_names(&table.left),
                     name: table.left_name,
                 },
                 right: RunTableSideView {
-                    file_name: table.right.file_name.clone(),
-                    sheet: table.right.sheet.clone(),
+                    file_name: audit_core::user_steps::file_names(&table.right),
+                    sheet: audit_core::user_steps::sheet_names(&table.right),
                     name: table.right_name,
                 },
                 node_id: table.node,

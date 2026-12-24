@@ -47,9 +47,9 @@ fn record(row: u32, code: &str, group_rows: &[u32]) -> TableRecord {
         row: None,
     };
     TableRecord {
-        row,
+        row: row.into(),
         cells: BTreeMap::from([("code".to_string(), cell)]),
-        group_rows: group_rows.to_vec(),
+        group_rows: group_rows.iter().map(|r| (*r).into()).collect(),
     }
 }
 
@@ -124,8 +124,8 @@ fn reconciled(missing: MissingReport) -> UserReconciled {
         columns: definition.table_columns(&columns),
         definition,
         table,
-        left: file("hdct.xlsx", "hdct"),
-        right: file("bc.xlsx", "bc"),
+        left: vec![file("hdct.xlsx", "hdct")],
+        right: vec![file("bc.xlsx", "bc")],
         left_name: "Hóa đơn chi tiết".into(),
         right_name: "Báo cáo cuối ngày".into(),
         comparison_names: std::collections::BTreeMap::new(),

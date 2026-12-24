@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use audit_core::criteria::{Outcome, Truth};
 use audit_core::reconcile_tables::{Presence, ReconcileSet, ReconcileTable, Side, reconcile};
 use import_engine::source_schema::{ColumnSpec, ColumnType};
-use import_engine::source_table::{CellValue, TableCell, TableRecord};
+use import_engine::source_table::{CellValue, SourceRow, TableCell, TableRecord};
 
 fn column(key: &str, data_type: ColumnType) -> ColumnSpec {
     ColumnSpec {
@@ -70,7 +70,7 @@ fn record(row: u32, cells: Vec<(&str, TableCell)>) -> TableRecord {
         .map(|(key, cell)| (key.to_string(), cell))
         .collect();
     TableRecord {
-        row,
+        row: row.into(),
         cells,
         group_rows: Vec::new(),
     }
@@ -211,7 +211,7 @@ fn an_old_definition_reads_hashes_and_reconciles_as_before() {
         join: Vec::new(),
     };
     let (columns, grouped) = group_table(&left_columns(), &lines, &step).unwrap();
-    let issues: Vec<(&str, &[u32])> = grouped
+    let issues: Vec<(&str, &[SourceRow])> = grouped
         .issues
         .iter()
         .map(|i| (i.code, i.rows.as_slice()))
@@ -220,8 +220,8 @@ fn an_old_definition_reads_hashes_and_reconciles_as_before() {
     assert_eq!(
         issues,
         [
-            ("GROUP_KEY_MISSING", &[6][..]),
-            ("GROUP_VALUE_UNKNOWN", &[5][..])
+            ("GROUP_KEY_MISSING", &[6.into()][..]),
+            ("GROUP_VALUE_UNKNOWN", &[5.into()][..])
         ]
     );
     let table = reconcile(

@@ -64,7 +64,7 @@ fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
         .map(|(key, value)| ((*key).to_string(), cell(value)))
         .collect();
     TableRecord {
-        row,
+        row: row.into(),
         cells,
         group_rows: Vec::new(),
     }
@@ -352,7 +352,7 @@ fn right_only_keys_and_keyless_rows_are_listed() {
     assert_eq!(table.rows[1].outcome, Outcome::InsufficientData);
     assert_eq!(
         (table.keyless_left.clone(), table.keyless_right.clone()),
-        (vec![3], vec![22])
+        (vec![3.into()], vec![22.into()])
     );
 }
 
@@ -688,7 +688,12 @@ fn a_check_reads_the_reconciliation_table_columns() {
         evaluate(set, &columns, &records)
             .unwrap()
             .into_iter()
-            .map(|r| (table.rows[r.rows[0] as usize - 1].key[0].clone(), r.outcome))
+            .map(|r| {
+                (
+                    table.rows[r.rows[0].row as usize - 1].key[0].clone(),
+                    r.outcome,
+                )
+            })
             .collect()
     };
 

@@ -212,7 +212,7 @@ fn record(row: u32, staff: CellValue) -> TableRecord {
         row: None,
     };
     TableRecord {
-        row,
+        row: row.into(),
         cells: BTreeMap::from([("staff".to_string(), cell)]),
         group_rows: Vec::new(),
     }

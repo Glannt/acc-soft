@@ -14,7 +14,7 @@ use audit_core::reconcile_tables::{self, ReconcileSet, ReconcileTable, Side};
 use audit_core::user_steps::{self, TableGroup};
 use import_engine::persist::file_name_of;
 use import_engine::source_schema::{ColumnSpec, SourceSchema};
-use import_engine::source_table::{self, TableIssue};
+use import_engine::source_table::{self, SourceRow, TableIssue};
 use import_engine::workbook::read_sheet;
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -738,11 +738,12 @@ pub struct CheckRow {
     pub applied: Option<String>,
 }
 
-fn side_source(side: &PreviewSide, rows: Vec<u32>) -> EditorSourceView {
+fn side_source(side: &PreviewSide, rows: &[SourceRow]) -> EditorSourceView {
     EditorSourceView {
         file_name: side.file_name.clone(),
         sheet: side.sheet.clone(),
-        rows,
+        // A preview reads one file a side.
+        rows: rows.iter().map(|r| r.row).collect(),
     }
 }
 
@@ -809,7 +810,7 @@ pub fn preview_criteria(
                                 .flatten()
                                 .as_deref(),
                         ),
-                        sources: vec![side_source(&side, result.rows.clone())],
+                        sources: vec![side_source(&side, &result.rows)],
                         applied: set.applied_row(&result).map(|row| row.name.clone()),
                         result,
                     })
@@ -840,7 +841,9 @@ pub fn preview_criteria(
                             let keyed: Vec<_> = result
                                 .rows
                                 .iter()
-                                .filter_map(|row| table.rows.get((*row as usize).saturating_sub(1)))
+                                .filter_map(|row| {
+                                    table.rows.get((row.row as usize).saturating_sub(1))
+                                })
                                 .collect();
                             let label = keyed
                                 .first()
@@ -849,11 +852,17 @@ pub fn preview_criteria(
                             let sources = vec![
                                 side_source(
                                     &preview.left,
-                                    keyed.iter().flat_map(|r| r.left_rows.clone()).collect(),
+                                    &keyed
+                                        .iter()
+                                        .flat_map(|r| r.left_rows.clone())
+                                        .collect::<Vec<_>>(),
                                 ),
                                 side_source(
                                     &preview.right,
-                                    keyed.iter().flat_map(|r| r.right_rows.clone()).collect(),
+                                    &keyed
+                                        .iter()
+                                        .flat_map(|r| r.right_rows.clone())
+                                        .collect::<Vec<_>>(),
                                 ),
                             ];
                             CheckRow {
@@ -890,7 +899,7 @@ mod search_tests {
 
     fn record(raw: &[Option<&str>]) -> TableRecord {
         TableRecord {
-            row: 2,
+            row: 2.into(),
             cells: raw
                 .iter()
                 .enumerate()

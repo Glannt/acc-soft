@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::{ColumnSpec, ColumnType, SourceSchema};
 use import_engine::source_table::{
-    CellValue, SourceTable, TableCell, TableIssue, TableRecord, group_of,
+    CellValue, SourceRow, SourceTable, TableCell, TableIssue, TableRecord, group_of,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -45,10 +45,33 @@ pub struct FileRef {
     pub schema: DefRef,
 }
 
+/// The names of the files, once each, for display.
+#[must_use]
+pub fn file_names(files: &[FileRef]) -> String {
+    distinct(files.iter().map(|f| f.file_name.as_str()))
+}
+
+/// The sheets of the files, once each, for display.
+#[must_use]
+pub fn sheet_names(files: &[FileRef]) -> String {
+    distinct(files.iter().map(|f| f.sheet.as_str()))
+}
+
+fn distinct<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    let mut seen: Vec<&str> = Vec::new();
+    for name in names {
+        if !seen.contains(&name) {
+            seen.push(name);
+        }
+    }
+    seen.join(" + ")
+}
+
 /// What a "Tệp Excel", "Lọc bảng" or "Gom nhóm" step gives.
 #[derive(Debug, Clone)]
 pub struct UserTable {
-    pub file: FileRef,
+    /// The files read, at least one; [`SourceRow::file`] is a position here.
+    pub files: Vec<FileRef>,
     /// The schema the file was read with (its name names the file in messages).
     pub schema: SourceSchema,
     /// The table's columns: the file's, or what a "Lọc bảng" kept or a
@@ -152,11 +175,11 @@ fn made(value: CellValue) -> TableCell {
 /// The value taken once for a group: the first non-blank cell, or
 /// `GROUP_VALUE_MISMATCH` when the lines disagree (not enough data).
 fn once_cell(lines: &[&TableRecord], key: &str) -> TableCell {
-    let cells: Vec<(&TableCell, u32)> = lines
+    let cells: Vec<(&TableCell, SourceRow)> = lines
         .iter()
         .filter_map(|r| r.cells.get(key).map(|c| (c, r.row)))
         .collect();
-    let present: Vec<&(&TableCell, u32)> = cells
+    let present: Vec<&(&TableCell, SourceRow)> = cells
         .iter()
         .filter(|(c, _)| !matches!(c.value, CellValue::Missing))
         .collect();
@@ -312,7 +335,7 @@ pub fn group_table(
             None => keyless.extend(record.source_rows()),
         }
     }
-    let mut unknown: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+    let mut unknown: BTreeMap<&str, Vec<SourceRow>> = BTreeMap::new();
     let records = order
         .iter()
         .map(|key| {
@@ -409,8 +432,8 @@ pub struct TotalColumn {
 /// lines of each table that were summed (CR-034).
 #[derive(Debug, Clone)]
 pub struct UserTotals {
-    pub left: FileRef,
-    pub right: Option<FileRef>,
+    pub left: Vec<FileRef>,
+    pub right: Option<Vec<FileRef>>,
     pub left_name: String,
     pub right_name: Option<String>,
     pub totals: Vec<TotalSpec>,
@@ -419,8 +442,8 @@ pub struct UserTotals {
     /// Exactly one record (row 1).
     pub table: SourceTable,
     /// Every source row summed on each side.
-    pub left_rows: Vec<u32>,
-    pub right_rows: Vec<u32>,
+    pub left_rows: Vec<SourceRow>,
+    pub right_rows: Vec<SourceRow>,
 }
 
 impl UserTotals {
@@ -520,8 +543,8 @@ fn total_value<'t>(
     issues: &mut Vec<TableIssue>,
 ) -> CellValue {
     let mut value: Option<CellValue> = None;
-    // Row numbers of the two files never share one list.
-    let mut unknown: Vec<(&UserTable, BTreeSet<u32>)> = Vec::new();
+    // Rows of the two tables never share one list.
+    let mut unknown: Vec<(&UserTable, BTreeSet<SourceRow>)> = Vec::new();
     for s in [TotalSide::Left, TotalSide::Right] {
         let terms: Vec<Term> = total
             .columns
@@ -611,7 +634,7 @@ pub fn totals_table(
         cells.insert(total.id.clone(), made(value));
     }
     let used = |s: TotalSide| totals.iter().flat_map(|t| &t.columns).any(|c| c.side == s);
-    let rows_of = |t: &UserTable| -> Vec<u32> {
+    let rows_of = |t: &UserTable| -> Vec<SourceRow> {
         t.table
             .records
             .iter()
@@ -644,8 +667,8 @@ pub fn totals_table(
         })
         .collect();
     Ok(UserTotals {
-        left: left.file.clone(),
-        right: right.map(|r| r.file.clone()),
+        left: left.files.clone(),
+        right: right.map(|r| r.files.clone()),
         left_name: left.schema.name.clone(),
         right_name: right.map(|r| r.schema.name.clone()),
         totals: totals.to_vec(),
@@ -654,7 +677,7 @@ pub fn totals_table(
             sheet: String::new(),
             header_row: None,
             records: vec![TableRecord {
-                row: 1,
+                row: 1.into(),
                 cells,
                 group_rows: Vec::new(),
             }],
@@ -690,14 +713,14 @@ pub fn check_totals(
     let checked = results
         .into_iter()
         .map(|result| {
-            let mut sources = vec![source(&input.left, &input.left_rows)];
+            let mut found = sources(&input.left, &input.left_rows);
             if let Some(right) = &input.right {
-                sources.push(source(right, &input.right_rows));
+                found.extend(sources(right, &input.right_rows));
             }
             Checked {
                 label: "Tổng".to_string(),
                 record_ref: json!({ "totals": true }),
-                sources,
+                sources: found,
                 result,
             }
         })
@@ -720,9 +743,9 @@ pub struct UserReconciled {
     /// Columns a check can read on the table (Q-3).
     pub columns: Vec<ColumnSpec>,
     pub table: ReconcileTable,
-    pub left: FileRef,
-    pub right: FileRef,
-    /// Schema names of the two files, as messages name them (WF-104).
+    pub left: Vec<FileRef>,
+    pub right: Vec<FileRef>,
+    /// Schema names of the two tables, as messages name them (WF-104).
     pub left_name: String,
     pub right_name: String,
     /// CR-022: each comparison as messages name it, by comparison id.
@@ -751,7 +774,12 @@ pub struct RecordOutcome {
 #[must_use]
 pub fn record_label(result: &RecordResult, group: Option<&[String]>) -> String {
     group.map_or_else(
-        || format!("Dòng {}", result.rows.first().copied().unwrap_or(0)),
+        || {
+            format!(
+                "Dòng {}",
+                result.rows.first().copied().unwrap_or(SourceRow::from(0))
+            )
+        },
         |group| group.join(" · "),
     )
 }
@@ -794,7 +822,7 @@ pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutc
             group_findings(input, row, outcome, &mut findings);
             continue;
         }
-        let (severity, reason, found, absent, file, rows) = match row.presence {
+        let (severity, reason, found, absent, files, rows) = match row.presence {
             Presence::LeftOnly => (
                 report.left_only,
                 "LEFT_ONLY",
@@ -841,7 +869,7 @@ pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutc
                 "outcome": row.outcome,
                 "record": label,
                 "record_ref": outcome.record_ref,
-                "sources": [source(file, rows)],
+                "sources": sources(files, rows),
             }),
         });
         outcome.severity = Some(severity);
@@ -918,7 +946,7 @@ fn compared_findings(
                 "outcome": row.outcome,
                 "record": label,
                 "record_ref": outcome.record_ref,
-                "sources": [source(&input.left, &row.left_rows), source(&input.right, &row.right_rows)],
+                "sources": both_sources(input, &row.left_rows, &row.right_rows),
             }),
         });
         outcome.severity = Some(outcome.severity.map_or(severity, |s| s.min(severity)));
@@ -998,7 +1026,7 @@ fn group_findings(
                 "outcome": row.outcome,
                 "record": label,
                 "record_ref": outcome.record_ref,
-                "sources": [source(&input.left, &row.left_rows), source(&input.right, &row.right_rows)],
+                "sources": both_sources(input, &row.left_rows, &row.right_rows),
             }),
         });
         outcome.severity = Some(outcome.severity.map_or(severity, |s| s.min(severity)));
@@ -1006,14 +1034,55 @@ fn group_findings(
     }
 }
 
-fn source(file: &FileRef, rows: &[u32]) -> Value {
-    json!({
-        "file_name": file.file_name,
-        "sha256": file.sha256,
-        "sheet": file.sheet,
-        "schema": file.schema,
-        "rows": rows,
+/// The rows of each file; a file without any is left out, unless no file has.
+fn rows_by_file<'a>(
+    files: &'a [FileRef],
+    rows: &[SourceRow],
+) -> impl Iterator<Item = (&'a FileRef, Vec<u32>)> {
+    files.iter().enumerate().filter_map(move |(index, file)| {
+        let own: Vec<u32> = rows
+            .iter()
+            .filter(|r| usize::from(r.file) == index)
+            .map(|r| r.row)
+            .collect();
+        (rows.is_empty() || !own.is_empty()).then_some((file, own))
     })
+}
+
+/// Where a finding comes from, one entry per file with its plain row numbers.
+fn sources(files: &[FileRef], rows: &[SourceRow]) -> Vec<Value> {
+    rows_by_file(files, rows)
+        .map(|(file, rows)| {
+            json!({
+                "file_name": file.file_name,
+                "sha256": file.sha256,
+                "sheet": file.sheet,
+                "schema": file.schema,
+                "rows": rows,
+            })
+        })
+        .collect()
+}
+
+fn both_sources(input: &UserReconciled, left: &[SourceRow], right: &[SourceRow]) -> Vec<Value> {
+    let mut found = sources(&input.left, left);
+    found.extend(sources(&input.right, right));
+    found
+}
+
+/// Names a record of a table by its file, sheet and rows. A group over
+/// several files lists each of them.
+fn file_record_ref(files: &[FileRef], rows: &[SourceRow], group: Option<&[String]>) -> Value {
+    let mut parts: Vec<Value> = rows_by_file(files, rows)
+        .map(|(file, rows)| json!({ "file": file.sha256, "sheet": file.sheet, "rows": rows }))
+        .collect();
+    let mut named = if parts.len() == 1 {
+        parts.remove(0)
+    } else {
+        json!({ "files": parts })
+    };
+    named["group"] = json!(group);
+    named
 }
 
 /// One evaluated record before it becomes a finding and an outcome.
@@ -1142,13 +1211,8 @@ pub fn check_file(
                 .flatten();
             Checked {
                 label: record_label(&result, group.as_deref()),
-                record_ref: json!({
-                    "file": input.file.sha256,
-                    "sheet": input.file.sheet,
-                    "rows": result.rows,
-                    "group": group,
-                }),
-                sources: vec![source(&input.file, &result.rows)],
+                record_ref: file_record_ref(&input.files, &result.rows, group.as_deref()),
+                sources: sources(&input.files, &result.rows),
                 result,
             }
         })
@@ -1184,15 +1248,16 @@ pub fn check_reconciled(
             let rows: Vec<_> = result
                 .rows
                 .iter()
-                .filter_map(|row| input.table.rows.get((*row as usize).saturating_sub(1)))
+                .filter_map(|row| input.table.rows.get((row.row as usize).saturating_sub(1)))
                 .collect();
             let keys: Vec<&Vec<String>> = rows.iter().map(|row| &row.key).collect();
-            let left: Vec<u32> = rows.iter().flat_map(|row| row.left_rows.clone()).collect();
-            let right: Vec<u32> = rows.iter().flat_map(|row| row.right_rows.clone()).collect();
+            let left: Vec<SourceRow> = rows.iter().flat_map(|row| row.left_rows.clone()).collect();
+            let right: Vec<SourceRow> =
+                rows.iter().flat_map(|row| row.right_rows.clone()).collect();
             Checked {
                 label: keys.first().map(|key| key.join(" · ")).unwrap_or_default(),
                 record_ref: json!({ "keys": keys }),
-                sources: vec![source(&input.left, &left), source(&input.right, &right)],
+                sources: both_sources(input, &left, &right),
                 result,
             }
         })
