@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::ColumnSpec;
-use import_engine::source_table::{CellValue, TableRecord};
+use import_engine::source_table::{CellValue, SourceRow, TableRecord};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -397,7 +397,7 @@ pub(super) fn undetermined(
     columns: &[ColumnSpec],
     records: &[TableRecord],
     results: &[RecordResult],
-) -> Vec<(u32, ProfileError)> {
+) -> Vec<(SourceRow, ProfileError)> {
     let label = |key: &str| {
         columns
             .iter()
@@ -405,7 +405,7 @@ pub(super) fn undetermined(
             .and_then(|c| c.label.clone())
             .unwrap_or_else(|| key.to_string())
     };
-    let by_row: HashMap<u32, &TableRecord> = records
+    let by_row: HashMap<SourceRow, &TableRecord> = records
         .iter()
         .filter_map(|r| r.source_rows().first().map(|row| (*row, r)))
         .collect();
@@ -414,7 +414,7 @@ pub(super) fn undetermined(
         .iter()
         .filter(|r| r.outcome == Outcome::InsufficientData)
     {
-        let first = result.rows.first().copied().unwrap_or(0);
+        let first = result.rows.first().copied().unwrap_or(SourceRow::from(0));
         let truth_of = |id: &str| {
             result
                 .criteria
@@ -512,7 +512,7 @@ fn cause<'a>(
 }
 
 /// Places in source order, at most [`MAX_STOP_PLACES`], then how many more.
-pub(super) fn stop_list(mut stops: Vec<(u32, ProfileError)>) -> Vec<ProfileError> {
+pub(super) fn stop_list(mut stops: Vec<(SourceRow, ProfileError)>) -> Vec<ProfileError> {
     stops.sort_by_key(|(row, _)| *row);
     let more = stops.len().saturating_sub(MAX_STOP_PLACES);
     let mut errors: Vec<ProfileError> = stops

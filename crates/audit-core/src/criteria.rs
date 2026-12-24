@@ -35,7 +35,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::{ColumnSpec, ColumnType};
-use import_engine::source_table::{CellValue, TableRecord};
+use import_engine::source_table::{CellValue, SourceRow, TableRecord};
 use serde::{Deserialize, Serialize};
 
 mod conditional;
@@ -534,8 +534,8 @@ pub struct CriteriaSet {
 /// One evaluated record (a row, or a group of rows).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RecordResult {
-    /// 1-based rows of the source table (every row of a grouped record).
-    pub rows: Vec<u32>,
+    /// Source rows of the record (every row of a grouped record).
+    pub rows: Vec<SourceRow>,
     /// Result of each criterion, in definition order.
     pub criteria: Vec<(String, Truth)>,
     /// WF-091: result of each rule, in definition order; empty for a set
@@ -1456,7 +1456,7 @@ fn cell_value<'a>(record: &'a TableRecord, column: &str) -> &'a CellValue {
         .map_or(&CellValue::Missing, |cell| &cell.value)
 }
 
-fn finish(set: &CriteriaSet, rows: Vec<u32>, truths: Vec<Truth>) -> RecordResult {
+fn finish(set: &CriteriaSet, rows: Vec<SourceRow>, truths: Vec<Truth>) -> RecordResult {
     let by_id = || -> BTreeMap<&str, Truth> {
         set.criteria
             .iter()

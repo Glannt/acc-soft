@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::{ColumnSpec, ColumnType};
-use import_engine::source_table::{CellValue, TableCell, TableRecord};
+use import_engine::source_table::{CellValue, SourceRow, TableCell, TableRecord};
 use serde::{Deserialize, Serialize};
 
 use crate::criteria::{Outcome, Truth};
@@ -246,9 +246,9 @@ pub struct ReconcileRow {
     /// Normalised key values.
     pub key: Vec<String>,
     pub presence: Presence,
-    /// 1-based source rows on each side.
-    pub left_rows: Vec<u32>,
-    pub right_rows: Vec<u32>,
+    /// Source rows on each side.
+    pub left_rows: Vec<SourceRow>,
+    pub right_rows: Vec<SourceRow>,
     /// The key repeats on a side whose aggregation is `NONE`.
     pub left_duplicate: bool,
     pub right_duplicate: bool,
@@ -272,8 +272,8 @@ pub struct GroupResult {
 pub struct ReconcileTable {
     pub rows: Vec<ReconcileRow>,
     /// Rows with an empty key column: not matched, listed so none is lost.
-    pub keyless_left: Vec<u32>,
-    pub keyless_right: Vec<u32>,
+    pub keyless_left: Vec<SourceRow>,
+    pub keyless_right: Vec<SourceRow>,
     /// CR-029: the set's groups in order, so a stored table names its
     /// group columns and their comparisons. Empty for a set without groups.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -800,7 +800,7 @@ fn key_of(
 type Grouped<'a> = (
     Vec<Vec<String>>,
     BTreeMap<Vec<String>, Vec<&'a TableRecord>>,
-    Vec<u32>,
+    Vec<SourceRow>,
 );
 
 fn group<'a>(side: Side<'a>, pairs: &[KeyPair], left: bool) -> Grouped<'a> {
@@ -1111,7 +1111,7 @@ impl ReconcileTable {
                     cells.insert(format!("{id}_result"), code_cell(truth_code(c.truth)));
                 }
                 TableRecord {
-                    row: position,
+                    row: position.into(),
                     cells,
                     group_rows: Vec::new(),
                 }

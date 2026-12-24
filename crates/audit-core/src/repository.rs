@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::finding::{Finding, Severity};
 use crate::rules::POLICY_VERSION;
-use crate::user_steps::{FileRef, RecordOutcome, UserReconciled};
+use crate::user_steps::{FileRef, RecordOutcome, UserReconciled, file_names, sheet_names};
 
 /// A completed audit of one business day.
 #[derive(Debug, Clone)]
@@ -206,16 +206,6 @@ pub(crate) fn store(
     }
     store_outcomes(&tx, run, outcomes)?;
     for table in tables {
-        let file = |file: &FileRef, name: &str| {
-            json!({
-                "file_name": file.file_name,
-                "sha256": file.sha256,
-                "sheet": file.sheet,
-                "schema": file.schema,
-                "name": name,
-            })
-            .to_string()
-        };
         tx.execute(
             "INSERT INTO reconcile_result (audit_run_id, node_id, def_key, def_version, def_sha256,
                                            left_file, right_file, table_json)
@@ -226,13 +216,37 @@ pub(crate) fn store(
                 table.set.key,
                 table.set.version,
                 table.set.sha256,
-                file(&table.left, &table.left_name),
-                file(&table.right, &table.right_name),
+                side_files(&table.left, &table.left_name).to_string(),
+                side_files(&table.right, &table.right_name).to_string(),
                 json!(table.table).to_string(),
             ],
         )?;
     }
     tx.commit()
+}
+
+/// The files of one side of a stored table: the file, or with several their
+/// names joined and each of them under `files`, where a row `[file, row]` of
+/// the table is in `files[file]` (LNK-002).
+fn side_files(files: &[FileRef], name: &str) -> Value {
+    let one = |file: &FileRef| {
+        json!({
+            "file_name": file.file_name,
+            "sha256": file.sha256,
+            "sheet": file.sheet,
+            "schema": file.schema,
+        })
+    };
+    let mut stored = match files {
+        [file] => one(file),
+        _ => json!({
+            "file_name": file_names(files),
+            "sheet": sheet_names(files),
+            "files": files.iter().map(one).collect::<Vec<_>>(),
+        }),
+    };
+    stored["name"] = json!(name);
+    stored
 }
 
 /// A reconciliation table stored with a run (WF-093), as JSON: the same shape
@@ -691,4 +705,45 @@ pub fn finding_detail(conn: &Connection, finding_id: &str) -> Result<FindingDeta
         run,
         events,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::user_steps::DefRef;
+
+    fn file(name: &str, sha: &str) -> FileRef {
+        FileRef {
+            file_name: name.into(),
+            sha256: sha.into(),
+            sheet: "Sheet1".into(),
+            schema: DefRef {
+                key: "hdct".into(),
+                version: 1,
+                sha256: "s".into(),
+            },
+        }
+    }
+
+    #[test]
+    fn a_side_read_from_one_file_is_stored_as_before() {
+        assert_eq!(
+            side_files(&[file("HD.xlsx", "a")], "Hóa đơn"),
+            json!({
+                "file_name": "HD.xlsx", "sha256": "a", "sheet": "Sheet1", "name": "Hóa đơn",
+                "schema": { "key": "hdct", "version": 1, "sha256": "s" }
+            })
+        );
+    }
+
+    #[test]
+    fn a_side_read_from_two_files_keeps_each_file_and_its_hash() {
+        let stored = side_files(
+            &[file("HD 1.12.xlsx", "a"), file("HD 2.12.xlsx", "b")],
+            "HĐ",
+        );
+        assert_eq!(stored["file_name"], "HD 1.12.xlsx + HD 2.12.xlsx");
+        assert_eq!(stored["sheet"], "Sheet1");
+        assert_eq!(stored["files"][1]["sha256"], "b");
+    }
 }

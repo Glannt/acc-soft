@@ -1212,8 +1212,8 @@ fn filter_table(node_id: &str, table: &crate::user_steps::UserTable) -> FilterTa
     let (columns, lines) = (table.columns.clone(), table.table.clone());
     FilterTable {
         node_id: node_id.to_string(),
-        file_name: table.file.file_name.clone(),
-        sheet: table.file.sheet.clone(),
+        file_name: crate::user_steps::file_names(&table.files),
+        sheet: crate::user_steps::sheet_names(&table.files),
         columns,
         total: lines.records.len(),
         filtered_rows: lines.filtered_rows,
@@ -1226,8 +1226,12 @@ fn filter_table(node_id: &str, table: &crate::user_steps::UserTable) -> FilterTa
 /// Its row is not an Excel row; each issue names its table in its message.
 fn totals_filter(node_id: &str, totals: &crate::user_steps::UserTotals) -> FilterTable {
     let file_name = match &totals.right {
-        Some(right) => format!("{} + {}", totals.left.file_name, right.file_name),
-        None => totals.left.file_name.clone(),
+        Some(right) => format!(
+            "{} + {}",
+            crate::user_steps::file_names(&totals.left),
+            crate::user_steps::file_names(right)
+        ),
+        None => crate::user_steps::file_names(&totals.left),
     };
     FilterTable {
         node_id: node_id.to_string(),

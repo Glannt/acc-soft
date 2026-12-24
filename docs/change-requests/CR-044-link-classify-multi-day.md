@@ -153,6 +153,13 @@ Chủ dự án trả lời Q-44.1, 2, 3, 4, 7, 9, 10 ngày 24/12/2026, và xác 
 | LNK-007 | Chạy cấu hình §7 trên dữ liệu thật nhiều ngày; thử một nghiệp vụ không liên quan (AC-DYN-004) | LNK-003, 005, 006, 008 |
 | LNK-008 | Kiểm tra theo nhóm dòng; phép so cùng ngày / khác ngày | LNK-001 |
 
+**LNK-002 để lại cho LNK-003** (khi thật sự đọc nhiều tệp vào một bảng):
+
+- Gán số thứ tự tệp cho mọi chỗ mang dòng: dòng, dòng của nhóm, ô lấy từ dòng khác, danh sách dòng của thông báo.
+- Từ chối hoặc báo hai tệp trùng SHA-256: bản ghi được nhận diện bằng SHA-256 của tệp, nên hai tệp giống hệt nhau sẽ lẫn vào nhau.
+- `Used.files` và nhật ký chạy đang giữ một tệp cho mỗi bước.
+- Giao diện và bản xem trước chưa hiểu dòng dạng `[tệp, dòng]`.
+
 LNK-003, 006 và 008 phát hành riêng được. Mỗi việc một nhánh tách từ `main`.
 
 ## 11. Tiêu chí nghiệm thu

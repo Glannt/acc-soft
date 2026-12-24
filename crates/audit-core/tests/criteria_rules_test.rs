@@ -133,7 +133,7 @@ fn line(
         })
         .collect();
     TableRecord {
-        row,
+        row: row.into(),
         cells,
         group_rows: Vec::new(),
     }
@@ -219,7 +219,7 @@ fn r1_and_r3_by_line() {
     let results = evaluate(&set, &columns(), &lines()).unwrap();
     let got: Vec<(u32, Vec<Truth>, Outcome, Option<Severity>)> = results
         .iter()
-        .map(|r| (r.rows[0], rule_truths(r), r.outcome, r.severity))
+        .map(|r| (r.rows[0].row, rule_truths(r), r.outcome, r.severity))
         .collect();
     let warn = Some(Severity::Warning);
     let info = Some(Severity::Info);
@@ -256,7 +256,14 @@ fn r2_by_order() {
     let got: Vec<(String, Vec<u32>, Truth, Outcome)> = orders
         .iter()
         .zip(&results)
-        .map(|(order, r)| (code(order), r.rows.clone(), r.rules[0].1, r.outcome))
+        .map(|(order, r)| {
+            (
+                code(order),
+                r.rows.iter().map(|r| r.row).collect(),
+                r.rules[0].1,
+                r.outcome,
+            )
+        })
         .collect();
     let row = |code: &str, rows: &[u32], truth, outcome| {
         (code.to_string(), rows.to_vec(), truth, outcome)
@@ -286,7 +293,7 @@ fn failing_orders_across_both_sets() {
     let mut failing = BTreeSet::new();
     for r in evaluate(&fixture_set("sale_theo_dong"), &columns(), &lines).unwrap() {
         if r.outcome == Outcome::FullMatch {
-            failing.insert(code_of(r.rows[0]));
+            failing.insert(code_of(r.rows[0].row));
         }
     }
     let (columns, orders) = orders(&lines);
@@ -309,12 +316,12 @@ fn user_table(records: Vec<TableRecord>) -> UserTable {
         sha256: "s".repeat(64),
     };
     UserTable {
-        file: FileRef {
+        files: vec![FileRef {
             file_name: "hdct.xlsx".into(),
             sha256: "f".repeat(64),
             sheet: "Sheet1".into(),
             schema: def,
-        },
+        }],
         schema: schema(columns()),
         columns: columns(),
         table: SourceTable {
@@ -658,7 +665,7 @@ fn r1_to_r3_on_the_real_3_12_invoice_detail() {
     let mut failing: BTreeSet<String> = by_line
         .iter()
         .filter(|r| r.outcome == Outcome::FullMatch)
-        .map(|r| code_of(r.rows[0]))
+        .map(|r| code_of(r.rows[0].row))
         .collect();
     failing.extend(
         by_order
@@ -746,7 +753,7 @@ fn conditional_findings_carry_each_rule_message() {
     // name; row 8: invalid amount).
     let lines: Vec<TableRecord> = lines()
         .into_iter()
-        .filter(|l| ![7, 8].contains(&l.row))
+        .filter(|l| ![7, 8].contains(&l.row.row))
         .collect();
     let input = user_table(lines);
     let (findings, _) =

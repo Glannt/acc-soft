@@ -92,7 +92,7 @@ fn columns() -> Vec<ColumnSpec> {
 
 fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
     TableRecord {
-        row,
+        row: row.into(),
         cells: cells
             .iter()
             .map(|(key, value)| {
