@@ -66,7 +66,25 @@ fn of_totals(finding: &Finding) -> bool {
     finding.evidence["record_ref"]["totals"] == Value::Bool(true)
 }
 
-fn list(node: &Node, findings: &[Finding], missing: usize) -> ResultList {
+/// What the results do not cover, or `None`. An empty list without it would
+/// read as "nothing to check". `missing`: steps without a result;
+/// `undecided`: rows and groups that could not be judged (CR-044 §5).
+pub(crate) fn notice(missing: usize, undecided: usize) -> Option<String> {
+    let mut parts = Vec::new();
+    if missing > 0 {
+        parts.push(format!(
+            "{missing} bước Kiểm tra, Đối soát phía trước không cho kết quả"
+        ));
+    }
+    if undecided > 0 {
+        parts.push(format!(
+            "{undecided} dòng hoặc nhóm chưa đủ dữ liệu để kết luận"
+        ));
+    }
+    (!parts.is_empty()).then(|| format!("Chưa đầy đủ: {}.", parts.join("; ")))
+}
+
+fn list(node: &Node, findings: &[Finding], notice: Option<String>) -> ResultList {
     let source_text = |finding: &Finding| {
         let sources = finding.evidence["sources"].as_array();
         let parts = sources.into_iter().flatten().map(|source| {
@@ -93,9 +111,7 @@ fn list(node: &Node, findings: &[Finding], missing: usize) -> ResultList {
         }
     });
     ResultList {
-        notice: (missing > 0).then(|| {
-            format!("Chưa đầy đủ: {missing} bước Kiểm tra, Đối soát phía trước không cho kết quả.")
-        }),
+        notice,
         rows: rows.collect(),
     }
 }
@@ -106,7 +122,12 @@ fn sources(node: &Node, findings: &[Finding], files: &[&(PathBuf, FileRef)]) -> 
     type Rows<'a> = BTreeMap<u32, (Severity, Vec<&'a str>)>;
     let mut marked: BTreeMap<(&str, &str), Rows> = BTreeMap::new();
     for finding in findings.iter().filter(|f| !of_totals(f)) {
-        for source in finding.evidence["sources"].as_array().into_iter().flatten() {
+        // Of a group, only the lines that do not pass; the list names them all.
+        let failing = &finding.evidence["row_group"]["failing_sources"];
+        let marks = failing
+            .as_array()
+            .or_else(|| finding.evidence["sources"].as_array());
+        for source in marks.into_iter().flatten() {
             let rows = marked
                 .entry((text(source, "sha256"), text(source, "sheet")))
                 .or_default();
@@ -161,7 +182,7 @@ pub(crate) fn write(
     folder: &Path,
     findings: &[Finding],
     files: &[&(PathBuf, FileRef)],
-    missing: usize,
+    notice: Option<String>,
 ) -> Result<Vec<PathBuf>, &'static str> {
     let code = |error| match error {
         ExportError::Read => "EXPORT_SOURCE_UNREADABLE",
@@ -169,7 +190,7 @@ pub(crate) fn write(
     };
     let param = |name: &str| node.params.get(name).and_then(Value::as_str);
     let name = format!("{} {date}", param("name").unwrap_or(DEFAULT_NAME).trim());
-    let list = list(node, findings, missing);
+    let list = list(node, findings, notice);
     let sources = sources(node, findings, files);
     if param("mode") == Some("copy") {
         let copies = sources.iter().map(|source| {

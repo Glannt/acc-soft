@@ -386,6 +386,21 @@ pub const CATALOG: &[NodeSpec] = &[
             },
             version("criteria_version", "Phiên bản bộ tiêu chí"),
             table_param("table", "Bảng"),
+            // CR-044 §5.2: both present = lines are judged in groups.
+            ParamSpec {
+                name: "group_column",
+                label: "Cột nhóm",
+                kind: ParamKind::Text { max: 64 },
+                required: false,
+            },
+            ParamSpec {
+                name: "group_pass",
+                label: "Nhóm đạt khi",
+                kind: ParamKind::Choice {
+                    options: &["all", "any"],
+                },
+                required: false,
+            },
         ],
     },
     // --- Rules (the four steps) -------------------------------------------

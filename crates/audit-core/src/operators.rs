@@ -23,6 +23,7 @@ const ORDERED: &[ColumnType] = &[
     ColumnType::Percent,
     ColumnType::DateTime,
 ];
+const DATES: &[ColumnType] = &[ColumnType::DateTime];
 const TEXTS: &[ColumnType] = &[ColumnType::Text, ColumnType::Code];
 const ALL: &[ColumnType] = &[
     ColumnType::Text,
@@ -46,6 +47,9 @@ pub enum CompareOp {
     Lte,
     /// Inclusive at both ends.
     Between,
+    /// CR-044 §5.1: two date-times of the same calendar day.
+    SameDay,
+    OtherDay,
 }
 
 /// Arithmetic on exact numbers (CR-010 §6.2). A division carries its
@@ -154,7 +158,7 @@ const fn info(
 }
 
 impl CompareOp {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Eq,
         Self::Ne,
         Self::Gt,
@@ -162,6 +166,8 @@ impl CompareOp {
         Self::Lt,
         Self::Lte,
         Self::Between,
+        Self::SameDay,
+        Self::OtherDay,
     ];
 
     #[must_use]
@@ -184,6 +190,8 @@ impl CompareOp {
                 ORDERED,
                 U,
             ),
+            Self::SameDay => info("SAME_DAY", F, "cùng ngày", "cùng ngày", 1, DATES, U),
+            Self::OtherDay => info("OTHER_DAY", F, "khác ngày", "khác ngày", 1, DATES, U),
         }
     }
 }

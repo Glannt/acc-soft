@@ -1148,8 +1148,8 @@ impl CriteriaSet {
             }
         }
         for criterion in &self.criteria {
-            if let Some((_, left, right, high)) = criterion.compare_sides() {
-                check_compare_columns(criterion, &left, right, high, columns, &mut errors);
+            if let Some((op, left, right, high)) = criterion.compare_sides() {
+                check_compare_columns(criterion, op, &left, right, high, columns, &mut errors);
                 continue;
             }
             let Some(column) = find(&criterion.column) else {
@@ -1200,6 +1200,7 @@ impl CriteriaSet {
 /// WF-114: every column exists and the sides are of one kind.
 fn check_compare_columns(
     criterion: &Criterion,
+    op: CompareOp,
     left: &Operand,
     right: &Operand,
     high: Option<&Operand>,
@@ -1207,7 +1208,7 @@ fn check_compare_columns(
     errors: &mut Vec<ProfileError>,
 ) {
     let find = |key: &str| columns.iter().find(|c| c.key == key).map(|c| c.data_type);
-    if let Err(reason) = check_types(left, right, high, &find) {
+    if let Err(reason) = check_types(op, left, right, high, &find) {
         errors.push(problem(
             "CRITERION_EXPR_TYPE",
             format!("Tiêu chí “{}”: {reason}.", criterion.id),
@@ -1529,6 +1530,33 @@ pub fn evaluate(
         }
         return Ok(results);
     }
+    Ok(run(&set.compiled(columns), records))
+}
+
+/// Like [`evaluate`], for lines judged in groups (CR-044 §5.2): a line the
+/// rules cannot conclude is a result, it does not stop the run. A line passes
+/// (`NO_MATCH`) when no rule fails, so also when no rule applies to it.
+///
+/// # Errors
+///
+/// As [`evaluate`]; `CHECK_GROUP_SET_UNSUPPORTED` for a set that is not made
+/// of rules, whose lines do not pass or fail.
+pub fn evaluate_lines(
+    set: &CriteriaSet,
+    columns: &[ColumnSpec],
+    records: &[TableRecord],
+) -> Result<Vec<RecordResult>, Vec<ProfileError>> {
+    if !matches!(
+        set.combination,
+        Combination::Conditional { .. } | Combination::Rules { .. }
+    ) {
+        return Err(vec![problem(
+            "CHECK_GROUP_SET_UNSUPPORTED",
+            "Bộ tiêu chí dạng cũ không xét theo nhóm dòng được.".to_string(),
+        )]);
+    }
+    set.validate()?;
+    set.check_columns(columns)?;
     Ok(run(&set.compiled(columns), records))
 }
 

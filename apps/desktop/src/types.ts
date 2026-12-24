@@ -753,7 +753,7 @@ export type CriteriaTest =
   | { op: "COMPARE"; cmp: CompareOp; left?: Operand; right: Operand; high?: Operand };
 
 export type TextMatchOp = "TEXT_EQ" | "TEXT_NE" | "STARTS_WITH" | "ENDS_WITH" | "CONTAINS" | "NOT_CONTAINS" | "MATCHES";
-export type CompareOp = "EQ" | "NE" | "GT" | "GTE" | "LT" | "LTE" | "BETWEEN";
+export type CompareOp = "EQ" | "NE" | "GT" | "GTE" | "LT" | "LTE" | "BETWEEN" | "SAME_DAY" | "OTHER_DAY";
 export type ArithOp = "ADD" | "SUB" | "MUL" | "DIV" | "ABS";
 /** WF-114 (CR-010 §6.2.1): division rounding, chosen by the user. */
 export type Rounding = { mode: "NONE" } | { mode: "DOWN" | "UP"; scale: number };
@@ -1158,6 +1158,8 @@ export interface CheckRecordResult {
   outcome: MatchOutcome;
   severity: Severity | null;
   hasFinding: boolean;
+  /** CR-044 §5.2: the lines of a group, by their place in `input.rows`. */
+  lines?: { index: number; outcome: MatchOutcome; severity: Severity | null }[];
 }
 
 /** CR-023: a "Lọc bảng" step's kept columns and first lines after a run. */

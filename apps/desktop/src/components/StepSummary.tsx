@@ -6,6 +6,7 @@ import { severityLabels } from "../lib/audit";
 import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
 import { paramValueText } from "../lib/plainWorkflow";
 import { classifyDraft } from "../lib/classify";
+import { GROUP_PASS, rowGroupsOf } from "../lib/rowGroups";
 import { whenSummary } from "../lib/conditionalDraft";
 import { CLASSIFY_KIND, LINK_KIND, EXCEL_KIND, FOLDER_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
 import { COLUMN_TYPES } from "../lib/sourceSchema";
@@ -325,6 +326,7 @@ export function StepSummary({
   } else if (node.kind === "check.criteria") {
     const set = saved && used(saved.criteria, node.params.criteria, node.params.criteria_version);
     const combination = set?.definition.combination;
+    const groups = rowGroupsOf(node.params);
     body = !saved ? (
       <p className="muted">Đang đọc bộ tiêu chí…</p>
     ) : !set || !combination ? (
@@ -332,9 +334,14 @@ export function StepSummary({
     ) : (
       <>
         <p>
-          Kiểm tra từng dòng của bảng vào theo bộ tiêu chí{" "}
+          Kiểm tra {groups ? "các dòng của bảng vào theo nhóm" : "từng dòng của bảng vào"} theo bộ tiêu chí{" "}
           <strong>“{set.definition.name}”</strong> (v{set.version}).
         </p>
+        {groups && (
+          <p>
+            Nhóm theo <strong>{col(groups.column)}</strong>, đạt khi {GROUP_PASS[groups.pass].toLowerCase()}.
+          </p>
+        )}
         {combination.kind === "CONDITIONAL" || combination.kind === "RULES" ? (
           <>
             <h4>Quy tắc ({combination.rules.length})</h4>

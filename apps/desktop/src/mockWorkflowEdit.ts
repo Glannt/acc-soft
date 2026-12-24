@@ -90,6 +90,8 @@ export const catalog: WorkflowCatalog = {
     spec("check.criteria", "Kiểm tra", "Kiểm tra từng dòng của một bảng (Tệp Excel, Lọc bảng hoặc Gom nhóm), hoặc đọc bảng đối soát (chỉ đọc), theo tiêu chí bạn tạo. Nối đúng một cổng vào.", [fixed("table", "SOURCE_TABLE", false), fixed("reconcile", "RECONCILE_TABLE", false)], findingsOut, [
       { name: "criteria", label: "Bộ tiêu chí", kind: { kind: "text", max: 64 }, required: true },
       version("criteria_version", "Phiên bản bộ tiêu chí"),
+      { name: "group_column", label: "Cột nhóm", kind: { kind: "text", max: 64 }, required: false },
+      { name: "group_pass", label: "Nhóm đạt khi", kind: { kind: "choice", options: ["all", "any"] }, required: false },
       tableParam("table", "Bảng"),
     ]),
     spec("table.filter", "Lọc bảng", "Giữ các cột bạn chọn và, nếu muốn, chỉ các dòng có giá trị bạn chọn ở một cột. Không đổi giá trị; mỗi dòng giữ nguồn gốc của nó. Nối tiếp vào Kiểm tra, Đối soát hoặc một bước Lọc bảng khác.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [

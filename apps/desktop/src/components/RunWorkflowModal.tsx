@@ -24,6 +24,7 @@ import type { DayChoice, FolderDay } from "../lib/folderDays";
 import { filesInRange } from "../lib/mergedDays";
 import type { RangeChoice } from "../lib/mergedDays";
 import { BranchCounts } from "./BranchCounts";
+import { CheckGroups } from "./CheckGroups";
 import { undecidedSteps } from "../lib/classify";
 import { CopyCode } from "./CopyCode";
 import { DatePicker } from "./DatePicker";
@@ -475,10 +476,10 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
               )}
               {undecided.length > 0 && (
                 <ul className="run-stopped" aria-label="Dòng chưa đủ dữ liệu">
-                  {undecided.map(({ nodeId, records }) => (
+                  {undecided.map(({ nodeId, records, groups }) => (
                     <li key={nodeId}>
-                      Bước “{nodes.find((n) => n.id === nodeId)?.label ?? nodeId}”: {formatNumber(records)} dòng chưa đủ dữ
-                      liệu để phân loại. Bấm bước đó trên sơ đồ để xem.
+                      Bước “{nodes.find((n) => n.id === nodeId)?.label ?? nodeId}”: {formatNumber(records)}{" "}
+                      {groups ? "nhóm chưa đủ dữ liệu để kết luận" : "dòng chưa đủ dữ liệu để phân loại"}. Bấm bước đó trên sơ đồ để xem.
                     </li>
                   ))}
                 </ul>
@@ -706,7 +707,14 @@ function RunOnDiagram({
             {picked.kind === "check.criteria" &&
               (() => {
                 const checked = result.checkTables?.find((table) => table.nodeId === picked.id);
-                return checked ? <CheckRows check={checked} head={head} /> : null;
+                if (!checked) {
+                  return null;
+                }
+                return checked.results.some((r) => r.lines) ? (
+                  <CheckGroups check={checked} head={head} />
+                ) : (
+                  <CheckRows check={checked} head={head} />
+                );
               })()}
             {FILE_STEPS.has(picked.kind) && files[picked.id] && typeof picked.params.schema === "string" && (
               <section aria-label="Dữ liệu đã đọc">

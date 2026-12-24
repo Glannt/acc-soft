@@ -69,6 +69,7 @@ import { ClassifyModal } from './ClassifyModal';
 import { LinkModal } from './LinkModal';
 import { linkDraft } from '../lib/tableLink';
 import { withClasses } from '../lib/classify';
+import { rowGroupsOf, withRowGroups } from '../lib/rowGroups';
 import { TableFilterPanel } from './TableFilterPanel';
 import { TableGroupPanel } from './TableGroupPanel';
 import { GROUP_KIND } from '../lib/tableGroup';
@@ -140,7 +141,12 @@ const textParam = (value: unknown) =>
 
 /** The check step (WF-075) and its modal-set parameters. */
 const CHECK_KIND = 'check.criteria';
-const CRITERIA_PARAMS = ['criteria', 'criteria_version'];
+const CRITERIA_PARAMS = [
+  'criteria',
+  'criteria_version',
+  'group_column',
+  'group_pass',
+];
 
 /** What a check step reads: one Excel file, or one reconcile step with its set and two files. */
 function checkSource(definition: Definition, node: string): CheckSource | null {
@@ -1835,9 +1841,18 @@ export function WorkflowEditor({
                 definition.nodes.find((node) => node.id === criteriaFor)?.params
                   .criteria,
               )}
+              groups={rowGroupsOf(
+                definition.nodes.find((node) => node.id === criteriaFor)?.params,
+              )}
               source={checkSource(definition, criteriaFor)}
-              onSaved={(saved) => {
-                apply(setParam(definition, criteriaFor, 'criteria', saved.key));
+              onSaved={(saved, groups) => {
+                apply(
+                  withRowGroups(
+                    setParam(definition, criteriaFor, 'criteria', saved.key),
+                    criteriaFor,
+                    groups,
+                  ),
+                );
                 setCriteriaFor(null);
                 setSavedNotice(
                   `Đã lưu bộ tiêu chí v${saved.version}; dùng ngay cho lần chạy sau.`,
@@ -2264,6 +2279,7 @@ export function StepSettingsView({
         <CriteriaModal
           stepTitle={title}
           criteriaKey={textParam(node.params.criteria)}
+          groups={rowGroupsOf(node.params)}
           source={checkSource(definition, nodeId)}
           onSaved={none}
           onClose={onClose}

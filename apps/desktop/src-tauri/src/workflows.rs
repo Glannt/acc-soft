@@ -577,6 +577,16 @@ pub struct CheckResultView {
     pub severity: Option<audit_core::finding::Severity>,
     pub criteria: Vec<(String, audit_core::criteria::Truth)>,
     pub has_finding: bool,
+    /// CR-044 §5.2: the lines of a group, by their place in `input`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<CheckLineView>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct CheckLineView {
+    pub index: usize,
+    pub outcome: audit_core::criteria::Outcome,
+    pub severity: Option<audit_core::finding::Severity>,
 }
 
 fn filter_view(t: audit_core::workflow_store::FilterTable) -> FilterTableView {
@@ -828,6 +838,15 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
                         severity: r.severity,
                         criteria: r.criteria,
                         has_finding: r.has_finding,
+                        lines: r
+                            .lines
+                            .into_iter()
+                            .map(|l| CheckLineView {
+                                index: l.index,
+                                outcome: l.outcome,
+                                severity: l.severity,
+                            })
+                            .collect(),
                     })
                     .collect(),
             })

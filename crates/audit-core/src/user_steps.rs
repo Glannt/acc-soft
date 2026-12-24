@@ -836,6 +836,7 @@ pub fn check_totals(
                 label: "Tổng".to_string(),
                 record_ref: json!({ "totals": true }),
                 sources: found,
+                group: None,
                 result,
             }
         })
@@ -882,7 +883,58 @@ pub struct RecordOutcome {
     /// A finding was made for it (its evidence has the same `node` and
     /// `record_ref`).
     pub has_finding: bool,
+    /// CR-044 §5.2: the lines of a group; empty for any other record.
+    pub lines: Vec<LineOutcome>,
 }
+
+/// CR-044 §5.2: one line of a group a check step judged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineOutcome {
+    /// Its place in the table the step read.
+    pub index: usize,
+    pub outcome: Outcome,
+    pub severity: Option<Severity>,
+}
+
+/// CR-044 §5.2: when a group of lines passes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GroupPass {
+    /// Every line passes.
+    All,
+    /// At least one line passes.
+    Any,
+}
+
+impl GroupPass {
+    /// `NO_MATCH` = the group passes, `FULL_MATCH` = it does not (as for a
+    /// line judged by rules). A line not known never decides the group alone.
+    fn of(self, lines: &[RecordResult]) -> Outcome {
+        let has = |outcome: Outcome| lines.iter().any(|line| line.outcome == outcome);
+        let (decides, rest) = match self {
+            Self::All => (Outcome::FullMatch, Outcome::NoMatch),
+            Self::Any => (Outcome::NoMatch, Outcome::FullMatch),
+        };
+        if has(decides) {
+            decides
+        } else if has(Outcome::InsufficientData) {
+            Outcome::InsufficientData
+        } else {
+            rest
+        }
+    }
+}
+
+/// CR-044 §5.2: a check step judges the lines with one value of `column`
+/// together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowGroups {
+    pub column: String,
+    pub pass: GroupPass,
+}
+
+/// What a check step gives: its findings and the outcome of each record.
+pub type Checks = (Vec<Finding>, Vec<RecordOutcome>);
 
 /// How a record of a file is shown: its group (values of the "Gom nhóm"
 /// columns) or its row.
@@ -914,6 +966,7 @@ pub fn reconcile_outcomes(input: &UserReconciled) -> Vec<RecordOutcome> {
             record_ref: json!({ "key": row.key }),
             outcome: row.outcome,
             severity: None,
+            lines: Vec::new(),
             criteria: Vec::new(),
             has_finding: false,
         })
@@ -1255,6 +1308,17 @@ struct Checked {
     label: String,
     record_ref: Value,
     sources: Vec<Value>,
+    /// Of a group of lines only.
+    group: Option<Group>,
+}
+
+/// CR-044 §5.2: how the lines of a group went.
+struct Group {
+    /// For the evidence of its finding.
+    evidence: Value,
+    /// Ends the finding text: how many lines passed.
+    note: String,
+    lines: Vec<LineOutcome>,
 }
 
 fn finish(
@@ -1315,7 +1379,7 @@ fn finish(
                         .collect::<Vec<_>>()
                 );
             }
-            let message = if failed.is_empty() {
+            let mut message = if failed.is_empty() {
                 set.message.clone()
             } else {
                 failed
@@ -1324,6 +1388,10 @@ fn finish(
                     .collect::<Vec<_>>()
                     .join("; ")
             };
+            if let Some(group) = &item.group {
+                evidence["row_group"] = group.evidence.clone();
+                message.push_str(&group.note);
+            }
             findings.push(Finding {
                 rule_code: criteria.key.clone(),
                 severity,
@@ -1348,9 +1416,180 @@ fn finish(
             severity: item.result.severity,
             criteria: item.result.criteria,
             has_finding: item.result.severity.is_some(),
+            lines: item.group.map(|group| group.lines).unwrap_or_default(),
         });
     }
     (findings, outcomes)
+}
+
+/// Runs a criteria set on the lines of a table and judges them in groups
+/// (CR-044 §5.2): one outcome per group, in the order the groups appear, and
+/// one finding per group that does not pass. Lines with a blank group column
+/// come last as one record without a group, never judged.
+///
+/// # Errors
+///
+/// The set does not fit the columns, or is not made of rules;
+/// `CHECK_GROUP_COLUMN_UNKNOWN` when the table has no such column.
+pub fn check_groups(
+    node: &str,
+    criteria: &DefRef,
+    set: &CriteriaSet,
+    input: &UserTable,
+    by: &RowGroups,
+) -> Result<Checks, Vec<ProfileError>> {
+    let Some(column) = input.columns.iter().find(|c| c.key == by.column) else {
+        return Err(vec![ProfileError::new(
+            "CHECK_GROUP_COLUMN_UNKNOWN",
+            format!("Bảng vào không có cột nhóm “{}”.", by.column),
+        )]);
+    };
+    let records = &input.table.records;
+    let results = criteria::evaluate_lines(set, &input.columns, records)?;
+    let key = std::slice::from_ref(&by.column);
+    let mut order: Vec<Option<Vec<String>>> = Vec::new();
+    let mut members: BTreeMap<Option<Vec<String>>, Vec<usize>> = BTreeMap::new();
+    for (index, record) in records.iter().enumerate() {
+        let lines = members.entry(group_of(record, key)).or_default();
+        if lines.is_empty() {
+            order.push(group_of(record, key));
+        }
+        lines.push(index);
+    }
+    order.sort_by_key(Option::is_none);
+    let compiled = set.compiled(&input.columns);
+    let name = column.label.as_deref().unwrap_or(&column.key);
+    let checked = order
+        .into_iter()
+        .map(|group| {
+            let lines = &members[&group];
+            let own: Vec<RecordResult> = lines.iter().map(|i| results[*i].clone()).collect();
+            let rows = rows_of(lines.iter().map(|i| &records[*i]));
+            let outcome = if group.is_some() {
+                by.pass.of(&own)
+            } else {
+                Outcome::InsufficientData
+            };
+            let failing = rows_of(
+                lines
+                    .iter()
+                    .filter(|i| results[**i].outcome == Outcome::FullMatch)
+                    .map(|i| &records[*i]),
+            );
+            let failing = if failing.is_empty() {
+                Vec::new()
+            } else {
+                sources(&input.files, &failing)
+            };
+            let label = group.as_ref().map_or_else(
+                || format!("Để trống cột “{name}”"),
+                |_| {
+                    let cell = records[lines[0]].cells.get(&by.column);
+                    cell.and_then(|c| c.raw.as_deref())
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string()
+                },
+            );
+            Checked {
+                label,
+                record_ref: file_record_ref(&input.files, &rows, group.as_deref()),
+                sources: sources(&input.files, &rows),
+                group: Some(group_lines(by, name, lines, &own, &failing)),
+                result: group_result(&compiled, rows, outcome, &own),
+            }
+        })
+        .collect();
+    Ok(finish(node, criteria, &compiled, None, checked))
+}
+
+/// The result of a group as one record: a rule fails when it fails for a
+/// line, and the severity is that of the most severe one.
+fn group_result(
+    set: &CriteriaSet,
+    rows: Vec<SourceRow>,
+    outcome: Outcome,
+    lines: &[RecordResult],
+) -> RecordResult {
+    let severity = if outcome == Outcome::FullMatch {
+        lines
+            .iter()
+            .filter(|line| line.outcome == Outcome::FullMatch)
+            .filter_map(|line| line.severity)
+            .min()
+    } else {
+        set.severity.get(&outcome).copied()
+    };
+    let rules = if outcome == Outcome::FullMatch {
+        set.rules()
+            .iter()
+            .enumerate()
+            .map(|(i, rule)| {
+                let truth = lines
+                    .iter()
+                    .fold(Truth::False, |any, line| any.or(line.rules[i].1));
+                (rule.id.clone(), truth)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    RecordResult {
+        rows,
+        criteria: Vec::new(),
+        rules,
+        outcome,
+        severity,
+    }
+}
+
+fn group_lines(
+    by: &RowGroups,
+    name: &str,
+    lines: &[usize],
+    results: &[RecordResult],
+    failing: &[Value],
+) -> Group {
+    let count = |outcome: Outcome| results.iter().filter(|r| r.outcome == outcome).count();
+    let open = match count(Outcome::InsufficientData) {
+        0 => String::new(),
+        unknown => format!(", {unknown} dòng chưa đủ dữ liệu"),
+    };
+    let note = format!(
+        " · nhóm theo “{name}”: {}/{} dòng đạt{open}",
+        count(Outcome::NoMatch),
+        results.len()
+    );
+    let evidence: Vec<Value> = results
+        .iter()
+        .map(|r| {
+            let failed: Vec<&str> = r
+                .rules
+                .iter()
+                .filter(|(_, truth)| *truth == Truth::True)
+                .map(|(id, _)| id.as_str())
+                .collect();
+            json!({ "rows": r.rows, "outcome": r.outcome, "rules": failed })
+        })
+        .collect();
+    Group {
+        evidence: json!({
+            "column": by.column,
+            "pass": by.pass,
+            "lines": evidence,
+            "failing_sources": failing,
+        }),
+        note,
+        lines: lines
+            .iter()
+            .zip(results)
+            .map(|(index, r)| LineOutcome {
+                index: *index,
+                outcome: r.outcome,
+                severity: r.severity,
+            })
+            .collect(),
+    }
 }
 
 /// Runs a criteria set on a file's table.
@@ -1382,6 +1621,7 @@ pub fn check_file(
                 label: record_label(&result, group.as_deref()),
                 record_ref,
                 sources: sources(&input.files, &result.rows),
+                group: None,
                 result,
             }
         })
@@ -1427,6 +1667,7 @@ pub fn check_reconciled(
                 label: keys.first().map(|key| key.join(" · ")).unwrap_or_default(),
                 record_ref: json!({ "keys": keys }),
                 sources: both_sources(input, &left, &right),
+                group: None,
                 result,
             }
         })
