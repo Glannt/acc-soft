@@ -5,7 +5,7 @@ import { withRunDefinitions } from "./runDefinitions";
 
 const schema = (key: string, version: number, name: string) =>
   ({ key, version, definition: { name } }) as StepDefinitions["schemas"][number];
-const only = (...schemas: StepDefinitions["schemas"]): StepDefinitions => ({ schemas, sets: [], criteria: [] });
+const only = (...schemas: StepDefinitions["schemas"]): StepDefinitions => ({ schemas, sets: [], criteria: [], classifications: [] });
 
 describe("withRunDefinitions", () => {
   const current = only(schema("bc", 4, "BC mới"), schema("hdct", 1, "HDCT đã sửa"), schema("hdct", 2, "HDCT v2"));

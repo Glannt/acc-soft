@@ -144,7 +144,7 @@ export function recordWorkflowRun(run: AuditRun, rerunOf: string | null): void {
     },
     nodes: steps(run),
     graph,
-    definitions: { schemas: [], sets: [], criteria: [] },
+    definitions: { schemas: [], sets: [], criteria: [], classifications: [] },
     snapshotExact: true,
   };
   log = [entry, ...log];
@@ -233,7 +233,7 @@ function seedOrderRun(): void {
         rerunOf: null,
         rerunnable: false,
       },
-      definitions: { schemas: [], sets: [], criteria: [] },
+      definitions: { schemas: [], sets: [], criteria: [], classifications: [] },
       snapshotExact: true,
       inputs: null,
       // Preview sample only: every step logged as done; counts are not made up, so 0.

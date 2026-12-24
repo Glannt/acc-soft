@@ -17,7 +17,7 @@ use workflow_engine::{Node, ValidatedWorkflow, WorkflowError, validate_json, val
 use crate::definition_store::{self, DefinitionKind, DefinitionStatus, RunMode, StoredDefinition};
 use crate::finding::Finding;
 use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
-use crate::workflow::{Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
+use crate::workflow::{Branch, Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
 use import_engine::time::now_vietnam_iso;
 
 pub(crate) fn sha256(text: &str) -> String {
@@ -459,10 +459,15 @@ pub fn overwrite_version(
 }
 
 /// The (kind, key param, version param) of each configuration a step reads.
-pub(crate) const DEFINITION_PARAMS: [(DefinitionKind, &str, &str); 3] = [
+pub(crate) const DEFINITION_PARAMS: [(DefinitionKind, &str, &str); 4] = [
     (DefinitionKind::SourceSchema, "schema", "schema_version"),
     (DefinitionKind::ReconcileSet, "set", "set_version"),
     (DefinitionKind::CriteriaSet, "criteria", "criteria_version"),
+    (
+        DefinitionKind::Classification,
+        "classification",
+        "classification_version",
+    ),
 ];
 
 /// Longest name of a workflow the user creates (WF-FR-015).
@@ -1129,13 +1134,12 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
     };
     let started_at = now_vietnam_iso();
     let run = run_workflow(conn, &workflow.validated, &request);
-    // The file that stopped a step belongs to this run, not to the old one.
+    // What happened in the steps belongs to this run, not to the old one.
     if let Some(inputs) = inputs.as_object_mut() {
         inputs.remove("problem_files");
-        if !run.used.problem_files.is_empty() {
-            inputs.insert("problem_files".into(), json!(run.used.problem_files));
-        }
+        inputs.remove("branches");
     }
+    add_happened(&mut inputs, &run.used);
     let origin = RunOrigin {
         trigger: "rerun",
         started_at: &started_at,
@@ -1181,6 +1185,8 @@ pub struct EditorRun {
     pub exported: Vec<PathBuf>,
     /// LNK-003: step id → the name of the file that stopped it.
     pub problem_files: BTreeMap<String, String>,
+    /// CR-044 §5: "Phân loại" step → how many records each output got.
+    pub branches: BTreeMap<String, Vec<Branch>>,
 }
 
 fn reconciles_of(run: &WorkflowRun) -> Vec<crate::user_steps::UserReconciled> {
@@ -1265,10 +1271,18 @@ fn filters_of(run: &WorkflowRun) -> Vec<FilterTable> {
         .filter(|node| {
             matches!(
                 node.node_kind.as_str(),
-                "table.filter" | "table.group" | "table.totals"
+                "table.filter" | "table.group" | "table.totals" | "table.classify"
             )
         })
-        .filter_map(|node| match run.report.output(&node.node_id, "table") {
+        .map(|node| {
+            let port = if node.node_kind == "table.classify" {
+                "all"
+            } else {
+                "table"
+            };
+            (node, run.report.output(&node.node_id, port))
+        })
+        .filter_map(|(node, output)| match output {
             Some(Data::Table(table)) => Some(filter_table(&node.node_id, table)),
             Some(Data::Totals(totals)) => Some(totals_filter(&node.node_id, totals)),
             _ => None,
@@ -1383,9 +1397,7 @@ fn add_used(inputs: &mut Value, used: &Used) {
             }));
         }
     }
-    if !used.problem_files.is_empty() {
-        inputs["problem_files"] = json!(used.problem_files);
-    }
+    add_happened(inputs, used);
     inputs["excel_files"] = Value::Object(excel);
     inputs["definitions"] = used
         .definitions
@@ -1395,6 +1407,16 @@ fn add_used(inputs: &mut Value, used: &Used) {
                     "sha256": def.sha256 })
         })
         .collect();
+}
+
+/// Logs what happened in the steps of a run: file names and counts only.
+fn add_happened(inputs: &mut Value, used: &Used) {
+    if !used.problem_files.is_empty() {
+        inputs["problem_files"] = json!(used.problem_files);
+    }
+    if !used.branches.is_empty() {
+        inputs["branches"] = json!(used.branches);
+    }
 }
 
 /// The definition versions a logged run used, by (kind, key).
@@ -1617,6 +1639,7 @@ fn run_version(
         inputs: Some(inputs),
         exported: run.used.exported,
         problem_files: run.used.problem_files,
+        branches: run.used.branches,
     })
 }
 
@@ -1667,6 +1690,7 @@ pub fn run_draft(
         inputs: None,
         exported: Vec::new(),
         problem_files: run.used.problem_files,
+        branches: run.used.branches,
     })
 }
 // ---------------------------------------------------------------------------
@@ -1985,6 +2009,8 @@ pub struct NodeLog {
     pub records_out: i64,
     pub duration_ms: i64,
     pub missing_inputs: Vec<String>,
+    /// CR-044 §5: how many records each output of a "Phân loại" step got.
+    pub branches: Vec<Branch>,
     /// Finding codes this step produces (rule steps only).
     pub rule_codes: Vec<String>,
 }
@@ -2102,6 +2128,10 @@ pub fn run_detail(conn: &Connection, run_id: &str) -> Result<RunDetail, Workflow
     let problem_files = inputs
         .as_ref()
         .map_or(Value::Null, |json| json["problem_files"].clone());
+    let mut branches: BTreeMap<String, Vec<Branch>> = inputs
+        .as_ref()
+        .and_then(|json| serde_json::from_value(json["branches"].clone()).ok())
+        .unwrap_or_default();
     let inputs = inputs.as_ref().map(inputs_from);
     let snapshot: Value = serde_json::from_str(&snapshot_json)
         .map_err(|_| WorkflowStoreError::Invalid(Vec::new()))?;
@@ -2150,6 +2180,7 @@ pub fn run_detail(conn: &Connection, run_id: &str) -> Result<RunDetail, Workflow
             NodeLog {
                 seq,
                 error_file: problem_files[&node_id].as_str().map(str::to_string),
+                branches: branches.remove(&node_id).unwrap_or_default(),
                 node_id,
                 node_kind,
                 status,
@@ -2183,10 +2214,11 @@ pub struct WorkflowUse {
     pub versions: Vec<i64>,
 }
 
-/// CR-033 (Q-33.2): a criteria set holding a copy of a library criterion,
-/// and the workflows that read the set.
+/// CR-033 (Q-33.2): a criteria set, or the conditions of a "Phân loại" step,
+/// holding a copy of a library criterion, and the workflows that read it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct CriterionUse {
+    pub kind: DefinitionKind,
     pub set_key: String,
     pub set_name: String,
     pub workflows: Vec<WorkflowUse>,
@@ -2194,7 +2226,8 @@ pub struct CriterionUse {
 
 /// CR-033 (Q-33.2): where library criterion `lib_key` is used: the newest
 /// version of each criteria set that copies it, and every workflow version
-/// with a step reading one of those sets.
+/// with a step reading one of those sets. A classification no workflow reads
+/// is left out: every change of a step makes a new one.
 ///
 /// # Errors
 ///
@@ -2203,8 +2236,13 @@ pub fn criterion_usage(
     conn: &Connection,
     lib_key: &str,
 ) -> Result<Vec<CriterionUse>, WorkflowStoreError> {
-    let sets = definition_store::latest(conn, DefinitionKind::CriteriaSet)
-        .map_err(|error| WorkflowStoreError::Definition(error.code()))?;
+    let mut sets = Vec::new();
+    for kind in [DefinitionKind::CriteriaSet, DefinitionKind::Classification] {
+        sets.extend(
+            definition_store::latest(conn, kind)
+                .map_err(|error| WorkflowStoreError::Definition(error.code()))?,
+        );
+    }
     let names: BTreeMap<String, String> = list_workflows(conn)?
         .into_iter()
         .map(|w| (w.key, w.name))
@@ -2214,7 +2252,7 @@ pub fn criterion_usage(
          FROM workflow_version v
          JOIN workflow w ON w.id = v.workflow_id,
               json_each(v.definition_json, '$.nodes') n
-         WHERE json_extract(n.value, '$.params.criteria') = ?1
+         WHERE json_extract(n.value, '$.params.' || ?2) = ?1
          ORDER BY w.key, v.version",
     )?;
     let mut out = Vec::new();
@@ -2227,8 +2265,15 @@ pub fn criterion_usage(
         if !copies {
             continue;
         }
+        let param = if set.kind == DefinitionKind::Classification {
+            "classification"
+        } else {
+            "criteria"
+        };
         let rows: Vec<(String, i64)> = statement
-            .query_map(params![set.key], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .query_map(params![set.key, param], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         let mut workflows: Vec<WorkflowUse> = Vec::new();
         for (key, version) in rows {
@@ -2241,7 +2286,11 @@ pub fn criterion_usage(
                 }),
             }
         }
+        if workflows.is_empty() && set.kind == DefinitionKind::Classification {
+            continue;
+        }
         out.push(CriterionUse {
+            kind: set.kind,
             set_name: set.definition["name"]
                 .as_str()
                 .unwrap_or(&set.key)

@@ -113,6 +113,7 @@ fn node_run_view(node: NodeLog) -> WorkflowNodeRunView {
         duration_ms: node.duration_ms,
         missing_inputs: node.missing_inputs,
         rule_codes: node.rule_codes,
+        branches: node.branches,
     }
 }
 
@@ -505,6 +506,8 @@ pub struct EditorNodeView {
     pub records_out: usize,
     /// CR-019: the finding codes this step produces.
     pub rule_codes: Vec<String>,
+    /// CR-044 §5: how many records each output of a "Phân loại" step got.
+    pub branches: Vec<audit_core::workflow::Branch>,
 }
 
 /// Where a user check's finding comes from: a file, its sheet and rows.
@@ -713,6 +716,7 @@ pub fn run_workflow_draft(
 fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
     let mut rule_codes = run.rule_codes;
     let mut problem_files = run.problem_files;
+    let mut branches = run.branches;
     EditorRunView {
         trial: run.mode == audit_core::definition_store::RunMode::Trial,
         trial_reasons: run.trial_reasons,
@@ -728,6 +732,7 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
                 records_in: node.records_in,
                 records_out: node.records_out,
                 rule_codes: rule_codes.remove(&node.node_id).unwrap_or_default(),
+                branches: branches.remove(&node.node_id).unwrap_or_default(),
                 node_id: node.node_id,
             })
             .collect(),

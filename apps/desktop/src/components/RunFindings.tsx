@@ -20,12 +20,15 @@ import { SearchBox } from "./SearchBox";
 import { FilterField, FilterMenu, FilterSwitch } from "./FilterMenu";
 import { FindingPanel } from "./FindingPanel";
 import { Select } from "./Select";
+import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 
 type StatusFilter = "all" | ReviewStatus;
 
 interface RunFindingsProps {
   run: AuditRun;
+  /** CR-044 §5: rows a "Phân loại" step could not decide; not a clean result. */
+  undecided: number;
   /** A finding's review status changed (WF-098: reviewed in the Workflow tab). */
   onChanged: (finding: Finding) => void;
 }
@@ -35,7 +38,7 @@ interface RunFindingsProps {
  * review status; a row opens its detail to verify. Moved from the old
  * Đối soát tab. Every check ran in the Rust core; this only shows results.
  */
-export function RunFindings({ run, onChanged }: RunFindingsProps) {
+export function RunFindings({ run, undecided, onChanged }: RunFindingsProps) {
   const [errorsOnly, setErrorsOnly] = useState(run.errorCount > 0);
   const [ruleFilter, setRuleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -124,9 +127,23 @@ export function RunFindings({ run, onChanged }: RunFindingsProps) {
         </div>
       )}
 
+      {undecided > 0 && (
+        <Alert className="mb-2">
+          <AlertTitle>{formatNumber(undecided)} dòng chưa đủ dữ liệu để phân loại</AlertTitle>
+          <AlertDescription>Bấm bước Phân loại trên sơ đồ để xem số dòng mỗi nhánh.</AlertDescription>
+        </Alert>
+      )}
+
       <div className="table-frame">
         {visible.length === 0 ? (
-          run.findings.length === 0 ? (
+          run.findings.length === 0 && undecided > 0 ? (
+            <Empty>
+              <EmptyHeader>
+                <EmptyTitle>Không có kết quả nào</EmptyTitle>
+                <EmptyDescription>Còn dòng chưa đủ dữ liệu nên chưa kết luận được là không có chênh lệch.</EmptyDescription>
+              </EmptyHeader>
+            </Empty>
+          ) : run.findings.length === 0 ? (
             <Empty className="bg-in-wash" role="status">
               <EmptyHeader>
                 <EmptyTitle className="text-in-text">✓ Không phát hiện sai sót</EmptyTitle>

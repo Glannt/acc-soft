@@ -358,6 +358,13 @@ export interface WorkflowRun {
   rerunnable: boolean;
 }
 
+/** CR-044 §5: how many rows one output of a "Phân loại" step got; `label` as it was when it ran. */
+export interface RunBranch {
+  port: string;
+  label: string;
+  records: number;
+}
+
 /** One step of a logged run: codes and counts only. */
 export interface WorkflowNodeRun {
   seq: number;
@@ -372,6 +379,8 @@ export interface WorkflowNodeRun {
   recordsIn: number;
   recordsOut: number;
   durationMs: number;
+  /** CR-044 §5: rows of each output of a "Phân loại" step; empty for other steps. */
+  branches?: RunBranch[];
   missingInputs: string[];
   /** Finding codes this step produces (rule steps only). */
   ruleCodes: string[];
@@ -408,6 +417,7 @@ export interface StepDefinitions {
   schemas: DefinitionVersion<SourceSchemaDefinition>[];
   sets: DefinitionVersion<ReconcileSetDefinition>[];
   criteria: DefinitionVersion<CriteriaSetDefinition>[];
+  classifications: DefinitionVersion<ClassificationDefinition>[];
 }
 
 // --- Workflow editing (WF-040, WF-041) ------------------------------------
@@ -786,6 +796,8 @@ export interface CriterionDefinition {
 
 /** CR-033 (Q-33.2): a criteria set copying a library criterion, and the workflows reading it. */
 export interface CriterionUse {
+  /** CR-044 §5: a "Phân loại" step's conditions count too, when a workflow reads them. */
+  kind: "CRITERIA_SET" | "CLASSIFICATION";
   set_key: string;
   set_name: string;
   workflows: { key: string; name: string; versions: number[] }[];
@@ -883,13 +895,39 @@ export interface CriteriaSetDefinition {
   message: string;
 }
 
+/** CR-044 §5: the conditions of a "Phân loại" step; the classes' names are in the step. */
+export interface ClassificationDefinition {
+  /** The result column's name. */
+  name: string;
+  criteria: CriterionDefinition[];
+  /** In the order they are tried; a row is of the first one that holds. */
+  classes: { id: string; when: ConditionalCondition[] }[];
+}
+
+/** One sample file split by a classification, not stored; `counts` is `null` when the file has a blocking issue. */
+export interface ClassificationPreview {
+  side: ReconcilePreviewSide;
+  /** `classes` in the order of the classification. */
+  counts: { classes: number[]; unclassified: number; insufficient: number } | null;
+}
+
+/** One side of a preview: a sample file and the schema to read it with. */
+export interface PreviewSource {
+  path: string;
+  schema: SourceSchemaDefinition;
+  /** CR-027: the "Gom nhóm" step between the file and the step previewed. */
+  group?: TableGroupParams;
+  /** CR-038: which table of the file; absent = its first. */
+  table?: string;
+}
+
 /** What a check reads in a preview. */
 export type CheckInput =
-  | { kind: "FILE"; source: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams; table?: string } }
+  | { kind: "FILE"; source: PreviewSource }
   | {
       kind: "RECONCILE";
-      left: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams; table?: string };
-      right: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams; table?: string };
+      left: PreviewSource;
+      right: PreviewSource;
       set: ReconcileSetDefinition;
     };
 
@@ -930,6 +968,8 @@ export interface EditorRunNode {
   errorFile?: string | null;
   recordsIn: number;
   recordsOut: number;
+  /** CR-044 §5: rows of each output of a "Phân loại" step. */
+  branches?: RunBranch[];
   /** CR-022: the finding codes this step produces. */
   ruleCodes: string[];
 }
@@ -977,7 +1017,7 @@ export interface EditorRun {
 
 // --- Definition approval (WF-079) -------------------------------------------
 
-export type DefinitionKind = "SOURCE_SCHEMA" | "RECONCILE_SET" | "CRITERIA_SET";
+export type DefinitionKind = "SOURCE_SCHEMA" | "RECONCILE_SET" | "CRITERIA_SET" | "CLASSIFICATION";
 
 /** One cell of a file read through a schema (WF-097). */
 export interface SourceCell {

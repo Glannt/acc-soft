@@ -10,7 +10,7 @@
 
 use std::fmt;
 
-use crate::criteria::{CriteriaSet, Criterion};
+use crate::criteria::{Classification, CriteriaSet, Criterion};
 use crate::reconcile_tables::ReconcileSet;
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::SourceSchema;
@@ -36,6 +36,8 @@ pub enum DefinitionKind {
     CriteriaSet,
     /// CR-033: one criterion of the shared library.
     Criterion,
+    /// CR-044 §5: the conditions of one "Phân loại" step.
+    Classification,
 }
 
 impl DefinitionKind {
@@ -46,6 +48,7 @@ impl DefinitionKind {
             Self::ReconcileSet => "RECONCILE_SET",
             Self::CriteriaSet => "CRITERIA_SET",
             Self::Criterion => "CRITERION",
+            Self::Classification => "CLASSIFICATION",
         }
     }
 
@@ -56,6 +59,7 @@ impl DefinitionKind {
             Self::ReconcileSet,
             Self::CriteriaSet,
             Self::Criterion,
+            Self::Classification,
         ]
         .into_iter()
         .find(|kind| kind.as_str() == text)
@@ -305,6 +309,7 @@ pub fn validate_definition(
         DefinitionKind::ReconcileSet => checked(definition, ReconcileSet::validate),
         DefinitionKind::CriteriaSet => checked(definition, CriteriaSet::validate),
         DefinitionKind::Criterion => checked(definition, Criterion::validate_library),
+        DefinitionKind::Classification => checked(definition, Classification::validate),
     }
 }
 
@@ -518,6 +523,36 @@ pub fn save_overwrite(
     Ok(version)
 }
 
+/// CR-044 §5: stores the conditions of a "Phân loại" step and returns their
+/// (key, version): those of `based_on` when nothing changed, else a new key.
+/// A stored classification is never rewritten here: the step's outputs repeat
+/// its classes, so a workflow that was not saved, or another one, would no
+/// longer match it.
+///
+/// # Errors
+///
+/// As [`save_draft`].
+pub fn save_classification(
+    conn: &mut Connection,
+    actor: &str,
+    based_on: Option<&str>,
+    definition: &Value,
+) -> Result<(String, i64), DefinitionError> {
+    let kind = DefinitionKind::Classification;
+    if let Some(key) = based_on {
+        let (_, hash, _) = prepared(kind, key, definition, None)?;
+        let same = versions(conn, kind, key)?
+            .into_iter()
+            .find(|v| v.sha256 == hash && v.status.runs_in_trial());
+        if let Some(same) = same {
+            return Ok((key.to_string(), same.version));
+        }
+    }
+    let key = format!("phan-loai-{}", uuid::Uuid::new_v4().simple());
+    let version = save_draft(conn, actor, kind, &key, definition, None)?;
+    Ok((key, version))
+}
+
 /// CR-042 §2: `true` when `actor` made definition `key`, or no such
 /// definition exists yet. The maker is the first entry of the append-only
 /// status log, so a later save by someone else does not change it.
@@ -546,15 +581,15 @@ pub fn is_owner_or_new(
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LibrarySave {
     pub version: i64,
-    /// Criteria sets whose copy was rewritten.
+    /// Criteria sets and classifications whose copy was rewritten.
     pub updated: Vec<String>,
-    /// Criteria sets left as they were: the update made them invalid.
+    /// Those left as they were: the update made them invalid.
     pub refused: Vec<(String, Vec<ProfileError>)>,
 }
 
 /// CR-033 §2.1: saves library criterion `key` ("Lưu", as
 /// [`save_overwrite`]) and rewrites, in the newest version of every criteria
-/// set, each criterion whose `lib` is `key` with the library's content (its
+/// set and classification, each criterion whose `lib` is `key` with the library's content (its
 /// id in the set stays). A set the new content makes invalid is left as it
 /// was and listed in [`LibrarySave::refused`].
 ///
@@ -584,13 +619,16 @@ pub fn save_library_criterion(
         updated: Vec::new(),
         refused: Vec::new(),
     };
-    for set in latest(conn, DefinitionKind::CriteriaSet)? {
-        let Ok(mut parsed) = serde_json::from_value::<CriteriaSet>(set.definition) else {
+    let mut sets = latest(conn, DefinitionKind::CriteriaSet)?;
+    sets.extend(latest(conn, DefinitionKind::Classification)?);
+    for set in sets {
+        let mut value = set.definition;
+        let Ok(mut criteria) = serde_json::from_value::<Vec<Criterion>>(value["criteria"].clone())
+        else {
             continue;
         };
         let mut uses = false;
-        for criterion in parsed
-            .criteria
+        for criterion in criteria
             .iter_mut()
             .filter(|c| c.lib.as_deref() == Some(key))
         {
@@ -604,12 +642,12 @@ pub fn save_library_criterion(
         if !uses {
             continue;
         }
-        let value = serde_json::to_value(&parsed)
+        value["criteria"] = serde_json::to_value(&criteria)
             .map_err(|error| DefinitionError::Corrupt(error.to_string()))?;
         match save_overwrite(
             conn,
             actor,
-            DefinitionKind::CriteriaSet,
+            set.kind,
             &set.key,
             &value,
             Some("Cập nhật tiêu chí thư viện"),

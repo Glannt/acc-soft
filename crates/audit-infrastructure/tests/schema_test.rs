@@ -847,3 +847,51 @@ fn a_failed_migration_leaves_the_database_as_it_was() {
         .unwrap();
     assert_eq!(version, 16);
 }
+
+#[test]
+fn migration_0021_adds_the_classification_kind_and_keeps_every_definition() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = older_database(&dir.path().join("audit.sqlite"), 20);
+    let add = |conn: &Connection, kind: &str| {
+        conn.execute(
+            "INSERT INTO config_definition
+                 (kind, def_key, version, definition_json, sha256, author, change_reason, created_at)
+             VALUES (?1, 'k', 1, '{\"name\":\"x\"}', ?2, 'me', 'why', ?3)",
+            params![kind, "a".repeat(64), TS],
+        )
+    };
+    let kinds = [
+        "SOURCE_SCHEMA",
+        "RECONCILE_SET",
+        "CRITERIA_SET",
+        "CRITERION",
+    ];
+    for kind in kinds {
+        add(&conn, kind).unwrap();
+    }
+    assert!(add(&conn, "CLASSIFICATION").is_err(), "refused before 0021");
+    let rows = |conn: &Connection| -> Vec<String> {
+        conn.prepare(
+            "SELECT kind || def_key || version || definition_json || sha256 || author
+                    || change_reason || created_at
+             FROM config_definition ORDER BY kind",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    };
+    let before = rows(&conn);
+
+    apply_migrations(&mut conn).unwrap();
+
+    assert_eq!(rows(&conn), before);
+    add(&conn, "CLASSIFICATION").unwrap();
+    assert!(add(&conn, "OTHER").is_err());
+    assert!(conn.execute("DELETE FROM config_definition", []).is_err());
+    assert!(
+        conn.execute("UPDATE config_definition SET author = 'you'", [])
+            .is_err()
+    );
+}

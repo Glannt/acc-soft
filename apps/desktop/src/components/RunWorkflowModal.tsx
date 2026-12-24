@@ -14,13 +14,15 @@ import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../
 import { formatDate, formatNumber } from "../lib/format";
 import { checkMark } from "../lib/resultTable";
 import { FilterMenu, FilterSwitch } from "./FilterMenu";
-import { EXCEL_KIND, FOLDER_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
+import { CLASSIFY_KIND, EXCEL_KIND, FOLDER_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
 import { useTechnicalView } from "./TechnicalToggle";
 import { useLicense } from "../lib/useLicense";
 import { dayRuns, daysOf, filesOfDay, pickAlike } from "../lib/folderDays";
 import type { DayChoice, FolderDay } from "../lib/folderDays";
 import { filesInRange } from "../lib/mergedDays";
 import type { RangeChoice } from "../lib/mergedDays";
+import { BranchCounts } from "./BranchCounts";
+import { undecidedSteps } from "../lib/classify";
 import { CopyCode } from "./CopyCode";
 import { DatePicker } from "./DatePicker";
 import { FolderRange } from "./FolderRange";
@@ -236,6 +238,8 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   };
 
   const stopped = result?.nodes.filter((node) => node.status === "FAILED" || node.status === "INSUFFICIENT_DATA") ?? [];
+  // CR-044 §5: rows no class could be decided for are never a clean result.
+  const undecided = undecidedSteps(result?.nodes ?? []);
 
   const findings = result && result.findings.length > 0 && (
     <div className="table-frame">
@@ -448,7 +452,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                   )}
                 </Alert>
               ) : null}
-              {result.status === "COMPLETED" && stopped.length === 0 && result.findings.length === 0 ? (
+              {result.status === "COMPLETED" && stopped.length === 0 && undecided.length === 0 && result.findings.length === 0 ? (
                 <Alert className="mt-4 border-in-line bg-in-wash text-in-text" role="status">
                   <AlertTitle>✓ Không phát hiện sai sót</AlertTitle>
                   <AlertDescription>
@@ -464,6 +468,16 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                 <ul className="run-stopped" aria-label="Tệp đã xuất">
                   {result.exported!.map((path) => (
                     <li key={path}>Đã xuất: {path}</li>
+                  ))}
+                </ul>
+              )}
+              {undecided.length > 0 && (
+                <ul className="run-stopped" aria-label="Dòng chưa đủ dữ liệu">
+                  {undecided.map(({ nodeId, records }) => (
+                    <li key={nodeId}>
+                      Bước “{nodes.find((n) => n.id === nodeId)?.label ?? nodeId}”: {formatNumber(records)} dòng chưa đủ dữ
+                      liệu để phân loại. Bấm bước đó trên sơ đồ để xem.
+                    </li>
                   ))}
                 </ul>
               )}
@@ -583,6 +597,7 @@ function RunOnDiagram({
         recordsIn: node.recordsIn,
         recordsOut: node.recordsOut,
         durationMs: 0,
+        branches: node.branches,
         missingInputs: [],
         ruleCodes: node.ruleCodes,
       },
@@ -651,6 +666,7 @@ function RunOnDiagram({
             </dl>
             </section>
             </div>
+            <BranchCounts branches={step.branches} />
             {step.ruleCodes.length > 0 && (
               <>
                 <h4 className="run-diagram-title">Kết quả của bước: {formatNumber(own.length)}</h4>
@@ -669,11 +685,17 @@ function RunOnDiagram({
               </>
             )}
             <ResultTables results={tables} step={{ nodeId: step.nodeId, ruleCodes: step.ruleCodes }} />
-            {(picked.kind === "table.filter" || picked.kind === "table.group" || picked.kind === "table.totals") &&
+            {(picked.kind === "table.filter" || picked.kind === "table.group" || picked.kind === "table.totals" ||
+              picked.kind === CLASSIFY_KIND) &&
               (() => {
                 const kept = result.filters?.find((table) => table.nodeId === picked.id);
                 return kept ? (
-                  <FilterRows table={kept} grouped={picked.kind === "table.group"} totals={picked.kind === "table.totals"} />
+                  <FilterRows
+                    table={kept}
+                    grouped={picked.kind === "table.group"}
+                    totals={picked.kind === "table.totals"}
+                    classified={picked.kind === CLASSIFY_KIND}
+                  />
                 ) : null;
               })()}
             {picked.kind === "check.criteria" &&
@@ -822,7 +844,18 @@ function CheckRows({ check }: { check: CheckTable }) {
  * step made, one line per group with its source rows and what it could not
  * place. A page at a time (first 500 only).
  */
-function FilterRows({ table, grouped = false, totals = false }: { table: FilterTable; grouped?: boolean; totals?: boolean }) {
+function FilterRows({
+  table,
+  grouped = false,
+  totals = false,
+  classified = false,
+}: {
+  table: FilterTable;
+  grouped?: boolean;
+  totals?: boolean;
+  /** CR-044 §5: every row with its class. */
+  classified?: boolean;
+}) {
   const [page, setPage] = useState(0);
   const [query, setQuery] = useState("");
   const found = table.rows.filter((record) =>
@@ -832,7 +865,7 @@ function FilterRows({ table, grouped = false, totals = false }: { table: FilterT
     ]),
   );
   const shown = found.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const title = totals ? "Các tổng" : grouped ? "Bảng sau khi gom nhóm" : "Bảng sau khi lọc";
+  const title = totals ? "Các tổng" : grouped ? "Bảng sau khi gom nhóm" : classified ? "Bảng sau khi phân loại" : "Bảng sau khi lọc";
   if (totals) {
     // CR-034: one record; its row is not an Excel row, each issue names its table.
     return (
@@ -850,7 +883,7 @@ function FilterRows({ table, grouped = false, totals = false }: { table: FilterT
       <h4 className="run-diagram-title">{title}</h4>
       <p className="finding-sub">
         Tệp {table.fileName} · trang “{table.sheet}” · {formatNumber(table.columns.length)} cột ·{" "}
-        {grouped ? `${formatNumber(table.total)} nhóm` : `${formatNumber(table.total)} dòng giữ lại`}
+        {grouped ? `${formatNumber(table.total)} nhóm` : `${formatNumber(table.total)} dòng${classified ? "" : " giữ lại"}`}
         {grouped && table.total === table.rows.length && ` từ ${formatNumber(lines)} dòng của tệp`}
         {table.filteredRows > 0 && ` · ${formatNumber(table.filteredRows)} dòng bị lọc`}
         {table.total > table.rows.length && ` · hiện ${formatNumber(table.rows.length)} ${grouped ? "nhóm" : "dòng"} đầu`}
@@ -865,14 +898,20 @@ function FilterRows({ table, grouped = false, totals = false }: { table: FilterT
           setQuery(next);
           setPage(0);
         }}
-        label={grouped ? "Tìm trong bảng đã gom" : "Tìm trong bảng đã lọc"}
+        label={grouped ? "Tìm trong bảng đã gom" : classified ? "Tìm trong bảng đã phân loại" : "Tìm trong bảng đã lọc"}
         placeholder="Tìm mã, tên hàng, số tiền…"
       />
       <RowsTable
         columns={table.columns}
         rows={shown}
         files={table.files}
-        caption={grouped ? "Các nhóm bước Gom nhóm tạo ra" : "Các dòng bước Lọc bảng giữ lại"}
+        caption={
+          grouped
+            ? "Các nhóm bước Gom nhóm tạo ra"
+            : classified
+              ? "Các dòng và loại của từng dòng"
+              : "Các dòng bước Lọc bảng giữ lại"
+        }
       />
       <div className="table-pager">
         <span className="muted">{pageLabel(page * PAGE_SIZE, shown.length, found.length)}</span>

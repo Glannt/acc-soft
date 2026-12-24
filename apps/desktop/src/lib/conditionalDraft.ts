@@ -85,7 +85,12 @@ export const emptyConditionalDraft = (): ConditionalDraft => ({
   rules: [],
 });
 
-const nextId = (prefix: string, taken: string[]) => {
+/** Anything holding criteria: a "Nếu – thì" set, a "Phân loại" step (CR-044 §5). */
+export interface HasCriteria {
+  criteria: CriterionItem[];
+}
+
+export const nextId = (prefix: string, taken: string[]) => {
   let n = taken.length + 1;
   while (taken.includes(`${prefix}${n}`)) {
     n += 1;
@@ -93,7 +98,7 @@ const nextId = (prefix: string, taken: string[]) => {
   return `${prefix}${n}`;
 };
 
-export const newCriterionItem = (draft: ConditionalDraft): CriterionItem => ({
+export const newCriterionItem = (draft: HasCriteria): CriterionItem => ({
   id: nextId(
     "c",
     draft.criteria.map((c) => c.id),
@@ -207,7 +212,7 @@ export const criterionItem = (c: CriterionDefinition): CriterionItem => ({
  * CR-033: the draft with a copy of library criterion `key` (once) and the id
  * of that copy in the set.
  */
-export function withLibraryCriterion(draft: ConditionalDraft, key: string, library: CriterionDefinition): [ConditionalDraft, string] {
+export function withLibraryCriterion<D extends HasCriteria>(draft: D, key: string, library: CriterionDefinition): [D, string] {
   const found = draft.criteria.find((c) => c.lib === key);
   if (found) {
     return [draft, found.id];
@@ -440,18 +445,21 @@ export function criterionSummary(
     .join(" · ");
 }
 
+const criterionLabel = (criteria: CriterionItem[]) => (id: string) => {
+  const i = criteria.findIndex((c) => c.id === id);
+  return i < 0 ? "(chưa chọn)" : criteria[i].label || `Tiêu chí ${i + 1}`;
+};
+
+/** Conditions in words: "A đúng VÀ B không đúng". */
+export const whenSummary = (when: ConditionItem[], criteria: CriterionItem[]) =>
+  when
+    .map((c, i) => `${i === 0 ? "" : c.or ? " HOẶC " : " VÀ "}${criterionLabel(criteria)(c.criterion)} ${c.holds ? "đúng" : "không đúng"}`)
+    .join("");
+
 /** CR-023 §3.4: a rule on its card: "Nếu A đúng VÀ B không đúng thì Cấm có C". */
 export function ruleSummary(rule: RuleItem, criteria: CriterionItem[], rules: RuleItem[] = []): string {
-  const label = (id: string) => {
-    const i = criteria.findIndex((c) => c.id === id);
-    return i < 0 ? "(chưa chọn)" : criteria[i].label || `Tiêu chí ${i + 1}`;
-  };
-  const when =
-    rule.when.length === 0
-      ? "Luôn luôn"
-      : `Nếu ${rule.when
-          .map((c, i) => `${i === 0 ? "" : c.or ? " HOẶC " : " VÀ "}${label(c.criterion)} ${c.holds ? "đúng" : "không đúng"}`)
-          .join("")}`;
+  const label = criterionLabel(criteria);
+  const when = rule.when.length === 0 ? "Luôn luôn" : `Nếu ${whenSummary(rule.when, criteria)}`;
   // CR-033: nested rules by name, after the criteria of the branch.
   const ruleName = (id: string) => `↳ ${rules.find((r) => r.id === id)?.name.trim() || id}`;
   const list = (targets: TargetItem[], nested: string[] = []) =>
@@ -561,7 +569,7 @@ export function moveRule(draft: ConditionalDraft, id: string, step: -1 | 1): Con
  * CR-033: a criterion of another set copied in as this set's own (no `lib`).
  * One with the same content already here is reused.
  */
-export function withOwnCriterion(draft: ConditionalDraft, item: CriterionItem): [ConditionalDraft, string] {
+export function withOwnCriterion<D extends HasCriteria>(draft: D, item: CriterionItem): [D, string] {
   const same = (c: CriterionItem) =>
     JSON.stringify(toCriterionDefinition({ ...c, id: "", lib: "" })) ===
     JSON.stringify(toCriterionDefinition({ ...item, id: "", lib: "" }));

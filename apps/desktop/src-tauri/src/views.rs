@@ -216,6 +216,8 @@ pub struct WorkflowNodeRunView {
     pub duration_ms: i64,
     pub missing_inputs: Vec<String>,
     pub rule_codes: Vec<String>,
+    /// CR-044 §5: how many records each output of a "Phân loại" step got.
+    pub branches: Vec<audit_core::workflow::Branch>,
 }
 
 /// A source file a run used.

@@ -97,6 +97,14 @@ Nối mỗi dòng bảng trái với **mọi** dòng bảng phải thỏa điề
 
 **Đã làm (LNK-004):** cổng của loại là `class:<mã>`, tính từ tham số `classes` bằng một hàm dùng chung cho kiểm tra, chạy và sơ đồ (ADR-011, phần sửa đổi). Dây của loại đã xóa thành lỗi của đường nối, không tự chuyển sang loại khác. Bước `table.classify` đã có trong danh mục nhưng ở trạng thái chưa dùng được: danh sách bước ghi “chưa dùng được”, không thêm và không chạy được. **Để LNK-005:** hộp sửa danh sách loại, câu hỏi khi xóa loại đang có dây (AC-7), và chia dòng khi chạy.
 
+**Đã làm (LNK-005):** bước Phân loại dùng được từ hộp sửa đến kết quả chạy.
+
+- Điều kiện của các loại lưu thành cấu hình loại `CLASSIFICATION` (migration 0021); tên loại và tên cột kết quả nằm trong tham số của bước. Mỗi lần lưu có thay đổi tạo một bản mới, nên sửa ở quy trình này không làm dừng quy trình khác. Mã và thứ tự loại của bước phải khớp với cấu hình, nếu không bước dừng với `CLASSES_CHANGED`.
+- Mỗi nhánh mang các cột của bảng vào cộng cột kết quả. Số dòng từng nhánh hiện trong kết quả chạy và trong lần chạy đã lưu; có dòng “Chưa đủ dữ liệu” thì kết quả không ghi là không phát hiện sai sót.
+- Mặc định, ô trống ở cột của điều kiện đưa dòng vào “Chưa đủ dữ liệu” (ví dụ đơn không có ghi chú). Người dùng đổi được ở từng tiêu chí.
+- Xem trước chỉ đọc tệp mẫu, nên không xem trước được khi bảng vào đã qua một bước Phân loại; dùng “Chạy thử”.
+- **Để LNK-008:** phép so cùng ngày / khác ngày. **Chưa làm, chưa giao việc nào:** công tắc bỏ qua dấu cho từ khóa (Q-44.5, tạm theo đề xuất); hiện có dấu và không dấu là khác nhau.
+
 ### 5.2 Kiểm tra theo nhóm dòng
 
 Bước Kiểm tra thêm lựa chọn: cột nhóm, và nhóm đạt khi **mọi dòng đạt** hoặc **ít nhất một dòng đạt**. Mặc định như hiện nay, từng dòng. Cần cho Q-44.2; không gắn với trả hàng.
