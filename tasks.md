@@ -72,7 +72,7 @@ Câu hỏi còn mở khác: `docs/history.md` §11.1.
 | WF-052 | Xuất Excel kết quả, chống formula injection; lệnh gắn `run.export` | P1 | spec §5.10 |
 | WF-060 / WF-062 | Tệp trả hàng trong quy trình mẫu | P1 | CR-018 Q-8 |
 | WF-170…174 | Tệp nhiều ngày: mã lặp ở hai ngày báo "Cần kiểm tra" (Q-4 CR-018) | P1 | trạng thái chưa xác nhận |
-| LNK-001…008 | Nhiều ngày trong một lần chạy, Ghép bảng, Phân loại có nhánh ra, Kiểm tra theo nhóm dòng | P1 | CR-044 `APPROVED` 24/12/2026, spec §5.11–5.14, §6.2; LNK-002, 003, 004 đã vào `dev`; LNK-005, 006, 008 `IN_REVIEW`, LNK-007 chưa làm |
+| LNK-001…008 | Nhiều ngày trong một lần chạy, Ghép bảng, Phân loại có nhánh ra, Kiểm tra theo nhóm dòng | P1 | CR-044 `APPROVED` 24/12/2026, spec §5.11–5.14, §6.2; LNK-002, 003, 004 đã vào `dev`; LNK-005, 006, 007, 008 `IN_REVIEW`; LNK-007 còn chờ tệp thật của hai ngày khác nhau |
 | WF-200 | Bảng đối soát vào được Lọc bảng | P2 | CR-023 §5 |
 | WF-196 | Trang hướng dẫn sử dụng | P1 | cần cho phát hành |
 | LIC-Q | Trả lời Q-20.19…Q-20.24 (quyền chỉ xem, `set_finding_status`, actor trong sự kiện, `settings.edit`, hạn chuỗi làm mới, `expires_at` của Grant) | P1 | CR-020 |

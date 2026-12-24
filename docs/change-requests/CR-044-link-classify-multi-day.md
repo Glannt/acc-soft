@@ -156,6 +156,21 @@ Tiêu chí hiện cho tối đa 3 số hạng mỗi vế, trong khi tổng bốn
 - Đơn mua mới là suy ra từ khách và giờ, không phải liên kết có trong KiotViet. Phát hiện phải ghi rõ và dùng câu trung tính (AGENTS §8).
 - Phương thức trên KiotViet không chứng minh tiền đã thực nhận.
 
+**Đã làm (LNK-007):** dựng cấu hình này chỉ bằng các bước có sẵn. App không cài sẵn nó; bản dùng để kiểm nằm ở `crates/audit-core/tests/fixtures/returns_and_repurchase.json`.
+
+- Các bước: gom phiếu trả và hóa đơn theo mã → Phân loại bỏ phiếu không hoàn tiền → đếm phiếu trả của mỗi đơn gốc → Ghép đơn gốc → Ghép đơn mua mới (± 5 phút) → Phân loại trường hợp → Kiểm tra theo nhóm mã phiếu trả. Bước phân loại theo Ghi chú (bước 1 ở trên) chưa đưa vào.
+- Sáu ví dụ và các trường hợp của NV-TH-01…06 trong spec §6.2 ra đúng, trên dữ liệu tự tạo gồm hai tệp ngày (AC-TH-001…003, `return_repurchase_test.rs`). Kết quả này theo spec, chưa được kế toán duyệt.
+- Nghiệp vụ không liên quan (AC-DYN-004): phiếu giao hàng với nhật ký cổng kho, `unrelated_use_case_test.rs`.
+- Tệp thật ngày 3/12, trên app thật: 8 phiếu, 4 phiếu không hoàn tiền bị loại. Phần đơn mua mới: `TH008606`, `TH008607`, `TH008609` đạt. `TH008608` không mua mới, đơn gốc cùng ngày, đạt. Đơn gốc của ba phiếu đầu không có trong tệp đã nạp nên ra "Chưa đủ dữ liệu".
+- **Chưa kiểm được:** dữ liệu thật của hai ngày khác nhau. Tệp 4/12 hiện có là bản sao của ngày 3/12, nên chỉ thử được việc nạp hai tệp. Cần tệp hóa đơn của ngày có đơn gốc (`HD292921`, `HD299975`, `HD299984`).
+- Tệp trả hàng ghi "Đã trả khách" là số âm, còn "Cần trả khách" và bốn cột phương thức là số dương. Cấu hình dùng "Cần trả khách" làm tổng tiền hoàn.
+- Tổng mua lấy cột "Khách cần trả", không lấy "Khách đã trả": nếu không, đơn mua chưa thanh toán sẽ bị coi là mua ít hơn và được cho đạt. Vì vậy đơn mua chưa thanh toán (COD, công nợ) ra không khớp NV-TH-03; cách này chờ chủ dự án xác nhận.
+- Nhiều phiếu trả cho một đơn gốc ra một kết quả mức Thông tin "Dữ liệu chưa đủ để kết luận" (Q-44.10 còn chờ tệp mẫu).
+- **Chờ chủ dự án chốt:** đơn gốc cùng ngày không khớp, có một đơn mua ít hơn đạt NV-TH-04 và một đơn mua nhiều hơn. Cấu hình này cho phiếu đạt, vì NV-TH-05 chỉ cần một đơn đạt.
+- **Chờ chủ dự án chốt:** hoàn 700.000 tiền mặt, có đơn mua 1.000.000 ví (không đạt) và một đơn nhỏ 50.000 tiền mặt. Đơn nhỏ đạt NV-TH-04 nên cả phiếu đạt.
+- **Chờ chủ dự án chốt:** một đơn mua khớp với nhiều phiếu trả của các đơn gốc khác nhau. Cấu hình đang cho đơn mua đó dùng chung; cột "Số lần dùng" đã có để chặn nếu cần.
+- Đơn gốc không có trong tệp, có một đơn mua nhiều hơn và một đơn mua ít hơn đã đạt: vẫn ra thêm "Chưa đủ dữ liệu" cho phần đơn gốc.
+
 ## 8. Ảnh hưởng
 
 - **Phạm vi:** `spec.md` 1.1.0 đã đưa chạy nhiều ngày và kiểm phương thức của đơn trả khác ngày vào phạm vi, theo yêu cầu của chủ dự án 24/12/2026. Hạch toán trả hàng xuyên kỳ vẫn ở ngoài.
