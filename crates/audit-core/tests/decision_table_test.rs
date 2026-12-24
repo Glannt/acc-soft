@@ -53,6 +53,7 @@ fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
             })
             .collect::<BTreeMap<_, _>>(),
         group_rows: Vec::new(),
+        parts: Vec::new(),
     }
 }
 

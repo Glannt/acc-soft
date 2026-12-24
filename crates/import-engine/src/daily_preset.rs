@@ -315,6 +315,7 @@ fn read_with(
         records.push(TableRecord {
             row: (row + 1).into(),
             group_rows: Vec::new(),
+            parts: Vec::new(),
             cells,
         });
     }
@@ -411,6 +412,7 @@ fn total_record(
     TableRecord {
         row: (row + 1).into(),
         group_rows: Vec::new(),
+        parts: Vec::new(),
         cells,
     }
 }

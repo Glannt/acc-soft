@@ -14,7 +14,9 @@ import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../
 import { formatDate, formatNumber } from "../lib/format";
 import { checkMark } from "../lib/resultTable";
 import { FilterMenu, FilterSwitch } from "./FilterMenu";
-import { CLASSIFY_KIND, EXCEL_KIND, FOLDER_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
+import { OrderCard } from "./OrderCard";
+import { headColumns } from "../lib/tableLink";
+import { CLASSIFY_KIND, EXCEL_KIND, FOLDER_KIND, LINK_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
 import { useTechnicalView } from "./TechnicalToggle";
 import { useLicense } from "../lib/useLicense";
 import { dayRuns, daysOf, filesOfDay, pickAlike } from "../lib/folderDays";
@@ -28,7 +30,7 @@ import { DatePicker } from "./DatePicker";
 import { FolderRange } from "./FolderRange";
 import { RunDays } from "./RunDays";
 import type { DayResult } from "./RunDays";
-import type { CheckTable, EditorRun, FilterTable, ScannedFile, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
+import type { CheckTable, EditorRun, FilterTable, ScannedFile, SourceRecord, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
 import { WorkflowDiagram } from "./WorkflowDiagram";
 import { ResultTables } from "./ResultTable";
 import { stepErrorText } from "../lib/workflow";
@@ -609,6 +611,7 @@ function RunOnDiagram({
   const own = step ? result.findings.filter((finding) => step.ruleCodes.includes(finding.ruleCode)) : [];
   const picked = nodes.find((node) => node.id === selected) ?? null;
   const tables = { reconciles: result.reconciles, checks: result.checks };
+  const head = headColumns(nodes);
   // Feedback 10/12/2026: the canvas takes the width; a step's details open in a dialog.
   return (
     <>
@@ -686,7 +689,7 @@ function RunOnDiagram({
             )}
             <ResultTables results={tables} step={{ nodeId: step.nodeId, ruleCodes: step.ruleCodes }} />
             {(picked.kind === "table.filter" || picked.kind === "table.group" || picked.kind === "table.totals" ||
-              picked.kind === CLASSIFY_KIND) &&
+              picked.kind === CLASSIFY_KIND || picked.kind === LINK_KIND) &&
               (() => {
                 const kept = result.filters?.find((table) => table.nodeId === picked.id);
                 return kept ? (
@@ -695,13 +698,15 @@ function RunOnDiagram({
                     grouped={picked.kind === "table.group"}
                     totals={picked.kind === "table.totals"}
                     classified={picked.kind === CLASSIFY_KIND}
+                    linked={picked.kind === LINK_KIND}
+                    head={head}
                   />
                 ) : null;
               })()}
             {picked.kind === "check.criteria" &&
               (() => {
                 const checked = result.checkTables?.find((table) => table.nodeId === picked.id);
-                return checked ? <CheckRows check={checked} /> : null;
+                return checked ? <CheckRows check={checked} head={head} /> : null;
               })()}
             {FILE_STEPS.has(picked.kind) && files[picked.id] && typeof picked.params.schema === "string" && (
               <section aria-label="Dữ liệu đã đọc">
@@ -746,7 +751,8 @@ function PickedFileRows({ paths, schema, schemaVersion }: { paths: string[]; sch
  * (owner, 11/12/2026). A file input shows its lines with a result column; a
  * reconciliation input shows each key, its table being on the "Đối soát" step.
  */
-function CheckRows({ check }: { check: CheckTable }) {
+function CheckRows({ check, head }: { check: CheckTable; head: Set<string> }) {
+  const [card, setCard] = useState<SourceRecord | null>(null);
   const [flaggedOnly, setFlaggedOnly] = useState(false);
   const [page, setPage] = useState(0);
   const [query, setQuery] = useState("");
@@ -802,6 +808,7 @@ function CheckRows({ check }: { check: CheckTable }) {
           rows={shown.map((line) => line.record!).filter(Boolean)}
           marks={shown.map((line) => checkMark(line.result.outcome, line.result.severity))}
           caption="Các dòng bước Kiểm tra đã đọc và kết quả"
+          onOpen={check.input.parts?.length ? setCard : undefined}
         />
       ) : (
         <div className="table-frame">
@@ -835,6 +842,7 @@ function CheckRows({ check }: { check: CheckTable }) {
         <span className="muted">{pageLabel(page * PAGE_SIZE, shown.length, found.length)}</span>
         <TablePager page={page} pageCount={Math.ceil(found.length / PAGE_SIZE)} onChange={setPage} label="Phân trang dữ liệu vào" />
       </div>
+      {card && check.input && <OrderCard table={check.input} record={card} head={head} onClose={() => setCard(null)} />}
     </section>
   );
 }
@@ -849,13 +857,19 @@ function FilterRows({
   grouped = false,
   totals = false,
   classified = false,
+  linked = false,
+  head,
 }: {
   table: FilterTable;
   grouped?: boolean;
   totals?: boolean;
   /** CR-044 §5: every row with its class. */
   classified?: boolean;
+  /** CR-044 §4: each left row with a row it matches. */
+  linked?: boolean;
+  head: Set<string>;
 }) {
+  const [card, setCard] = useState<SourceRecord | null>(null);
   const [page, setPage] = useState(0);
   const [query, setQuery] = useState("");
   const found = table.rows.filter((record) =>
@@ -865,7 +879,7 @@ function FilterRows({
     ]),
   );
   const shown = found.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const title = totals ? "Các tổng" : grouped ? "Bảng sau khi gom nhóm" : classified ? "Bảng sau khi phân loại" : "Bảng sau khi lọc";
+  const title = totals ? "Các tổng" : grouped ? "Bảng sau khi gom nhóm" : classified ? "Bảng sau khi phân loại" : linked ? "Bảng sau khi ghép" : "Bảng sau khi lọc";
   if (totals) {
     // CR-034: one record; its row is not an Excel row, each issue names its table.
     return (
@@ -883,7 +897,7 @@ function FilterRows({
       <h4 className="run-diagram-title">{title}</h4>
       <p className="finding-sub">
         Tệp {table.fileName} · trang “{table.sheet}” · {formatNumber(table.columns.length)} cột ·{" "}
-        {grouped ? `${formatNumber(table.total)} nhóm` : `${formatNumber(table.total)} dòng${classified ? "" : " giữ lại"}`}
+        {grouped ? `${formatNumber(table.total)} nhóm` : `${formatNumber(table.total)} dòng${classified || linked ? "" : " giữ lại"}`}
         {grouped && table.total === table.rows.length && ` từ ${formatNumber(lines)} dòng của tệp`}
         {table.filteredRows > 0 && ` · ${formatNumber(table.filteredRows)} dòng bị lọc`}
         {table.total > table.rows.length && ` · hiện ${formatNumber(table.rows.length)} ${grouped ? "nhóm" : "dòng"} đầu`}
@@ -898,7 +912,7 @@ function FilterRows({
           setQuery(next);
           setPage(0);
         }}
-        label={grouped ? "Tìm trong bảng đã gom" : classified ? "Tìm trong bảng đã phân loại" : "Tìm trong bảng đã lọc"}
+        label={grouped ? "Tìm trong bảng đã gom" : classified ? "Tìm trong bảng đã phân loại" : linked ? "Tìm trong bảng đã ghép" : "Tìm trong bảng đã lọc"}
         placeholder="Tìm mã, tên hàng, số tiền…"
       />
       <RowsTable
@@ -910,8 +924,11 @@ function FilterRows({
             ? "Các nhóm bước Gom nhóm tạo ra"
             : classified
               ? "Các dòng và loại của từng dòng"
-              : "Các dòng bước Lọc bảng giữ lại"
+              : linked
+                ? "Các dòng bước Ghép bảng tạo ra"
+                : "Các dòng bước Lọc bảng giữ lại"
         }
+        onOpen={table.parts?.length ? setCard : undefined}
       />
       <div className="table-pager">
         <span className="muted">{pageLabel(page * PAGE_SIZE, shown.length, found.length)}</span>
@@ -922,6 +939,7 @@ function FilterRows({
           label="Phân trang bảng sau khi lọc"
         />
       </div>
+      {card && <OrderCard table={table} record={card} head={head} onClose={() => setCard(null)} />}
     </section>
   );
 }

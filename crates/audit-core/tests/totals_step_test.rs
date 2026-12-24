@@ -48,6 +48,7 @@ fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
             })
             .collect::<BTreeMap<_, _>>(),
         group_rows: Vec::new(),
+        parts: Vec::new(),
     }
 }
 
@@ -81,6 +82,7 @@ fn user_table(name: &str, columns: Vec<ColumnSpec>, records: Vec<TableRecord>) -
             issues: Vec::new(),
         },
         group_by: Vec::new(),
+        parts: Vec::new(),
     }
 }
 

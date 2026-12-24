@@ -240,6 +240,8 @@ export {
   previewReconcile,
   previewSourceTable,
   readSourceRows,
+  readCardLines,
+  previewLink,
   reportTableCatalog,
   runWorkflowFromEditor,
   scanRunFolder,

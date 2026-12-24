@@ -416,6 +416,7 @@ fn the_catalog_lists_exactly_the_dynamic_kinds() {
             "table.filter",
             "table.group",
             "table.totals",
+            "table.link",
             "table.classify",
             "flow.merge_findings",
             "output.excel",
@@ -497,6 +498,63 @@ fn the_json_schema_lists_exactly_the_catalog() {
     let catalog: Vec<&str> = CATALOG.iter().map(|spec| spec.kind).collect();
     assert_eq!(listed, catalog);
     assert_eq!(schema["properties"]["schema_version"]["const"], 1);
+}
+
+/// CR-044 §4: the shape of a "Ghép bảng" step; the columns are checked when
+/// it runs.
+#[test]
+fn a_link_step_needs_keys_and_columns_of_a_known_shape() {
+    let good = json!({
+        "id": "k1", "name": "Đơn mua",
+        "keys": [{ "left": "a", "right": "b" }],
+        "conditions": [{ "left": "a", "op": "NE", "right": "b" }],
+        "time": { "left": "a", "right": "b", "before_minutes": 0, "after_minutes": 5 },
+        "columns": [{ "side": "left", "column": "a", "key": "a", "name": "A" }]
+    });
+    let ok = |change: &dyn Fn(&mut Value)| {
+        let mut link = good.clone();
+        change(&mut link);
+        let mut workflow = base();
+        workflow["nodes"].as_array_mut().unwrap().push(json!({
+            "id": "ghep", "type": "table.link", "params": { "link": link }
+        }));
+        push_edge(&mut workflow, ("f1", "table"), ("ghep", "left"));
+        push_edge(&mut workflow, ("f1", "table"), ("ghep", "right"));
+        validate_json(&workflow.to_string())
+            .err()
+            .unwrap_or_default()
+            .iter()
+            .all(|e| e.code != "PARAM_INVALID")
+    };
+    assert!(ok(&|_| {}));
+    let remove = |field: &'static str| {
+        move |link: &mut Value| {
+            link.as_object_mut().unwrap().remove(field);
+        }
+    };
+    assert!(ok(&remove("conditions")) && ok(&remove("time")));
+    for field in ["id", "name", "keys", "columns"] {
+        assert!(!ok(&remove(field)), "{field}");
+    }
+    let key = json!({ "left": "a", "right": "b" });
+    for (path, value) in [
+        ("/id", json!("K 1")),
+        ("/keys", json!([])),
+        ("/keys", json!(vec![key; 6])),
+        ("/keys/0/right", json!(" ")),
+        ("/conditions/0/op", json!("BETWEEN")),
+        ("/time/after_minutes", json!(-1)),
+        ("/time/after_minutes", json!(2.5)),
+        ("/time/after_minutes", json!(527_041)),
+        ("/columns", json!([])),
+        ("/columns/0/side", json!("up")),
+    ] {
+        assert!(
+            !ok(&|link| *link.pointer_mut(path).unwrap() = value.clone()),
+            "{path}"
+        );
+    }
+    assert!(!ok(&|link| link["script"] = json!("x")));
 }
 
 /// CR-023: "Lọc bảng" takes a list of columns; an empty list or a blank

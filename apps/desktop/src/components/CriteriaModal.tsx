@@ -19,12 +19,12 @@ import { messageLines } from '../lib/mapping';
 import { opOptions } from '../lib/cells';
 import type { OpOption } from '../lib/cells';
 import {
-  CLASSIFY_KIND,
+  noSampleAfter,
   columnsAfter,
   fileTableColumns,
   previewGroup,
 } from '../lib/tableFilter';
-import type { Definition } from '../lib/workflowEditor';
+import type { TableStep } from '../lib/tableFilter';
 import {
   conditionalProblems,
   emptyConditionalDraft,
@@ -82,7 +82,7 @@ import type { TotalDraft } from '../lib/tableTotals';
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
 
-type Steps = Definition['nodes'];
+type Steps = TableStep[];
 
 /**
  * What the check step reads, from the canvas connections; `steps` are the
@@ -228,6 +228,7 @@ export function CriteriaModal({
           found = columnsAfter(
             fileTableColumns(file, source.tableKey),
             source.steps ?? [],
+            allSchemas,
           );
         }
       } else if (source?.kind === 'TOTALS') {
@@ -236,7 +237,11 @@ export function CriteriaModal({
         ) => {
           const file = side && schema(side.schemaKey);
           return file && side
-            ? columnsAfter(fileTableColumns(file, side.tableKey), side.steps)
+            ? columnsAfter(
+                fileTableColumns(file, side.tableKey),
+                side.steps,
+                allSchemas,
+              )
             : null;
         };
         found = totalsColumns(
@@ -256,9 +261,11 @@ export function CriteriaModal({
           });
           found = await reconcileTableColumns(
             set.definition,
-            left.definition,
-            previewGroup(source.leftSteps ?? []),
-            source.leftTable,
+            columnsAfter(
+              fileTableColumns(left, source.leftTable),
+              source.leftSteps ?? [],
+              allSchemas,
+            ),
           );
         }
       }
@@ -297,13 +304,13 @@ export function CriteriaModal({
     }
   };
 
-  // CR-044 §5: a preview reads the file itself, where the class column is not.
-  const classified = [
+  // CR-044: a preview reads the file itself, without what these steps add.
+  const past = noSampleAfter([
     ...(source?.kind === 'FILE' ? (source.steps ?? []) : []),
     ...(source?.kind === 'RECONCILE'
       ? [...(source.leftSteps ?? []), ...(source.rightSteps ?? [])]
       : []),
-  ].some((step) => step.type === CLASSIFY_KIND);
+  ]);
   const neededFiles = onReconcile ? 2 : 1;
   const input = (): CheckInput | null => {
     if (onReconcile) {
@@ -486,9 +493,9 @@ export function CriteriaModal({
   );
 
   // WF-135: the preview column of the dialog.
-  const previewPart = classified ? (
+  const previewPart = past ? (
       <p className='muted'>
-        Bảng vào đi qua bước Phân loại nên không xem trước được ở đây. Dùng “Chạy
+        Bảng vào đi qua bước {past} nên không xem trước được ở đây. Dùng “Chạy
         thử” để xem kết quả.
       </p>
     ) : sets && ready ? (

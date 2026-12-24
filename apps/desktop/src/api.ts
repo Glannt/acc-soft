@@ -6,7 +6,6 @@ import * as mock from "./mock";
 import { catalogWithCodes, graphWithCodes } from "./lib/sourceCodes";
 import type {
   ReportTableCatalog,
-  TableGroupParams,
   AppStatus,
   AuditRun,
   DefinitionVersion,
@@ -26,6 +25,9 @@ import type {
   ReconcilePreviewSide,
   SourceRows,
   ReconcileSetDefinition,
+  CardLines,
+  LinkPreview,
+  TableFile,
   SchemaColumn,
   Finding,
   FindingDetail,
@@ -433,6 +435,26 @@ export function readSourceRows(
     : mock.readSourceRows(path, schema, schemaVersion, offset, limit, table);
 }
 
+/** CR-044 §6: the lines of an order, only while the file is the one the run read. */
+export function readCardLines(source: TableFile, rows: number[]): Promise<CardLines> {
+  const { path, sha256, schema, schema_version: schemaVersion } = source;
+  return isDesktop
+    ? invoke<CardLines>("read_card_lines", { path, sha256, schema, schemaVersion, rows })
+    : mock.readCardLines();
+}
+
+/** CR-044 §6: tries a "Ghép bảng" step of the unsaved definition on sample files. */
+export function previewLink(
+  definition: WorkflowDefinition,
+  step: string,
+  files: Record<string, string[]>,
+  query: string,
+): Promise<LinkPreview> {
+  return isDesktop
+    ? invoke<LinkPreview>("preview_link", { definition, step, files, query })
+    : mock.previewLink();
+}
+
 export function previewReconcile(
   left: PreviewSource,
   right: PreviewSource,
@@ -498,18 +520,11 @@ export function saveCriteriaSet(
 /** The columns a check can read on a reconcile set's table (Q-3). */
 export function reconcileTableColumns(
   definition: ReconcileSetDefinition,
-  leftSchema: SourceSchemaDefinition,
-  leftGroup?: TableGroupParams,
-  leftTable?: string,
+  leftColumns: SchemaColumn[],
 ): Promise<SchemaColumn[]> {
   return isDesktop
-    ? invoke<SchemaColumn[]>("reconcile_table_columns", {
-        definition,
-        leftSchema,
-        leftGroup: leftGroup ?? null,
-        leftTable: leftTable ?? null,
-      })
-    : mock.reconcileTableColumns(definition, leftSchema, leftGroup);
+    ? invoke<SchemaColumn[]>("reconcile_table_columns", { definition, leftColumns })
+    : mock.reconcileTableColumns(definition);
 }
 
 /** CR-044 §5: the conditions of the "Phân loại" steps. */

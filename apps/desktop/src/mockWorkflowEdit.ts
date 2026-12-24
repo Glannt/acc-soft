@@ -3,7 +3,6 @@
 // small subset so the preview can be clicked through.
 
 import type {
-  TableGroupParams,
   SourceRows,
   CatalogNode,
   CatalogPort,
@@ -26,6 +25,9 @@ import type {
   ReconcileSetDefinition,
   ReportTableCatalog,
   ReportTableSpec,
+  CardLines,
+  LinkPreview,
+  SourceRecord,
   SchemaColumn,
   SchemaTable,
   SourceSchemaDefinition,
@@ -105,6 +107,11 @@ export const catalog: WorkflowCatalog = {
     ]),
     spec("table.totals", "Tính tổng", "Cộng các cột Tiền hoặc Số lượng của một hoặc hai bảng. Mỗi tổng có tên và các cột cần cộng, lấy từ bảng trái hoặc phải. Ra một dòng, mỗi tổng một cột, để bước Kiểm tra so sánh. Ô trống hoặc không hợp lệ làm tổng đó chưa có giá trị, không tính là 0.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE", false)], [fixed("table", "SOURCE_TABLE", false)], [
       { name: "totals", label: "Các tổng", kind: { kind: "totals", max_items: 50, max_columns: 20, max_chars: 80 }, required: true },
+      tableParam("left_table", "Bảng trái"),
+      tableParam("right_table", "Bảng phải"),
+    ]),
+    spec("table.link", "Ghép bảng", "Ghép mỗi dòng của bảng trái với mọi dòng của bảng phải thỏa điều kiện bạn đặt. Dòng trái không ghép được vẫn được giữ và ghi rõ lý do.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
+      { name: "link", label: "Cách ghép", kind: { kind: "link", max_keys: 5, max_conditions: 5, max_columns: 100, max_minutes: 527040, max_chars: 80 }, required: true },
       tableParam("left_table", "Bảng trái"),
       tableParam("right_table", "Bảng phải"),
     ]),
@@ -493,6 +500,42 @@ export async function readSourceRows(
   };
 }
 
+export async function readCardLines(): Promise<CardLines> {
+  await wait(80);
+  throw {
+    code: "PREVIEW_NO_FILES",
+    message: "Trình duyệt không đọc được tệp Excel. Mở app desktop để xem thẻ đơn.",
+  };
+}
+
+/** Made-up lines: the browser reads no Excel file. */
+export async function previewLink(): Promise<LinkPreview> {
+  await wait(120);
+  const record = (row: number, code: string): SourceRecord => ({
+    row,
+    cells: { code: { raw: code, value: { kind: "TEXT", value: code }, column: "A" } },
+  });
+  const column: SchemaColumn = { key: "code", label: "Mã", type: "CODE", required: false };
+  return {
+    left_columns: [column],
+    right_columns: [column],
+    total: 2,
+    lines: [
+      {
+        record: record(2, "MAU01"),
+        result: "Có khớp",
+        matches: 1,
+        candidate_total: 2,
+        candidates: [
+          { record: record(5, "MAU11"), matched: true, reasons: [] },
+          { record: record(8, "MAU12"), matched: false, reasons: ["Lệch giờ: sau 12 phút 30 giây"] },
+        ],
+      },
+      { record: record(3, "MAU02"), result: "Không tìm thấy", matches: 0, candidate_total: 0, candidates: [] },
+    ],
+  };
+}
+
 export async function previewSourceTable(source: {
   path: string;
   schema: SourceSchemaDefinition;
@@ -841,8 +884,6 @@ export async function previewClassification(
 // the desktop app asks Rust.
 export async function reconcileTableColumns(
   definition: ReconcileSetDefinition,
-  _leftSchema: SourceSchemaDefinition,
-  _leftGroup?: TableGroupParams,
 ): Promise<SchemaColumn[]> {
   const col = (key: string, label: string, type: SchemaColumn["type"]): SchemaColumn => ({
     key,

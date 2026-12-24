@@ -58,6 +58,7 @@ fn line(file: u16, row: u32, code: &str, amount: Option<i64>) -> TableRecord {
             ("amount".to_string(), cell(amount)),
         ]),
         group_rows: Vec::new(),
+        parts: Vec::new(),
     }
 }
 
@@ -91,6 +92,7 @@ fn two_days(records: Vec<TableRecord>) -> UserTable {
             issues: Vec::new(),
         },
         group_by: Vec::new(),
+        parts: Vec::new(),
     }
 }
 

@@ -4,7 +4,7 @@
 //! with WF-079. Definitions hold column labels and settings typed by the
 //! user, never cell values.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use audit_core::criteria::{
     self, Classification, Combination, CriteriaSet, Placed, RecordResult, Rule,
@@ -531,15 +531,84 @@ pub fn read_source_rows(
     })
 }
 
+/// The lines of a file with the given rows.
+#[derive(Debug, Serialize)]
+pub struct CardLines {
+    pub columns: Vec<ColumnSpec>,
+    pub rows: Vec<source_table::TableRecord>,
+}
+
+/// CR-044 §6 "Thẻ đơn": the lines `rows` of a file a run read, through the
+/// same declaration. Refused when the file is no longer the one read: its row
+/// numbers would point at other lines. Logs carry counts only.
+#[tauri::command]
+pub fn read_card_lines(
+    path: String,
+    sha256: String,
+    schema: String,
+    schema_version: i64,
+    rows: Vec<u32>,
+    state: State<'_, AppState>,
+) -> Result<CardLines, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
+    let stored = {
+        let database = lock_database(&state)?;
+        definition_store::load(
+            &database.conn,
+            DefinitionKind::SourceSchema,
+            &schema,
+            schema_version,
+        )
+        .map_err(|error| store_error(&error))?
+    };
+    let now = import_engine::persist::file_sha256(Path::new(&path)).map_err(|_| CommandError {
+        code: "FILE_UNREADABLE",
+        message: "Không đọc được tệp đã dùng khi chạy.".to_string(),
+    })?;
+    if now != sha256 {
+        return Err(CommandError {
+            code: "SOURCE_FILE_CHANGED",
+            message: "Tệp đã thay đổi sau khi chạy. Chạy lại để xem đúng dòng.".to_string(),
+        });
+    }
+    let mut source = PreviewSource {
+        path,
+        schema: stored.definition,
+        group: None,
+        table: None,
+    };
+    let (_, side, columns, table) = read_source(&source)?;
+    let mut found = card_lines(columns, table, &rows);
+    // CR-038: a report has several tables; a row is in one of them.
+    for other in side.tables.iter().skip(1) {
+        if !found.rows.is_empty() {
+            break;
+        }
+        source.table = Some(other.key.clone());
+        let (_, _, columns, table) = read_source(&source)?;
+        found = card_lines(columns, table, &rows);
+    }
+    log::info!("card lines: rows={}", found.rows.len());
+    Ok(found)
+}
+
+fn card_lines(
+    columns: Vec<ColumnSpec>,
+    table: source_table::SourceTable,
+    rows: &[u32],
+) -> CardLines {
+    let mut lines = table.records;
+    lines.retain(|record| rows.contains(&record.row.row));
+    CardLines {
+        columns,
+        rows: lines,
+    }
+}
+
 /// A row is found when one of its cells, as read from the sheet, contains
 /// `needle` (already lower case); an empty needle finds every row.
 fn record_matches(record: &source_table::TableRecord, needle: &str) -> bool {
-    needle.is_empty()
-        || record.cells.values().any(|cell| {
-            cell.raw
-                .as_deref()
-                .is_some_and(|raw| raw.to_lowercase().contains(needle))
-        })
+    needle.is_empty() || record.contains(needle)
 }
 
 fn parse<T: serde::de::DeserializeOwned>(
@@ -779,28 +848,17 @@ pub fn preview_classification(
 }
 
 /// The columns a check can read on a reconcile set's table (Q-3), so the
-/// editor offers them before any file is chosen.
+/// editor offers them before any file is chosen. `left_columns` are those of
+/// the table that reaches the step's left input.
 #[tauri::command]
 pub fn reconcile_table_columns(
     definition: serde_json::Value,
-    left_schema: serde_json::Value,
-    left_group: Option<TableGroup>,
-    left_table: Option<String>,
+    left_columns: Vec<ColumnSpec>,
     state: State<'_, AppState>,
 ) -> Result<Vec<ColumnSpec>, CommandError> {
     crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
     let set: ReconcileSet = parse(definition, "Cấu hình đối soát")?;
-    let schema: SourceSchema = parse(left_schema, "Khai báo cột")?;
-    // CR-038: the columns of the table the step reads; none named = "Chứng từ".
-    let wanted = left_table.as_deref().filter(|key| !key.is_empty());
-    let columns = schema
-        .tables()
-        .into_iter()
-        .find(|t| is_wanted(&t.key, wanted))
-        .map(|t| t.columns)
-        .unwrap_or_default();
-    let columns = left_group.map_or(columns.clone(), |group| group.columns(&columns));
-    Ok(set.table_columns(&columns))
+    Ok(set.table_columns(&left_columns))
 }
 
 /// What a check reads in a preview: a file, or the reconciliation table of
@@ -1009,6 +1067,7 @@ mod search_tests {
                 })
                 .collect(),
             group_rows: Vec::new(),
+            parts: Vec::new(),
         }
     }
 

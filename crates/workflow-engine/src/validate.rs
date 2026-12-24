@@ -156,31 +156,10 @@ fn check_params(
                 max_items,
                 max_chars,
             } => classes_valid(value, spec, max_items, max_chars),
+            ParamKind::Link { .. } => link_valid(value, param.kind),
         };
         if !valid {
-            let expected = match param.kind {
-                ParamKind::Choice { options } => format!("một trong: {}", options.join(", ")),
-                ParamKind::Version => "số phiên bản từ 1 trở lên".to_string(),
-                ParamKind::Text { max } => format!("chữ, tối đa {max} ký tự"),
-                ParamKind::Color { .. } => "màu dạng #RRGGBB".to_string(),
-                ParamKind::List {
-                    max_items,
-                    max_chars,
-                } => format!("danh sách 1–{max_items} mục, mỗi mục tối đa {max_chars} ký tự"),
-                ParamKind::Totals {
-                    max_items,
-                    max_columns,
-                    ..
-                } => format!(
-                    "1–{max_items} tổng, mỗi tổng có mã, tên không trùng và 1–{max_columns} cột (bảng trái hoặc phải)"
-                ),
-                ParamKind::Classes {
-                    max_items,
-                    max_chars,
-                } => format!(
-                    "1–{max_items} loại, mỗi loại có mã (chữ thường, số, _ hoặc -) và tên không trùng nhau hay trùng tên nhánh có sẵn, tên tối đa {max_chars} ký tự"
-                ),
-            };
+            let expected = expected(param.kind);
             errors.push(
                 WorkflowError::new(
                     "PARAM_INVALID",
@@ -192,6 +171,41 @@ fn check_params(
                 .at_node(node),
             );
         }
+    }
+}
+
+/// What a parameter must look like, in words.
+fn expected(kind: ParamKind) -> String {
+    match kind {
+        ParamKind::Choice { options } => format!("một trong: {}", options.join(", ")),
+        ParamKind::Version => "số phiên bản từ 1 trở lên".to_string(),
+        ParamKind::Text { max } => format!("chữ, tối đa {max} ký tự"),
+        ParamKind::Color { .. } => "màu dạng #RRGGBB".to_string(),
+        ParamKind::List {
+            max_items,
+            max_chars,
+        } => format!("danh sách 1–{max_items} mục, mỗi mục tối đa {max_chars} ký tự"),
+        ParamKind::Totals {
+            max_items,
+            max_columns,
+            ..
+        } => format!(
+            "1–{max_items} tổng, mỗi tổng có mã, tên không trùng và 1–{max_columns} cột (bảng trái hoặc phải)"
+        ),
+        ParamKind::Classes {
+            max_items,
+            max_chars,
+        } => format!(
+            "1–{max_items} loại, mỗi loại có mã (chữ thường, số, _ hoặc -) và tên không trùng nhau hay trùng tên nhánh có sẵn, tên tối đa {max_chars} ký tự"
+        ),
+        ParamKind::Link {
+            max_keys,
+            max_conditions,
+            max_columns,
+            ..
+        } => format!(
+            "tên bảng ghép, 1–{max_keys} cặp cột khóa, tối đa {max_conditions} điều kiện, lệch giờ là số phút nguyên và 1–{max_columns} cột lấy ra"
+        ),
     }
 }
 
@@ -254,6 +268,80 @@ fn classes_valid(value: &Value, spec: &NodeSpec, max_items: usize, max_chars: us
                     && names.insert(name.trim().to_lowercase())
             })
     })
+}
+
+/// CR-044 §4: the shape of a "Ghép bảng" parameter. Whether the columns exist
+/// and can be compared is checked when the step runs.
+fn link_valid(value: &Value, kind: ParamKind) -> bool {
+    let ParamKind::Link {
+        max_keys,
+        max_conditions,
+        max_columns,
+        max_minutes,
+        max_chars,
+    } = kind
+    else {
+        return false;
+    };
+    let texts = |item: &Value, fields: &[&str]| {
+        fields.iter().all(|field| {
+            item.get(*field)
+                .and_then(Value::as_str)
+                .is_some_and(|t| !t.trim().is_empty() && t.chars().count() <= max_chars)
+        })
+    };
+    let only = |item: &Value, fields: &[&str]| {
+        item.as_object()
+            .is_some_and(|o| o.keys().all(|key| fields.contains(&key.as_str())))
+    };
+    let one_of = |item: &Value, field: &str, options: &[&str]| {
+        item.get(field)
+            .and_then(Value::as_str)
+            .is_some_and(|v| options.contains(&v))
+    };
+    let list = |field: &str| value.get(field).and_then(Value::as_array);
+    let minutes = |item: &Value, field: &str| {
+        item.get(field)
+            .is_none_or(|m| m.as_u64().is_some_and(|m| m <= u64::from(max_minutes)))
+    };
+    only(
+        value,
+        &["id", "name", "keys", "conditions", "time", "columns"],
+    ) && value
+        .get("id")
+        .and_then(Value::as_str)
+        .is_some_and(valid_id)
+        && texts(value, &["name"])
+        && list("keys").is_some_and(|keys| {
+            (1..=max_keys).contains(&keys.len())
+                && keys
+                    .iter()
+                    .all(|k| only(k, &["left", "right"]) && texts(k, &["left", "right"]))
+        })
+        && value.get("conditions").is_none_or(|conditions| {
+            conditions.as_array().is_some_and(|conditions| {
+                conditions.len() <= max_conditions
+                    && conditions.iter().all(|c| {
+                        only(c, &["left", "op", "right"])
+                            && texts(c, &["left", "right"])
+                            && one_of(c, "op", &["EQ", "NE", "GT", "LT"])
+                    })
+            })
+        })
+        && value.get("time").is_none_or(|time| {
+            only(time, &["left", "right", "before_minutes", "after_minutes"])
+                && texts(time, &["left", "right"])
+                && minutes(time, "before_minutes")
+                && minutes(time, "after_minutes")
+        })
+        && list("columns").is_some_and(|columns| {
+            (1..=max_columns).contains(&columns.len())
+                && columns.iter().all(|c| {
+                    only(c, &["side", "column", "key", "name"])
+                        && texts(c, &["column", "key", "name"])
+                        && one_of(c, "side", &["left", "right"])
+                })
+        })
 }
 
 struct Graph<'w> {

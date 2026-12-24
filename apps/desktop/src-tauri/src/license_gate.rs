@@ -56,6 +56,8 @@ pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("report_table_catalog", Some(WorkflowView)),
     ("inspect_workbook_columns", Some(WorkflowView)),
     ("read_source_rows", Some(WorkflowView)),
+    ("read_card_lines", Some(WorkflowView)),
+    ("preview_link", Some(WorkflowView)),
     ("preview_source_table", Some(WorkflowView)),
     ("preview_reconcile", Some(WorkflowView)),
     ("preview_criteria", Some(WorkflowView)),

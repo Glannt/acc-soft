@@ -44,6 +44,7 @@ fn record(row: u32, code: &str, amount: Option<i64>) -> TableRecord {
             ("amount".to_string(), cell(amount)),
         ]),
         group_rows: Vec::new(),
+        parts: Vec::new(),
     }
 }
 

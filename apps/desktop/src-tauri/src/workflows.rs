@@ -584,6 +584,8 @@ fn filter_view(t: audit_core::workflow_store::FilterTable) -> FilterTableView {
         node_id: t.node_id,
         file_name: t.file_name,
         files: t.files,
+        parts: t.parts,
+        sources: t.sources,
         sheet: t.sheet,
         columns: t.columns,
         total: t.total,
@@ -711,6 +713,41 @@ pub fn run_workflow_draft(
     let run = workflow_store::run_draft(&mut database.conn, &definition.to_string(), &date, &files)
         .map_err(|error| crate::commands::audit_error(&error))?;
     Ok(editor_run_view(run))
+}
+
+/// CR-044 §6: what a "Ghép bảng" step of the editor's definition does with
+/// sample files, and why each candidate is left out. Nothing is stored; the
+/// message of an error is the code of what stopped it, put in words by the UI.
+#[tauri::command]
+pub fn preview_link(
+    definition: serde_json::Value,
+    step: String,
+    files: std::collections::BTreeMap<String, Vec<String>>,
+    query: String,
+    state: State<'_, AppState>,
+) -> Result<audit_core::link::LinkPreview, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
+    let files = files
+        .into_iter()
+        .map(|(node, paths)| (node, paths.into_iter().map(Into::into).collect()))
+        .collect();
+    let mut database = lock_database(&state)?;
+    let seen = workflow_store::preview_link(
+        &mut database.conn,
+        &definition.to_string(),
+        &step,
+        &files,
+        &query,
+    )
+    .map_err(|error| match error {
+        audit_core::repository::AuditError::Workflow { code } => CommandError {
+            code: "WORKFLOW_FAILED",
+            message: code,
+        },
+        error => crate::commands::audit_error(&error),
+    })?;
+    log::info!("link preview: records={}", seen.total);
+    Ok(seen)
 }
 
 fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
@@ -942,6 +979,10 @@ pub struct FilterTableView {
     pub file_name: String,
     /// Every file by its number in the rows (LNK-003).
     pub files: Vec<String>,
+    /// CR-044 §4: the tables joined into each row, and the files to read its
+    /// source lines from; empty for other tables.
+    pub parts: Vec<String>,
+    pub sources: Vec<workflow_store::TableFile>,
     pub sheet: String,
     pub columns: Vec<import_engine::source_schema::ColumnSpec>,
     pub total: usize,

@@ -191,6 +191,7 @@ export function RowsTable({
   caption,
   marks,
   files,
+  onOpen,
 }: {
   columns: SchemaColumn[];
   rows: SourceRecord[];
@@ -199,6 +200,8 @@ export function RowsTable({
   marks?: (Mark | undefined)[];
   /** Every file by its number in the rows, when there are several. */
   files?: string[];
+  /** Opens the card of a joined row (CR-044 §6). */
+  onOpen?: (record: SourceRecord) => void;
 }) {
   // CR-027: a grouped record names every source row of its group.
   const grouped = rows.some((record) => (record.group_rows?.length ?? 0) > 0);
@@ -242,7 +245,7 @@ export function RowsTable({
         </thead>
         <tbody>
           {rows.map((record, index) => (
-            <tr key={String(record.row)}>
+            <tr key={index}>
               {marks && (
                 <td className={marks[index] ? `mark-col result-cell result-${marks[index].tone}` : "mark-col"}>
                   {marks[index] ? `${marks[index].symbol} ${marks[index].label}` : "—"}
@@ -250,6 +253,14 @@ export function RowsTable({
               )}
               <td className={marks ? "sticky-col-2" : undefined} style={rowStyle}>
                 {sourceRowsText(record, files)}
+                {onOpen && (
+                  <>
+                    {" "}
+                    <button type="button" className="link-button" onClick={() => onOpen(record)}>
+                      Thẻ đơn
+                    </button>
+                  </>
+                )}
               </td>
               {columns.map((column) => (
                 <td key={column.key}>

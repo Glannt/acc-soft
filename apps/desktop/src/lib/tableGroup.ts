@@ -3,7 +3,7 @@
 // and write the step's parameters and name the columns it gives.
 
 import type { SchemaColumn, TableGroupParams } from '../types';
-import { textList } from './tableFilter';
+import { LINK_KIND, textList } from './tableFilter';
 
 export const GROUP_KIND = 'table.group';
 /** Limits of the step's parameters (`catalog.rs`). */
@@ -26,8 +26,9 @@ export const groupOf = (params: Record<string, unknown>): TableGroupParams => ({
  * those columns means unique on the keys too). Otherwise undefined.
  */
 export function groupedOnKeys(steps: { type: string; params: Record<string, unknown> }[], keys: string[]): string[] | undefined {
-  const last = steps.filter((step) => step.type === GROUP_KIND).at(-1);
-  const by = last ? groupOf(last.params).group_by : [];
+  // A "Ghép bảng" step gives a line per match: no longer one per group.
+  const last = steps.filter((step) => step.type === GROUP_KIND || step.type === LINK_KIND).at(-1);
+  const by = last?.type === GROUP_KIND ? groupOf(last.params).group_by : [];
   return by.length > 0 && by.every((column) => keys.includes(column)) ? by : undefined;
 }
 

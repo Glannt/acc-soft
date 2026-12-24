@@ -25,6 +25,7 @@ use crate::criteria::{self, Classification, CriteriaSet};
 use crate::definition_store::{self, DefinitionKind, RunMode};
 use crate::excel_export;
 use crate::finding::{Finding, Severity};
+use crate::link::{self, TableLink};
 use crate::reconcile_profile::ReconcileProfile;
 use crate::reconcile_tables::{self, ReconcileSet, Side};
 use crate::repository::{self, AuditRun, ReviewStatus, StoredFinding};
@@ -475,6 +476,7 @@ impl AuditHandler<'_> {
                     schema: schema.clone(),
                     table: t.table,
                     group_by: Vec::new(),
+                    parts: Vec::new(),
                 },
             })
             .collect();
@@ -804,11 +806,44 @@ fn group_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
         columns,
         table: grouped,
         group_by: group.by,
+        parts: Vec::new(),
         ..table.clone()
     };
     let (records_in, records_out) = (table.table.records.len(), grouped.table.records.len());
     Ok(done(
         vec![("table", Data::Table(Box::new(grouped)))],
+        records_in,
+        records_out,
+    ))
+}
+
+/// The two tables and the parameters of a `table.link` step.
+pub(crate) fn link_inputs<'a>(
+    node: &Node,
+    left: Option<&'a Data>,
+    right: Option<&'a Data>,
+) -> std::result::Result<(&'a UserTable, &'a UserTable, TableLink), &'static str> {
+    let left = table_input(left, node, "left_table")?.ok_or("NODE_INPUT_INVALID")?;
+    let right = table_input(right, node, "right_table")?.ok_or("NODE_INPUT_INVALID")?;
+    let link = node
+        .params
+        .get("link")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .ok_or("NODE_PARAM_INVALID")?;
+    Ok((left, right, link))
+}
+
+/// CR-044 §4 `table.link`: each left record with every right record that
+/// meets the conditions.
+fn link_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
+    let (left, right, link) =
+        link_inputs(node, inputs.one("left"), inputs.one("right")).or_else(failed)?;
+    let made = link::link_table(left, right, &link)
+        .or_else(|errors| failed(errors.first().map_or("NODE_PARAM_INVALID", |e| e.code)))?;
+    let records_in = left.table.records.len() + right.table.records.len();
+    let records_out = made.table.records.len();
+    Ok(done(
+        vec![("table", Data::Table(Box::new(made)))],
         records_in,
         records_out,
     ))
@@ -1000,6 +1035,7 @@ impl NodeHandler for AuditHandler<'_> {
             "check.criteria" => self.check_criteria(node, inputs),
             "table.filter" => filter_step(node, inputs),
             "table.group" => group_step(node, inputs),
+            "table.link" => link_step(node, inputs),
             "table.totals" => totals_step(node, inputs),
             "table.classify" => self.classify_step(node, spec, inputs),
             // Steps outside the catalog (CR-005 removed 17) never pass validation.

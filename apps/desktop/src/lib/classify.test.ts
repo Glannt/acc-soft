@@ -67,12 +67,12 @@ describe("the table after a Phân loại step", () => {
       const found = tableSource(definition, reader, "table");
       expect(found?.source.id).toBe("file");
       expect(found?.steps.map((s) => s.id)).toEqual(["cls"]);
-      expect(columnsAfter(columns, found!.steps).at(-1)).toEqual({ key: "nhom", label: "Nhóm", type: "TEXT", required: false });
+      expect(columnsAfter(columns, found!.steps, []).at(-1)).toEqual({ key: "nhom", label: "Nhóm", type: "TEXT", required: false });
     }
   });
 
   it("has no class column until the step is set up", () => {
-    expect(columnsAfter(columns, [node("cls", "table.classify")])).toEqual(columns);
+    expect(columnsAfter(columns, [node("cls", "table.classify")], [])).toEqual(columns);
   });
 });
 

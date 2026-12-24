@@ -66,6 +66,8 @@ import { SourceSchemaModal } from './SourceSchemaModal';
 import { TableReconcileModal } from './TableReconcileModal';
 import { CriteriaModal } from './CriteriaModal';
 import { ClassifyModal } from './ClassifyModal';
+import { LinkModal } from './LinkModal';
+import { linkDraft } from '../lib/tableLink';
 import { withClasses } from '../lib/classify';
 import { TableFilterPanel } from './TableFilterPanel';
 import { TableGroupPanel } from './TableGroupPanel';
@@ -74,6 +76,7 @@ import { TOTALS_KIND, totalsOf } from '../lib/tableTotals';
 import { TableTotalsModal, TableTotalsPanel } from './TableTotalsPanel';
 import {
   CLASSIFY_KIND,
+  LINK_KIND,
   EXCEL_KIND,
   FILTER_KIND,
   FOLDER_KIND,
@@ -295,6 +298,9 @@ export function WorkflowEditor({
   );
   const [classifyFor, setClassifyFor] = useState<string | null>(
     openKind === CLASSIFY_KIND ? openStep : null,
+  );
+  const [linkFor, setLinkFor] = useState<string | null>(
+    openKind === LINK_KIND ? openStep : null,
   );
   // CR-019: side panels fold away; name and description in a dialog; check state on the bar.
   const [paletteOpen, setPaletteOpen] = useState(true);
@@ -585,6 +591,17 @@ export function WorkflowEditor({
     ) {
       setSelection({ kind: 'node', id: target.id });
       setClassifyFor(target.id);
+    }
+    // CR-044 §4: and for a link step once both tables reach it.
+    if (
+      next !== definition &&
+      target?.type === LINK_KIND &&
+      !target.params.link &&
+      inputSchema(next, target.id, 'left') &&
+      inputSchema(next, target.id, 'right')
+    ) {
+      setSelection({ kind: 'node', id: target.id });
+      setLinkFor(target.id);
     }
   };
 
@@ -1439,6 +1456,25 @@ export function WorkflowEditor({
                       </p>
                     </>
                   )}
+                  {selectedNode.type === LINK_KIND && (
+                    <>
+                      <Button
+                        variant='outline'
+                        className='mt-1 mb-2.5'
+                        onClick={() => setLinkFor(selectedNode.id)}
+                      >
+                        Cách ghép…
+                      </Button>
+                      <p className='finding-sub'>
+                        {!inputSchema(definition, selectedNode.id, 'left') ||
+                        !inputSchema(definition, selectedNode.id, 'right')
+                          ? 'Nối hai bảng đã khai báo cột vào cổng trái và cổng phải.'
+                          : linkDraft(selectedNode.params)
+                            ? `Ghép vào “${linkDraft(selectedNode.params)!.name}”.`
+                            : 'Chưa có cách ghép.'}
+                      </p>
+                    </>
+                  )}
                   {technical.on && (
                     <Field>
                       <FieldLabel htmlFor={`${id}-step-id`}>Mã bước</FieldLabel>
@@ -1471,7 +1507,8 @@ export function WorkflowEditor({
                           selectedNode.type === FOLDER_KIND ||
                           selectedNode.type === FILTER_KIND ||
                           selectedNode.type === GROUP_KIND ||
-                          selectedNode.type === CLASSIFY_KIND
+                          selectedNode.type === CLASSIFY_KIND ||
+                          selectedNode.type === LINK_KIND
                         ) &&
                           // CR-034: set in the step's dialog only, technical view too.
                           selectedNode.type !== TOTALS_KIND &&
@@ -1827,6 +1864,28 @@ export function WorkflowEditor({
               onClose={() => setClassifyFor(null)}
             />
           )}
+
+        {linkFor && definition.nodes.some((node) => node.id === linkFor) && (
+          <LinkModal
+            definition={definition}
+            nodeId={linkFor}
+            stepTitle={nameOf(linkFor)}
+            stepLabel={(step) => {
+              const node = definition.nodes.find((n) => n.id === step);
+              return (node && usedName(node)) || nameOf(step);
+            }}
+            onSave={(params) => {
+              apply({
+                ...definition,
+                nodes: definition.nodes.map((n) =>
+                  n.id === linkFor ? { ...n, params } : n,
+                ),
+              });
+              setLinkFor(null);
+            }}
+            onClose={() => setLinkFor(null)}
+          />
+        )}
       </div>
     </div>
   );
@@ -1948,7 +2007,7 @@ function ParamField({
       </Field>
     );
   }
-  if (param.kind.kind === 'totals' || param.kind.kind === 'classes') {
+  if (['totals', 'classes', 'link'].includes(param.kind.kind)) {
     return null; // CR-034, CR-044: set in the step's dialog.
   }
   return (
@@ -1957,7 +2016,7 @@ function ParamField({
       <Input
         id={id}
         type='text'
-        maxLength={param.kind.max}
+        maxLength={param.kind.kind === 'text' ? param.kind.max : undefined}
         value={typeof value === 'string' ? value : ''}
         onChange={(event) => onChange(event.target.value || undefined)}
       />
@@ -2120,9 +2179,13 @@ function NameDialog({
 /** Steps whose settings open in a modal (and so can be viewed read-only). */
 export const hasSettings = (kind: string) =>
   readsWorkbook(kind) ||
-  [TABLE_RECONCILE_KIND, CHECK_KIND, TOTALS_KIND, CLASSIFY_KIND].includes(
-    kind,
-  );
+  [
+    TABLE_RECONCILE_KIND,
+    CHECK_KIND,
+    TOTALS_KIND,
+    CLASSIFY_KIND,
+    LINK_KIND,
+  ].includes(kind);
 
 /**
  * View mode: a step's settings in the same modal as the editor, read-only
@@ -2183,6 +2246,16 @@ export function StepSettingsView({
           nodeId={nodeId}
           stepTitle={title}
           stepLabel={(n) => n.id}
+          onSave={none}
+          onClose={onClose}
+        />
+      )}
+      {node.type === LINK_KIND && (
+        <LinkModal
+          definition={definition}
+          nodeId={nodeId}
+          stepTitle={title}
+          stepLabel={(step) => step}
           onSave={none}
           onClose={onClose}
         />

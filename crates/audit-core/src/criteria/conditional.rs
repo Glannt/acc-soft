@@ -405,14 +405,12 @@ pub(super) fn undetermined(
             .and_then(|c| c.label.clone())
             .unwrap_or_else(|| key.to_string())
     };
-    let by_row: HashMap<SourceRow, &TableRecord> = records
-        .iter()
-        .filter_map(|r| r.source_rows().first().map(|row| (*row, r)))
-        .collect();
     let mut out = Vec::new();
-    for result in results
+    // One result per record, in order; records may share their source rows.
+    for (result, record) in results
         .iter()
-        .filter(|r| r.outcome == Outcome::InsufficientData)
+        .zip(records)
+        .filter(|(r, _)| r.outcome == Outcome::InsufficientData)
     {
         let first = result.rows.first().copied().unwrap_or(SourceRow::from(0));
         let truth_of = |id: &str| {
@@ -437,7 +435,7 @@ pub(super) fn undetermined(
             {
                 let keys = reads(criterion);
                 let shown = criterion.label.as_deref().unwrap_or(&criterion.id);
-                for record in result.rows.iter().filter_map(|row| by_row.get(row)) {
+                {
                     let values: Vec<&CellValue> =
                         keys.iter().map(|k| cell_value(record, k)).collect();
                     if criterion_truth(criterion, &keys, &values) != Truth::Unknown {
