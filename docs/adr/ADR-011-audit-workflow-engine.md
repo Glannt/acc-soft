@@ -19,6 +19,15 @@ The project owner wants an n8n-like, node-based way to assemble the reconciliati
 
 Option 3. A new `crates/workflow-engine` validates and executes declarative workflows whose nodes come only from a built-in catalog. No code, HTTP or plugin nodes. Each run records the workflow version, configuration versions and source file hashes.
 
+## Amendment 24/12/2026 — outputs worked out from parameters (CR-044 §5.1, LNK-004)
+
+CR-044 (approved by the project owner 24/12/2026) needs a step whose outputs depend on the classes the user makes. The catalog stays closed and declarative:
+
+- Inputs stay fixed. Outputs are the fixed ones plus one per class of the step's `classes` parameter (`catalog::outputs_of`), at most 12. Validation, execution and the diagram all use this one function; the UI mirrors it (`outputsOf`).
+- The port of a class is `class:<id>`, never its name. Renaming or reordering classes keeps their wires. A wire from a removed class is a validation error (`EDGE_PORT_UNKNOWN`) and is never moved to another class.
+- All class outputs carry `SOURCE_TABLE`, so edge types are still checked before a run.
+- No step kind is special in the engine: the outputs follow from the parameter kind `classes`.
+
 ## Consequences
 
 - Stays offline and deterministic; fits the production boundary without the ADR-008 sandbox.

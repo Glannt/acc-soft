@@ -416,6 +416,7 @@ fn the_catalog_lists_exactly_the_dynamic_kinds() {
             "table.filter",
             "table.group",
             "table.totals",
+            "table.classify",
             "flow.merge_findings",
             "output.excel",
             "output.store_run",
@@ -474,6 +475,9 @@ fn the_catalog_is_closed_and_has_no_code_or_network_nodes() {
         let legacy = ["flow.merge_findings", "output.store_run"].contains(&kind);
         let expected = if legacy {
             NodeStatus::Legacy
+        } else if kind == "table.classify" {
+            // LNK-004 gives it its outputs; LNK-005 makes it run.
+            NodeStatus::Reserved
         } else {
             NodeStatus::Available
         };
@@ -617,4 +621,119 @@ fn a_merged_folder_needs_its_code_column() {
         folder(json!({ "schema": "a", "mode": "all" })),
         ["PARAM_INVALID"]
     );
+}
+
+// ---------------------------------------------------------------------------
+// Outputs worked out from a step's parameters (CR-044 §5.1, LNK-004)
+// ---------------------------------------------------------------------------
+
+/// f1 → split; each of `wired` (an output of split) → a check of its own.
+fn split(classes: &Value, wired: &[&str]) -> Value {
+    let mut workflow = base();
+    let nodes = workflow["nodes"].as_array_mut().unwrap();
+    nodes
+        .push(json!({ "id": "split", "type": "table.classify", "params": { "classes": classes } }));
+    for (i, _) in wired.iter().enumerate() {
+        nodes.push(json!({ "id": format!("c{i}"), "type": "check.criteria", "params": { "criteria": "x" } }));
+    }
+    push_edge(&mut workflow, ("f1", "table"), ("split", "table"));
+    for (i, port) in wired.iter().enumerate() {
+        push_edge(&mut workflow, ("split", port), (&format!("c{i}"), "table"));
+    }
+    workflow
+}
+
+/// Problems besides "not usable yet".
+fn split_codes(classes: &Value, wired: &[&str]) -> Vec<&'static str> {
+    let mut found = codes(&split(classes, wired));
+    found.retain(|code| *code != "NODE_RESERVED");
+    found
+}
+
+#[test]
+fn a_step_has_one_output_for_each_class_the_user_made() {
+    let classes = json!([{ "id": "k1", "name": "Loại một" }, { "id": "k2", "name": "Loại hai" }]);
+    let params = json!({ "classes": classes });
+    let spec = workflow_engine::catalog::spec("table.classify").unwrap();
+    let outputs = workflow_engine::catalog::outputs_of(spec, params.as_object().unwrap());
+    let shown: Vec<_> = outputs
+        .iter()
+        .map(|o| (o.name.as_str(), o.label.as_deref().unwrap()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("class:k1", "Loại một"),
+            ("class:k2", "Loại hai"),
+            ("unclassified", "Chưa phân loại"),
+            ("insufficient", "Chưa đủ dữ liệu"),
+            ("all", "Tất cả"),
+        ]
+    );
+    assert!(
+        outputs
+            .iter()
+            .all(|o| o.data == Some(DataType::SourceTable))
+    );
+    let every = [
+        "class:k1",
+        "class:k2",
+        "unclassified",
+        "insufficient",
+        "all",
+    ];
+    assert_eq!(split_codes(&classes, &every), Vec::<&str>::new());
+}
+
+/// AC-7: a wire holds the class's id, so its name and place may change.
+#[test]
+fn renaming_or_reordering_classes_keeps_their_wires() {
+    let after = json!([{ "id": "k2", "name": "Tên khác" }, { "id": "k1", "name": "Loại hai" }]);
+    assert_eq!(
+        split_codes(&after, &["class:k1", "class:k2"]),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn a_wire_from_a_class_that_is_gone_is_a_problem() {
+    let left = json!([{ "id": "k1", "name": "Loại một" }]);
+    assert_eq!(
+        split_codes(&left, &["class:k1", "class:k2"]),
+        // The check the wire fed has no table any more.
+        ["EDGE_PORT_UNKNOWN", "INPUT_UNCONNECTED"]
+    );
+    // A class never takes the place of a fixed output.
+    let named_all = json!([{ "id": "all", "name": "Mọi thứ" }]);
+    assert_eq!(
+        split_codes(&named_all, &["all", "class:all"]),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn classes_have_unique_ids_and_names_and_at_most_twelve() {
+    let class = |id: &str, name: &str| json!({ "id": id, "name": name });
+    let many = |n: usize| {
+        json!(
+            (0..n)
+                .map(|i| class(&format!("k{i}"), &format!("Loại {i}")))
+                .collect::<Vec<_>>()
+        )
+    };
+    assert_eq!(split_codes(&many(12), &[]), Vec::<&str>::new());
+    for wrong in [
+        many(0),
+        many(13),
+        json!("k1"),
+        json!([class("k1", "A"), class("k1", "B")]),
+        json!([class("k1", "A"), class("k2", " a ")]),
+        json!([class("Khóa", "A")]),
+        json!([class("k1", "tất cả")]),
+        json!([class("k1", " ")]),
+        json!([class("k1", &"a".repeat(81))]),
+        json!([{ "id": "k1", "name": "A", "script": "x" }]),
+    ] {
+        assert_eq!(split_codes(&wrong, &[]), ["PARAM_INVALID"], "{wrong}");
+    }
 }

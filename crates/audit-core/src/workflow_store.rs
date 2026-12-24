@@ -1742,6 +1742,9 @@ pub struct GraphEdge {
     pub to_port: String,
     /// What travels on it, in Vietnamese ("Chi tiết hóa đơn").
     pub data_label: String,
+    /// CR-044: the name of the output when the step has several of one type
+    /// ("Tất cả", or a class of the user).
+    pub branch: Option<String>,
 }
 
 /// A stored version drawn as a diagram.
@@ -1760,7 +1763,7 @@ fn parse_definition(definition: &str) -> Result<workflow_engine::Workflow, Workf
 }
 
 fn graph_of(key: &str, info: VersionInfo, workflow: workflow_engine::Workflow) -> WorkflowGraph {
-    use workflow_engine::catalog::{resolve, spec};
+    use workflow_engine::catalog::{outputs_of, spec};
     let nodes = workflow
         .nodes
         .iter()
@@ -1781,22 +1784,26 @@ fn graph_of(key: &str, info: VersionInfo, workflow: workflow_engine::Workflow) -
         .edges
         .iter()
         .map(|edge| {
-            let data_label = workflow
+            let output = workflow
                 .nodes
                 .iter()
                 .find(|node| node.id == edge.from.node)
                 .and_then(|node| {
-                    let port = spec(&node.kind)?.output(&edge.from.port)?;
-                    resolve(&port.data, &node.params)
-                })
-                .map(|data| data.label().to_string())
-                .unwrap_or_default();
+                    outputs_of(spec(&node.kind)?, &node.params)
+                        .into_iter()
+                        .find(|output| output.name == edge.from.port)
+                });
             GraphEdge {
                 from_node: edge.from.node.clone(),
                 from_port: edge.from.port.clone(),
                 to_node: edge.to.node.clone(),
                 to_port: edge.to.port.clone(),
-                data_label,
+                data_label: output
+                    .as_ref()
+                    .and_then(|o| o.data)
+                    .map(|data| data.label().to_string())
+                    .unwrap_or_default(),
+                branch: output.and_then(|o| o.label),
             }
         })
         .collect();

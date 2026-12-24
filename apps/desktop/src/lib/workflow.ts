@@ -67,6 +67,8 @@ export function layout(graph: Pick<WorkflowGraph, "nodes">): Layout {
   };
 }
 
+export const shorten = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
 /** A curve from the right side of `from` to the left side of `to`. */
 export function edgePath(from: Box, to: Box): string {
   const x1 = from.x + NODE_WIDTH;

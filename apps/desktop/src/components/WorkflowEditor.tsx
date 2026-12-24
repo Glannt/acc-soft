@@ -45,6 +45,7 @@ import {
   connect,
   isValidId,
   moveNode,
+  outputsOf,
   portType,
   removeEdge,
   removeNode,
@@ -766,6 +767,10 @@ export function WorkflowEditor({
   const portOf = (ref: PortRef) => {
     const found = definition.nodes.find((n) => n.id === ref.node);
     return found ? portLabel(found, ref.port, catalog) : ref.port;
+  };
+  const branchOf = (ref: PortRef) => {
+    const from = definition.nodes.find((n) => n.id === ref.node);
+    return from && outputsOf(catalog, from).find((p) => p.name === ref.port)?.label;
   };
   /** One end of a connection, in words or in codes. */
   const endText = (ref: PortRef) =>
@@ -1534,16 +1539,16 @@ export function WorkflowEditor({
                     </div>
                   )}
 
-                  {selectedSpec && selectedSpec.outputs.length > 0 && (
+                  {selectedNode && outputsOf(catalog, selectedNode).length > 0 && (
                     <div className='wf-ports'>
                       <h4>Gửi dữ liệu</h4>
-                      {selectedSpec.outputs.map((port) => (
+                      {outputsOf(catalog, selectedNode).map((port) => (
                         <OutputRow
                           key={port.name}
                           label={
                             technical.on
                               ? `${port.name} · ${dataLabel(portType(port, selectedNode.params))}`
-                              : dataLabel(portType(port, selectedNode.params))
+                              : portLabel(selectedNode, port.name, catalog)
                           }
                           targets={compatibleTargets(definition, catalog, {
                             node: selectedNode.id,
@@ -1684,6 +1689,7 @@ export function WorkflowEditor({
               toNode: edge.to.node,
               toPort: edge.to.port,
               dataLabel: '',
+              branch: branchOf(edge.from),
             }))}
             onClose={() => setTrialOpen(false)}
             onOpenRun={() => undefined}
@@ -1889,8 +1895,8 @@ function ParamField({
       </Field>
     );
   }
-  if (param.kind.kind === 'totals') {
-    return null; // CR-034: set in the step's dialog.
+  if (param.kind.kind === 'totals' || param.kind.kind === 'classes') {
+    return null; // CR-034, CR-044: set in the step's dialog.
   }
   return (
     <Field>

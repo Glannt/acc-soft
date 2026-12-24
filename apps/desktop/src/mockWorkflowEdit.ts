@@ -33,6 +33,7 @@ import type {
   WorkflowVersion,
   VersionDraft,
 } from "./types";
+import { outputsOf } from "./lib/workflowEditor";
 import orderSeedJson from "./seeds/hdct-bc-theo-don.json";
 import saleConditionalJson from "../../../crates/audit-core/tests/fixtures/sale_rules_conditional.json";
 
@@ -103,6 +104,11 @@ export const catalog: WorkflowCatalog = {
       tableParam("left_table", "Bảng trái"),
       tableParam("right_table", "Bảng phải"),
     ]),
+    spec("table.classify", "Phân loại", "Chia các dòng của một bảng vào các loại bạn đặt, mỗi loại một nhánh ra. Bước này chưa có trong bản hiện tại.", [fixed("table", "SOURCE_TABLE")], [
+      { ...fixed("unclassified", "SOURCE_TABLE", false), label: "Chưa phân loại" },
+      { ...fixed("insufficient", "SOURCE_TABLE", false), label: "Chưa đủ dữ liệu" },
+      { ...fixed("all", "SOURCE_TABLE", false), label: "Tất cả" },
+    ], [{ name: "classes", label: "Các loại", kind: { kind: "classes", max_items: 12, max_chars: 80 }, required: true }], "RESERVED"),
     spec("output.excel", "Xuất Excel", "Ghi kết quả của các bước Kiểm tra, Đối soát ra tệp Excel mới, tô màu dòng theo mức độ. Thư mục lưu chọn khi chạy. Không sửa tệp đã nạp, không ghi đè tệp có sẵn.", [fixed("findings", "FINDINGS", true, true)], [], [
       { name: "mode", label: "Kiểu tệp", kind: { kind: "choice", options: ["report", "copy"] }, required: false },
       { name: "name", label: "Tên tệp", kind: { kind: "text", max: 80 }, required: false },
@@ -194,13 +200,13 @@ export function graphOf(key: string, entry: Stored): WorkflowGraph {
     }),
     edges: definition.edges.map((e) => {
       const from = definition.nodes.find((n) => n.id === e.from.node);
-      const port = catalog.nodes.find((c) => c.kind === from?.type)?.outputs.find((p) => p.name === e.from.port);
+      const port = from && outputsOf(catalog, from).find((p) => p.name === e.from.port);
       const file = typeof from?.params.file === "string" ? from.params.file : "";
       const type: WorkflowDataType | null =
         port?.data.kind === "fixed"
           ? port.data.type
           : ({ daily_report: "DAILY_REPORT", invoice_detail: "INVOICE_DETAIL", return_detail: "RETURN_DETAIL" } as Record<string, WorkflowDataType>)[file] ?? null;
-      return { fromNode: e.from.node, fromPort: e.from.port, toNode: e.to.node, toPort: e.to.port, dataLabel: label(type) };
+      return { fromNode: e.from.node, fromPort: e.from.port, toNode: e.to.node, toPort: e.to.port, dataLabel: label(type), branch: port?.label ?? null };
     }),
   };
 }

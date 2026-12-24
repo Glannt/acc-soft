@@ -4,7 +4,7 @@
 // "Kỹ thuật" view. Presentation only: nothing here changes a definition.
 
 import type { Tone } from "./format";
-import { portType, specOf } from "./workflowEditor";
+import { CLASS_PORT, outputsOf, portType, specOf } from "./workflowEditor";
 import type { DefEdge, DefNode, DefinitionDiff } from "./workflowEditor";
 import type { LicenseView, WorkflowCatalog, WorkflowProblem } from "../types";
 
@@ -78,9 +78,12 @@ export function portLabel(
   catalog: WorkflowCatalog,
 ): string {
   const spec = specOf(catalog, node.type);
-  const found = [...(spec?.inputs ?? []), ...(spec?.outputs ?? [])].find((item) => item.name === port);
+  const found = [...(spec?.inputs ?? []), ...outputsOf(catalog, node)].find((item) => item.name === port);
   if (!found) {
-    return port;
+    return port.startsWith(CLASS_PORT) ? "loại đã xóa" : port;
+  }
+  if (found.label) {
+    return found.label;
   }
   const type = portType(found, node.params);
   const label = type ? (catalog.dataTypes.find((item) => item.type === type)?.label ?? type) : "Dữ liệu theo loại tệp";
@@ -165,8 +168,8 @@ export function problemText(
   const portOwner = (port: string) =>
     owner ??
     nodes.find((node) => {
-      const spec = specOf(catalog, node.type);
-      return [...(spec?.inputs ?? []), ...(spec?.outputs ?? [])].some((item) => item.name === port);
+      const inputs = specOf(catalog, node.type)?.inputs ?? [];
+      return [...inputs, ...outputsOf(catalog, node)].some((item) => item.name === port);
     });
   return (
     problem.message

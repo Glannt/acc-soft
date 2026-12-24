@@ -314,7 +314,7 @@ export function StepSummary({
       <dl className="wf-facts">
         <div>
           <dt>Nhận từ</dt>
-          <dd>{from.length === 0 ? "Không" : from.map((edge) => (edge.dataLabel ? `${labelOf(edge.fromNode)} (${edge.dataLabel})` : labelOf(edge.fromNode))).join(", ")}</dd>
+          <dd>{from.length === 0 ? "Không" : from.map((edge) => (edge.branch || edge.dataLabel ? `${labelOf(edge.fromNode)} (${edge.branch || edge.dataLabel})` : labelOf(edge.fromNode))).join(", ")}</dd>
         </div>
         <div>
           <dt>Gửi tới</dt>

@@ -106,7 +106,10 @@ function sideOf(graph: WorkflowGraph): Side {
   return {
     name: graph.name,
     stepName: (id) => graph.nodes.find((node) => node.id === id)?.label ?? id,
-    dataOf: (edge) => graph.edges.find(same(edge))?.dataLabel || null,
+    dataOf: (edge) => {
+      const found = graph.edges.find(same(edge));
+      return found?.branch || found?.dataLabel || null;
+    },
   };
 }
 

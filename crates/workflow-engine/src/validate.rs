@@ -152,6 +152,10 @@ fn check_params(
                 max_columns,
                 max_chars,
             } => totals_valid(value, max_items, max_columns, max_chars),
+            ParamKind::Classes {
+                max_items,
+                max_chars,
+            } => classes_valid(value, spec, max_items, max_chars),
         };
         if !valid {
             let expected = match param.kind {
@@ -169,6 +173,12 @@ fn check_params(
                     ..
                 } => format!(
                     "1–{max_items} tổng, mỗi tổng có mã, tên không trùng và 1–{max_columns} cột (bảng trái hoặc phải)"
+                ),
+                ParamKind::Classes {
+                    max_items,
+                    max_chars,
+                } => format!(
+                    "1–{max_items} loại, mỗi loại có mã (chữ thường, số, _ hoặc -) và tên không trùng nhau hay trùng tên nhánh có sẵn, tên tối đa {max_chars} ký tự"
                 ),
             };
             errors.push(
@@ -218,6 +228,32 @@ fn totals_valid(value: &Value, max_items: usize, max_columns: usize, max_chars: 
                         })
                 })
         })
+}
+
+/// CR-044 §5.1: the shape of a list of classes; ids unique, and names too,
+/// also against the step's fixed outputs ("Tất cả").
+fn classes_valid(value: &Value, spec: &NodeSpec, max_items: usize, max_chars: usize) -> bool {
+    let mut ids = HashSet::new();
+    let mut names: HashSet<String> = spec
+        .outputs
+        .iter()
+        .filter_map(|port| Some(port.label?.to_lowercase()))
+        .collect();
+    value.as_array().is_some_and(|items| {
+        (1..=max_items).contains(&items.len())
+            && items.iter().all(|item| {
+                let text = |key: &str| item.get(key).and_then(Value::as_str);
+                let (Some(id), Some(name)) = (text("id"), text("name")) else {
+                    return false;
+                };
+                item.as_object().is_some_and(|fields| fields.len() == 2)
+                    && valid_id(id)
+                    && !name.trim().is_empty()
+                    && name.chars().count() <= max_chars
+                    && ids.insert(id)
+                    && names.insert(name.trim().to_lowercase())
+            })
+    })
 }
 
 struct Graph<'w> {
@@ -337,7 +373,9 @@ fn check_edges(
         let (Some(from_spec), Some(to_spec)) = (graph.specs.get(from), graph.specs.get(to)) else {
             continue;
         };
-        let out = from_spec.output(&edge.from.port);
+        let out = catalog::outputs_of(from_spec, params_of(workflow, graph, from))
+            .into_iter()
+            .find(|output| output.name == edge.from.port);
         let inp = to_spec.input(&edge.to.port);
         for (port, node, missing) in [
             (&edge.from.port, from, out.is_none()),
@@ -373,7 +411,7 @@ fn check_edges(
             );
         }
 
-        let given = resolve(&out.data, params_of(workflow, graph, from));
+        let given = out.data;
         let wanted = resolve(&inp.data, params_of(workflow, graph, to));
         if let (Some(given), Some(wanted)) = (given, wanted)
             && given != wanted
@@ -600,7 +638,7 @@ pub fn validate_partial(json: &str) -> Result<ValidatedWorkflow, Vec<WorkflowErr
 
 /// The workflow with every problem that names what is wrong; `Err` when
 /// it cannot be looked at.
-fn inspect(
+pub(crate) fn inspect(
     workflow: Workflow,
 ) -> Result<(ValidatedWorkflow, Vec<WorkflowError>), Vec<WorkflowError>> {
     if workflow.schema_version != SCHEMA_VERSION {
@@ -658,9 +696,9 @@ fn inspect(
         let Some(spec) = graph.specs.get(node.id.as_str()) else {
             continue;
         };
-        for port in spec.outputs {
-            if let Some(data) = resolve(&port.data, &node.params) {
-                outputs.insert((node.id.clone(), port.name.to_string()), data);
+        for output in catalog::outputs_of(spec, &node.params) {
+            if let Some(data) = output.data {
+                outputs.insert((node.id.clone(), output.name), data);
             }
         }
     }
