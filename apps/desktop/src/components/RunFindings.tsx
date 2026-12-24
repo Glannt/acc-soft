@@ -28,7 +28,7 @@ type StatusFilter = "all" | ReviewStatus;
 interface RunFindingsProps {
   run: AuditRun;
   /** CR-044 §5: rows a "Phân loại" step could not decide; not a clean result. */
-  undecided: number;
+  undecided: string;
   /** A finding's review status changed (WF-098: reviewed in the Workflow tab). */
   onChanged: (finding: Finding) => void;
 }
@@ -127,20 +127,20 @@ export function RunFindings({ run, undecided, onChanged }: RunFindingsProps) {
         </div>
       )}
 
-      {undecided > 0 && (
+      {undecided && (
         <Alert className="mb-2">
-          <AlertTitle>{formatNumber(undecided)} dòng chưa đủ dữ liệu để phân loại</AlertTitle>
-          <AlertDescription>Bấm bước Phân loại trên sơ đồ để xem số dòng mỗi nhánh.</AlertDescription>
+          <AlertTitle>{undecided} chưa đủ dữ liệu để kết luận</AlertTitle>
+          <AlertDescription>Bấm bước Phân loại hoặc Kiểm tra trên sơ đồ để xem số lượng.</AlertDescription>
         </Alert>
       )}
 
       <div className="table-frame">
         {visible.length === 0 ? (
-          run.findings.length === 0 && undecided > 0 ? (
+          run.findings.length === 0 && undecided ? (
             <Empty>
               <EmptyHeader>
                 <EmptyTitle>Không có kết quả nào</EmptyTitle>
-                <EmptyDescription>Còn dòng chưa đủ dữ liệu nên chưa kết luận được là không có chênh lệch.</EmptyDescription>
+                <EmptyDescription>Còn {undecided} chưa đủ dữ liệu nên chưa kết luận được là không có chênh lệch.</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : run.findings.length === 0 ? (

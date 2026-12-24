@@ -122,6 +122,19 @@ Bước Kiểm tra thêm lựa chọn: cột nhóm, và nhóm đạt khi **mọi
 
 Tiêu chí hiện cho tối đa 3 số hạng mỗi vế, trong khi tổng bốn phương thức cần 4. Dùng cột tổng có sẵn trong tệp (Cần trả khách, Khách đã trả), hoặc nâng giới hạn ở LNK-008.
 
+**Đã làm (LNK-008):** bước Kiểm tra xét được theo nhóm dòng; có phép so cùng ngày / khác ngày.
+
+- Tham số của bước: cột nhóm và cách đạt (`group_column`, `group_pass` = `all` hoặc `any`). Không có thì chạy từng dòng như trước.
+- "Mọi dòng đạt": có dòng không đạt thì nhóm không đạt; không có mà còn dòng chưa đủ dữ liệu thì cả nhóm chưa đủ dữ liệu. "Ít nhất một dòng đạt": có một dòng đạt là nhóm đạt; không có mà còn dòng chưa đủ dữ liệu thì cả nhóm chưa đủ dữ liệu.
+- Mỗi nhóm không đạt là một phát hiện, kèm mọi dòng đã xét và kết quả từng dòng; mức độ lấy theo quy tắc nặng nhất. Nhóm chưa đủ dữ liệu không tạo phát hiện, trừ khi bộ tiêu chí tự đặt mức cho trường hợp này; lần chạy vẫn ghi số nhóm đó và không báo là sạch.
+- **Khác với kiểm từng dòng:** khi xét theo nhóm, dòng không xác định được không làm dừng lần chạy. Spec §5.6 ghi "cả lần chạy dừng", §5.14 ghi "cả nhóm là chưa đủ dữ liệu". Đang làm theo §5.14 cho kiểm theo nhóm và giữ §5.6 cho kiểm từng dòng, chờ chủ dự án xác nhận.
+- Dòng không có quy tắc nào áp dụng thì tính là đạt. Với "ít nhất một dòng đạt", một dòng như vậy làm cả nhóm đạt dù dòng khác không đạt; cách hiểu này chờ chủ dự án xác nhận. Dòng để trống cột nhóm được gom riêng, ra "Chưa đủ dữ liệu".
+- Chỉ dùng cho bộ "Nếu – thì" trên một bảng; không dùng cho bảng đối soát và Tính tổng. Lõi chạy được cả bộ "Theo luật" cũ, nhưng giao diện chỉ mở bộ cũ để xem.
+- Xuất Excel chỉ tô những dòng không đạt của nhóm; danh sách kết quả vẫn nêu mọi dòng của nhóm. Còn dòng hoặc nhóm chưa đủ dữ liệu (kể cả ở bước Phân loại) thì tệp xuất ghi "Chưa đầy đủ".
+- **Cùng ngày / khác ngày** so ngày lịch của hai cột Ngày giờ, dùng ở Kiểm tra và Phân loại. Ô trống hoặc không đọc được ra "không xác định", không ra "khác ngày" (AC-10).
+- Giới hạn 3 số hạng mỗi vế giữ nguyên; dùng cột tổng có sẵn trong tệp.
+- Xem trước trong hộp Bộ tiêu chí vẫn theo từng dòng và dừng khi có dòng chưa đủ dữ liệu.
+
 ## 6. Giao diện
 
 - **Ghép bảng:** cấu hình viết thành câu có ô chọn. Có tệp mẫu thì xem trước từng dòng trái cùng các dòng khớp và lý do dòng khác bị loại.

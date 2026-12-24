@@ -174,5 +174,5 @@ it('a run with undecided rows names the steps and their counts', () => {
       { nodeId: 'a', branches: [branch('unclassified', 3), branch('insufficient', 0)] },
       { nodeId: 'b', branches: [branch('class:l1', 1), branch('insufficient', 4)] },
     ]),
-  ).toEqual([{ nodeId: 'b', records: 4 }]);
+  ).toEqual([{ nodeId: 'b', records: 4, groups: false }]);
 });

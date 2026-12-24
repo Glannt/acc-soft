@@ -34,6 +34,8 @@ import {
   withoutUnusedCopies,
 } from '../lib/conditionalDraft';
 import type { ConditionalDraft, CriterionItem } from '../lib/conditionalDraft';
+import { GROUP_PASS } from '../lib/rowGroups';
+import type { GroupPass, RowGroups } from '../lib/rowGroups';
 import { checkItemFromPreview, codeChoices } from '../lib/resultTable';
 import { keyFromLabel } from '../lib/sourceSchema';
 import type {
@@ -130,9 +132,11 @@ type Previewed = CheckPreview & { definition: CriteriaSetDefinition };
 interface CriteriaModalProps {
   stepTitle: string;
   criteriaKey: string | null;
+  /** CR-044 §5.2: the groups the step judges; `null` = line by line. */
+  groups: RowGroups | null;
   /** `null` when the step has no usable input yet. */
   source: CheckSource | null;
-  onSaved: (saved: Saved) => void;
+  onSaved: (saved: Saved, groups: RowGroups | null) => void;
   onClose: () => void;
 }
 
@@ -144,6 +148,7 @@ interface CriteriaModalProps {
 export function CriteriaModal({
   stepTitle,
   criteriaKey,
+  groups: savedGroups,
   source,
   onSaved,
   onClose,
@@ -185,6 +190,8 @@ export function CriteriaModal({
   const [notice, setNotice] = useState<string | null>(null);
   useToast(notice, 'success');
   const onReconcile = source?.kind === 'RECONCILE';
+  /** `null` = line by line; column "" = not chosen yet. */
+  const [groups, setGroups] = useState<RowGroups | null>(savedGroups);
   // The editor builds `source` on every render; reload only when it really changes.
   const sourceKey = JSON.stringify(source);
 
@@ -276,10 +283,17 @@ export function CriteriaModal({
   }, [criteriaKey, sourceKey]);
 
   const cols = columns ?? [];
-  const problems =
-    !legacy && columns && columns.length > 0 && options.length > 0
+  // Only the lines of a table have groups; an older set cannot be saved here.
+  const groupable = source?.kind === 'FILE' && !legacy;
+  const usedGroups = groupable ? groups : null;
+  const problems = [
+    ...(!legacy && columns && columns.length > 0 && options.length > 0
       ? conditionalProblems(draft, cols, options)
-      : [];
+      : []),
+    ...(columns && usedGroups && !cols.some((c) => c.key === usedGroups.column)
+      ? ['Chọn cột nhóm.']
+      : []),
+  ];
   const ready = cols.length > 0;
 
   const update = (patch: Partial<ConditionalDraft>) => {
@@ -440,7 +454,7 @@ export function CriteriaModal({
         ...(all ?? []).filter((s) => s.key !== result.key),
         result,
       ]);
-      onSaved(result);
+      onSaved(result, usedGroups);
     } catch (cause) {
       setErrors(messageLines(cause));
     } finally {
@@ -622,6 +636,88 @@ export function CriteriaModal({
               />
             </Field>
           </FieldGroup>
+
+          {groupable && (
+            <FieldGroup className='mt-3 grid grid-cols-3 gap-3'>
+              <Field>
+                <FieldLabel htmlFor={`${fieldId}-by`}>Xét theo</FieldLabel>
+                <Select
+                  id={`${fieldId}-by`}
+                  value={groups ? 'group' : 'line'}
+                  disabled={!!readOnly}
+                  onChange={(event) =>
+                    setGroups(
+                      event.target.value === 'group'
+                        ? { column: '', pass: 'all' }
+                        : null,
+                    )
+                  }
+                >
+                  <option value='line'>Từng dòng</option>
+                  <option value='group'>Nhóm dòng</option>
+                </Select>
+              </Field>
+              {groups && (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor={`${fieldId}-group`}>
+                      Các dòng cùng giá trị ở cột
+                    </FieldLabel>
+                    <Select
+                      id={`${fieldId}-group`}
+                      value={groups.column}
+                      disabled={!!readOnly}
+                      onChange={(event) =>
+                        setGroups({ ...groups, column: event.target.value })
+                      }
+                    >
+                      <option value=''>Chọn cột</option>
+                      {cols.map((c) => (
+                        <option
+                          key={c.key}
+                          value={c.key}
+                        >
+                          {c.label ?? c.key}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${fieldId}-pass`}>
+                      Nhóm đạt khi
+                    </FieldLabel>
+                    <Select
+                      id={`${fieldId}-pass`}
+                      value={groups.pass}
+                      disabled={!!readOnly}
+                      onChange={(event) =>
+                        setGroups({
+                          ...groups,
+                          pass: event.target.value as GroupPass,
+                        })
+                      }
+                    >
+                      {Object.entries(GROUP_PASS).map(([value, label]) => (
+                        <option
+                          key={value}
+                          value={value}
+                        >
+                          {label}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </>
+              )}
+            </FieldGroup>
+          )}
+          {usedGroups && (
+            <p className='finding-sub mt-2'>
+              Dòng không có quy tắc nào áp dụng thì tính là đạt. Dòng để trống
+              cột nhóm thì chưa đủ dữ liệu. Phần Xem trước chỉ xét từng dòng và dừng
+              khi có dòng chưa đủ dữ liệu; xem kết quả nhóm bằng “Chạy thử”.
+            </p>
+          )}
 
           {legacy ? (
             <LegacySummary

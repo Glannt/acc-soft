@@ -172,6 +172,10 @@ const stepCodes: Record<string, string> = {
   // CR-044 §5: "Phân loại".
   CLASSES_CHANGED: "Các loại của bước không còn khớp điều kiện đã lưu; mở bước Phân loại, xem lại rồi bấm Lưu",
   CLASS_COLUMN_EXISTS: "Bảng vào đã có cột trùng với cột kết quả của bước Phân loại; đặt tên cột kết quả khác",
+  // CR-044 §5.2: "Kiểm tra" by groups of lines.
+  CHECK_GROUP_COLUMN_UNKNOWN: "Bước Kiểm tra xét theo nhóm nhưng bảng vào không còn cột nhóm; mở bước, chọn lại cột",
+  CHECK_GROUP_SET_UNSUPPORTED: "Bộ tiêu chí dạng cũ không xét theo nhóm được; dùng bộ “Nếu – thì” hoặc chọn xét từng dòng",
+  CHECK_GROUP_NEEDS_LINES: "Bước Kiểm tra chỉ xét theo nhóm khi đọc một bảng; bảng đối soát và Tính tổng không có nhóm dòng",
   // CR-044 §4: "Ghép bảng".
   LINK_KEYS_INVALID: "Bước Ghép bảng chưa có cặp cột phải bằng nhau (hoặc có quá 5 cặp)",
   LINK_COLUMN_UNKNOWN: "Bước Ghép bảng chọn một cột bảng vào không còn; mở bước, chọn lại cột",

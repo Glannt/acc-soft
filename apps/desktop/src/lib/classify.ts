@@ -10,6 +10,7 @@ import type { OpOption } from "./cells";
 import { tableSource, textList, LINK_KIND, everyStep } from "./tableFilter";
 import { linkDraft } from "./tableLink";
 import { keyFromLabel } from "./sourceSchema";
+import { formatNumber } from "./format";
 import { CLASS_PORT } from "./workflowEditor";
 import type { DefNode, Definition } from "./workflowEditor";
 import type { ClassificationDefinition, CriterionDefinition, RunBranch, SchemaColumn } from "../types";
@@ -210,12 +211,27 @@ export function stepsNaming(
 /** The output of rows that could not be decided (`catalog.rs`). */
 export const INSUFFICIENT_PORT = 'insufficient';
 
-/** The steps of a run with undecided rows: such a run is never a clean result. */
+/** The counts are of groups a "Kiểm tra" step judged (CR-044 §5.2), not of a "Phân loại" step's rows. */
+export const countsGroups = (branches: RunBranch[]) => branches.some(({ port }) => port === 'pass');
+
+/** The steps of a run with undecided rows or groups: such a run is never a clean result. */
 export const undecidedSteps = (
   nodes: { nodeId: string; branches?: RunBranch[] }[],
-): { nodeId: string; records: number }[] =>
-  nodes.flatMap(({ nodeId, branches }) =>
-    (branches ?? [])
+): { nodeId: string; records: number; groups: boolean }[] =>
+  nodes.flatMap(({ nodeId, branches = [] }) =>
+    branches
       .filter(({ port, records }) => port === INSUFFICIENT_PORT && records > 0)
-      .map(({ records }) => ({ nodeId, records })),
+      .map(({ records }) => ({ nodeId, records, groups: countsGroups(branches) })),
   );
+
+/** "3 dòng và 1 nhóm": what a run could not decide; "" when nothing. */
+export function undecidedText(nodes: { nodeId: string; branches?: RunBranch[] }[]): string {
+  const steps = undecidedSteps(nodes);
+  return [false, true]
+    .map((groups) => {
+      const count = steps.filter((s) => s.groups === groups).reduce((sum, { records }) => sum + records, 0);
+      return count > 0 ? `${formatNumber(count)} ${groups ? 'nhóm' : 'dòng'}` : '';
+    })
+    .filter(Boolean)
+    .join(' và ');
+}

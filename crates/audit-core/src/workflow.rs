@@ -31,7 +31,7 @@ use crate::reconcile_tables::{self, ReconcileSet, Side};
 use crate::repository::{self, AuditRun, ReviewStatus, StoredFinding};
 use crate::rules::sort_findings;
 use crate::user_steps::{
-    self, DefRef, FileRef, RecordOutcome, UserReconciled, UserTable, reconcile_outcomes,
+    self, DefRef, FileRef, RecordOutcome, RowGroups, UserReconciled, UserTable, reconcile_outcomes,
 };
 
 /// A file given for one "Tệp Excel" step.
@@ -588,17 +588,25 @@ impl AuditHandler<'_> {
             ("criteria", "criteria_version"),
         )?;
         let picked = table_input(inputs.one("table"), node, "table").or_else(failed)?;
+        let groups = row_groups(node)?;
         let (records_in, checked, mut outcomes, tables) =
             match (inputs.one("table"), inputs.one("reconcile")) {
                 (Some(Data::Table(_) | Data::Tables(_)), None) if picked.is_some() => {
                     let table = picked.unwrap_or_else(|| unreachable!("checked by the guard"));
                     (
                         table.table.records.len(),
-                        user_steps::check_file(&node.id, &criteria_ref, &set, table),
+                        match &groups {
+                            Some(by) => {
+                                user_steps::check_groups(&node.id, &criteria_ref, &set, table, by)
+                            }
+                            None => user_steps::check_file(&node.id, &criteria_ref, &set, table),
+                        },
                         Vec::new(),
                         Vec::new(),
                     )
                 }
+                // Totals and reconciled keys are one record each already.
+                _ if groups.is_some() => return failed("CHECK_GROUP_NEEDS_LINES"),
                 (Some(Data::Totals(totals)), None) => (
                     1,
                     user_steps::check_totals(&node.id, &criteria_ref, &set, totals),
@@ -621,9 +629,18 @@ impl AuditHandler<'_> {
             {
                 failed("CRITERIA_UNDETERMINED")
             } else {
-                failed("DEFINITION_COLUMNS_MISMATCH")
+                failed(match errors.first().map(|e| e.code) {
+                    Some("CHECK_GROUP_COLUMN_UNKNOWN") => "CHECK_GROUP_COLUMN_UNKNOWN",
+                    Some("CHECK_GROUP_SET_UNSUPPORTED") => "CHECK_GROUP_SET_UNSUPPORTED",
+                    _ => "DEFINITION_COLUMNS_MISMATCH",
+                })
             }
         })?;
+        if groups.is_some() {
+            self.used
+                .branches
+                .insert(node.id.clone(), group_counts(&checked_outcomes));
+        }
         outcomes.extend(checked_outcomes);
         let count = findings.len();
         Ok(findings_out(
@@ -648,6 +665,43 @@ impl AuditHandler<'_> {
         let count = set.findings.len();
         Ok(findings_out(set.clone(), count, count))
     }
+}
+
+/// CR-044 §5.2: the groups a check step judges; `None` = line by line.
+fn row_groups(node: &Node) -> Result<Option<RowGroups>> {
+    let param = |name: &str| node.params.get(name).filter(|v| !v.is_null());
+    match (param("group_column"), param("group_pass")) {
+        (None, None) => Ok(None),
+        (Some(column), Some(pass)) => {
+            let column = column.as_str().map(str::to_string);
+            let pass = serde_json::from_value(pass.clone()).ok();
+            match (column, pass) {
+                (Some(column), Some(pass)) => Ok(Some(RowGroups { column, pass })),
+                _ => failed("NODE_PARAM_MISSING"),
+            }
+        }
+        _ => failed("NODE_PARAM_MISSING"),
+    }
+}
+
+/// CR-044 §5.2: how many groups passed, did not, and are not known, kept with
+/// the run like the outputs of a "Phân loại" step.
+fn group_counts(outcomes: &[RecordOutcome]) -> Vec<Branch> {
+    [
+        ("pass", "Nhóm đạt", criteria::Outcome::NoMatch),
+        ("fail", "Nhóm cần kiểm tra", criteria::Outcome::FullMatch),
+        (
+            "insufficient",
+            "Nhóm chưa đủ dữ liệu",
+            criteria::Outcome::InsufficientData,
+        ),
+    ]
+    .map(|(port, label, outcome)| Branch {
+        port: port.to_string(),
+        label: label.to_string(),
+        records: outcomes.iter().filter(|o| o.outcome == outcome).count(),
+    })
+    .into()
 }
 
 /// Steps whose `findings` port carries what the run found (CR-023).
@@ -972,6 +1026,15 @@ impl AuditHandler<'_> {
             .filter(|n| before.contains(n.id.as_str()) && PRODUCERS.contains(&n.kind.as_str()))
             .filter(|n| !self.succeeded.contains(&n.id))
             .count();
+        let undecided = self
+            .used
+            .branches
+            .iter()
+            .filter(|(step, _)| before.contains(step.as_str()))
+            .flat_map(|(_, branches)| branches)
+            .filter(|branch| branch.port == "insufficient")
+            .map(|branch| branch.records)
+            .sum();
         let files: Vec<_> = self
             .used
             .files
@@ -991,7 +1054,7 @@ impl AuditHandler<'_> {
             folder,
             &set.findings,
             &files,
-            missing,
+            excel_export::notice(missing, undecided),
         )
         .or_else(failed)?;
         let count = written.len();
