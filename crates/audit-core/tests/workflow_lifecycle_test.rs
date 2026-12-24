@@ -71,6 +71,17 @@ fn a_rerun_uses_the_workflow_version_of_the_original_run() {
     let again = rerun(&mut conn, first.workflow_run_id.as_ref().unwrap()).unwrap();
     assert_eq!(again.workflow_version, 1, "an older version still re-runs");
     assert!(again.run.findings.iter().any(|f| f.rule_code == "ao"));
+
+    // CR-043 §4: the upgrade removed version 1; the run still has its copy.
+    let upgrade = audit_infrastructure::MIGRATIONS
+        .iter()
+        .find(|m| m.name == "0020_one_version_per_workflow")
+        .unwrap();
+    conn.execute_batch(upgrade.sql).unwrap();
+    assert_eq!(versions(&conn, &key).unwrap().len(), 1);
+    let again = rerun(&mut conn, first.workflow_run_id.as_ref().unwrap()).unwrap();
+    assert_eq!(again.workflow_version, 1);
+    assert!(again.run.findings.iter().any(|f| f.rule_code == "ao"));
 }
 
 #[test]

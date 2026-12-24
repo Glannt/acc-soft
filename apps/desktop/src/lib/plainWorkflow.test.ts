@@ -32,8 +32,13 @@ describe("names instead of codes", () => {
     expect(paramValueText("folder", "D:/KiotViet")).toBe("D:/KiotViet");
   });
 
-  it("offers the technical view through one check (no accounts yet)", () => {
-    expect(canUseTechnicalView()).toBe(true);
+  it("offers the technical view to owner and admin only", () => {
+    const session = (perms: string[]) => ({
+      signedIn: true, accountId: "a", displayName: "A", expiresAt: null, mode: "FULL" as const, reason: null, perms,
+    });
+    expect(canUseTechnicalView(session(["workflow.edit", "settings.edit"]))).toBe(true);
+    expect(canUseTechnicalView(session(["workflow.view", "workflow.run", "run.view", "run.export"]))).toBe(false);
+    expect(canUseTechnicalView(null)).toBe(false);
   });
 });
 

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
 import { loadRunResults } from "../api";
 import { severityLabels, severityTone } from "../lib/audit";
@@ -22,6 +22,7 @@ import {
 import type { CheckItem, Mark, ReconcileFilter } from "../lib/resultTable";
 import type { ReconcileTableData, RunResults } from "../types";
 import { Badge } from "./Badge";
+import { CopyCode } from "./CopyCode";
 import { Select } from "./Select";
 import { TablePager } from "./TablePager";
 import { SearchBox } from "./SearchBox";
@@ -282,7 +283,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
                   onKeyDown={onActivate(toggle)}
                 >
                   <td>
-                    {row.key.join(" · ")}
+                    <CopyCode value={row.key.join(" · ")} />
                     {isDuplicate(row) && (
                       <>
                         {" "}
@@ -409,7 +410,9 @@ export function CheckResultTable({ items }: { items: CheckItem[] }) {
                   onClick={toggle}
                   onKeyDown={onActivate(toggle)}
                 >
-                  <td>{item.label}</td>
+                  <td>
+                    <CopyCode value={item.label} />
+                  </td>
                   {(item.truths ?? []).map((t) => (
                     <td key={t.name} className={t.mark ? `result-cell result-${t.mark.tone}` : undefined}>
                       {t.mark ? <MarkSymbol mark={t.mark} /> : t.text}
@@ -499,9 +502,20 @@ export interface StepFilter {
 
 /**
  * The result tables of a run, stored or trial: every reconciliation table
- * and the checks by order, or only those of `step`.
+ * and the checks by order, or only those of `step`. With more than one table
+ * a filter picks the ones shown; it hides them only, until the run is closed.
  */
-export function ResultTables({ results, step }: { results: RunResults; step?: StepFilter }) {
+export function ResultTables({
+  results,
+  step,
+  findings,
+}: {
+  results: RunResults;
+  step?: StepFilter;
+  /** The run's table of findings, as one more table to show or hide. */
+  findings?: ReactNode;
+}) {
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const reconciles = step ? results.reconciles.filter((t) => t.nodeId === step.nodeId) : results.reconciles;
   const own = step ? results.checks.filter((c) => step.ruleCodes.includes(c.ruleCode)) : results.checks;
   const checks = useMemo(
@@ -521,13 +535,54 @@ export function ResultTables({ results, step }: { results: RunResults; step?: St
     [own],
   );
 
-  if (reconciles.length === 0 && checks.length === 0) {
+  const tables = [
+    ...reconciles.map((stored) => ({
+      id: stored.nodeId,
+      label: `Đối soát ${stored.left.name} ↔ ${stored.right.name} · ${stored.setKey}`,
+    })),
+    ...(checks.length > 0 ? [{ id: "checks", label: "Kiểm tra: đơn cần kiểm tra" }] : []),
+    ...(findings ? [{ id: "findings", label: "Danh sách kết quả" }] : []),
+  ];
+  if (tables.length === 0) {
     return null;
   }
+  const shows = (id: string) => !hidden.has(id);
+  const hiddenCount = tables.filter((table) => hidden.has(table.id)).length;
   return (
     <section className="run-results" aria-labelledby="run-results-title">
-      <h3 id="run-results-title">Bảng kết quả theo đơn</h3>
-      {reconciles.map((stored) => (
+      <div className="flex items-center justify-between gap-3">
+        <h3 id="run-results-title">Bảng kết quả theo đơn</h3>
+        {tables.length > 1 && (
+          <div className="flex items-center gap-2">
+            {hiddenCount > 0 && <span className="muted">Đang ẩn {hiddenCount} bảng</span>}
+            <FilterMenu
+              label="Chọn bảng hiển thị"
+              active={hiddenCount}
+              className="w-[min(420px,calc(100vw-48px))]"
+            >
+              {tables.map((table) => (
+                <FilterSwitch
+                  key={table.id}
+                  label={table.label}
+                  checked={shows(table.id)}
+                  onChange={(on) =>
+                    setHidden((current) => {
+                      const next = new Set(current);
+                      if (on) {
+                        next.delete(table.id);
+                      } else {
+                        next.add(table.id);
+                      }
+                      return next;
+                    })
+                  }
+                />
+              ))}
+            </FilterMenu>
+          </div>
+        )}
+      </div>
+      {reconciles.filter((stored) => shows(stored.nodeId)).map((stored) => (
         <div key={stored.nodeId} data-testid="run-reconcile">
           <h4 className="reconcile-heading">
             Đối soát {stored.left.name} ↔ {stored.right.name} · {stored.setKey} v{stored.setVersion}
@@ -539,10 +594,16 @@ export function ResultTables({ results, step }: { results: RunResults; step?: St
           />
         </div>
       ))}
-      {checks.length > 0 && (
+      {checks.length > 0 && shows("checks") && (
         <div data-testid="run-checks">
           <h4 className="reconcile-heading">Kiểm tra: đơn cần kiểm tra</h4>
           <CheckResultTable items={checks} />
+        </div>
+      )}
+      {findings && shows("findings") && (
+        <div data-testid="run-findings-table">
+          <h4 className="reconcile-heading">Danh sách kết quả</h4>
+          {findings}
         </div>
       )}
     </section>

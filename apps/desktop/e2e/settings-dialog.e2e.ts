@@ -31,6 +31,12 @@ test("Esc closes an open Select list first, then the dialog", async ({ page }) =
   await expect(dialog).toHaveCount(0);
 });
 
+test("only reconcile configurations are here; criteria are set up in their step", async ({ page }) => {
+  const dialog = page.getByRole("dialog", { name: "Cấu hình đối soát" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/tiêu chí/i)).toHaveCount(0);
+});
+
 test("a click outside the panel does not close it", async ({ page }) => {
   const dialog = page.getByRole("dialog", { name: "Cấu hình đối soát" });
   await expect(dialog).toBeVisible();

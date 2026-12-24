@@ -286,6 +286,8 @@ export interface WorkflowSummary {
   activeVersion: number | null;
   /** "Lưu trữ" (WF-086): hidden unless "Hiện quy trình đã lưu trữ" is on. */
   archived: boolean;
+  /** CR-042 §2: the signed-in account made it, so may change it. */
+  owned: boolean;
 }
 
 /** One step of the diagram. */
@@ -433,6 +435,8 @@ export interface CatalogParam {
     | { kind: "choice"; options: string[] }
     | { kind: "version" }
     | { kind: "text"; max: number }
+    /** CR-042: `#RRGGBB`; absent = `default`. */
+    | { kind: "color"; default: string }
     /** CR-023: 1..max_items texts of at most max_chars each. */
     | { kind: "list"; max_items: number; max_chars: number }
     /** CR-034: the totals of a "Tính tổng" step (set in its dialog). */
@@ -927,6 +931,13 @@ export interface EditorRunFinding {
   sources: { fileName: string; sheet: string; rows: number[] }[];
 }
 
+/** CR-042 §4: a workbook in a picked folder and the day its name gives (`null`: none, or two). */
+export interface ScannedFile {
+  path: string;
+  name: string;
+  date: string | null;
+}
+
 /** A run started from the editor: a trial (nothing stored) or a real run. */
 export interface EditorRun {
   trial: boolean;
@@ -941,6 +952,8 @@ export interface EditorRun {
   checks: RunCheck[];
   /** CR-023: what each "Lọc bảng" step kept (first 500 lines); absent before CR-023. */
   filters?: FilterTable[];
+  /** CR-042: full paths of the workbooks "Xuất Excel" steps wrote. */
+  exported?: string[];
   /** Each "Kiểm tra" step: the lines it read and every record's result. */
   checkTables?: CheckTable[];
   /** CR-023: what "Lưu lần đối soát" sends back; `null` for a draft run. */

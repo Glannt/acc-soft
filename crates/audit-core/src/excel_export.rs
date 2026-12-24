@@ -1,0 +1,187 @@
+//! CR-042 §5 "Xuất Excel": which rows of which file get which colour and
+//! note. The workbooks themselves are written by `import_engine`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use import_engine::workbook_export::{
+    ExportError, ListRow, MarkedSource, ResultList, RowMark, join_notes, write_copy, write_report,
+};
+use serde_json::Value;
+use workflow_engine::catalog::{ParamKind, parse_color, spec};
+use workflow_engine::{Edge, Node};
+
+use crate::finding::{Finding, Severity};
+use crate::user_steps::FileRef;
+
+const DEFAULT_NAME: &str = "Kết quả kiểm tra";
+
+/// Every step whose data can reach `id`.
+pub(crate) fn steps_before<'a>(edges: &'a [Edge], id: &'a str) -> BTreeSet<&'a str> {
+    let mut seen = BTreeSet::new();
+    let mut next = vec![id];
+    while let Some(step) = next.pop() {
+        for edge in edges.iter().filter(|e| e.to.node == step) {
+            if seen.insert(edge.from.node.as_str()) {
+                next.push(&edge.from.node);
+            }
+        }
+    }
+    seen
+}
+
+fn level(node: &Node, severity: Severity) -> (u32, &'static str) {
+    let (name, label) = match severity {
+        Severity::Error => ("error_color", "Lỗi"),
+        Severity::Warning => ("warning_color", "Cảnh báo"),
+        Severity::Info => ("info_color", "Thông tin"),
+    };
+    let picked = node.params.get(name).and_then(Value::as_str);
+    let default = || {
+        let param = spec(&node.kind)?.params.iter().find(|p| p.name == name)?;
+        match param.kind {
+            ParamKind::Color { default } => parse_color(default),
+            _ => None,
+        }
+    };
+    let fill = picked.and_then(parse_color).or_else(default);
+    (fill.unwrap_or(0x00FF_FFFF), label)
+}
+
+fn text<'a>(value: &'a Value, key: &str) -> &'a str {
+    value.get(key).and_then(Value::as_str).unwrap_or("")
+}
+
+fn rows_of(source: &Value) -> Vec<u32> {
+    source["rows"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row.as_u64().and_then(|r| u32::try_from(r).ok()))
+        .collect()
+}
+
+/// A total is about whole columns, so no single row is marked for it.
+fn of_totals(finding: &Finding) -> bool {
+    finding.evidence["record_ref"]["totals"] == Value::Bool(true)
+}
+
+fn list(node: &Node, findings: &[Finding], missing: usize) -> ResultList {
+    let source_text = |finding: &Finding| {
+        let sources = finding.evidence["sources"].as_array();
+        let parts = sources.into_iter().flatten().map(|source| {
+            let rows = rows_of(source);
+            if rows.is_empty() || of_totals(finding) {
+                return text(source, "file_name").to_string();
+            }
+            let rows: Vec<String> = rows.iter().map(ToString::to_string).collect();
+            format!("{} · dòng {}", text(source, "file_name"), rows.join(", "))
+        });
+        let parts: Vec<String> = parts.collect();
+        join_notes(&parts.iter().map(String::as_str).collect::<Vec<_>>())
+    };
+    let rows = findings.iter().map(|finding| {
+        let (fill, label) = level(node, finding.severity);
+        ListRow {
+            mark: RowMark {
+                fill,
+                level: label.to_string(),
+                note: join_notes(&[&finding.message]),
+            },
+            record: text(&finding.evidence, "record").to_string(),
+            source: source_text(finding),
+        }
+    });
+    ResultList {
+        notice: (missing > 0).then(|| {
+            format!("Chưa đầy đủ: {missing} bước Kiểm tra, Đối soát phía trước không cho kết quả.")
+        }),
+        rows: rows.collect(),
+    }
+}
+
+/// The files once each, with their marked rows. The worst severity gives a
+/// row its colour; every result on it is in the note.
+fn sources(node: &Node, findings: &[Finding], files: &[&(PathBuf, FileRef)]) -> Vec<MarkedSource> {
+    type Rows<'a> = BTreeMap<u32, (Severity, Vec<&'a str>)>;
+    let mut marked: BTreeMap<(&str, &str), Rows> = BTreeMap::new();
+    for finding in findings.iter().filter(|f| !of_totals(f)) {
+        for source in finding.evidence["sources"].as_array().into_iter().flatten() {
+            let rows = marked
+                .entry((text(source, "sha256"), text(source, "sheet")))
+                .or_default();
+            for row in rows_of(source) {
+                let (worst, notes) = rows.entry(row).or_insert((finding.severity, Vec::new()));
+                *worst = (*worst).min(finding.severity);
+                if !notes.contains(&finding.message.as_str()) {
+                    notes.push(&finding.message);
+                }
+            }
+        }
+    }
+    let mut out: Vec<(&str, MarkedSource)> = Vec::new();
+    for (path, file) in files {
+        let marks = marked
+            .get(&(file.sha256.as_str(), file.sheet.as_str()))
+            .into_iter()
+            .flatten()
+            .map(|(row, (worst, notes))| {
+                let (fill, label) = level(node, *worst);
+                let mark = RowMark {
+                    fill,
+                    level: label.to_string(),
+                    note: join_notes(notes),
+                };
+                (*row, mark)
+            })
+            .collect();
+        // Two steps may read the same workbook: it is written once.
+        if let Some((_, known)) = out.iter_mut().find(|(sha, _)| *sha == file.sha256) {
+            known.sheets.insert(file.sheet.clone(), marks);
+        } else {
+            let source = MarkedSource {
+                path: path.clone(),
+                file_name: file.file_name.clone(),
+                sheets: BTreeMap::from([(file.sheet.clone(), marks)]),
+            };
+            out.push((&file.sha256, source));
+        }
+    }
+    out.into_iter().map(|(_, source)| source).collect()
+}
+
+/// Writes the step's workbooks into `folder`; returns their paths.
+///
+/// # Errors
+///
+/// `EXPORT_SOURCE_UNREADABLE` or `EXPORT_WRITE_FAILED`.
+pub(crate) fn write(
+    node: &Node,
+    date: &str,
+    folder: &Path,
+    findings: &[Finding],
+    files: &[&(PathBuf, FileRef)],
+    missing: usize,
+) -> Result<Vec<PathBuf>, &'static str> {
+    let code = |error| match error {
+        ExportError::Read => "EXPORT_SOURCE_UNREADABLE",
+        ExportError::Write => "EXPORT_WRITE_FAILED",
+    };
+    let param = |name: &str| node.params.get(name).and_then(Value::as_str);
+    let name = format!("{} {date}", param("name").unwrap_or(DEFAULT_NAME).trim());
+    let list = list(node, findings, missing);
+    let sources = sources(node, findings, files);
+    if param("mode") == Some("copy") {
+        let copies = sources.iter().map(|source| {
+            let stem = Path::new(&source.file_name).file_stem().unwrap_or_default();
+            // No dots: a copy must not pass for that day's file in a folder.
+            let stem = stem.to_string_lossy().replace('.', "-");
+            write_copy(folder, &format!("{name} - {stem}"), &list, source).map_err(code)
+        });
+        copies.collect()
+    } else {
+        write_report(folder, &name, &list, &sources)
+            .map(|path| vec![path])
+            .map_err(code)
+    }
+}

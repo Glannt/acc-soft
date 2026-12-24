@@ -4,6 +4,8 @@
 //! node and returns what it produced. The executor decides only what runs:
 //!
 //! - nodes run in the validated topological order, each at most once;
+//! - a node set up wrongly (`ValidatedWorkflow::broken`) is `FAILED` without
+//!   running, so the other branches still run (CR-042 §3);
 //! - a node runs when each connected input has a value; otherwise it is
 //!   `SKIPPED`, naming the root cause (a failed node, a port left empty by a
 //!   node that succeeded, or a branch not taken);
@@ -165,13 +167,18 @@ impl<D> RunReport<D> {
     }
 }
 
-fn skipped(node: &Node, reason: SkipReason) -> NodeRun {
+fn not_run(
+    node: &Node,
+    status: NodeRunStatus,
+    skip: Option<SkipReason>,
+    error_code: Option<String>,
+) -> NodeRun {
     NodeRun {
         node_id: node.id.clone(),
         node_kind: node.kind.clone(),
-        status: NodeRunStatus::Skipped,
-        skip: Some(reason),
-        error_code: None,
+        status,
+        skip,
+        error_code,
         records_in: 0,
         records_out: 0,
         duration_ms: 0,
@@ -271,8 +278,10 @@ pub fn execute<H: NodeHandler>(
             }
         }
 
-        let run = if let Some(reason) = blocked {
-            skipped(node, reason)
+        let run = if let Some(code) = workflow.broken.get(id) {
+            not_run(node, NodeRunStatus::Failed, None, Some(code.clone()))
+        } else if let Some(reason) = blocked {
+            not_run(node, NodeRunStatus::Skipped, Some(reason), None)
         } else {
             let inputs = Inputs { ports };
             let started = Instant::now();

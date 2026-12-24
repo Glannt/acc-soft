@@ -10,4 +10,4 @@ pub mod model;
 mod validate;
 
 pub use model::{Edge, Node, PortRef, Workflow};
-pub use validate::{ValidatedWorkflow, WorkflowError, validate, validate_json};
+pub use validate::{ValidatedWorkflow, WorkflowError, validate, validate_json, validate_partial};

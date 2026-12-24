@@ -69,7 +69,14 @@ import { TableGroupPanel } from './TableGroupPanel';
 import { GROUP_KIND } from '../lib/tableGroup';
 import { TOTALS_KIND, totalsOf } from '../lib/tableTotals';
 import { TableTotalsModal, TableTotalsPanel } from './TableTotalsPanel';
-import { FILTER_KIND, TABLE_PARAMS, tableSource } from '../lib/tableFilter';
+import {
+  EXCEL_KIND,
+  FILTER_KIND,
+  FOLDER_KIND,
+  TABLE_PARAMS,
+  readsWorkbook,
+  tableSource,
+} from '../lib/tableFilter';
 import { TablePickers } from './TablePickers';
 import type { CheckSource } from './CriteriaModal';
 import { TechnicalToggle } from './TechnicalToggle';
@@ -97,13 +104,13 @@ import { CheckState } from './CheckState';
 import { RunWorkflowModal } from './RunWorkflowModal';
 import { NODE_WIDTH } from '../lib/workflow';
 import { Input } from './ui/input';
+import { Tabs, TabsList, TabsTrigger } from './ui/tabs';
 import { Textarea } from './ui/textarea';
 import { Field, FieldError, FieldGroup, FieldLabel } from './ui/field';
 import { Alert, AlertDescription, AlertTitle } from './ui/alert';
 import { useToast } from '../lib/toast';
 
 /** The step whose columns the user declares in a modal (WF-073). */
-const EXCEL_KIND = 'source.excel';
 /** Parameters set by that modal, shown only in the technical view. */
 const SCHEMA_PARAMS = ['schema', 'schema_version'];
 /** The reconcile step between two Excel files (WF-077) and its modal-set parameters. */
@@ -273,7 +280,7 @@ export function WorkflowEditor({
   // WF-048: the step whose configuration is open over the canvas.
   const openKind = initial.nodes.find((n) => n.id === openStep)?.type;
   const [schemaFor, setSchemaFor] = useState<string | null>(
-    openKind === EXCEL_KIND ? openStep : null,
+    openKind && readsWorkbook(openKind) ? openStep : null,
   );
   const [reconcileFor, setReconcileFor] = useState<string | null>(
     openKind === TABLE_RECONCILE_KIND ? openStep : null,
@@ -1243,7 +1250,7 @@ export function WorkflowEditor({
                       </AlertDescription>
                     </Alert>
                   )}
-                  {selectedNode.type === EXCEL_KIND && (
+                  {readsWorkbook(selectedNode.type) && (
                     <>
                       <Button
                         variant='outline'
@@ -1258,6 +1265,31 @@ export function WorkflowEditor({
                           ? `Dùng khai báo “${usedName(selectedNode)}”.`
                           : 'Chưa khai báo cột cho tệp này.'}
                       </p>
+                      {/* CR-042 §4: keeps the declaration and every connection. */}
+                      <Button
+                        variant='outline'
+                        className='mb-2.5'
+                        onClick={() =>
+                          apply({
+                            ...definition,
+                            nodes: definition.nodes.map((n) =>
+                              n.id === selectedNode.id
+                                ? {
+                                    ...n,
+                                    type:
+                                      n.type === EXCEL_KIND
+                                        ? FOLDER_KIND
+                                        : EXCEL_KIND,
+                                  }
+                                : n,
+                            ),
+                          })
+                        }
+                      >
+                        {selectedNode.type === EXCEL_KIND
+                          ? 'Đổi sang Thư mục Excel'
+                          : 'Đổi sang Tệp Excel'}
+                      </Button>
                     </>
                   )}
                   {selectedNode.type === TABLE_RECONCILE_KIND && (
@@ -1364,7 +1396,7 @@ export function WorkflowEditor({
                       (param) =>
                         technical.on ||
                         (!(
-                          (selectedNode.type === EXCEL_KIND &&
+                          (readsWorkbook(selectedNode.type) &&
                             SCHEMA_PARAMS.includes(param.name)) ||
                           (selectedNode.type === TABLE_RECONCILE_KIND &&
                             SET_PARAMS.includes(param.name)) ||
@@ -1677,7 +1709,7 @@ export function WorkflowEditor({
               onOpenSchema={(schemaKey) => {
                 const source = definition.nodes.find(
                   (node) =>
-                    node.type === 'source.excel' &&
+                    readsWorkbook(node.type) &&
                     node.params.schema === schemaKey,
                 );
                 if (source) {
@@ -1726,6 +1758,43 @@ function ParamField({
 }) {
   const label = `${param.label}${param.required ? ' *' : ''}`;
   const id = useId();
+  if (param.kind.kind === 'color') {
+    return (
+      <Field orientation='horizontal'>
+        <FieldLabel htmlFor={id}>{label}</FieldLabel>
+        <Input
+          id={id}
+          type='color'
+          className='w-16 cursor-pointer p-1'
+          value={typeof value === 'string' ? value : param.kind.default}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </Field>
+    );
+  }
+  if (param.kind.kind === 'choice' && param.name === 'mode') {
+    // CR-042 §5: "Xuất Excel" picks its kind of file on tabs.
+    const mode = typeof value === 'string' ? value : param.kind.options[0];
+    return (
+      <Field>
+        <FieldLabel>{label}</FieldLabel>
+        <Tabs value={mode} onValueChange={onChange}>
+          <TabsList aria-label={param.label}>
+            {param.kind.options.map((option) => (
+              <TabsTrigger key={option} value={option}>
+                {paramValueText(param.name, option)}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+        <p className='muted'>
+          {mode === 'copy'
+            ? 'Mỗi tệp đã nạp có một bản sao giữ nguyên vị trí ô, dòng có kết quả được tô màu. Tệp gốc không bị sửa.'
+            : 'Một tệp gồm danh sách kết quả và dữ liệu đã nạp, thêm cột Mức độ và Ghi chú.'}
+        </p>
+      </Field>
+    );
+  }
   if (param.kind.kind === 'choice') {
     return (
       <Field>
@@ -1963,7 +2032,8 @@ function NameDialog({
 
 /** Steps whose settings open in a modal (and so can be viewed read-only). */
 export const hasSettings = (kind: string) =>
-  [EXCEL_KIND, TABLE_RECONCILE_KIND, CHECK_KIND, TOTALS_KIND].includes(kind);
+  readsWorkbook(kind) ||
+  [TABLE_RECONCILE_KIND, CHECK_KIND, TOTALS_KIND].includes(kind);
 
 /**
  * View mode: a step's settings in the same modal as the editor, read-only
@@ -1989,7 +2059,7 @@ export function StepSettingsView({
   const none = () => undefined;
   return (
     <ReadOnlyModal.Provider value={{ onEdit }}>
-      {node.type === EXCEL_KIND && (
+      {readsWorkbook(node.type) && (
         <SourceSchemaModal
           stepTitle={title}
           schemaKey={textParam(node.params.schema)}

@@ -33,6 +33,7 @@ pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("get_workflow_stats", Some(RunView)),
     ("load_run_results", Some(RunView)),
     ("rerun_workflow_run", Some(WorkflowRun)),
+    ("scan_run_folder", Some(WorkflowRun)),
     ("run_workflow_from_editor", Some(WorkflowRun)),
     ("run_workflow_draft", Some(WorkflowRun)),
     ("save_workflow_run", Some(WorkflowRun)),
@@ -125,6 +126,30 @@ fn unavailable() -> CommandError {
 /// permission, `LICENSE_STATE_UNAVAILABLE` if the session state is poisoned.
 pub fn require(state: &AppState, perm: Perm) -> Result<String, CommandError> {
     require_at(state, perm, Utc::now())
+}
+
+/// CR-042 §2: as [`require`], but `workflow.run` is enough for what the
+/// account made itself, as `owns` answers. Read-only sessions stay refused.
+///
+/// # Errors
+///
+/// As [`require`].
+pub fn require_or_owner(
+    state: &AppState,
+    perm: Perm,
+    owns: impl FnOnce(&Connection, &str) -> rusqlite::Result<bool>,
+) -> Result<String, CommandError> {
+    let denied = match require(state, perm) {
+        Err(error) if error.code == "PERMISSION_DENIED" => error,
+        other => return other,
+    };
+    let Ok(actor) = require(state, WorkflowRun) else {
+        return Err(denied);
+    };
+    let database = state.database.lock().map_err(|_| unavailable())?;
+    let owned = owns(&database.conn, &actor)
+        .map_err(|error| CommandError::database("Không đọc được người tạo", &error))?;
+    if owned { Ok(actor) } else { Err(denied) }
 }
 
 fn require_at(
@@ -335,12 +360,25 @@ mod tests {
                     .find(|(n, _)| *n == name)
                     .unwrap_or_else(|| panic!("command {name} has no COMMAND_PERMS row"));
                 // The chunk may run on into plain helper fns, which hold no gate calls.
-                let calls = chunk.matches("license_gate::require(").count();
+                let calls = chunk.matches("license_gate::require(").count()
+                    + chunk.matches("license_gate::require_or_owner(").count();
+                // CR-042 §5: writing workbooks needs the export permission as well.
+                let export = usize::from(name == "run_workflow_from_editor");
+                assert_eq!(
+                    chunk.matches("licensing::Perm::RunExport)").count(),
+                    export + usize::from(*expected == Some(Perm::RunExport)),
+                    "{name}: export permission"
+                );
+                let calls = calls - export;
                 match expected {
                     Some(perm) => {
                         assert_eq!(calls, 1, "{name} must call the gate exactly once");
-                        let wanted = format!("licensing::Perm::{perm:?})");
-                        assert!(chunk.contains(&wanted), "{name} must require {perm:?}");
+                        let wanted = format!("licensing::Perm::{perm:?}");
+                        assert!(
+                            chunk.contains(&format!("{wanted})"))
+                                || chunk.contains(&format!("{wanted},")),
+                            "{name} must require {perm:?}"
+                        );
                     }
                     None => assert_eq!(calls, 0, "{name} must not call the gate"),
                 }
@@ -366,6 +404,20 @@ mod tests {
             require(&s, WorkflowRun).unwrap_err().code,
             "PERMISSION_DENIED"
         );
+    }
+
+    #[test]
+    fn workflow_run_is_enough_only_for_what_the_account_made() {
+        let (_d, s) = state(Some(session(&[WorkflowRun])));
+        let gate = |owned: bool| require_or_owner(&s, WorkflowEdit, move |_, _| Ok(owned));
+        assert_eq!(gate(true).unwrap(), "acc-1");
+        assert_eq!(gate(false).unwrap_err().code, "PERMISSION_DENIED");
+        // Without workflow.run, and once read-only, making it is not enough.
+        let (_d, viewer) = state(Some(session(&[RunView])));
+        assert!(require_or_owner(&viewer, WorkflowEdit, |_, _| Ok(true)).is_err());
+        let blocked = licensing::force_read_only(session(&[WorkflowRun]), ReadOnlyReason::Blocked);
+        let (_d, blocked) = state(Some(blocked));
+        assert!(require_or_owner(&blocked, WorkflowEdit, |_, _| Ok(true)).is_err());
     }
 
     #[test]

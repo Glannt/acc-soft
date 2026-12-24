@@ -21,6 +21,9 @@ uuid.workspace = true
 workflow-engine.workspace = true
 
 [dev-dependencies]
+calamine.workspace = true
 audit-infrastructure.workspace = true
 rust_xlsxwriter = "0.96.0"
 tempfile = "3"
+# Reads the fills back from a written workbook (already in the lock file).
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

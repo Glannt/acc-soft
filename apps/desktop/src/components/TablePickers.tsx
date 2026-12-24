@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { listSourceSchemas } from '../api';
-import { DEFAULT_TABLES, EXCEL_KIND, tableParamOf } from '../lib/tableFilter';
+import { DEFAULT_TABLES, readsWorkbook, tableParamOf } from '../lib/tableFilter';
 import type { Definition } from '../lib/workflowEditor';
 import type { DefinitionVersion, SourceSchemaDefinition } from '../types';
 import { Select } from './Select';
@@ -43,7 +43,7 @@ export function TablePickers({
       {ports.map((port) => {
         const edge = definition.edges.find((e) => e.to.node === nodeId && e.to.port === port);
         const file = edge && definition.nodes.find((n) => n.id === edge.from.node);
-        if (!file || file.type !== EXCEL_KIND) {
+        if (!file || !readsWorkbook(file.type)) {
           return null;
         }
         const pinned = file.params.schema_version;

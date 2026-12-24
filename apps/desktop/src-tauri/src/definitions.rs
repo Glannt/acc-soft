@@ -244,7 +244,13 @@ pub fn save_source_schema(
     reason: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<DefinitionView, CommandError> {
-    let actor = crate::license_gate::require(&state, licensing::Perm::WorkflowEdit)?;
+    let actor = crate::license_gate::require_or_owner(
+        &state,
+        licensing::Perm::WorkflowEdit,
+        |conn, actor| {
+            definition_store::is_owner_or_new(conn, DefinitionKind::SourceSchema, key.trim(), actor)
+        },
+    )?;
     save(
         &state,
         &actor,
@@ -273,7 +279,13 @@ pub fn save_reconcile_set(
     reason: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<DefinitionView, CommandError> {
-    let actor = crate::license_gate::require(&state, licensing::Perm::ConfigReconcileEdit)?;
+    let actor = crate::license_gate::require_or_owner(
+        &state,
+        licensing::Perm::ConfigReconcileEdit,
+        |conn, actor| {
+            definition_store::is_owner_or_new(conn, DefinitionKind::ReconcileSet, key.trim(), actor)
+        },
+    )?;
     save(
         &state,
         &actor,
@@ -654,7 +666,13 @@ pub fn save_criteria_set(
     reason: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<DefinitionView, CommandError> {
-    let actor = crate::license_gate::require(&state, licensing::Perm::ConfigCriteriaEdit)?;
+    let actor = crate::license_gate::require_or_owner(
+        &state,
+        licensing::Perm::ConfigCriteriaEdit,
+        |conn, actor| {
+            definition_store::is_owner_or_new(conn, DefinitionKind::CriteriaSet, key.trim(), actor)
+        },
+    )?;
     save(
         &state,
         &actor,

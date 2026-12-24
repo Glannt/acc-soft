@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { LicenseView } from "../types";
-import { PERM_LABELS, can, creatorLabel, licenseErrorText, pollLicense, readOnlyText } from "./license";
+import { PERM_LABELS, can, canAsOwner, creatorLabel, licenseErrorText, pollLicense, readOnlyText } from "./license";
 
 const full: LicenseView = {
   signedIn: true,
@@ -12,6 +12,22 @@ const full: LicenseView = {
   mode: "FULL",
   reason: null,
 };
+
+describe("canAsOwner", () => {
+  const runner: LicenseView = { ...full, perms: ["workflow.view", "workflow.run"] };
+
+  it("lets workflow.run change what the account made, nothing more", () => {
+    expect(can(runner, "workflow.edit")).toBe(false);
+    expect(canAsOwner(runner, "workflow.edit")).toBe(true);
+    expect(canAsOwner(runner, "config.criteria.edit")).toBe(true);
+    expect(canAsOwner(runner, "settings.edit")).toBe(false);
+  });
+
+  it("stays closed without workflow.run and in read-only mode", () => {
+    expect(canAsOwner(full, "workflow.edit")).toBe(false);
+    expect(canAsOwner({ ...runner, mode: "READ_ONLY", reason: "EXPIRED" }, "workflow.edit")).toBe(false);
+  });
+});
 
 describe("can", () => {
   it("is false when signed out or unknown", () => {

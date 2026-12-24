@@ -18,13 +18,16 @@ export function FilterMenu({
   active,
   children,
   className,
+  label: name,
 }: {
   active: number;
+  /** What the button and its dropdown are called, instead of "Bộ lọc". */
+  label?: string;
   children: ReactNode;
   /** Width of the dropdown, for filters wider than a switch. */
   className?: string;
 }) {
-  const label = active > 0 ? `Bộ lọc (${active} đang bật)` : "Bộ lọc";
+  const label = name ?? (active > 0 ? `Bộ lọc (${active} đang bật)` : "Bộ lọc");
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -42,7 +45,7 @@ export function FilterMenu({
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className={className ?? "w-[min(320px,calc(100vw-48px))]"}>
-        <p className="eyebrow mb-2">Bộ lọc</p>
+        <p className="eyebrow mb-2">{name ?? "Bộ lọc"}</p>
         <FieldGroup className="gap-3">{children}</FieldGroup>
       </PopoverContent>
     </Popover>

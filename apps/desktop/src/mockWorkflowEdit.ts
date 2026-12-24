@@ -9,6 +9,7 @@ import type {
   CatalogPort,
   DefinitionVersion,
   EditorRun,
+  ScannedFile,
   CheckInput,
   CheckPreview,
   ConditionalRule,
@@ -67,6 +68,10 @@ export const catalog: WorkflowCatalog = {
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
     ]),
+    spec("source.folder", "Thư mục Excel", "Nhiều tệp Excel cùng một khai báo cột, ví dụ hóa đơn cả tháng. Khi chạy bạn chọn thư mục; app ghép tệp theo ngày trong tên và chạy từng ngày, mỗi ngày một tệp.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false)], [
+      { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
+      version("schema_version", "Phiên bản khai báo cột"),
+    ]),
     spec("reconcile.tables", "Đối soát", "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng. Cổng Kết quả (tùy chọn): các đơn chỉ có ở một tệp, khi cấu hình bật báo.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false), fixed("findings", "FINDINGS", false)], [
       { name: "set", label: "Cấu hình đối soát", kind: { kind: "text", max: 64 }, required: true },
       version("set_version", "Phiên bản cấu hình đối soát"),
@@ -95,6 +100,13 @@ export const catalog: WorkflowCatalog = {
       { name: "totals", label: "Các tổng", kind: { kind: "totals", max_items: 50, max_columns: 20, max_chars: 80 }, required: true },
       tableParam("left_table", "Bảng trái"),
       tableParam("right_table", "Bảng phải"),
+    ]),
+    spec("output.excel", "Xuất Excel", "Ghi kết quả của các bước Kiểm tra, Đối soát ra tệp Excel mới, tô màu dòng theo mức độ. Thư mục lưu chọn khi chạy. Không sửa tệp đã nạp, không ghi đè tệp có sẵn.", [fixed("findings", "FINDINGS", true, true)], [], [
+      { name: "mode", label: "Kiểu tệp", kind: { kind: "choice", options: ["report", "copy"] }, required: false },
+      { name: "name", label: "Tên tệp", kind: { kind: "text", max: 80 }, required: false },
+      { name: "error_color", label: "Màu dòng Lỗi", kind: { kind: "color", default: "#FFC7CE" }, required: false },
+      { name: "warning_color", label: "Màu dòng Cảnh báo", kind: { kind: "color", default: "#FFEB9C" }, required: false },
+      { name: "info_color", label: "Màu dòng Thông tin", kind: { kind: "color", default: "#BDD7EE" }, required: false },
     ]),
     spec("flow.merge_findings", "Gộp kết quả", "Gộp kết quả của nhiều bước.", [fixed("findings", "FINDINGS", true, true)], findingsOut, [], "LEGACY"),
     spec("output.store_run", "Lưu lần đối soát", "Bản cũ: kết quả giờ được gom tự động và lưu bằng nút “Lưu lần đối soát”.", [fixed("findings", "FINDINGS")], findingsOut, [], "LEGACY"),
@@ -998,6 +1010,19 @@ export async function runWorkflowDraft(
 ): Promise<EditorRun> {
   const run = await runWorkflowFromEditor("", 0, date, files);
   return { ...run, nodes: stepsWithoutData(definition) };
+}
+
+/** CR-042 §4: the browser reads no folder; three sample days, one with two files. */
+export async function scanRunFolder(folder: string): Promise<ScannedFile[]> {
+  await wait(80);
+  const file = (name: string, date: string | null) => ({ path: `${folder}/${name}`, name, date });
+  return [
+    file("EndOfDayDocument.xlsx", null),
+    file("mau 1.12.2026.xlsx", "2026-12-01"),
+    file("mau 2.12.2026.xlsx", "2026-12-02"),
+    file("mau 3.12.2026 (1).xlsx", "2026-12-03"),
+    file("mau 3.12.2026.xlsx", "2026-12-03"),
+  ];
 }
 
 export async function runWorkflowFromEditor(

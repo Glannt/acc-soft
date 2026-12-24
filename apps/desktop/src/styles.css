@@ -2022,6 +2022,14 @@ tr.is-clickable:focus-visible {
   align-items: center;
 }
 
+.run-output {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin: 12px 0;
+}
+
 .run-file-actions {
   display: flex;
   gap: 8px;

@@ -26,8 +26,8 @@ import { RunFindings } from './RunFindings';
 import { RunWorkflowModal } from './RunWorkflowModal';
 import { StepSummary } from './StepSummary';
 import { RunDefinitions } from '../lib/runDefinitions';
-import { useLicense } from '../lib/useLicense';
-import { creatorLabel } from '../lib/license';
+import { OwnerLicense, useLicense } from '../lib/useLicense';
+import { canAsOwner, creatorLabel, type PermCode } from '../lib/license';
 import { diffLines, paramValueText } from '../lib/plainWorkflow';
 import type { Side } from '../lib/plainWorkflow';
 import {
@@ -138,7 +138,7 @@ export function WorkflowTab({
   initialRunId = null,
   startCreating = false,
 }: WorkflowTabProps = {}) {
-  const { can, view: license } = useLicense();
+  const { can: canAny, view: license } = useLicense();
   const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
   // Empty until the list says which workflow opens first (WF-096: there may be none).
   const [key, setKey] = useState(initialKey);
@@ -392,6 +392,10 @@ export function WorkflowTab({
   // WF-107 (CR-009 §3): a run is shown on its own page, without the workflow toolbar.
   const runView = runId !== null;
   const current = workflows.find((item) => item.key === key) ?? null;
+  // CR-042 §2: a workflow this account made (received ones too) is theirs to change.
+  const owned = current?.owned ?? false;
+  const can = (perm: PermCode) =>
+    owned ? canAsOwner(license, perm) : canAny(perm);
   const workflowName = current?.name ?? key;
 
   const chooseRun = (id: string | null) => {
@@ -720,6 +724,7 @@ export function WorkflowTab({
         className='panel wf-panel wf-detail'
         aria-labelledby='wf-edit-title'
       >
+        <OwnerLicense owned={owned && !editing.isNew}>
         <WorkflowEditor
           workflowKey={editing.isNew ? null : key}
           catalog={catalog}
@@ -756,6 +761,7 @@ export function WorkflowTab({
             });
           }}
         />
+        </OwnerLicense>
       </section>
     );
   }
@@ -1459,7 +1465,13 @@ export function WorkflowTab({
               viewed !== null && catalog !== null && !removedStep && !acting
             }
             canCopy={viewed !== null}
-            canSend={viewed !== null && catalog !== null && !removedStep}
+            canSend={
+              // The server asks the sender for `workflow.edit` itself (CR-040 §5.3).
+              canAny('workflow.edit') &&
+              viewed !== null &&
+              catalog !== null &&
+              !removedStep
+            }
             onEdit={() => {
               setTab('diagram');
               void startEdit();
@@ -1550,7 +1562,11 @@ export function WorkflowTab({
             version={viewed.version.version}
             nodes={viewed.nodes}
             edges={viewed.edges}
-            onClose={() => setRunOpen(false)}
+            onClose={() => {
+              setRunOpen(false);
+              // CR-042: a run stored in the dialog is in Lịch sử right away.
+              reload();
+            }}
             onOpenRun={(id) => {
               setRunOpen(false);
               void loadRuns(key).then(() => chooseRun(id));
@@ -1798,7 +1814,7 @@ export function WorkflowTab({
           {runs.length === 0 ? (
             <p className='wf-list-empty'>
               Chưa có lần chạy nào. Bấm “Chạy” ở đầu trang, lần chạy sẽ hiện ở
-              đây.
+              đây. Quy trình được gửi không kèm lần chạy của người gửi.
             </p>
           ) : (
             <>

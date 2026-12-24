@@ -6,15 +6,15 @@
 import type { Tone } from "./format";
 import { portType, specOf } from "./workflowEditor";
 import type { DefEdge, DefNode, DefinitionDiff } from "./workflowEditor";
-import type { WorkflowCatalog, WorkflowProblem } from "../types";
+import type { LicenseView, WorkflowCatalog, WorkflowProblem } from "../types";
 
 /**
- * Whether the "Kỹ thuật" button is offered. The single place that will ask
- * the account's role / licence once accounts exist (WF-044, ADR-010); until
- * then every user may use it.
+ * Whether the "Kỹ thuật" button is offered: owner and admin only (owner,
+ * 23/12/2026). A session carries permissions, not its role; only those two
+ * roles have `settings.edit` (`role_template`). Kept in read-only mode.
  */
-export function canUseTechnicalView(): boolean {
-  return true;
+export function canUseTechnicalView(view: LicenseView | null): boolean {
+  return view?.perms.includes("settings.edit") ?? false;
 }
 
 export const fileLabels: Record<string, string> = {
@@ -29,11 +29,20 @@ const severityLabels: Record<string, string> = {
   INFO: "Thông tin",
 };
 
+/** CR-042 §5: the two kinds of "Xuất Excel" file. */
+export const exportModes: Record<string, string> = {
+  report: "Tệp mới + ghi chú",
+  copy: "Tệp đã nạp, tô màu",
+};
+
 /** A parameter value as a user reads it ("invoice_detail" → "Chi tiết hóa đơn"). */
 export function paramValueText(name: string, value: unknown): string {
   if (typeof value === "string") {
     if (name === "file") {
       return fileLabels[value] ?? value;
+    }
+    if (name === "mode") {
+      return exportModes[value] ?? value;
     }
     if (name === "min_severity") {
       return severityLabels[value] ?? value;

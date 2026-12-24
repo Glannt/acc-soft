@@ -518,6 +518,30 @@ pub fn save_overwrite(
     Ok(version)
 }
 
+/// CR-042 §2: `true` when `actor` made definition `key`, or no such
+/// definition exists yet. The maker is the first entry of the append-only
+/// status log, so a later save by someone else does not change it.
+///
+/// # Errors
+///
+/// A database error.
+pub fn is_owner_or_new(
+    conn: &Connection,
+    kind: DefinitionKind,
+    key: &str,
+    actor: &str,
+) -> rusqlite::Result<bool> {
+    let first: Option<String> = conn
+        .query_row(
+            "SELECT actor FROM config_status_event
+             WHERE kind = ?1 AND def_key = ?2 ORDER BY event_id LIMIT 1",
+            params![kind.as_str(), key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(first.is_none_or(|maker| maker == actor))
+}
+
 /// What saving a library criterion did to the sets that copy it (CR-033).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LibrarySave {

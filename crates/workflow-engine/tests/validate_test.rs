@@ -401,7 +401,7 @@ fn a_workflow_without_merge_or_store_steps_is_valid_and_old_ones_still_are() {
 // Catalog
 // ---------------------------------------------------------------------------
 
-/// CR-005: only the dynamic kinds remain; CR-023 adds "Lọc bảng".
+/// CR-005: only the dynamic kinds remain; CR-023 adds "Lọc bảng", CR-042 "Xuất Excel".
 #[test]
 fn the_catalog_lists_exactly_the_dynamic_kinds() {
     let kinds: Vec<&str> = CATALOG.iter().map(|spec| spec.kind).collect();
@@ -410,15 +410,40 @@ fn the_catalog_lists_exactly_the_dynamic_kinds() {
         [
             "trigger.manual",
             "source.excel",
+            "source.folder",
             "reconcile.tables",
             "check.criteria",
             "table.filter",
             "table.group",
             "table.totals",
             "flow.merge_findings",
+            "output.excel",
             "output.store_run",
         ]
     );
+}
+
+/// CR-042 §5: colours are `#RRGGBB` only, and every default is one.
+#[test]
+fn a_fill_colour_is_six_hex_digits() {
+    use workflow_engine::catalog::{ParamKind, parse_color, spec};
+    assert_eq!(parse_color("#FFc7CE"), Some(0x00FF_C7CE));
+    for bad in [
+        "FFC7CE",
+        "#FFF",
+        "#GGGGGG",
+        "#+12345",
+        "#FFC7CE00",
+        "red",
+        "",
+    ] {
+        assert_eq!(parse_color(bad), None, "{bad}");
+    }
+    for param in spec("output.excel").unwrap().params {
+        if let ParamKind::Color { default } = param.kind {
+            assert!(parse_color(default).is_some(), "{}", param.name);
+        }
+    }
 }
 
 #[test]

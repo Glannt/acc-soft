@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
 import { severityLabels } from "../lib/audit";
 import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
+import { paramValueText } from "../lib/plainWorkflow";
+import { EXCEL_KIND, FOLDER_KIND, readsWorkbook } from "../lib/tableFilter";
 import { COLUMN_TYPES } from "../lib/sourceSchema";
 import type {
   DefinitionVersion,
@@ -95,7 +97,7 @@ export function StepSummary({
     }
     const name =
       saved &&
-      (other.kind === "source.excel"
+      (readsWorkbook(other.kind)
         ? used(saved.schemas, other.params.schema, other.params.schema_version)
         : other.kind === "reconcile.tables"
           ? used(saved.sets, other.params.set, other.params.set_version)
@@ -109,12 +111,19 @@ export function StepSummary({
 
   let body: React.ReactNode = null;
   if (node.kind === "trigger.manual") {
-    body = <p>Quy trình bắt đầu khi bạn bấm “Chạy” và chọn tệp cho từng bước Tệp Excel.</p>;
+    body = <p>Quy trình bắt đầu khi bạn bấm “Chạy” và chọn tệp, thư mục cho từng bước nguồn.</p>;
   } else if (node.kind === "flow.merge_findings") {
     body = <p>Gộp kết quả của {from.length} bước nối vào thành một danh sách.</p>;
+  } else if (node.kind === "output.excel") {
+    body = (
+      <p>
+        Ghi kết quả ra Excel, kiểu <strong>{paramValueText("mode", node.params.mode ?? "report")}</strong>, tên{" "}
+        <strong>“{String(node.params.name ?? "Kết quả kiểm tra")}”</strong> kèm ngày bán. Không sửa tệp đã nạp.
+      </p>
+    );
   } else if (node.kind === "output.store_run") {
     body = <p>Lưu kết quả vào Lịch sử để xem và xác minh; lần chạy ghi lại tệp và phiên bản đã dùng.</p>;
-  } else if (node.kind === "source.excel") {
+  } else if (readsWorkbook(node.kind)) {
     const schema = saved && used(saved.schemas, node.params.schema, node.params.schema_version);
     body = !saved ? (
       <p className="muted">Đang đọc khai báo cột…</p>
@@ -123,7 +132,7 @@ export function StepSummary({
     ) : (
       <>
         <p>
-          Đọc tệp theo khai báo <strong>“{schema.definition.name}”</strong> (v{schema.version}).
+          {node.kind === FOLDER_KIND ? "Mỗi ngày đọc một tệp trong thư mục" : "Đọc tệp"} theo khai báo <strong>“{schema.definition.name}”</strong> (v{schema.version}).
         </p>
         <dl className="wf-facts">
           <div>
@@ -283,7 +292,8 @@ export function StepSummary({
   // CR-041: a run older than its own copies shows today's configuration; say so.
   const kept: Record<string, [{ key: string }[], unknown] | undefined> = run
     ? {
-        "source.excel": [run.schemas, node.params.schema],
+        [EXCEL_KIND]: [run.schemas, node.params.schema],
+        [FOLDER_KIND]: [run.schemas, node.params.schema],
         "reconcile.tables": [run.sets, node.params.set],
         "check.criteria": [run.criteria, node.params.criteria],
       }

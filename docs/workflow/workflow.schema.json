@@ -56,12 +56,14 @@
           "enum": [
             "trigger.manual",
             "source.excel",
+            "source.folder",
             "reconcile.tables",
             "check.criteria",
             "table.filter",
             "table.group",
             "table.totals",
             "flow.merge_findings",
+            "output.excel",
             "output.store_run"
           ]
         },

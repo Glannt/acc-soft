@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use audit_infrastructure::{apply_migrations, open_at};
+use audit_infrastructure::{open_at, upgrade};
 use rusqlite::Connection;
 
 use crate::views::AppStatus;
@@ -14,7 +14,8 @@ pub struct Database {
 }
 
 impl Database {
-    /// Opens (or creates) the database and applies every pending migration.
+    /// Opens (or creates) the database and applies every pending migration,
+    /// after a copy into `backup/` beside it when there is data to upgrade.
     ///
     /// # Errors
     ///
@@ -32,8 +33,11 @@ impl Database {
 
         let mut conn = open_at(&path)
             .map_err(|error| format!("cannot open the database {}: {error}", path.display()))?;
-        apply_migrations(&mut conn)
+        let backup = upgrade(&mut conn, &path.with_file_name("backup"))
             .map_err(|error| format!("cannot migrate the database {}: {error}", path.display()))?;
+        if backup.is_some() {
+            log::info!("database upgraded; the copy taken before it is kept");
+        }
         // CR-027: grouping moves from the file declaration to "Gom nhóm" steps.
         let moved = audit_core::grouping_migration::migrate(&conn)
             .map_err(|error| format!("cannot migrate the database {}: {error}", path.display()))?;
