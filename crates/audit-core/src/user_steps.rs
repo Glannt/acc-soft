@@ -18,7 +18,7 @@ use import_engine::source_table::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::criteria::{self, CriteriaSet, Outcome, RecordResult, Truth};
+use crate::criteria::{self, Classification, CriteriaSet, Outcome, Placed, RecordResult, Truth};
 use crate::definition_store::DefinitionKind;
 use crate::finding::{Finding, Severity};
 use crate::reconcile_tables::{
@@ -698,6 +698,108 @@ pub fn totals_table(
             Some(r) if used(TotalSide::Right) => rows_of(r),
             _ => Vec::new(),
         },
+    })
+}
+
+/// CR-044 §5: the column a "Phân loại" step adds, and the class names of the
+/// step, in the order of its classification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassColumn {
+    pub key: String,
+    pub name: String,
+    pub classes: Vec<String>,
+}
+
+/// The value of the added column, and the label of the branch, for a record
+/// of no class.
+pub const UNCLASSIFIED: &str = "Chưa phân loại";
+/// The same for a record whose class cannot be decided.
+pub const INSUFFICIENT: &str = "Chưa đủ dữ liệu";
+
+/// What a "Phân loại" step makes: every record of the input is in exactly one
+/// of `classes`, `unclassified` and `insufficient`, and in `all`.
+#[derive(Debug, Clone)]
+pub struct Classified {
+    pub classes: Vec<UserTable>,
+    pub unclassified: UserTable,
+    pub insufficient: UserTable,
+    pub all: UserTable,
+}
+
+/// Puts each record in a class and adds the class name as a Chữ column; a
+/// record keeps its rows and values (AGENTS.md §6.2).
+///
+/// # Errors
+///
+/// `CLASS_COLUMN_EXISTS` when the table has a column of that key or name; the
+/// classification is invalid or does not fit the columns.
+pub fn classify_table(
+    input: &UserTable,
+    classification: &Classification,
+    column: &ClassColumn,
+) -> Result<Classified, Vec<ProfileError>> {
+    let name = column.name.trim();
+    let taken = |c: &ColumnSpec| {
+        c.key == column.key
+            || c.label
+                .as_deref()
+                .is_some_and(|label| label.trim().to_lowercase() == name.to_lowercase())
+    };
+    if input.columns.iter().any(taken) {
+        return Err(vec![ProfileError::new(
+            "CLASS_COLUMN_EXISTS",
+            format!("Bảng vào đã có cột “{name}”: đặt tên khác cho cột kết quả."),
+        )]);
+    }
+    let placed = classification.place(&input.columns, &input.table.records)?;
+    let mut all = input.clone();
+    all.columns.push(ColumnSpec {
+        key: column.key.clone(),
+        label: Some(name.to_string()),
+        letter: None,
+        data_type: ColumnType::Text,
+        required: false,
+    });
+    for (record, place) in all.table.records.iter_mut().zip(&placed) {
+        let class = match place {
+            Placed::Class(index) => &column.classes[*index],
+            Placed::Unclassified => UNCLASSIFIED,
+            Placed::Insufficient => INSUFFICIENT,
+        };
+        let cell = made(CellValue::Text(class.to_string()));
+        record.cells.insert(column.key.clone(), cell);
+    }
+    let branch = |wanted: Placed| {
+        let records: Vec<TableRecord> = all
+            .table
+            .records
+            .iter()
+            .zip(&placed)
+            .filter(|(_, place)| **place == wanted)
+            .map(|(record, _)| record.clone())
+            .collect();
+        UserTable {
+            files: all.files.clone(),
+            schema: all.schema.clone(),
+            columns: all.columns.clone(),
+            table: SourceTable {
+                sheet: all.table.sheet.clone(),
+                header_row: all.table.header_row,
+                blank_rows: all.table.blank_rows,
+                filtered_rows: all.table.filtered_rows,
+                issues: all.table.issues.clone(),
+                records,
+            },
+            group_by: all.group_by.clone(),
+        }
+    };
+    Ok(Classified {
+        classes: (0..column.classes.len())
+            .map(|index| branch(Placed::Class(index)))
+            .collect(),
+        unclassified: branch(Placed::Unclassified),
+        insufficient: branch(Placed::Insufficient),
+        all,
     })
 }
 

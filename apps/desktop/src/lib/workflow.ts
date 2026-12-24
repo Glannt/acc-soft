@@ -169,6 +169,9 @@ const stepCodes: Record<string, string> = {
   // CR-023 §3.3: "Lọc bảng".
   FILTER_COLUMN_UNKNOWN: "Bước Lọc bảng chọn một cột bảng vào không có (hoặc một bước Lọc bảng trước đã bỏ cột đó)",
   FILTER_ROWS_INCOMPLETE: "Bước Lọc bảng có cột lọc dòng nhưng chưa có giá trị cần giữ (hoặc ngược lại)",
+  // CR-044 §5: "Phân loại".
+  CLASSES_CHANGED: "Các loại của bước không còn khớp điều kiện đã lưu; mở bước Phân loại, xem lại rồi bấm Lưu",
+  CLASS_COLUMN_EXISTS: "Bảng vào đã có cột trùng với cột kết quả của bước Phân loại; đặt tên cột kết quả khác",
   // WF-104 (versions before CR-023): the set reported one-sided keys, but the version did not store them.
   FINDINGS_NOT_STORED:
     "Cấu hình đối soát đang bật báo kết quả (đơn chỉ có ở một tệp hoặc phép so không khớp), nhưng cổng “Kết quả” của bước chưa nối tới “Lưu lần đối soát” trong phiên bản quy trình này",

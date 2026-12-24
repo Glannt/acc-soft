@@ -121,6 +121,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0020_one_version_per_workflow",
         sql: include_str!("../migrations/0020_one_version_per_workflow.sql"),
     },
+    Migration {
+        version: 21,
+        name: "0021_classification",
+        sql: include_str!("../migrations/0021_classification.sql"),
+    },
 ];
 
 /// Failure while applying a migration.

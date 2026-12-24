@@ -38,8 +38,10 @@ use import_engine::source_schema::{ColumnSpec, ColumnType};
 use import_engine::source_table::{CellValue, SourceRow, TableRecord};
 use serde::{Deserialize, Serialize};
 
+mod classification;
 mod conditional;
 mod decision_table;
+pub use classification::{Class, Classification, MAX_CLASSES, Placed};
 pub use conditional::{
     Action, Condition, ConditionalRule, MAX_CONDITIONAL_CRITERIA, MAX_CONDITIONAL_RULES,
     MAX_CONDITIONS, MAX_STOP_PLACES, MAX_TARGETS, STOP_CODES, Target,

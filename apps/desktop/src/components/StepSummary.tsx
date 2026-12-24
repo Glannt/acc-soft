@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 
-import { listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
+import { listClassifications, listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
 import { severityLabels } from "../lib/audit";
 import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
 import { paramValueText } from "../lib/plainWorkflow";
-import { EXCEL_KIND, FOLDER_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
+import { classifyDraft } from "../lib/classify";
+import { whenSummary } from "../lib/conditionalDraft";
+import { CLASSIFY_KIND, EXCEL_KIND, FOLDER_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
 import { COLUMN_TYPES } from "../lib/sourceSchema";
 import type {
   DefinitionVersion,
@@ -63,9 +65,12 @@ export function StepSummary({
   const run = useRunDefinitions();
   useEffect(() => {
     let live = true;
-    Promise.all([listSourceSchemas(), listReconcileSets(), listCriteriaSets()])
-      .then(([schemas, sets, criteria]) => live && setSaved(withRunDefinitions({ schemas, sets, criteria }, run)))
-      .catch(() => live && setSaved(run ?? { schemas: [], sets: [], criteria: [] }));
+    Promise.all([listSourceSchemas(), listReconcileSets(), listCriteriaSets(), listClassifications()])
+      .then(
+        ([schemas, sets, criteria, classifications]) =>
+          live && setSaved(withRunDefinitions({ schemas, sets, criteria, classifications }, run)),
+      )
+      .catch(() => live && setSaved(run ?? { schemas: [], sets: [], criteria: [], classifications: [] }));
     return () => {
       live = false;
     };
@@ -103,7 +108,9 @@ export function StepSummary({
           ? used(saved.sets, other.params.set, other.params.set_version)
           : other.kind === "check.criteria"
             ? used(saved.criteria, other.params.criteria, other.params.criteria_version)
-            : null)?.definition.name;
+            : other.kind === CLASSIFY_KIND
+              ? used(saved.classifications, other.params.classification, other.params.classification_version)
+              : null)?.definition.name;
     return name ? `${other.label} “${name}”` : other.label;
   };
   const terms = (items: ReconcileTerm[]) =>
@@ -212,6 +219,31 @@ export function StepSummary({
         </div>
       </>
     );
+  } else if (node.kind === CLASSIFY_KIND) {
+    // CR-044 §5: the classes in the order they are tried.
+    const conditions =
+      saved && used(saved.classifications, node.params.classification, node.params.classification_version);
+    const draft = classifyDraft(node.params, conditions?.definition ?? null);
+    body = !saved ? (
+      <p className="muted">Đang đọc các loại…</p>
+    ) : draft.classes.length === 0 ? (
+      <p>Chưa có loại nào.</p>
+    ) : (
+      <>
+        <p>
+          Thêm cột <strong>“{draft.name}”</strong>. Mỗi dòng nhận loại đầu tiên khớp, xét từ trên xuống; không khớp loại
+          nào thì vào “Chưa phân loại”, thiếu dữ liệu để xét thì vào “Chưa đủ dữ liệu”.
+        </p>
+        <h4>Các loại ({draft.classes.length})</h4>
+        <ol className="wf-summary-list">
+          {draft.classes.map((c) => (
+            <li key={c.id}>
+              <strong>{c.name}</strong>: {whenSummary(c.when, draft.criteria)}
+            </li>
+          ))}
+        </ol>
+      </>
+    );
   } else if (node.kind === "reconcile.tables") {
     const set = saved && used(saved.sets, node.params.set, node.params.set_version);
     body = !saved ? (
@@ -300,6 +332,7 @@ export function StepSummary({
         [FOLDER_KIND]: [run.schemas, node.params.schema],
         "reconcile.tables": [run.sets, node.params.set],
         "check.criteria": [run.criteria, node.params.criteria],
+        [CLASSIFY_KIND]: [run.classifications, node.params.classification],
       }
     : {};
   const ref = kept[node.kind];

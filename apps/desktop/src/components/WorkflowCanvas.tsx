@@ -63,6 +63,7 @@ const familyKicker: Record<string, string> = {
   import: "Nhập tệp",
   reconcile: "Đối soát",
   check: "Kiểm tra",
+  table: "Bảng",
   rule: "Quy tắc",
   flow: "Luồng",
   output: "Kết quả",

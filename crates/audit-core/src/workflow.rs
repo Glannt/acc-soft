@@ -14,13 +14,14 @@ use import_engine::time::now_vietnam_iso;
 use import_engine::workbook::read_sheet;
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 use workflow_engine::catalog::{self, NodeSpec};
 use workflow_engine::execute::{Inputs, NodeHandler, Outcome, RunReport, execute};
 use workflow_engine::{Node, ValidatedWorkflow};
 
-use crate::criteria::{self, CriteriaSet};
+use crate::criteria::{self, Classification, CriteriaSet};
 use crate::definition_store::{self, DefinitionKind, RunMode};
 use crate::excel_export;
 use crate::finding::{Finding, Severity};
@@ -148,6 +149,14 @@ pub struct WorkflowRun {
     pub used: Used,
 }
 
+/// CR-044 §5: one output of a "Phân loại" step and how many records it got.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Branch {
+    pub port: String,
+    pub label: String,
+    pub records: usize,
+}
+
 /// Files and definition versions the user-defined steps used.
 #[derive(Debug, Clone, Default)]
 pub struct Used {
@@ -156,6 +165,9 @@ pub struct Used {
     /// LNK-003: step id → the name of the file that stopped it.
     pub problem_files: BTreeMap<String, String>,
     pub definitions: Vec<(DefinitionKind, DefRef)>,
+    /// CR-044 §5: "Phân loại" step → its outputs, so records no step reads
+    /// ("Chưa đủ dữ liệu" not connected) are still counted.
+    pub branches: BTreeMap<String, Vec<Branch>>,
     /// CR-042 §5: the workbooks "Xuất Excel" steps wrote.
     pub exported: Vec<PathBuf>,
 }
@@ -832,6 +844,77 @@ fn totals_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
 }
 
 impl AuditHandler<'_> {
+    /// CR-044 §5 `table.classify`: one table per class, one for the records
+    /// of no class, one for those that cannot be decided, and all of them.
+    fn classify_step(
+        &mut self,
+        node: &Node,
+        spec: &NodeSpec,
+        inputs: &Inputs<Data>,
+    ) -> Result<Outcome<Data>> {
+        #[derive(Deserialize)]
+        struct Named {
+            id: String,
+            name: String,
+        }
+        let (_, classification): (DefRef, Classification) = self.definition(
+            node,
+            DefinitionKind::Classification,
+            ("classification", "classification_version"),
+        )?;
+        let Some(table) = table_input(inputs.one("table"), node, "table").or_else(failed)? else {
+            return failed("NODE_INPUT_INVALID");
+        };
+        let named: Vec<Named> = node
+            .params
+            .get("classes")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+        // The step names the classes, the configuration holds their
+        // conditions: a name on the wrong conditions would mislabel records.
+        if !named
+            .iter()
+            .map(|c| &c.id)
+            .eq(classification.classes.iter().map(|c| &c.id))
+        {
+            return failed("CLASSES_CHANGED");
+        }
+        let text = |name: &str| node.params.get(name).and_then(Value::as_str);
+        let (Some(key), Some(name)) = (text("column"), text("column_name")) else {
+            return failed("NODE_PARAM_MISSING");
+        };
+        let column = user_steps::ClassColumn {
+            key: key.to_string(),
+            name: name.to_string(),
+            classes: named.into_iter().map(|c| c.name).collect(),
+        };
+        let made = user_steps::classify_table(table, &classification, &column).or_else(|e| {
+            failed(match e.first().map(|e| e.code) {
+                Some("CLASS_COLUMN_EXISTS") => "CLASS_COLUMN_EXISTS",
+                _ => "DEFINITION_COLUMNS_MISMATCH",
+            })
+        })?;
+        let count = made.all.table.records.len();
+        // In the order of `outputs_of`: the classes, then the fixed ones.
+        let tables =
+            made.classes
+                .into_iter()
+                .chain([made.unclassified, made.insufficient, made.all]);
+        let ports = catalog::outputs_of(spec, &node.params);
+        let mut branches = Vec::new();
+        let mut outputs = Vec::new();
+        for (port, table) in ports.iter().zip(tables) {
+            branches.push(Branch {
+                port: port.name.clone(),
+                label: port.label.clone().unwrap_or_default(),
+                records: table.table.records.len(),
+            });
+            outputs.push((port.name.as_str(), Data::Table(Box::new(table))));
+        }
+        self.used.branches.insert(node.id.clone(), branches);
+        Ok(done(outputs, count, count))
+    }
+
     /// CR-042 §5 "Xuất Excel": the findings of the steps before it, on the
     /// files those steps read.
     fn export_excel(&mut self, node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
@@ -918,6 +1001,7 @@ impl NodeHandler for AuditHandler<'_> {
             "table.filter" => filter_step(node, inputs),
             "table.group" => group_step(node, inputs),
             "table.totals" => totals_step(node, inputs),
+            "table.classify" => self.classify_step(node, spec, inputs),
             // Steps outside the catalog (CR-005 removed 17) never pass validation.
             _ => failed("NODE_NOT_IMPLEMENTED"),
         };

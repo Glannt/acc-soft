@@ -46,6 +46,7 @@ import {
   withOwnCriterion,
 } from '../lib/conditionalDraft';
 import type {
+  ConditionItem,
   ConditionalDraft,
   CriterionItem,
   RuleItem,
@@ -74,7 +75,7 @@ const SEVERITY: { value: Severity; label: string }[] = [
 ];
 
 /** A criterion picked or dragged: one of the set, or one of the library. */
-type Pick = { set: string } | { lib: string } | { other: number };
+export type Pick = { set: string } | { lib: string } | { other: number };
 type Branch = 'then' | 'elseThen';
 const LIB = 'lib:';
 
@@ -573,6 +574,150 @@ export function CriteriaBuilder({
   );
 }
 
+/** Picks one of the criteria here, or a library one not copied in yet. */
+function CriterionPicker({
+  value,
+  label,
+  criteria,
+  library,
+  canEdit,
+  onChange,
+}: {
+  value: string;
+  label: string;
+  criteria: CriterionItem[];
+  library: LibraryEntry[];
+  canEdit: boolean;
+  onChange: (pick: Pick) => void;
+}) {
+  return (
+    <Select
+      aria-label={label}
+      value={value}
+      className="h-8 min-w-[150px] flex-1"
+      disabled={!canEdit}
+      onChange={(event) => {
+        const v = event.target.value;
+        onChange(v.startsWith(LIB) ? { lib: v.slice(LIB.length) } : { set: v });
+      }}
+    >
+      <option value="">Chọn tiêu chí</option>
+      {criteria.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.label || c.id}
+        </option>
+      ))}
+      {library
+        .filter((l) => !criteria.some((c) => c.lib === l.key))
+        .map((l) => (
+          <option key={l.key} value={`${LIB}${l.key}`}>
+            {l.definition.label ?? l.key}
+          </option>
+        ))}
+    </Select>
+  );
+}
+
+/** The conditions of a rule's "Nếu", or of a class (CR-044 §5), joined by VÀ / HOẶC. */
+export function Conditions({
+  when,
+  title,
+  criteria,
+  library,
+  canEdit,
+  onChange,
+  onPick,
+  onAdd,
+  onEdit,
+}: {
+  when: ConditionItem[];
+  title: string;
+  criteria: CriterionItem[];
+  library: LibraryEntry[];
+  canEdit: boolean;
+  onChange: (when: ConditionItem[]) => void;
+  onPick: (index: number, pick: Pick) => void;
+  onAdd: (pick: Pick) => void;
+  /** A pencil on each condition, where no list of criteria is beside it. */
+  onEdit?: (item: CriterionItem) => void;
+}) {
+  return (
+    <>
+      <div className="flex flex-col gap-1.5">
+        {when.map((c, i) => (
+          <div key={i} className="flex flex-wrap items-center gap-1.5" data-testid="condition">
+            {i > 0 ? (
+              <Select
+                aria-label={`Nối điều kiện ${i + 1} · ${title}`}
+                className="h-8 w-[84px]"
+                value={c.or ? 'or' : 'and'}
+                disabled={!canEdit}
+                onChange={(event) =>
+                  onChange(when.map((x, j) => (j === i ? { ...x, or: event.target.value === 'or' } : x)))
+                }
+              >
+                <option value="and">VÀ</option>
+                <option value="or">HOẶC</option>
+              </Select>
+            ) : null}
+            <CriterionPicker
+              value={c.criterion}
+              label={`Điều kiện ${i + 1} · ${title}`}
+              criteria={criteria}
+              library={library}
+              canEdit={canEdit}
+              onChange={(pick) => onPick(i, pick)}
+            />
+            <TruthToggle
+              label={`Đúng / sai ${i + 1} · ${title}`}
+              holds={c.holds}
+              words={['đúng', 'sai']}
+              disabled={!canEdit}
+              onToggle={() =>
+                onChange(when.map((x, j) => (j === i ? { ...x, holds: !x.holds } : x)))
+              }
+            />
+            {canEdit && onEdit && criteria.some((x) => x.id === c.criterion) && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={`Sửa tiêu chí ${i + 1} · ${title}`}
+                onClick={() => onEdit(criteria.find((x) => x.id === c.criterion)!)}
+              >
+                <Pencil />
+              </Button>
+            )}
+            {canEdit && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                aria-label={`Bỏ điều kiện ${i + 1} · ${title}`}
+                onClick={() => onChange(when.filter((_, j) => j !== i))}
+              >
+                <X />
+              </Button>
+            )}
+          </div>
+        ))}
+      </div>
+      {canEdit && when.length < MAX_CONDITIONS && (
+        <Button
+          size="xs"
+          variant="ghost"
+          className="mt-1.5"
+          disabled={criteria.length + library.length === 0}
+          onClick={() => {
+            const first = criteria[0];
+            onAdd(first ? { set: first.id } : { lib: library[0].key });
+          }}
+        >
+          <Plus /> Điều kiện
+        </Button>
+      )}
+    </>
+  );
+}
+
 /** One rule card; a branch names the rules nested in it, each its own card below. */
 function RuleBlock({
   rule,
@@ -626,32 +771,15 @@ function RuleBlock({
   const blocked = ruleAndParents(draft.rules, rule.id);
   const free = draft.rules.filter((r) => !nested.has(r.id) && !blocked.has(r.id));
 
-  /** A criterion picker: this set's criteria, then library ones not copied yet. */
   const picker = (value: string, label: string, onChange: (pick: Pick) => void) => (
-    <Select
-      aria-label={label}
+    <CriterionPicker
       value={value}
-      className="h-8 min-w-[150px] flex-1"
-      disabled={!canEdit}
-      onChange={(event) => {
-        const v = event.target.value;
-        onChange(v.startsWith(LIB) ? { lib: v.slice(LIB.length) } : { set: v });
-      }}
-    >
-      <option value="">Chọn tiêu chí</option>
-      {draft.criteria.map((c) => (
-        <option key={c.id} value={c.id}>
-          {c.label || c.id}
-        </option>
-      ))}
-      {library
-        .filter((l) => !draft.criteria.some((c) => c.lib === l.key))
-        .map((l) => (
-          <option key={l.key} value={`${LIB}${l.key}`}>
-            {l.definition.label ?? l.key}
-          </option>
-        ))}
-    </Select>
+      label={label}
+      criteria={draft.criteria}
+      library={library}
+      canEdit={canEdit}
+      onChange={onChange}
+    />
   );
 
   const zone = (name: string) =>
@@ -841,65 +969,16 @@ function RuleBlock({
           <div data-drop={`when:${rule.id}`} data-testid="when" className={cn(zone('when'), 'border-blue-200 bg-blue-50/50')}>
             <div className="mb-1 text-sm font-semibold">Nếu</div>
             {rule.when.length === 0 && <span className="muted text-xs">Luôn áp dụng</span>}
-            <div className="flex flex-col gap-1.5">
-              {rule.when.map((c, i) => (
-                <div key={i} className="flex flex-wrap items-center gap-1.5" data-testid="condition">
-                  {i > 0 ? (
-                    <Select
-                      aria-label={`Nối điều kiện ${i + 1} · ${title}`}
-                      className="h-8 w-[84px]"
-                      value={c.or ? 'or' : 'and'}
-                      disabled={!canEdit}
-                      onChange={(event) =>
-                        onPatch({
-                          when: rule.when.map((x, j) => (j === i ? { ...x, or: event.target.value === 'or' } : x)),
-                        })
-                      }
-                    >
-                      <option value="and">VÀ</option>
-                      <option value="or">HOẶC</option>
-                    </Select>
-                  ) : null}
-                  {picker(c.criterion, `Điều kiện ${i + 1} · ${title}`, (pick) => onPick('when', i, pick))}
-                  <TruthToggle
-                    label={`Đúng / sai ${i + 1} · ${title}`}
-                    holds={c.holds}
-                    words={['đúng', 'sai']}
-                    disabled={!canEdit}
-                    onToggle={() =>
-                      onPatch({ when: rule.when.map((x, j) => (j === i ? { ...x, holds: !x.holds } : x)) })
-                    }
-                  />
-                  {canEdit && (
-                    <Button
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={`Bỏ điều kiện ${i + 1} · ${title}`}
-                      onClick={() => {
-                        const when = rule.when.filter((_, j) => j !== i);
-                        onPatch({ when, otherwise: when.length > 0 && rule.otherwise });
-                      }}
-                    >
-                      <X />
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </div>
-            {canEdit && rule.when.length < MAX_CONDITIONS && (
-              <Button
-                size="xs"
-                variant="ghost"
-                className="mt-1.5"
-                disabled={draft.criteria.length + library.length === 0}
-                onClick={() => {
-                  const first = draft.criteria[0];
-                  onAdd('when', first ? { set: first.id } : { lib: library[0].key });
-                }}
-              >
-                <Plus /> Điều kiện
-              </Button>
-            )}
+            <Conditions
+              when={rule.when}
+              title={title}
+              criteria={draft.criteria}
+              library={library}
+              canEdit={canEdit}
+              onChange={(when) => onPatch({ when, otherwise: when.length > 0 && rule.otherwise })}
+              onPick={(index, pick) => onPick('when', index, pick)}
+              onAdd={(pick) => onAdd('when', pick)}
+            />
           </div>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-2">
             {branch('then')}
@@ -1098,13 +1177,15 @@ export function UsageNotice({ usage, warning }: { usage: CriterionUse[] | null; 
   if (!usage || usage.length === 0) {
     return null;
   }
+  const sets = usage.filter((u) => u.kind !== 'CLASSIFICATION').length;
   const workflows = new Set(usage.flatMap((u) => u.workflows.map((w) => w.key)));
   return (
     <div role="alert" data-testid="usage-notice" className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm">
       <div className="flex items-start gap-2">
         <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" />
         <span className="grow">
-          {warning} Đang dùng ở {usage.length} bộ tiêu chí, {workflows.size} quy trình.
+          {warning} Đang dùng ở {sets} bộ tiêu chí,{usage.length > sets && ` ${usage.length - sets} bước Phân loại,`}{' '}
+          {workflows.size} quy trình.
         </span>
         <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)}>
           Chi tiết

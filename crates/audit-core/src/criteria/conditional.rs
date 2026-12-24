@@ -548,7 +548,7 @@ fn criterion_ids(expr: &Expr, out: &mut Vec<String>) {
 /// The `RULES` set a `CONDITIONAL` set evaluates as.
 /// CR-030: runs of VÀ conditions, the runs joined by HOẶC (VÀ binds first).
 /// One item per VÀ condition when there is no HOẶC, as before CR-030.
-fn when_items(when: &[Condition], leaf: &mut impl FnMut(&str) -> Expr) -> Vec<Expr> {
+pub(super) fn when_items(when: &[Condition], leaf: &mut impl FnMut(&str) -> Expr) -> Vec<Expr> {
     let mut runs: Vec<Vec<Expr>> = Vec::new();
     for (i, c) in when.iter().enumerate() {
         let item = leaf(&c.criterion);

@@ -21,6 +21,7 @@ export function withRunDefinitions(current: StepDefinitions, run: StepDefinition
     schemas: merge(current.schemas, run.schemas),
     sets: merge(current.sets, run.sets),
     criteria: merge(current.criteria, run.criteria),
+    classifications: merge(current.classifications, run.classifications),
   };
 }
 

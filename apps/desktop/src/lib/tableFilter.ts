@@ -15,6 +15,8 @@ export const readsWorkbook = (kind: string) => kind === EXCEL_KIND || kind === F
 /** CR-044 §3: a folder step that reads its days into one table. */
 export const mergesDays = (node: { type: string; params: Record<string, unknown> }) =>
   node.type === FOLDER_KIND && node.params.mode === "merged";
+/** CR-044 §5: rows split into the user's classes; every output has the rows' columns and the class. */
+export const CLASSIFY_KIND = "table.classify";
 /** Limits of the step's parameters (`catalog.rs`). */
 export const MAX_FILTER_COLUMNS = 200;
 export const MAX_FILTER_VALUES = 50;
@@ -54,7 +56,7 @@ export function fileTableColumns(
 
 /**
  * The "Tệp Excel" step a table input comes from, the "Lọc bảng" / "Gom nhóm"
- * steps in between, and (CR-038) the file table the first of them, or the
+ * / "Phân loại" steps in between, and (CR-038) the file table the first of them, or the
  * step itself, reads.
  */
 export function tableSource(
@@ -77,7 +79,7 @@ export function tableSource(
       const key = reader?.params[tableParamOf(at.port)];
       return { source: from, steps: steps.reverse(), tableKey: typeof key === "string" && key ? key : undefined };
     }
-    if (from.type !== FILTER_KIND && from.type !== GROUP_KIND) {
+    if (from.type !== FILTER_KIND && from.type !== GROUP_KIND && from.type !== CLASSIFY_KIND) {
       return null;
     }
     steps.push(from);
@@ -91,9 +93,16 @@ export function columnsAfter(columns: SchemaColumn[], steps: Node[]): SchemaColu
     (current, step) =>
       step.type === GROUP_KIND
         ? groupedColumns(current, groupOf(step.params))
-        : current.filter((c) => textList(step.params.columns).includes(c.key)),
+        : step.type === CLASSIFY_KIND
+          ? [...current, ...classColumn(step.params)]
+          : current.filter((c) => textList(step.params.columns).includes(c.key)),
     columns,
   );
+}
+
+/** The result column a "Phân loại" step adds; none until the step is set up. */
+function classColumn({ column, column_name: label }: Node["params"]): SchemaColumn[] {
+  return typeof column === "string" && typeof label === "string" ? [{ key: column, label, type: "TEXT", required: false }] : [];
 }
 
 /**

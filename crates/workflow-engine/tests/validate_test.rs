@@ -475,9 +475,6 @@ fn the_catalog_is_closed_and_has_no_code_or_network_nodes() {
         let legacy = ["flow.merge_findings", "output.store_run"].contains(&kind);
         let expected = if legacy {
             NodeStatus::Legacy
-        } else if kind == "table.classify" {
-            // LNK-004 gives it its outputs; LNK-005 makes it run.
-            NodeStatus::Reserved
         } else {
             NodeStatus::Available
         };
@@ -631,8 +628,8 @@ fn a_merged_folder_needs_its_code_column() {
 fn split(classes: &Value, wired: &[&str]) -> Value {
     let mut workflow = base();
     let nodes = workflow["nodes"].as_array_mut().unwrap();
-    nodes
-        .push(json!({ "id": "split", "type": "table.classify", "params": { "classes": classes } }));
+    nodes.push(json!({ "id": "split", "type": "table.classify", "params": {
+        "classification": "c", "classes": classes, "column": "loai", "column_name": "Loại" } }));
     for (i, _) in wired.iter().enumerate() {
         nodes.push(json!({ "id": format!("c{i}"), "type": "check.criteria", "params": { "criteria": "x" } }));
     }
@@ -643,11 +640,11 @@ fn split(classes: &Value, wired: &[&str]) -> Value {
     workflow
 }
 
-/// Problems besides "not usable yet".
 fn split_codes(classes: &Value, wired: &[&str]) -> Vec<&'static str> {
-    let mut found = codes(&split(classes, wired));
-    found.retain(|code| *code != "NODE_RESERVED");
-    found
+    match validate_json(&split(classes, wired).to_string()) {
+        Ok(_) => Vec::new(),
+        Err(errors) => errors.iter().map(|error| error.code).collect(),
+    }
 }
 
 #[test]

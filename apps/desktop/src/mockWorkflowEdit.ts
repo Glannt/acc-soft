@@ -12,11 +12,15 @@ import type {
   ScannedFile,
   CheckInput,
   CheckPreview,
+  ClassificationDefinition,
+  ClassificationPreview,
   ConditionalRule,
   CriteriaRule,
   CriteriaSetDefinition,
   CriterionDefinition,
+  CriterionUse,
   LibrarySave,
+  PreviewSource,
   ReconcilePreview,
   ReconcilePreviewSide,
   ReconcileSetDefinition,
@@ -104,11 +108,18 @@ export const catalog: WorkflowCatalog = {
       tableParam("left_table", "Bảng trái"),
       tableParam("right_table", "Bảng phải"),
     ]),
-    spec("table.classify", "Phân loại", "Chia các dòng của một bảng vào các loại bạn đặt, mỗi loại một nhánh ra. Bước này chưa có trong bản hiện tại.", [fixed("table", "SOURCE_TABLE")], [
+    spec("table.classify", "Phân loại", "Chia các dòng của một bảng vào các loại bạn đặt, mỗi loại một nhánh ra; dòng không thuộc loại nào và dòng chưa đủ dữ liệu đi hai nhánh riêng.", [fixed("table", "SOURCE_TABLE")], [
       { ...fixed("unclassified", "SOURCE_TABLE", false), label: "Chưa phân loại" },
       { ...fixed("insufficient", "SOURCE_TABLE", false), label: "Chưa đủ dữ liệu" },
       { ...fixed("all", "SOURCE_TABLE", false), label: "Tất cả" },
-    ], [{ name: "classes", label: "Các loại", kind: { kind: "classes", max_items: 12, max_chars: 80 }, required: true }], "RESERVED"),
+    ], [
+      { name: "classification", label: "Điều kiện phân loại", kind: { kind: "text", max: 64 }, required: true },
+      version("classification_version", "Phiên bản điều kiện phân loại"),
+      { name: "classes", label: "Các loại", kind: { kind: "classes", max_items: 12, max_chars: 80 }, required: true },
+      { name: "column", label: "Mã cột kết quả", kind: { kind: "text", max: 40 }, required: true },
+      { name: "column_name", label: "Tên cột kết quả", kind: { kind: "text", max: 80 }, required: true },
+      tableParam("table", "Bảng"),
+    ]),
     spec("output.excel", "Xuất Excel", "Ghi kết quả của các bước Kiểm tra, Đối soát ra tệp Excel mới, tô màu dòng theo mức độ. Thư mục lưu chọn khi chạy. Không sửa tệp đã nạp, không ghi đè tệp có sẵn.", [fixed("findings", "FINDINGS", true, true)], [], [
       { name: "mode", label: "Kiểu tệp", kind: { kind: "choice", options: ["report", "copy"] }, required: false },
       { name: "name", label: "Tên tệp", kind: { kind: "text", max: 80 }, required: false },
@@ -760,6 +771,12 @@ export async function saveLibraryCriterion(key: string, definition: CriterionDef
     versions[versions.length - 1] = { ...newest, definition: { ...newest.definition, criteria } };
     updated.push(setKey);
   }
+  for (const [itemKey, item] of classifications) {
+    if (!item.definition.criteria.some((c) => c.lib === key)) continue;
+    const criteria = item.definition.criteria.map((c) => (c.lib === key ? { ...definition, id: c.id, lib: key } : c));
+    classifications.set(itemKey, { ...item, definition: { ...item.definition, criteria } });
+    updated.push(itemKey);
+  }
   return { saved, updated, refused: [] };
 }
 
@@ -769,10 +786,55 @@ export async function archiveLibraryCriterion(key: string): Promise<void> {
   library.delete(key);
 }
 
-/** The newest version of each criteria set that copies library criterion `key`. */
-export async function setsCopying(key: string): Promise<{ key: string; name: string }[]> {
-  const sets = await listCriteriaSets();
-  return sets.filter((s) => s.definition.criteria.some((c) => c.lib === key)).map((s) => ({ key: s.key, name: s.definition.name }));
+/** The newest version of each criteria set and classification that copies library criterion `key`. */
+export async function definitionsCopying(key: string): Promise<{ kind: CriterionUse["kind"]; key: string; name: string }[]> {
+  const copying = (kind: CriterionUse["kind"], all: DefinitionVersion<{ name: string; criteria: CriterionDefinition[] }>[]) =>
+    all
+      .filter((s) => s.definition.criteria.some((c) => c.lib === key))
+      .map((s) => ({ kind, key: s.key, name: s.definition.name }));
+  return [...copying("CRITERIA_SET", await listCriteriaSets()), ...copying("CLASSIFICATION", [...classifications.values()])];
+}
+
+const classifications = new Map<string, DefinitionVersion<ClassificationDefinition>>();
+
+export async function listClassifications(): Promise<DefinitionVersion<ClassificationDefinition>[]> {
+  await wait(60);
+  return [...classifications.values()];
+}
+
+/** Mirrors `definition_store::save_classification`: a change makes a new key. */
+export async function saveClassification(
+  basedOn: string | null,
+  definition: ClassificationDefinition,
+): Promise<DefinitionVersion<ClassificationDefinition>> {
+  await wait(100);
+  if (definition.classes.length === 0 || definition.classes.some((c) => c.when.length === 0)) {
+    throw { code: "DEFINITION_INVALID", message: "Mỗi loại cần ít nhất một điều kiện." };
+  }
+  const based = basedOn === null ? undefined : classifications.get(basedOn);
+  if (based && JSON.stringify(based.definition) === JSON.stringify(definition)) {
+    return based;
+  }
+  const saved: DefinitionVersion<ClassificationDefinition> = {
+    ...saleConditionalSet,
+    key: `phan-loai-${classifications.size + 1}`,
+    definition,
+    changeReason: null,
+  };
+  classifications.set(saved.key, saved);
+  return saved;
+}
+
+/** The browser reads no file: four sample rows, two of the first class, one undecided, one of no class. */
+export async function previewClassification(
+  source: PreviewSource,
+  definition: ClassificationDefinition,
+): Promise<ClassificationPreview> {
+  await wait(120);
+  return {
+    side: { fileName: source.path.split(/[\\/]/).pop() ?? source.path, sheet: "Sheet1", records: 4, issues: [] },
+    counts: { classes: definition.classes.map((_, i) => (i === 0 ? 2 : 0)), unclassified: 1, insufficient: 1 },
+  };
 }
 
 // shortcut: mirrors ReconcileSet::table_columns for the preview only (money columns);

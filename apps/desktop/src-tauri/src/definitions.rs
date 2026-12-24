@@ -6,7 +6,9 @@
 
 use std::path::PathBuf;
 
-use audit_core::criteria::{self, Combination, CriteriaSet, RecordResult, Rule};
+use audit_core::criteria::{
+    self, Classification, Combination, CriteriaSet, Placed, RecordResult, Rule,
+};
 use audit_core::definition_store::{
     self, DefinitionError, DefinitionKind, DefinitionStatus, StoredDefinition,
 };
@@ -98,6 +100,7 @@ pub struct RunDefinitionsView {
     pub schemas: Vec<DefinitionView>,
     pub sets: Vec<DefinitionView>,
     pub criteria: Vec<DefinitionView>,
+    pub classifications: Vec<DefinitionView>,
 }
 
 pub(crate) fn run_definitions(stored: Vec<StoredDefinition>) -> RunDefinitionsView {
@@ -107,6 +110,7 @@ pub(crate) fn run_definitions(stored: Vec<StoredDefinition>) -> RunDefinitionsVi
             DefinitionKind::SourceSchema => views.schemas.push(with_columns(view(item))),
             DefinitionKind::ReconcileSet => views.sets.push(view(item)),
             DefinitionKind::CriteriaSet => views.criteria.push(view(item)),
+            DefinitionKind::Classification => views.classifications.push(view(item)),
             DefinitionKind::Criterion => {}
         }
     }
@@ -681,6 +685,97 @@ pub fn save_criteria_set(
         &definition,
         reason.as_deref(),
     )
+}
+
+/// CR-044 §5: the conditions of every "Phân loại" step.
+#[tauri::command]
+pub fn list_classifications(
+    state: State<'_, AppState>,
+) -> Result<Vec<DefinitionView>, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
+    list(&state, DefinitionKind::Classification)
+}
+
+/// Saves the conditions of a "Phân loại" step under a new key, or returns
+/// those of `based_on` when nothing changed. Nothing is overwritten, so an
+/// account that may make workflows may make these.
+#[tauri::command]
+pub fn save_classification(
+    based_on: Option<String>,
+    definition: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<DefinitionView, CommandError> {
+    let actor = crate::license_gate::require_or_owner(
+        &state,
+        licensing::Perm::ConfigCriteriaEdit,
+        |_, _| Ok(true),
+    )?;
+    let mut database = lock_database(&state)?;
+    let (key, version) = definition_store::save_classification(
+        &mut database.conn,
+        &actor,
+        based_on.as_deref(),
+        &definition,
+    )
+    .map_err(|error| store_error(&error))?;
+    log::info!("classification saved: key={key} version={version}");
+    definition_store::load(
+        &database.conn,
+        DefinitionKind::Classification,
+        &key,
+        version,
+    )
+    .map(view)
+    .map_err(|error| store_error(&error))
+}
+
+/// How many records of a sample file go where: `classes` in the order of the
+/// classification.
+#[derive(Debug, Default, Serialize)]
+pub struct ClassCounts {
+    pub classes: Vec<usize>,
+    pub unclassified: usize,
+    pub insufficient: usize,
+}
+
+/// A classification tried on a sample file, not stored. `counts` is `None`
+/// when the file has a blocking issue.
+#[derive(Debug, Serialize)]
+pub struct ClassificationPreview {
+    pub side: PreviewSide,
+    pub counts: Option<ClassCounts>,
+}
+
+/// Tries a classification being edited on a sample file. Nothing is written;
+/// logs carry counts only.
+#[tauri::command]
+pub fn preview_classification(
+    source: PreviewSource,
+    definition: serde_json::Value,
+    state: State<'_, AppState>,
+) -> Result<ClassificationPreview, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
+    let classification: Classification = parse(definition, "Phân loại")?;
+    let (side, columns, table) = read_table(&source)?;
+    let placed = classification
+        .place(&columns, &table.records)
+        .map_err(invalid)?;
+    let counts = table.is_usable().then(|| {
+        let mut counts = ClassCounts {
+            classes: vec![0; classification.classes.len()],
+            ..ClassCounts::default()
+        };
+        for place in &placed {
+            *match place {
+                Placed::Class(index) => &mut counts.classes[*index],
+                Placed::Unclassified => &mut counts.unclassified,
+                Placed::Insufficient => &mut counts.insufficient,
+            } += 1;
+        }
+        counts
+    });
+    log::info!("classification preview: records={}", placed.len());
+    Ok(ClassificationPreview { side, counts })
 }
 
 /// The columns a check can read on a reconcile set's table (Q-3), so the

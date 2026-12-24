@@ -11,18 +11,17 @@ export interface CardItem {
 /**
  * CR-023 §3.4: cards in order (order = priority). Drag a card by its handle
  * to move it (pointer events: the desktop webview takes HTML drag-and-drop
- * for files, CR-019), or use ↑ / ↓ from the keyboard. Clicking a card opens it.
+ * for files, CR-019), or use ↑ / ↓ from the keyboard. The body holds the
+ * card's own fields (CR-044 §5).
  */
 export function SortableCards({
   items,
   label,
   onMove,
-  onOpen,
 }: {
   items: CardItem[];
   label: string;
   onMove: (from: number, to: number) => void;
-  onOpen: (index: number) => void;
 }) {
   const refs = useRef<(HTMLLIElement | null)[]>([]);
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
@@ -72,15 +71,10 @@ export function SortableCards({
           >
             ⠿
           </button>
-          <button
-            type="button"
-            className="flex min-w-0 grow items-start gap-2 py-2 text-left"
-            aria-label={`Mở ${item.name}`}
-            onClick={() => onOpen(index)}
-          >
-            <span className="pt-0.5 text-xs text-gray-500">{index + 1}.</span>
+          <div className="flex min-w-0 grow items-start gap-2 py-2">
+            <span className="pt-2 text-xs text-gray-500">{index + 1}.</span>
             {item.body}
-          </button>
+          </div>
           <span className="flex flex-col justify-center pr-1">
             <button
               type="button"

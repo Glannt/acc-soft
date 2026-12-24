@@ -65,12 +65,15 @@ import type {
 import { SourceSchemaModal } from './SourceSchemaModal';
 import { TableReconcileModal } from './TableReconcileModal';
 import { CriteriaModal } from './CriteriaModal';
+import { ClassifyModal } from './ClassifyModal';
+import { withClasses } from '../lib/classify';
 import { TableFilterPanel } from './TableFilterPanel';
 import { TableGroupPanel } from './TableGroupPanel';
 import { GROUP_KIND } from '../lib/tableGroup';
 import { TOTALS_KIND, totalsOf } from '../lib/tableTotals';
 import { TableTotalsModal, TableTotalsPanel } from './TableTotalsPanel';
 import {
+  CLASSIFY_KIND,
   EXCEL_KIND,
   FILTER_KIND,
   FOLDER_KIND,
@@ -289,6 +292,9 @@ export function WorkflowEditor({
   );
   const [criteriaFor, setCriteriaFor] = useState<string | null>(
     openKind === CHECK_KIND ? openStep : null,
+  );
+  const [classifyFor, setClassifyFor] = useState<string | null>(
+    openKind === CLASSIFY_KIND ? openStep : null,
   );
   // CR-019: side panels fold away; name and description in a dialog; check state on the bar.
   const [paletteOpen, setPaletteOpen] = useState(true);
@@ -569,6 +575,16 @@ export function WorkflowEditor({
     ) {
       setSelection({ kind: 'node', id: target.id });
       setCriteriaFor(target.id);
+    }
+    // CR-044 §5: the same for a classify step without classes.
+    if (
+      next !== definition &&
+      target?.type === CLASSIFY_KIND &&
+      !textParam(target.params.classification) &&
+      inputSchema(next, target.id, 'table')
+    ) {
+      setSelection({ kind: 'node', id: target.id });
+      setClassifyFor(target.id);
     }
   };
 
@@ -1405,6 +1421,24 @@ export function WorkflowEditor({
                       </p>
                     </>
                   )}
+                  {selectedNode.type === CLASSIFY_KIND && (
+                    <>
+                      <Button
+                        variant='outline'
+                        className='mt-1 mb-2.5'
+                        onClick={() => setClassifyFor(selectedNode.id)}
+                      >
+                        Các loại…
+                      </Button>
+                      <p className='finding-sub'>
+                        {!inputSchema(definition, selectedNode.id, 'table')
+                          ? 'Nối một Tệp Excel đã khai báo cột (hoặc Lọc bảng, Gom nhóm, Phân loại) vào bước này.'
+                          : textParam(selectedNode.params.classification)
+                            ? `Ghi loại vào cột “${usedName(selectedNode)}”.`
+                            : 'Chưa có loại nào.'}
+                      </p>
+                    </>
+                  )}
                   {technical.on && (
                     <Field>
                       <FieldLabel htmlFor={`${id}-step-id`}>Mã bước</FieldLabel>
@@ -1436,7 +1470,8 @@ export function WorkflowEditor({
                             CRITERIA_PARAMS.includes(param.name)) ||
                           selectedNode.type === FOLDER_KIND ||
                           selectedNode.type === FILTER_KIND ||
-                          selectedNode.type === GROUP_KIND
+                          selectedNode.type === GROUP_KIND ||
+                          selectedNode.type === CLASSIFY_KIND
                         ) &&
                           // CR-034: set in the step's dialog only, technical view too.
                           selectedNode.type !== TOTALS_KIND &&
@@ -1774,6 +1809,24 @@ export function WorkflowEditor({
               onClose={() => setCriteriaFor(null)}
             />
           )}
+
+        {classifyFor &&
+          definition.nodes.some((node) => node.id === classifyFor) && (
+            <ClassifyModal
+              definition={definition}
+              nodeId={classifyFor}
+              stepTitle={nameOf(classifyFor)}
+              stepLabel={(node) => {
+                const used = usedName(node);
+                return used ? `${nameOf(node.id)} “${used}”` : nameOf(node.id);
+              }}
+              onSave={(params) => {
+                apply(withClasses(definition, classifyFor, params));
+                setClassifyFor(null);
+              }}
+              onClose={() => setClassifyFor(null)}
+            />
+          )}
       </div>
     </div>
   );
@@ -2067,7 +2120,9 @@ function NameDialog({
 /** Steps whose settings open in a modal (and so can be viewed read-only). */
 export const hasSettings = (kind: string) =>
   readsWorkbook(kind) ||
-  [TABLE_RECONCILE_KIND, CHECK_KIND, TOTALS_KIND].includes(kind);
+  [TABLE_RECONCILE_KIND, CHECK_KIND, TOTALS_KIND, CLASSIFY_KIND].includes(
+    kind,
+  );
 
 /**
  * View mode: a step's settings in the same modal as the editor, read-only
@@ -2118,6 +2173,16 @@ export function StepSettingsView({
         <TableTotalsModal
           definition={definition}
           nodeId={nodeId}
+          onSave={none}
+          onClose={onClose}
+        />
+      )}
+      {node.type === CLASSIFY_KIND && (
+        <ClassifyModal
+          definition={definition}
+          nodeId={nodeId}
+          stepTitle={title}
+          stepLabel={(n) => n.id}
           onSave={none}
           onClose={onClose}
         />

@@ -72,6 +72,8 @@ import {
   WorkflowEditor,
   hasSettings,
 } from './WorkflowEditor';
+import { undecidedSteps } from '../lib/classify';
+import { BranchCounts } from './BranchCounts';
 import { ZoomControls } from './ZoomControls';
 import { useSplit } from './ui/split';
 import type { Zoom } from '../lib/zoom';
@@ -863,6 +865,8 @@ export function WorkflowTab({
         </dl>
       )}
 
+      <BranchCounts branches={step?.branches} />
+
       {step && step.ruleCodes.length > 0 && (
         <div className='wf-findings'>
           <h4>
@@ -1291,6 +1295,10 @@ export function WorkflowTab({
               <RunFindings
                 key={auditRun.id}
                 run={auditRun}
+                undecided={undecidedSteps([...(steps?.values() ?? [])]).reduce(
+                  (sum, { records }) => sum + records,
+                  0,
+                )}
                 onChanged={(updated) =>
                   setAuditRun((current) =>
                     current

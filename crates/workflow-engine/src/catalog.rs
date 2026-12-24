@@ -492,23 +492,47 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "table.classify",
         label: "Phân loại",
-        description: "Chia các dòng của một bảng vào các loại bạn đặt, mỗi loại một nhánh ra. Bước này chưa có trong bản hiện tại.",
-        status: NodeStatus::Reserved,
+        description: "Chia các dòng của một bảng vào các loại bạn đặt, mỗi loại một nhánh ra; dòng không thuộc loại nào và dòng chưa đủ dữ liệu đi hai nhánh riêng.",
+        status: NodeStatus::Available,
         inputs: &[input("table", DataType::SourceTable)],
         outputs: &[
             labelled("unclassified", "Chưa phân loại", DataType::SourceTable),
             labelled("insufficient", "Chưa đủ dữ liệu", DataType::SourceTable),
             labelled("all", "Tất cả", DataType::SourceTable),
         ],
-        params: &[ParamSpec {
-            name: "classes",
-            label: "Các loại",
-            kind: ParamKind::Classes {
-                max_items: 12,
-                max_chars: 80,
+        params: &[
+            ParamSpec {
+                name: "classification",
+                label: "Điều kiện phân loại",
+                kind: ParamKind::Text { max: 64 },
+                required: true,
             },
-            required: true,
-        }],
+            version("classification_version", "Phiên bản điều kiện phân loại"),
+            ParamSpec {
+                name: "classes",
+                label: "Các loại",
+                kind: ParamKind::Classes {
+                    max_items: 12,
+                    max_chars: 80,
+                },
+                required: true,
+            },
+            // The key stays when the user renames the column, so later steps
+            // keep reading it.
+            ParamSpec {
+                name: "column",
+                label: "Mã cột kết quả",
+                kind: ParamKind::Text { max: 40 },
+                required: true,
+            },
+            ParamSpec {
+                name: "column_name",
+                label: "Tên cột kết quả",
+                kind: ParamKind::Text { max: 80 },
+                required: true,
+            },
+            table_param("table", "Bảng"),
+        ],
     },
     // --- Flow ----------------------------------------------------------------
     NodeSpec {

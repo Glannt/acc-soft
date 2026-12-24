@@ -327,7 +327,7 @@ fn checked(package: &Value) -> Result<Checked, CopyError> {
             used.insert(reference);
         }
     }
-    // A step can only name the three kinds above, so this refuses CRITERION too.
+    // A step can only name the kinds above, so this refuses CRITERION too.
     if used.len() != definitions.len() {
         return Err(CopyError::Corrupt);
     }

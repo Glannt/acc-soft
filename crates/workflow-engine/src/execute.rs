@@ -404,7 +404,6 @@ mod tests {
     }
 
     /// CR-044 §5.1: each class's output reaches only the step wired to it.
-    /// In here because a workflow with "Phân loại" is refused until LNK-005.
     #[test]
     fn outputs_worked_out_from_parameters_carry_their_own_value() {
         let edge = |from: &str, port: &str, to: &str, input: &str| json!({ "from": { "node": from, "port": port }, "to": { "node": to, "port": input } });
@@ -416,7 +415,7 @@ mod tests {
             "nodes": [
                 { "id": "start", "type": "trigger.manual", "params": {} },
                 { "id": "f1", "type": "source.excel", "params": { "schema": "s" } },
-                { "id": "split", "type": "table.classify", "params": { "classes": [{ "id": "k1", "name": "A" }, { "id": "k2", "name": "B" }] } },
+                { "id": "split", "type": "table.classify", "params": { "classification": "c", "column": "loai", "column_name": "Loại", "classes": [{ "id": "k1", "name": "A" }, { "id": "k2", "name": "B" }] } },
                 check("one"), check("two"), check("every"),
             ],
             "edges": [
@@ -429,8 +428,7 @@ mod tests {
         });
         let (validated, errors) =
             crate::validate::inspect(serde_json::from_value(workflow).unwrap()).unwrap();
-        let codes: Vec<_> = errors.iter().map(|error| error.code).collect();
-        assert_eq!(codes, ["NODE_RESERVED"]);
+        assert_eq!(errors, []);
 
         let mut fake = Fake::default();
         let report = execute(&validated, &mut fake);
