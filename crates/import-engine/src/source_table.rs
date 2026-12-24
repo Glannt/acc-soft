@@ -3,7 +3,7 @@
 //! and its place in the file; rows left out by the filter and blank rows are
 //! counted. Nothing here decides accounting meaning.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
 use calamine::{Data, Range};
@@ -100,17 +100,37 @@ pub struct TableRecord {
     /// (order table); empty for a sheet row.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub group_rows: Vec<SourceRow>,
+    /// CR-044 §4: how many of `group_rows` come from each table a "Ghép
+    /// bảng" step joined, in order (0 = no match); empty for other records.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<u32>,
 }
 
 impl TableRecord {
-    /// The source rows the record comes from.
+    /// The source rows the record comes from, each once.
     #[must_use]
     pub fn source_rows(&self) -> Vec<SourceRow> {
         if self.group_rows.is_empty() {
             vec![self.row]
         } else {
-            self.group_rows.clone()
+            let mut seen = HashSet::new();
+            self.group_rows
+                .iter()
+                .copied()
+                .filter(|row| seen.insert(*row))
+                .collect()
         }
+    }
+
+    /// Whether a cell, as read from the sheet, contains `needle` (already
+    /// lower case).
+    #[must_use]
+    pub fn contains(&self, needle: &str) -> bool {
+        self.cells.values().any(|cell| {
+            cell.raw
+                .as_deref()
+                .is_some_and(|raw| raw.to_lowercase().contains(needle))
+        })
     }
 }
 
@@ -575,6 +595,7 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
                 row: (row + 1).into(),
                 cells,
                 group_rows: Vec::new(),
+                parts: Vec::new(),
             });
         } else {
             filtered.push((row + 1).into());

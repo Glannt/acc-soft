@@ -73,6 +73,7 @@ fn record(row: u32, cells: Vec<(&str, TableCell)>) -> TableRecord {
         row: row.into(),
         cells,
         group_rows: Vec::new(),
+        parts: Vec::new(),
     }
 }
 

@@ -172,6 +172,13 @@ const stepCodes: Record<string, string> = {
   // CR-044 §5: "Phân loại".
   CLASSES_CHANGED: "Các loại của bước không còn khớp điều kiện đã lưu; mở bước Phân loại, xem lại rồi bấm Lưu",
   CLASS_COLUMN_EXISTS: "Bảng vào đã có cột trùng với cột kết quả của bước Phân loại; đặt tên cột kết quả khác",
+  // CR-044 §4: "Ghép bảng".
+  LINK_KEYS_INVALID: "Bước Ghép bảng chưa có cặp cột phải bằng nhau (hoặc có quá 5 cặp)",
+  LINK_COLUMN_UNKNOWN: "Bước Ghép bảng chọn một cột bảng vào không còn; mở bước, chọn lại cột",
+  LINK_TYPE_MISMATCH: "Bước Ghép bảng so hai cột khác kiểu; mở bước, chọn lại cột",
+  LINK_COLUMN_DUPLICATE: "Bước Ghép bảng lấy ra hai cột trùng tên; mở bước, đặt tên khác",
+  LINK_TOO_MANY_ROWS:
+    "Ghép ra quá nhiều dòng nên bước dừng, không cắt bớt. Thêm điều kiện ghép, hoặc Gom nhóm mỗi đơn một dòng trước khi ghép",
   // WF-104 (versions before CR-023): the set reported one-sided keys, but the version did not store them.
   FINDINGS_NOT_STORED:
     "Cấu hình đối soát đang bật báo kết quả (đơn chỉ có ở một tệp hoặc phép so không khớp), nhưng cổng “Kết quả” của bước chưa nối tới “Lưu lần đối soát” trong phiên bản quy trình này",

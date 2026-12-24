@@ -50,6 +50,7 @@ fn record(row: u32, code: &str, group_rows: &[u32]) -> TableRecord {
         row: row.into(),
         cells: BTreeMap::from([("code".to_string(), cell)]),
         group_rows: group_rows.iter().map(|r| (*r).into()).collect(),
+        parts: Vec::new(),
     }
 }
 

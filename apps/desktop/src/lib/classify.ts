@@ -7,7 +7,8 @@ import { MAX_CONDITIONS, criterionItem, nextId, toCriterionDefinition } from "./
 import type { ConditionItem, CriterionItem } from "./conditionalDraft";
 import { cellProblem } from "./cells";
 import type { OpOption } from "./cells";
-import { tableSource, textList } from "./tableFilter";
+import { tableSource, textList, LINK_KIND, everyStep } from "./tableFilter";
+import { linkDraft } from "./tableLink";
 import { keyFromLabel } from "./sourceSchema";
 import { CLASS_PORT } from "./workflowEditor";
 import type { DefNode, Definition } from "./workflowEditor";
@@ -188,14 +189,21 @@ export function stepsNaming(
   if (!wanted || typeof column !== "string") {
     return [];
   }
+  // A "Ghép bảng" step may give the column another key, one after another.
+  const keys = new Set([column]);
+  const taken = definition.nodes.flatMap((n) => (n.type === LINK_KIND ? (linkDraft(n.params)?.columns ?? []) : []));
+  for (let before = 0; before < keys.size; ) {
+    before = keys.size;
+    taken.filter((c) => keys.has(c.column)).forEach((c) => keys.add(c.key));
+  }
   return definition.nodes.filter((n) => {
-    if (!tableSource(definition, n.id, "table")?.steps.some((s) => s.id === node)) {
+    if (!everyStep(tableSource(definition, n.id, "table")).some((s) => s.id === node)) {
       return false;
     }
-    if (n.params.row_column === column && textList(n.params.row_values).some((v) => same(v) === wanted)) {
+    if (keys.has(String(n.params.row_column)) && textList(n.params.row_values).some((v) => same(v) === wanted)) {
       return true;
     }
-    return criteriaOf(n).some((c) => c.column === column && textsIn(c.test).some((t) => same(t) && wanted.includes(same(t))));
+    return criteriaOf(n).some((c) => keys.has(c.column) && textsIn(c.test).some((t) => same(t) && wanted.includes(same(t))));
   });
 }
 

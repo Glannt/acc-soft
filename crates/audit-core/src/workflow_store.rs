@@ -7,15 +7,18 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use workflow_engine::catalog::reads_workbook;
 use workflow_engine::execute::{NodeRun, RunStatus};
+use workflow_engine::model::PortRef;
 use workflow_engine::{Node, ValidatedWorkflow, WorkflowError, validate_json, validate_partial};
 
 use crate::definition_store::{self, DefinitionKind, DefinitionStatus, RunMode, StoredDefinition};
 use crate::finding::Finding;
+use crate::link::LinkPreview;
 use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
 use crate::workflow::{Branch, Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
 use import_engine::time::now_vietnam_iso;
@@ -1211,6 +1214,10 @@ pub struct FilterTable {
     pub file_name: String,
     /// Every file by its number in the rows (LNK-003); empty for totals.
     pub files: Vec<String>,
+    /// CR-044 §4: the tables joined into each row, by the row's `parts`.
+    pub parts: Vec<String>,
+    /// Where to read the source lines of a joined table, by file number.
+    pub sources: Vec<TableFile>,
     pub sheet: String,
     /// The kept columns of the line table.
     pub columns: Vec<import_engine::source_schema::ColumnSpec>,
@@ -1225,12 +1232,46 @@ pub struct FilterTable {
     pub issues: Vec<import_engine::source_table::TableIssue>,
 }
 
-fn filter_table(node_id: &str, table: &crate::user_steps::UserTable) -> FilterTable {
+/// A file a joined table's rows come from, to read its lines again
+/// ("Thẻ đơn", CR-044 §6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TableFile {
+    pub path: String,
+    pub sha256: String,
+    pub schema: String,
+    pub schema_version: i64,
+}
+
+/// The files of a joined table, in their order; empty for other tables.
+fn joined_files(table: &crate::user_steps::UserTable, used: &Used) -> Vec<TableFile> {
+    if table.parts.is_empty() {
+        return Vec::new();
+    }
+    let path = |file: &crate::user_steps::FileRef| {
+        let mut read = used.files.values().flatten();
+        read.find(|(_, f)| f == file)
+            .map(|(path, _)| path.to_string_lossy().into_owned())
+    };
+    table
+        .files
+        .iter()
+        .map(|file| TableFile {
+            path: path(file).unwrap_or_default(),
+            sha256: file.sha256.clone(),
+            schema: file.schema.key.clone(),
+            schema_version: file.schema.version,
+        })
+        .collect()
+}
+
+fn filter_table(node_id: &str, table: &crate::user_steps::UserTable, used: &Used) -> FilterTable {
     let (columns, lines) = (table.columns.clone(), table.table.clone());
     FilterTable {
         node_id: node_id.to_string(),
         file_name: crate::user_steps::file_names(&table.files),
         files: table.files.iter().map(|f| f.file_name.clone()).collect(),
+        parts: table.parts.clone(),
+        sources: joined_files(table, used),
         sheet: crate::user_steps::sheet_names(&table.files),
         columns,
         total: lines.records.len(),
@@ -1255,6 +1296,8 @@ fn totals_filter(node_id: &str, totals: &crate::user_steps::UserTotals) -> Filte
         node_id: node_id.to_string(),
         file_name,
         files: Vec::new(),
+        parts: Vec::new(),
+        sources: Vec::new(),
         sheet: String::new(),
         columns: totals.columns.clone(),
         total: totals.table.records.len(),
@@ -1271,7 +1314,7 @@ fn filters_of(run: &WorkflowRun) -> Vec<FilterTable> {
         .filter(|node| {
             matches!(
                 node.node_kind.as_str(),
-                "table.filter" | "table.group" | "table.totals" | "table.classify"
+                "table.filter" | "table.group" | "table.link" | "table.totals" | "table.classify"
             )
         })
         .map(|node| {
@@ -1283,7 +1326,7 @@ fn filters_of(run: &WorkflowRun) -> Vec<FilterTable> {
             (node, run.report.output(&node.node_id, port))
         })
         .filter_map(|(node, output)| match output {
-            Some(Data::Table(table)) => Some(filter_table(&node.node_id, table)),
+            Some(Data::Table(table)) => Some(filter_table(&node.node_id, table, &run.used)),
             Some(Data::Totals(totals)) => Some(totals_filter(&node.node_id, totals)),
             _ => None,
         })
@@ -1330,7 +1373,7 @@ fn checks_of(run: &WorkflowRun, workflow: &workflow_engine::model::Workflow) -> 
                         data => crate::workflow::table_input(data, node, "table")
                             .ok()
                             .flatten()
-                            .map(|table| filter_table(&node.id, table)),
+                            .map(|table| filter_table(&node.id, table, &run.used)),
                     },
                 );
             Some(CheckTable {
@@ -1643,6 +1686,25 @@ fn run_version(
     })
 }
 
+/// A run of the editor's unsaved definition that stores nothing.
+fn trial_request(
+    workflow: &ValidatedWorkflow,
+    date: &str,
+    files: &BTreeMap<String, Vec<PathBuf>>,
+) -> DayRequest {
+    let mut request = DayRequest {
+        date: date.to_string(),
+        mode: RunMode::Trial,
+        ..DayRequest::default()
+    };
+    for node in &workflow.workflow.nodes {
+        if let (Some(paths), true) = (files.get(&node.id), reads_workbook(&node.kind)) {
+            request.excel.insert(node.id.clone(), new_inputs(paths));
+        }
+    }
+    request
+}
+
 /// CR-019: runs the editor's unsaved definition once to show what it finds.
 /// A trial: nothing is stored, not even the run log (`output.store_run`
 /// keeps its findings in memory in trial mode, ADR-012 §5).
@@ -1661,16 +1723,7 @@ pub fn run_draft(
     let validated = validate_partial(definition).map_err(|_| AuditError::Workflow {
         code: "WORKFLOW_INVALID".to_string(),
     })?;
-    let mut request = DayRequest {
-        date: date.to_string(),
-        mode: RunMode::Trial,
-        ..DayRequest::default()
-    };
-    for node in &validated.workflow.nodes {
-        if let (Some(paths), true) = (files.get(&node.id), reads_workbook(&node.kind)) {
-            request.excel.insert(node.id.clone(), new_inputs(paths));
-        }
-    }
+    let request = trial_request(&validated, date, files);
     let rule_codes = rule_codes_by_node(conn, &validated.workflow.nodes);
     let run = run_workflow(conn, &validated, &request);
     Ok(EditorRun {
@@ -1693,6 +1746,71 @@ pub fn run_draft(
         branches: run.used.branches,
     })
 }
+
+/// CR-044 §6: what the "Ghép bảng" step `step` of the editor's unsaved
+/// definition does with the given files, and why. Runs only the steps before
+/// it, stores nothing.
+///
+/// # Errors
+///
+/// `WORKFLOW_INVALID`, the code of the step that failed, or the code of what
+/// does not fit in the link.
+pub fn preview_link(
+    conn: &mut Connection,
+    definition: &str,
+    step: &str,
+    files: &BTreeMap<String, Vec<PathBuf>>,
+    query: &str,
+) -> Result<LinkPreview, AuditError> {
+    let refuse = |code: &str| AuditError::Workflow {
+        code: code.to_string(),
+    };
+    let invalid = |_| refuse("WORKFLOW_INVALID");
+    let mut workflow = validate_partial(definition).map_err(invalid)?.workflow;
+    let node = workflow
+        .nodes
+        .iter()
+        .find(|n| n.id == step && n.kind == "table.link")
+        .cloned()
+        .ok_or_else(|| refuse("WORKFLOW_INVALID"))?;
+    let port = |name: &str| {
+        workflow
+            .edges
+            .iter()
+            .find(|e| e.to.node == step && e.to.port == name)
+            .map(|e| e.from.clone())
+            .ok_or_else(|| refuse("NODE_INPUT_INVALID"))
+    };
+    let (left, right) = (port("left")?, port("right")?);
+    let before = crate::excel_export::steps_before(&workflow.edges, step);
+    let kept = |id: &str| before.contains(id);
+    let edges = workflow
+        .edges
+        .iter()
+        .filter(|e| kept(&e.from.node) && kept(&e.to.node))
+        .cloned()
+        .collect();
+    workflow.nodes.retain(|n| kept(&n.id));
+    workflow.edges = edges;
+    let json = serde_json::to_string(&workflow).map_err(|_| refuse("WORKFLOW_INVALID"))?;
+    let validated = validate_partial(&json).map_err(invalid)?;
+    let request = trial_request(&validated, "", files);
+    let run = run_workflow(conn, &validated, &request);
+    if let Some(code) = run
+        .report
+        .nodes
+        .iter()
+        .find_map(|n| n.error_code.as_deref())
+    {
+        return Err(refuse(code));
+    }
+    let output = |from: &PortRef| run.report.output(&from.node, &from.port);
+    let (left, right, link) =
+        crate::workflow::link_inputs(&node, output(&left), output(&right)).map_err(refuse)?;
+    crate::link::explain(left, right, &link, query)
+        .map_err(|errors| refuse(errors.first().map_or("NODE_PARAM_INVALID", |e| e.code)))
+}
+
 // ---------------------------------------------------------------------------
 // Viewing: the diagram (WF-030) and the run inspector (WF-031). Read only.
 // ---------------------------------------------------------------------------

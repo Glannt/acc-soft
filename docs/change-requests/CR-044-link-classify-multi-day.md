@@ -80,6 +80,17 @@ Nối mỗi dòng bảng trái với **mọi** dòng bảng phải thỏa điề
 - Bảng vào phải đúng cấp: tệp chi tiết lặp số tiền của đơn trên từng dòng hàng, nên phải Gom nhóm theo mã đơn trước. Nếu không, tiền bị nhân lên.
 - Có giới hạn số dòng ra; vượt thì bước báo lỗi, không cắt bớt.
 
+**Đã làm (LNK-006):** bước Ghép bảng và Thẻ đơn dùng được từ hộp sửa đến kết quả chạy.
+
+- Thêm cột **Kết quả ghép** với ba giá trị: "Có khớp", "Không tìm thấy", "Không ghép được". "Không ghép được" là khóa trống hoặc không hợp lệ, hoặc không có dòng khớp nào nhưng có ô cần so bị trống nên chưa kết luận được (cách hiểu tạm, chờ chủ dự án xác nhận).
+- Khi có dòng chưa xét được vì ô trống, **Số dòng khớp** và **Số lần dùng** là "chưa biết", không phải một con số thiếu.
+- Dòng bảng phải có khóa trống hoặc không hợp lệ không ghép tới được và được liệt kê ở bảng đã ghép; dòng trái tương ứng vẫn là "Không tìm thấy".
+- **Số lần dùng** đếm dòng của bảng trái. Bảng trái đã qua một bước ghép trước thì dòng lặp lại cũng được đếm.
+- Giới hạn: 50.000 dòng ra, 1.000.000 cặp phải xét.
+- Xem trước đọc tệp mẫu của mọi bước Tệp Excel phía trước. Các bước sau Ghép bảng không xem trước được trên tệp mẫu; dùng "Chạy thử".
+- Thẻ đơn đọc lại đúng các dòng từ tệp đã chạy. Tệp đã đổi thì từ chối. Thẻ có trong hộp kết quả vừa chạy, chưa có trong lần chạy đã lưu. Bố cục tạm: các đơn xếp hai cột (Q-44.8 chưa trả lời). Cột ẩn / hiện nhớ trên máy theo khai báo cột.
+- AC-9 đạt trên app thật với tệp 3/12: cả bốn phiếu ra đúng đơn đã dò.
+
 ## 5. Bước "Phân loại" (`table.classify`)
 
 - Người dùng đặt **tên cột kết quả** và danh sách loại có thứ tự. Mỗi loại gồm tên và điều kiện nối bằng VÀ / HOẶC, dùng lại phép so và thư viện tiêu chí hiện có, trên mọi cột của bảng vào.

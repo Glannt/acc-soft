@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::criteria::{Outcome, Truth};
 use crate::finding::Severity;
+use crate::user_steps::rows_of;
 
 pub const MAX_KEYS: usize = 5;
 pub const MAX_COMPARISONS: usize = 20;
@@ -898,8 +899,8 @@ pub fn reconcile(
                 groups: group_results(set, &comparisons, complete),
                 key,
                 presence,
-                left_rows: lefts.iter().flat_map(|r| r.source_rows()).collect(),
-                right_rows: rights.iter().flat_map(|r| r.source_rows()).collect(),
+                left_rows: rows_of(lefts.iter().copied()),
+                right_rows: rows_of(rights.iter().copied()),
                 left_duplicate,
                 right_duplicate,
                 comparisons,
@@ -1114,6 +1115,7 @@ impl ReconcileTable {
                     row: position.into(),
                     cells,
                     group_rows: Vec::new(),
+                    parts: Vec::new(),
                 }
             })
             .collect()

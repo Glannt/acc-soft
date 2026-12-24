@@ -53,7 +53,7 @@ pub enum Operand {
 }
 
 /// An exact fraction, reduced, with a positive denominator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Exact {
     n: i128,
     d: i128,

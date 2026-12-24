@@ -136,6 +136,7 @@ fn line(
         row: row.into(),
         cells,
         group_rows: Vec::new(),
+        parts: Vec::new(),
     }
 }
 
@@ -333,6 +334,7 @@ fn user_table(records: Vec<TableRecord>) -> UserTable {
             issues: Vec::new(),
         },
         group_by: Vec::new(),
+        parts: Vec::new(),
     }
 }
 

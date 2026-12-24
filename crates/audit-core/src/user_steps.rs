@@ -8,7 +8,7 @@
 //! are personal settings checked by the user (Q-4), labelled
 //! [`USER_DEFINED`], not accountant-approved rules.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::{ColumnSpec, ColumnType, SourceSchema};
@@ -85,6 +85,9 @@ pub struct UserTable {
     /// The columns a "Gom nhóm" step grouped by (each record is a group);
     /// empty for a table of lines.
     pub group_by: Vec<String>,
+    /// CR-044 §4: the name of each table a "Ghép bảng" step joined, one per
+    /// [`TableRecord::parts`]; empty for other tables.
+    pub parts: Vec<String>,
 }
 
 /// CR-023 "Lọc bảng": what to keep of a table.
@@ -162,7 +165,7 @@ pub const JOIN_SEPARATOR: &str = ", ";
 
 /// A value made from several lines: no column letter of its own; its source
 /// is the group's rows.
-fn made(value: CellValue) -> TableCell {
+pub(crate) fn made(value: CellValue) -> TableCell {
     let raw = match &value {
         CellValue::Money(amount) => Some(amount.to_string()),
         CellValue::Decimal(text) | CellValue::Text(text) => Some(text.clone()),
@@ -379,7 +382,8 @@ pub fn group_table(
             TableRecord {
                 row: first.row,
                 cells,
-                group_rows: lines.iter().flat_map(|r| r.source_rows()).collect(),
+                group_rows: rows_of(lines.iter().copied()),
+                parts: Vec::new(),
             }
         })
         .collect();
@@ -407,6 +411,16 @@ pub fn group_table(
         });
     }
     Ok((columns, table))
+}
+
+/// The source rows of the records, each once: records of a "Ghép bảng" step
+/// share rows.
+pub(crate) fn rows_of<'a>(records: impl Iterator<Item = &'a TableRecord>) -> Vec<SourceRow> {
+    let mut seen = HashSet::new();
+    records
+        .flat_map(TableRecord::source_rows)
+        .filter(|row| seen.insert(*row))
+        .collect()
 }
 
 /// CR-034: which input table a column of a total comes from.
@@ -638,13 +652,6 @@ pub fn totals_table(
         cells.insert(total.id.clone(), made(value));
     }
     let used = |s: TotalSide| totals.iter().flat_map(|t| &t.columns).any(|c| c.side == s);
-    let rows_of = |t: &UserTable| -> Vec<SourceRow> {
-        t.table
-            .records
-            .iter()
-            .flat_map(TableRecord::source_rows)
-            .collect()
-    };
     for (s, table) in [(TotalSide::Left, Some(left)), (TotalSide::Right, right)] {
         if let Some(table) = table.filter(|t| used(s) && t.table.records.is_empty()) {
             issues.push(TableIssue {
@@ -684,18 +691,19 @@ pub fn totals_table(
                 row: 1.into(),
                 cells,
                 group_rows: Vec::new(),
+                parts: Vec::new(),
             }],
             blank_rows: 0,
             filtered_rows: 0,
             issues,
         },
         left_rows: if used(TotalSide::Left) {
-            rows_of(left)
+            rows_of(left.table.records.iter())
         } else {
             Vec::new()
         },
         right_rows: match right {
-            Some(r) if used(TotalSide::Right) => rows_of(r),
+            Some(r) if used(TotalSide::Right) => rows_of(r.table.records.iter()),
             _ => Vec::new(),
         },
     })
@@ -791,6 +799,7 @@ pub fn classify_table(
                 records,
             },
             group_by: all.group_by.clone(),
+            parts: all.parts.clone(),
         }
     };
     Ok(Classified {
@@ -1364,9 +1373,14 @@ pub fn check_file(
             let group = (!input.group_by.is_empty())
                 .then(|| group_of(record, &input.group_by))
                 .flatten();
+            let mut record_ref = file_record_ref(&input.files, &result.rows, group.as_deref());
+            if !record.parts.is_empty() {
+                // Two pairs may have the same rows, the other way round.
+                record_ref["link"] = json!([record.group_rows, record.parts]);
+            }
             Checked {
                 label: record_label(&result, group.as_deref()),
-                record_ref: file_record_ref(&input.files, &result.rows, group.as_deref()),
+                record_ref,
                 sources: sources(&input.files, &result.rows),
                 result,
             }

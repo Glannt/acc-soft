@@ -2,8 +2,9 @@
 // by the Rust core when the workflow runs; these helpers only read and write
 // the step's parameters and find the file its table comes from.
 
-import type { SchemaColumn, TableGroupParams } from "../types";
+import type { DefinitionVersion, SchemaColumn, SourceSchemaDefinition, TableGroupParams } from "../types";
 import { GROUP_KIND, groupOf, groupedColumns } from "./tableGroup";
+import { linkedColumns } from "./tableLink";
 import type { Definition } from "./workflowEditor";
 
 export const FILTER_KIND = "table.filter";
@@ -17,11 +18,23 @@ export const mergesDays = (node: { type: string; params: Record<string, unknown>
   node.type === FOLDER_KIND && node.params.mode === "merged";
 /** CR-044 §5: rows split into the user's classes; every output has the rows' columns and the class. */
 export const CLASSIFY_KIND = "table.classify";
+/** CR-044 §4: each left row with every right row that meets the conditions. */
+export const LINK_KIND = "table.link";
 /** Limits of the step's parameters (`catalog.rs`). */
 export const MAX_FILTER_COLUMNS = 200;
 export const MAX_FILTER_VALUES = 50;
 
 type Node = Definition["nodes"][number];
+
+/** A step a table goes through; a "Ghép bảng" step also has the way of its right table. */
+export type TableStep = Node & { right?: TableUpstream | null };
+
+export interface TableUpstream {
+  source: Node;
+  steps: TableStep[];
+  /** CR-038: the file table read; absent = its default one. */
+  tableKey?: string;
+}
 
 /**
  * The "Tệp Excel" step a table input comes from, through any "Lọc bảng" and
@@ -56,16 +69,17 @@ export function fileTableColumns(
 
 /**
  * The "Tệp Excel" step a table input comes from, the "Lọc bảng" / "Gom nhóm"
- * / "Phân loại" steps in between, and (CR-038) the file table the first of them, or the
- * step itself, reads.
+ * / "Phân loại" / "Ghép bảng" (its left table) steps in between, and (CR-038) the file
+ * table the first of them, or the step itself, reads.
  */
 export function tableSource(
   definition: Definition,
   node: string,
   port: string,
-): { source: Node; steps: Node[]; tableKey?: string } | null {
-  const seen = new Set<string>();
-  const steps: Node[] = [];
+  before: ReadonlySet<string> = new Set(),
+): TableUpstream | null {
+  const seen = new Set(before);
+  const steps: TableStep[] = [];
   let at = { node, port };
   for (;;) {
     const edge = definition.edges.find((e) => e.to.node === at.node && e.to.port === at.port);
@@ -79,6 +93,11 @@ export function tableSource(
       const key = reader?.params[tableParamOf(at.port)];
       return { source: from, steps: steps.reverse(), tableKey: typeof key === "string" && key ? key : undefined };
     }
+    if (from.type === LINK_KIND) {
+      steps.push({ ...from, right: tableSource(definition, from.id, "right", seen) });
+      at = { node: from.id, port: "left" };
+      continue;
+    }
     if (from.type !== FILTER_KIND && from.type !== GROUP_KIND && from.type !== CLASSIFY_KIND) {
       return null;
     }
@@ -87,18 +106,48 @@ export function tableSource(
   }
 }
 
-/** The columns of a table after `steps`, from the file's columns. */
-export function columnsAfter(columns: SchemaColumn[], steps: Node[]): SchemaColumn[] {
+type Schemas = DefinitionVersion<SourceSchemaDefinition>[];
+
+/** The columns of a table after `steps`, from the file's columns; `schemas` give those of joined tables. */
+export function columnsAfter(columns: SchemaColumn[], steps: TableStep[], schemas: Schemas): SchemaColumn[] {
   return steps.reduce(
     (current, step) =>
-      step.type === GROUP_KIND
-        ? groupedColumns(current, groupOf(step.params))
-        : step.type === CLASSIFY_KIND
-          ? [...current, ...classColumn(step.params)]
-          : current.filter((c) => textList(step.params.columns).includes(c.key)),
+      step.type === LINK_KIND
+        ? linkedColumns(step.params, current, step.right ? upstreamColumns(step.right, schemas) : [])
+        : step.type === GROUP_KIND
+          ? groupedColumns(current, groupOf(step.params))
+          : step.type === CLASSIFY_KIND
+            ? [...current, ...classColumn(step.params)]
+            : current.filter((c) => textList(step.params.columns).includes(c.key)),
     columns,
   );
 }
+
+/** The declaration a file step reads with: its pinned version, else the newest. */
+export function schemaOf({ params }: Node, schemas: Schemas) {
+  return schemas
+    .filter((s) => s.key === params.schema)
+    .sort((a, b) => b.version - a.version)
+    .find((s) => typeof params.schema_version !== "number" || s.version === params.schema_version);
+}
+
+/** The columns of the table that comes this way; none when its file has no declaration. */
+export function upstreamColumns(upstream: TableUpstream, schemas: Schemas): SchemaColumn[] {
+  const schema = schemaOf(upstream.source, schemas);
+  return schema ? columnsAfter(fileTableColumns(schema, upstream.tableKey), upstream.steps, schemas) : [];
+}
+
+/** The step that keeps a dialog from trying a sample file: it reads the file itself, without that step's columns. */
+export const noSampleAfter = (steps: { type: string }[]): string | null => {
+  const step = steps.find((s) => s.type === LINK_KIND || s.type === CLASSIFY_KIND);
+  return step ? (step.type === LINK_KIND ? "Ghép bảng" : "Phân loại") : null;
+};
+
+/** The file steps and the steps in between of every table that comes this way. */
+export const everyStep = (upstream: TableUpstream | null): Node[] =>
+  upstream
+    ? [upstream.source, ...upstream.steps.flatMap((s) => [s, ...everyStep(s.right ?? null)])]
+    : [];
 
 /** The result column a "Phân loại" step adds; none until the step is set up. */
 function classColumn({ column, column_name: label }: Node["params"]): SchemaColumn[] {

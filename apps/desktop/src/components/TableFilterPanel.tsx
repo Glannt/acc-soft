@@ -6,7 +6,7 @@ import { SearchBox } from "./SearchBox";
 import { chooseWorkbook, errorMessage, listSourceSchemas, readSourceRows } from "../api";
 import { fileName } from "../lib/format";
 import { rowsLabel, sourceCellText } from "../lib/sourceRows";
-import { columnsAfter, fileTableColumns, filterParams, parseValues, tableSource, textList } from "../lib/tableFilter";
+import { columnsAfter, fileTableColumns, filterParams, parseValues, noSampleAfter, tableSource, textList } from "../lib/tableFilter";
 import { GROUP_KIND } from "../lib/tableGroup";
 import type { Definition } from "../lib/workflowEditor";
 import type { DefinitionVersion, SchemaColumn, SourceRows, SourceSchemaDefinition } from "../types";
@@ -118,7 +118,7 @@ function TableFilterModal({
     .find((s) => pinned === null || s.version === pinned);
 
   const fileColumns: SchemaColumn[] = schema ? fileTableColumns(schema, upstream?.tableKey) : [];
-  const all = upstream ? columnsAfter(fileColumns, upstream.steps) : fileColumns;
+  const all = upstream ? columnsAfter(fileColumns, upstream.steps, schemas ?? []) : fileColumns;
   // The search only hides columns; a hidden column keeps its tick.
   const shownColumns = all.filter(
     (c) => matchesSearch(query, [c.label, c.key]),
@@ -126,6 +126,7 @@ function TableFilterModal({
   // shortcut: the sample shows the file's lines; after a "Gom nhóm" step its values are not grouped here.
   const grouped = upstream?.steps.some((step) => step.type === GROUP_KIND) ?? false;
   const lines = all;
+  const past = noSampleAfter(upstream?.steps ?? []);
   const toggle = (key: string, on: boolean) => setKept(all.map((c) => c.key).filter((k) => (k === key ? on : kept.includes(k))));
 
   const pickSample = async () => {
@@ -171,10 +172,16 @@ function TableFilterModal({
                 <Button variant="outline" onClick={() => setKept([])}>
                   Bỏ tất cả
                 </Button>
-                <Button variant="outline" onClick={pickSample}>
-                  {path ? `Tệp mẫu: ${fileName(path)}` : "Chọn tệp mẫu để xem dữ liệu…"}
-                </Button>
-                <span className="finding-sub">Tệp mẫu chỉ để xem, không lưu.</span>
+                {past ? (
+                  <span className="finding-sub">Bảng vào đi qua bước {past}: dùng “Chạy thử” để xem dữ liệu.</span>
+                ) : (
+                  <>
+                    <Button variant="outline" onClick={pickSample}>
+                      {path ? `Tệp mẫu: ${fileName(path)}` : "Chọn tệp mẫu để xem dữ liệu…"}
+                    </Button>
+                    <span className="finding-sub">Tệp mẫu chỉ để xem, không lưu.</span>
+                  </>
+                )}
               </div>
               <div className="table-tools">
                 <SearchBox value={query} onChange={setQuery} label="Tìm cột" placeholder="Tìm cột theo tên" />
@@ -204,7 +211,7 @@ function TableFilterModal({
                     {!sample ? (
                       <tr>
                         <td colSpan={shownColumns.length + 1} className="muted">
-                          Chọn tệp mẫu để xem dữ liệu của từng cột.
+                          {past ? "Không có dữ liệu mẫu ở đây." : "Chọn tệp mẫu để xem dữ liệu của từng cột."}
                         </td>
                       </tr>
                     ) : (

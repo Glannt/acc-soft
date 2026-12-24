@@ -1,3 +1,4 @@
+import { LINK_OPS, linkDraft, linkedColumns } from "../lib/tableLink";
 import { useEffect, useState } from "react";
 
 import { listClassifications, listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
@@ -6,7 +7,7 @@ import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
 import { paramValueText } from "../lib/plainWorkflow";
 import { classifyDraft } from "../lib/classify";
 import { whenSummary } from "../lib/conditionalDraft";
-import { CLASSIFY_KIND, EXCEL_KIND, FOLDER_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
+import { CLASSIFY_KIND, LINK_KIND, EXCEL_KIND, FOLDER_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
 import { COLUMN_TYPES } from "../lib/sourceSchema";
 import type {
   DefinitionVersion,
@@ -85,6 +86,13 @@ export function StepSummary({
     for (const column of [...schema.definition.columns, ...(schema.columns ?? [])]) {
       columnLabel.set(column.key, column.label ?? column.key);
     }
+  }
+  // CR-044 §4: the columns a "Ghép bảng" step names and adds.
+  for (const other of nodes.filter((n) => n.kind === LINK_KIND)) {
+    linkedColumns(other.params, [], []).forEach((c) => columnLabel.set(c.key, c.label ?? c.key));
+    linkDraft(other.params)?.columns.forEach((c) => {
+      if (c.key !== c.column) columnLabel.set(c.key, c.name);
+    });
   }
   // Columns of a reconciliation table: presence and each comparison's result.
   columnLabel.set("presence", "Có ở cả hai tệp");
@@ -217,6 +225,39 @@ export function StepSummary({
               </section>
             ))}
         </div>
+      </>
+    );
+  } else if (node.kind === LINK_KIND) {
+    // CR-044 §4: the sentence of the step, from its own parameters.
+    const link = linkDraft(node.params);
+    const op = Object.fromEntries(LINK_OPS.map((o) => [o.op, o.label]));
+    body = !link ? (
+      <p>Chưa có cách ghép.</p>
+    ) : (
+      <>
+        <p>
+          Ghép vào <strong>“{link.name}”</strong>: mỗi dòng bảng trái với mọi dòng bảng phải thỏa các điều kiện sau.
+        </p>
+        <ul className="wf-summary-list">
+          {link.keys.map((k, i) => (
+            <li key={`k${i}`}>
+              {col(k.left)} bằng {col(k.right)}
+            </li>
+          ))}
+          {link.conditions.map((c, i) => (
+            <li key={`c${i}`}>
+              {col(c.left)} {op[c.op]} {col(c.right)}
+            </li>
+          ))}
+          {link.time && (
+            <li>
+              {col(link.time.right)} từ {link.time.before || "không giới hạn"} phút trước đến{" "}
+              {link.time.after || "không giới hạn"} phút sau {col(link.time.left)}
+            </li>
+          )}
+        </ul>
+        <h4>Cột lấy ra ({link.columns.length})</h4>
+        <Limited items={link.columns.map((c) => c.name)} />
       </>
     );
   } else if (node.kind === CLASSIFY_KIND) {

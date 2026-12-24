@@ -83,6 +83,17 @@ pub enum ParamKind {
     /// CR-044 §5.1: 1..=`max_items` classes `{ "id", "name" }`, each an
     /// output of the step (see [`outputs_of`]); names of at most `max_chars`.
     Classes { max_items: usize, max_chars: usize },
+    /// CR-044 §4 "Ghép bảng": `{ "id", "name", "keys": [{ "left", "right" }],
+    /// "conditions"?: [{ "left", "op", "right" }], "time"?: { "left", "right",
+    /// "before_minutes"?, "after_minutes"? }, "columns": [{ "side", "column",
+    /// "key", "name" }] }`; texts of at most `max_chars`.
+    Link {
+        max_keys: usize,
+        max_conditions: usize,
+        max_columns: usize,
+        max_minutes: u32,
+        max_chars: usize,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -480,6 +491,35 @@ pub const CATALOG: &[NodeSpec] = &[
                 kind: ParamKind::Totals {
                     max_items: 50,
                     max_columns: 20,
+                    max_chars: 80,
+                },
+                required: true,
+            },
+            table_param("left_table", "Bảng trái"),
+            table_param("right_table", "Bảng phải"),
+        ],
+    },
+    // --- Link (CR-044 §4) ----------------------------------------------------
+    NodeSpec {
+        kind: "table.link",
+        label: "Ghép bảng",
+        description: "Nối mỗi dòng bảng trái với mọi dòng bảng phải thỏa điều kiện bạn đặt; dòng trái không khớp vẫn giữ. Bước chỉ nối dữ liệu, không kết luận đúng sai.",
+        status: NodeStatus::Available,
+        inputs: &[
+            input("left", DataType::SourceTable),
+            input("right", DataType::SourceTable),
+        ],
+        outputs: &[output("table", DataType::SourceTable)],
+        params: &[
+            ParamSpec {
+                name: "link",
+                label: "Cách ghép",
+                kind: ParamKind::Link {
+                    max_keys: 5,
+                    max_conditions: 5,
+                    max_columns: 100,
+                    // 366 days.
+                    max_minutes: 527_040,
                     max_chars: 80,
                 },
                 required: true,

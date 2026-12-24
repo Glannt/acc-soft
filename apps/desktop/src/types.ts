@@ -458,7 +458,16 @@ export interface CatalogParam {
     /** CR-034: the totals of a "Tính tổng" step (set in its dialog). */
     | { kind: "totals"; max_items: number; max_columns: number; max_chars: number }
     /** CR-044 §5.1: the classes of a "Phân loại" step, each an output (`outputsOf`). */
-    | { kind: "classes"; max_items: number; max_chars: number };
+    | { kind: "classes"; max_items: number; max_chars: number }
+    /** CR-044 §4: how a "Ghép bảng" step joins (set in its dialog). */
+    | {
+        kind: "link";
+        max_keys: number;
+        max_conditions: number;
+        max_columns: number;
+        max_minutes: number;
+        max_chars: number;
+      };
   required: boolean;
 }
 
@@ -1033,6 +1042,37 @@ export interface SourceRecord {
   cells: Record<string, SourceCell>;
   /** CR-027: every source row of a record a "Gom nhóm" step made; absent for a sheet row. */
   group_rows?: SourceRow[];
+  /** CR-044 §4: how many of `group_rows` come from each joined table, in order. */
+  parts?: number[];
+}
+
+/** CR-044 §6: what a "Ghép bảng" step does with sample files. */
+export interface LinkPreview {
+  left_columns: SchemaColumn[];
+  right_columns: SchemaColumn[];
+  /** Left rows the search finds; `lines` holds the first ones. */
+  total: number;
+  lines: {
+    record: SourceRecord;
+    result: string;
+    matches: number;
+    candidates: { record: SourceRecord; matched: boolean; reasons: string[] }[];
+    candidate_total: number;
+  }[];
+}
+
+/** CR-044 §6: the source lines of an order on a card. */
+export interface CardLines {
+  columns: SchemaColumn[];
+  rows: SourceRecord[];
+}
+
+/** A file the rows of a joined table come from. */
+export interface TableFile {
+  path: string;
+  sha256: string;
+  schema: string;
+  schema_version: number;
 }
 
 /** One page of a file read through a step's schema (WF-097). */
@@ -1126,6 +1166,9 @@ export interface FilterTable {
   fileName: string;
   /** Every file by its number in the rows; absent in runs saved before CR-044. */
   files?: string[];
+  /** CR-044 §4: the joined tables, by a row's `parts`, and their files; empty for other tables. */
+  parts?: string[];
+  sources?: TableFile[];
   sheet: string;
   columns: SchemaColumn[];
   total: number;

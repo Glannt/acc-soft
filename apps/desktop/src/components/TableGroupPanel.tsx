@@ -139,6 +139,7 @@ function TableGroupModal({
       ? columnsAfter(
           fileTableColumns(schema, upstream.tableKey),
           upstream.steps,
+          schemas ?? [],
         )
       : [];
   const saved = groupOf(node?.params ?? {});

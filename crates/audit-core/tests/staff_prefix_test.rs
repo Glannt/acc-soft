@@ -70,6 +70,7 @@ fn record(row: u32, staff: Option<&str>, paid: CellValue, debt: CellValue) -> Ta
             ("debt_amount".to_string(), cell(debt)),
         ]),
         group_rows: Vec::new(),
+        parts: Vec::new(),
     }
 }
 
@@ -219,6 +220,7 @@ fn findings_name_the_prefix_and_columns_and_never_the_staff_value() {
             issues: Vec::new(),
         },
         group_by: Vec::new(),
+        parts: Vec::new(),
     };
     let criteria = DefRef {
         key: "loai-don".into(),

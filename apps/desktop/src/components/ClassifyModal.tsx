@@ -30,11 +30,11 @@ import { moveItem, withLibraryCriterion } from '../lib/conditionalDraft';
 import { fileName, formatNumber } from '../lib/format';
 import { messageLines } from '../lib/mapping';
 import {
-  CLASSIFY_KIND,
-  columnsAfter,
-  fileTableColumns,
+  noSampleAfter,
   previewGroup,
+  schemaOf,
   tableSource,
+  upstreamColumns,
 } from '../lib/tableFilter';
 import { GROUP_KIND } from '../lib/tableGroup';
 import { useToast } from '../lib/toast';
@@ -132,21 +132,11 @@ export function ClassifyModal({
           listCriteriaLibrary(),
           listOperators(),
         ]);
-      const source = upstream?.source.params;
-      const schema = schemas
-        .filter((s) => s.key === source?.schema)
-        .sort((a, b) => b.version - a.version)
-        .find(
-          (s) =>
-            typeof source?.schema_version !== 'number' ||
-            s.version === source.schema_version,
-        );
+      const schema = upstream && schemaOf(upstream.source, schemas);
       setLibrary(lib);
       setLoaded({
         schema: schema?.definition ?? null,
-        columns: schema
-          ? columnsAfter(fileTableColumns(schema, upstream?.tableKey), steps)
-          : [],
+        columns: upstream ? upstreamColumns(upstream, schemas) : [],
         options: opOptions(operators),
         classifications,
         criteria: new Map(
@@ -247,8 +237,9 @@ export function ClassifyModal({
       : remove(item);
 
   // A sample file is read without the steps in between, except one "Gom nhóm".
-  const noPreview = steps.some((s) => s.type === CLASSIFY_KIND)
-    ? 'Bảng vào đã qua một bước Phân loại khác nên không đếm thử được ở đây. Dùng “Chạy thử” để xem số dòng.'
+  const past = noSampleAfter(steps);
+  const noPreview = past
+    ? `Bảng vào đã qua một bước ${past} nên không đếm thử được ở đây. Dùng “Chạy thử” để xem số dòng.`
     : steps.filter((s) => s.type === GROUP_KIND).length > 1
       ? 'Bảng vào đã qua nhiều bước Gom nhóm nên không đếm thử được ở đây. Dùng “Chạy thử” để xem số dòng.'
       : null;
