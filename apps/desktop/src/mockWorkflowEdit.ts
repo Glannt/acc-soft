@@ -68,9 +68,11 @@ export const catalog: WorkflowCatalog = {
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
     ]),
-    spec("source.folder", "Thư mục Excel", "Nhiều tệp Excel cùng một khai báo cột, ví dụ hóa đơn cả tháng. Khi chạy bạn chọn thư mục; app ghép tệp theo ngày trong tên và chạy từng ngày, mỗi ngày một tệp.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false)], [
+    spec("source.folder", "Thư mục Excel", "Nhiều tệp Excel cùng một khai báo cột, ví dụ hóa đơn cả tháng. Khi chạy bạn chọn thư mục; app nhận ngày trong tên tệp, rồi chạy riêng từng ngày hoặc gộp các ngày thành một bảng. Cổng Kết quả (tùy chọn, khi gộp): các mã có ở nhiều tệp.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false), fixed("findings", "FINDINGS", false)], [
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
+      { name: "mode", label: "Cách chạy", kind: { kind: "choice", options: ["each_day", "merged"] }, required: false },
+      { name: "code_column", label: "Cột mã đơn", kind: { kind: "text", max: 64 }, required: false },
     ]),
     spec("reconcile.tables", "Đối soát", "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng. Cổng Kết quả (tùy chọn): các đơn chỉ có ở một tệp, khi cấu hình bật báo.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false), fixed("findings", "FINDINGS", false)], [
       { name: "set", label: "Cấu hình đối soát", kind: { kind: "text", max: 64 }, required: true },
@@ -1006,7 +1008,7 @@ function stepsWithoutData(definition: WorkflowDefinition | undefined): EditorRun
 export async function runWorkflowDraft(
   definition: WorkflowDefinition,
   date: string,
-  files: Record<string, string>,
+  files: Record<string, string[]>,
 ): Promise<EditorRun> {
   const run = await runWorkflowFromEditor("", 0, date, files);
   return { ...run, nodes: stepsWithoutData(definition) };
@@ -1015,7 +1017,12 @@ export async function runWorkflowDraft(
 /** CR-042 §4: the browser reads no folder; three sample days, one with two files. */
 export async function scanRunFolder(folder: string): Promise<ScannedFile[]> {
   await wait(80);
-  const file = (name: string, date: string | null) => ({ path: `${folder}/${name}`, name, date });
+  const file = (name: string, date: string | null): ScannedFile => ({
+    path: `${folder}/${name}`,
+    name,
+    date,
+    days: date ? [date, date] : null,
+  });
   return [
     file("EndOfDayDocument.xlsx", null),
     file("mau 1.12.2026.xlsx", "2026-12-01"),
@@ -1029,7 +1036,7 @@ export async function runWorkflowFromEditor(
   key: string,
   version: number,
   _date: string,
-  _files: Record<string, string>,
+  _files: Record<string, string[]>,
 ): Promise<EditorRun> {
   await wait(200);
   // The browser cannot read Excel files, so it invents no findings.

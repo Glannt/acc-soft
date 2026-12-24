@@ -9,14 +9,14 @@ use std::path::PathBuf;
 use import_engine::persist::{self, file_sha256};
 use import_engine::profile_store::{self, ProfileKind};
 use import_engine::source_schema::{DOCUMENTS_TABLE, Layout, SourceSchema};
-use import_engine::source_table::read_tables;
+use import_engine::source_table::{NamedTable, read_tables};
 use import_engine::time::now_vietnam_iso;
 use import_engine::workbook::read_sheet;
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use uuid::Uuid;
-use workflow_engine::catalog::NodeSpec;
+use workflow_engine::catalog::{self, NodeSpec};
 use workflow_engine::execute::{Inputs, NodeHandler, Outcome, RunReport, execute};
 use workflow_engine::{Node, ValidatedWorkflow};
 
@@ -45,8 +45,9 @@ pub struct ExcelInput {
 pub struct DayRequest {
     /// `YYYY-MM-DD`, Vietnam-local.
     pub date: String,
-    /// One file per "Tệp Excel" step, by step id (WF-078).
-    pub excel: BTreeMap<String, ExcelInput>,
+    /// The files of each file step, by step id (WF-078): one, or those of a
+    /// folder read as one table (LNK-003).
+    pub excel: BTreeMap<String, Vec<ExcelInput>>,
     /// Trial: user definitions that are not active may run, and nothing is
     /// stored (ADR-012 §5).
     pub mode: RunMode,
@@ -150,8 +151,10 @@ pub struct WorkflowRun {
 /// Files and definition versions the user-defined steps used.
 #[derive(Debug, Clone, Default)]
 pub struct Used {
-    /// Step id → the file it read.
-    pub files: BTreeMap<String, (PathBuf, FileRef)>,
+    /// Step id → the files it read; only of a step that read them all.
+    pub files: BTreeMap<String, Vec<(PathBuf, FileRef)>>,
+    /// LNK-003: step id → the name of the file that stopped it.
+    pub problem_files: BTreeMap<String, String>,
     pub definitions: Vec<(DefinitionKind, DefRef)>,
     /// CR-042 §5: the workbooks "Xuất Excel" steps wrote.
     pub exported: Vec<PathBuf>,
@@ -266,6 +269,12 @@ pub fn rule_codes(
         "rule.dg06_sale_line_discount" => vec!["DG06".to_string()],
         "rule.dg01_stacked_discount" => vec!["DG01".to_string()],
         "rule.return_pairing" => vec!["RT01".to_string()],
+        "source.folder" if catalog::merges_days(&node.kind, &node.params) => node
+            .params
+            .get("schema")
+            .and_then(Value::as_str)
+            .map(|key| vec![key.to_string()])
+            .unwrap_or_default(),
         // A user check's findings carry its criteria set key as code; a
         // reconcile step's (WF-104) its reconcile set key.
         "check.criteria" | "reconcile.tables" => node
@@ -287,6 +296,31 @@ pub fn rule_codes(
             codes
         }
         _ => Vec::new(),
+    }
+}
+
+/// One file through its schema: its SHA-256, sheet and tables.
+fn read_input(
+    input: &ExcelInput,
+    schema: &SourceSchema,
+) -> std::result::Result<(String, String, Vec<NamedTable>), &'static str> {
+    let sha256 = file_sha256(&input.path).map_err(|e| e.code())?;
+    if input
+        .sha256
+        .as_ref()
+        .is_some_and(|expected| *expected != sha256)
+    {
+        return Err("SOURCE_FILE_CHANGED");
+    }
+    let (sheet, range) = read_sheet(&input.path, &schema.sheet).map_err(|e| e.code())?;
+    let tables = read_tables(&range, &sheet, schema);
+    let blocking = tables
+        .iter()
+        .flat_map(|t| &t.table.issues)
+        .find(|issue| issue.blocking);
+    match blocking {
+        Some(issue) => Err(issue.code),
+        None => Ok((sha256, sheet, tables)),
     }
 }
 
@@ -360,43 +394,62 @@ impl AuditHandler<'_> {
         Ok((reference, parsed))
     }
 
-    /// `source.excel`, `source.folder`: reads the step's file through its schema (WF-072).
+    /// `source.excel`, `source.folder`: reads the step's file through its
+    /// schema (WF-072), or every file of a folder into one table (LNK-003).
+    /// A file that cannot be used stops the step and is named: a table with
+    /// a day silently missing would be read as complete.
     fn excel_source(&mut self, node: &Node) -> Result<Outcome<Data>> {
         let (schema_ref, schema): (DefRef, SourceSchema) = self.definition(
             node,
             DefinitionKind::SourceSchema,
             ("schema", "schema_version"),
         )?;
-        let Some(input) = self.request.excel.get(&node.id) else {
+        let request = self.request;
+        let Some(inputs) = request.excel.get(&node.id).filter(|i| !i.is_empty()) else {
             return failed("SOURCE_FILE_NOT_GIVEN");
         };
-        let sha256 = file_sha256(&input.path).or_else(|e| failed(e.code()))?;
-        if input
-            .sha256
-            .as_ref()
-            .is_some_and(|expected| *expected != sha256)
-        {
-            return failed("SOURCE_FILE_CHANGED");
+        let merged = catalog::merges_days(&node.kind, &node.params);
+        if inputs.len() > 1 && !merged {
+            return failed("SOURCE_FILE_NOT_ONE");
         }
-        let (sheet, range) =
-            read_sheet(&input.path, &schema.sheet).or_else(|e| failed(e.code()))?;
-        let tables = read_tables(&range, &sheet, &schema);
-        if let Some(issue) = tables
-            .iter()
-            .flat_map(|t| &t.table.issues)
-            .find(|issue| issue.blocking)
-        {
-            return failed(issue.code);
+        let mut read: Vec<(PathBuf, FileRef)> = Vec::new();
+        let mut tables: Vec<NamedTable> = Vec::new();
+        for (index, input) in inputs.iter().enumerate() {
+            let Ok(number) = u16::try_from(index) else {
+                return failed("SOURCE_TOO_MANY_FILES");
+            };
+            let name = persist::file_name_of(&input.path);
+            let (sha256, sheet, found) = match read_input(input, &schema) {
+                Ok(found) => found,
+                Err(code) => {
+                    self.used.problem_files.insert(node.id.clone(), name);
+                    return failed(code);
+                }
+            };
+            // A record is named by its file's SHA-256: two equal files would
+            // be one, and every line of them would count twice.
+            if let Some((_, same)) = read.iter().find(|(_, file)| file.sha256 == sha256) {
+                let names = format!("{} + {name}", same.file_name);
+                self.used.problem_files.insert(node.id.clone(), names);
+                return failed("SOURCE_FILES_IDENTICAL");
+            }
+            if index == 0 {
+                tables = found;
+            } else {
+                // One schema gives the same tables, in the same order.
+                for (table, more) in tables.iter_mut().zip(found) {
+                    table.table.append(more.table, number);
+                }
+            }
+            let file = FileRef {
+                file_name: name,
+                sha256,
+                sheet,
+                schema: schema_ref.clone(),
+            };
+            read.push((input.path.clone(), file));
         }
-        let file = FileRef {
-            file_name: persist::file_name_of(&input.path),
-            sha256,
-            sheet,
-            schema: schema_ref,
-        };
-        self.used
-            .files
-            .insert(node.id.clone(), (input.path.clone(), file.clone()));
+        let files: Vec<FileRef> = read.iter().map(|(_, file)| file.clone()).collect();
         let count = tables.iter().map(|t| t.table.records.len()).sum();
         let preset = matches!(schema.layout, Layout::KiotvietDailyReport);
         let mut named: Vec<NamedUserTable> = tables
@@ -405,7 +458,7 @@ impl AuditHandler<'_> {
                 key: t.key,
                 name: t.name,
                 table: UserTable {
-                    files: vec![file.clone()],
+                    files: files.clone(),
                     columns: t.columns,
                     schema: schema.clone(),
                     table: t.table,
@@ -413,13 +466,37 @@ impl AuditHandler<'_> {
                 },
             })
             .collect();
+        let mut set = FindingSet::default();
+        if merged {
+            set.user_steps = true;
+            let column = node
+                .params
+                .get("code_column")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let mut with_code = named
+                .iter()
+                .filter(|t| t.table.columns.iter().any(|c| c.key == column))
+                .peekable();
+            if with_code.peek().is_none() {
+                return failed("CODE_COLUMN_UNKNOWN");
+            }
+            set.findings = with_code
+                .flat_map(|t| user_steps::codes_in_several_files(&node.id, &t.table, column))
+                .collect();
+        }
         // A file read through declared columns has one table, as before.
         let data = if preset || named.len() != 1 {
             Data::Tables(Box::new(named))
         } else {
             Data::Table(Box::new(named.remove(0).table))
         };
-        Ok(done(vec![("table", data)], 1, count))
+        self.used.files.insert(node.id.clone(), read);
+        let mut outputs = vec![("table", data)];
+        if node.kind == "source.folder" {
+            outputs.push(("findings", Data::Findings(set)));
+        }
+        Ok(done(outputs, inputs.len(), count))
     }
 
     /// `reconcile.tables`: the reconciliation table of two files (WF-076).
@@ -572,8 +649,15 @@ pub fn gather(report: &RunReport<Data>, to_store: bool) -> Option<FindingSet> {
     let producers: Vec<_> = report
         .nodes
         .iter()
-        .filter(|node| PRODUCERS.contains(&node.node_kind.as_str()))
         .filter(|node| node.status == workflow_engine::execute::NodeRunStatus::Succeeded)
+        .filter(|node| {
+            PRODUCERS.contains(&node.node_kind.as_str())
+                // LNK-003: a folder read as one table reports repeated codes.
+                // Without any it is no result: a run whose check failed must
+                // not be stored as one that found nothing.
+                || matches!(report.output(&node.node_id, "findings"),
+                    Some(Data::Findings(set)) if node.node_kind == "source.folder" && !set.findings.is_empty())
+        })
         .collect();
     if to_store && producers.is_empty() {
         return None;
@@ -775,7 +859,7 @@ impl AuditHandler<'_> {
             .files
             .iter()
             .filter(|(step, _)| before.contains(step.as_str()))
-            .map(|(_, file)| file)
+            .flat_map(|(_, files)| files)
             .collect();
         for (path, file) in &files {
             // Rows are marked by number: the file must be the one checked.

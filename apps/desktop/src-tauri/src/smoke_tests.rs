@@ -336,7 +336,7 @@ fn a_user_workflow_run_is_logged_read_and_rerun_through_ipc() {
     let run = invoke(
         &webview,
         "run_workflow_from_editor",
-        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": left_path }, "store": true }),
+        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": [left_path] }, "store": true }),
     )
     .unwrap();
     assert_eq!(run["status"], "COMPLETED", "{run}");
@@ -438,7 +438,7 @@ fn a_user_workflow_run_is_loaded_and_its_finding_verified_through_ipc() {
     let run = invoke(
         &webview,
         "run_workflow_from_editor",
-        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": left_path }, "store": true }),
+        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": [left_path] }, "store": true }),
     )
     .unwrap();
     let audit_run_id = run["auditRunId"]
@@ -1145,7 +1145,7 @@ fn a_workflow_with_excel_steps_runs_and_is_stored_from_a_draft_through_ipc() {
         "run_workflow_from_editor",
         json!({
             "key": key, "version": version, "date": "2026-12-03",
-            "files": { "lines": left_path }, "store": true
+            "files": { "lines": [left_path] }, "store": true
         }),
     )
     .unwrap();
@@ -1283,7 +1283,7 @@ fn the_order_seed_installs_and_runs_on_the_real_samples_as_a_trial() {
         "run_workflow_from_editor",
         json!({
             "key": key, "version": 1, "date": "2026-12-03",
-            "files": { "hdct": lines, "bc": report }, "store": true
+            "files": { "hdct": [lines], "bc": [report] }, "store": true
         }),
     )
     .unwrap();
@@ -1527,7 +1527,7 @@ fn a_stored_run_gives_its_result_tables_through_ipc() {
         "run_workflow_from_editor",
         json!({
             "key": key, "version": 1, "date": "2026-12-03",
-            "files": { "lines": left_path, "report": right_path }, "store": true
+            "files": { "lines": [left_path], "report": [right_path] }, "store": true
         }),
     )
     .unwrap();

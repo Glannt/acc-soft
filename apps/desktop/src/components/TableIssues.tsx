@@ -3,24 +3,27 @@
 
 import { CircleAlert, Info } from "lucide-react";
 
-import type { TableIssue } from "../types";
+import { rowsLabel } from "../lib/sourceRows";
+import type { SourceRow, TableIssue } from "../types";
 
 const MAX_ROWS = 10;
 
-export function rowsText(rows: number[]): string {
+export function rowsText(rows: SourceRow[], files?: string[]): string {
   if (rows.length === 0) {
     return "";
   }
-  const shown = rows.slice(0, MAX_ROWS).join(", ");
+  const shown = rowsLabel(rows.slice(0, MAX_ROWS), files);
   return ` (dòng ${shown}${rows.length > MAX_ROWS ? "…" : ""})`;
 }
 
 interface TableIssuesProps {
   /** Each issue with the label of its file (short code or file name). */
   issues: (TableIssue & { file: string })[];
+  /** Every file by its number in the rows, when there are several. */
+  files?: string[];
 }
 
-export function TableIssues({ issues }: TableIssuesProps) {
+export function TableIssues({ issues, files }: TableIssuesProps) {
   const errors = issues.filter((issue) => issue.blocking);
   const notes = issues.filter((issue) => !issue.blocking);
   return (
@@ -33,7 +36,7 @@ export function TableIssues({ issues }: TableIssuesProps) {
               <span>
                 <span className="sr-only">Lỗi chặn: </span>
                 {issue.file}: {issue.message}
-                {rowsText(issue.rows)}
+                {rowsText(issue.rows, files)}
               </span>
             </li>
           ))}
@@ -47,7 +50,7 @@ export function TableIssues({ issues }: TableIssuesProps) {
               <span>
                 <span className="sr-only">Ghi chú: </span>
                 {issue.file}: {issue.message}
-                {rowsText(issue.rows)}
+                {rowsText(issue.rows, files)}
               </span>
             </li>
           ))}

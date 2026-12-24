@@ -4,7 +4,7 @@ import { listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
 import { severityLabels } from "../lib/audit";
 import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
 import { paramValueText } from "../lib/plainWorkflow";
-import { EXCEL_KIND, FOLDER_KIND, readsWorkbook } from "../lib/tableFilter";
+import { EXCEL_KIND, FOLDER_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
 import { COLUMN_TYPES } from "../lib/sourceSchema";
 import type {
   DefinitionVersion,
@@ -132,7 +132,11 @@ export function StepSummary({
     ) : (
       <>
         <p>
-          {node.kind === FOLDER_KIND ? "Mỗi ngày đọc một tệp trong thư mục" : "Đọc tệp"} theo khai báo <strong>“{schema.definition.name}”</strong> (v{schema.version}).
+          {mergesDays({ type: node.kind, params: node.params })
+            ? "Gộp các tệp trong khoảng ngày thành một bảng, đọc"
+            : node.kind === FOLDER_KIND
+              ? "Mỗi ngày đọc một tệp trong thư mục"
+              : "Đọc tệp"} theo khai báo <strong>“{schema.definition.name}”</strong> (v{schema.version}).
         </p>
         <dl className="wf-facts">
           <div>

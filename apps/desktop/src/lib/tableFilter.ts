@@ -12,6 +12,9 @@ export const EXCEL_KIND = "source.excel";
 export const FOLDER_KIND = "source.folder";
 /** Steps that read a workbook through a column declaration. */
 export const readsWorkbook = (kind: string) => kind === EXCEL_KIND || kind === FOLDER_KIND;
+/** CR-044 §3: a folder step that reads its days into one table. */
+export const mergesDays = (node: { type: string; params: Record<string, unknown> }) =>
+  node.type === FOLDER_KIND && node.params.mode === "merged";
 /** Limits of the step's parameters (`catalog.rs`). */
 export const MAX_FILTER_COLUMNS = 200;
 export const MAX_FILTER_VALUES = 50;

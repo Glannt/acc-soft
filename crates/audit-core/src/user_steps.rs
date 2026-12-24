@@ -64,6 +64,10 @@ fn distinct<'a>(names: impl Iterator<Item = &'a str>) -> String {
             seen.push(name);
         }
     }
+    // A month of files would not fit where the names are shown.
+    if seen.len() > 3 {
+        return format!("{} + {} tệp khác", seen[0], seen.len() - 1);
+    }
     seen.join(" + ")
 }
 
@@ -876,6 +880,55 @@ pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutc
         outcome.has_finding = true;
     }
     (findings, outcomes)
+}
+
+/// LNK-003: one finding per code of `column` found in more than one file of
+/// a merged table. The lines stay as they are; within one file a repeated
+/// code is an ordinary detail file and is not reported.
+#[must_use]
+pub fn codes_in_several_files(node: &str, input: &UserTable, column: &str) -> Vec<Finding> {
+    let key = [column.to_string()];
+    let mut rows: BTreeMap<String, Vec<SourceRow>> = BTreeMap::new();
+    for record in &input.table.records {
+        if let Some(code) = group_of(record, &key).and_then(|mut code| code.pop())
+            && !code.is_empty()
+        {
+            rows.entry(code).or_default().push(record.row);
+        }
+    }
+    let schema = &input.files[0].schema;
+    rows.into_iter()
+        .filter(|(_, rows)| rows.iter().any(|row| row.file != rows[0].file))
+        .map(|(code, rows)| {
+            let sources = sources(&input.files, &rows);
+            Finding {
+                rule_code: schema.key.clone(),
+                severity: Severity::Warning,
+                title: format!("{} · Mã có ở nhiều tệp", input.schema.name),
+                message: format!(
+                    "Mã {code} có ở {} tệp đã gộp — cần xác minh với chứng từ nguồn",
+                    sources.len()
+                ),
+                invoice_code: None,
+                daily_rows: Vec::new(),
+                detail_rows: Vec::new(),
+                product_name: None,
+                expected: None,
+                actual: None,
+                difference: None,
+                evidence: json!({
+                    "origin": USER_DEFINED,
+                    "node": node,
+                    "schema": schema,
+                    "column": column,
+                    "reason_code": "CODE_IN_SEVERAL_FILES",
+                    "record": code,
+                    "record_ref": file_record_ref(&input.files, &rows, None),
+                    "sources": sources,
+                }),
+            }
+        })
+        .collect()
 }
 
 /// CR-022 §3.4: one finding per comparison the set reports that does not

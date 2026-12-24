@@ -582,3 +582,39 @@ fn a_totals_step_needs_well_formed_totals() {
         .collect();
     assert_eq!(totals(json!(many)), vec!["PARAM_INVALID"]);
 }
+
+/// LNK-003: merged files need the column a repeated code is looked for in.
+#[test]
+fn a_merged_folder_needs_its_code_column() {
+    let folder = |params: serde_json::Value| {
+        let workflow = serde_json::json!({
+            "schema_version": 1, "name": "n",
+            "nodes": [
+                { "id": "start", "type": "trigger.manual", "params": {}, "position": { "x": 0, "y": 0 } },
+                { "id": "days", "type": "source.folder", "params": params, "position": { "x": 0, "y": 0 } }
+            ],
+            "edges": [{ "from": { "node": "start", "port": "start" }, "to": { "node": "days", "port": "start" } }]
+        });
+        match validate_json(&workflow.to_string()) {
+            Ok(_) => Vec::new(),
+            Err(errors) => errors.into_iter().map(|e| e.code).collect::<Vec<_>>(),
+        }
+    };
+    assert_eq!(folder(json!({ "schema": "a" })), [""; 0]);
+    assert_eq!(
+        folder(json!({ "schema": "a", "mode": "each_day" })),
+        [""; 0]
+    );
+    assert_eq!(
+        folder(json!({ "schema": "a", "mode": "merged", "code_column": "c" })),
+        [""; 0]
+    );
+    assert_eq!(
+        folder(json!({ "schema": "a", "mode": "merged" })),
+        ["PARAM_MISSING"]
+    );
+    assert_eq!(
+        folder(json!({ "schema": "a", "mode": "all" })),
+        ["PARAM_INVALID"]
+    );
+}

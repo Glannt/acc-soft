@@ -71,9 +71,9 @@ fn excel_steps_run_from_drafts_and_store_traceable_results() {
     let (left, right) = user_workbooks(dir.path());
     let mut conn = database();
     let key = user_workflow(&mut conn);
-    let files: BTreeMap<String, PathBuf> = [
-        ("lines".to_string(), left.clone()),
-        ("report".to_string(), right),
+    let files: BTreeMap<String, Vec<PathBuf>> = [
+        ("lines".to_string(), vec![left.clone()]),
+        ("report".to_string(), vec![right]),
     ]
     .into();
 
@@ -244,8 +244,11 @@ fn a_run_follows_the_pinned_version_and_a_rerun_replays_the_old_one() {
     let (left, right) = user_workbooks(dir.path());
     let mut conn = database();
     let key = user_workflow(&mut conn);
-    let files: BTreeMap<String, PathBuf> =
-        [("lines".to_string(), left), ("report".to_string(), right)].into();
+    let files: BTreeMap<String, Vec<PathBuf>> = [
+        ("lines".to_string(), vec![left]),
+        ("report".to_string(), vec![right]),
+    ]
+    .into();
     let first = run_from_editor(&mut conn, &key, VERSION, DAY, &files, true).unwrap();
     assert_eq!(ao_findings(&first.findings), [("Dòng 2".to_string(), 1)]);
 
@@ -326,7 +329,7 @@ fn a_reconcile_on_the_order_table_points_at_every_line_of_the_code() {
         &workflow.to_string(),
     )
     .unwrap_or_else(|error| panic!("{error:?}"));
-    let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
+    let files: BTreeMap<String, Vec<PathBuf>> = common::user_files(&left, &right);
     let run = run_from_editor(&mut conn, &key, VERSION, DAY, &files, true).unwrap();
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);
     let both: BTreeMap<String, (Value, Value)> = run
@@ -382,7 +385,7 @@ fn a_draft_runs_as_a_trial_and_stores_nothing() {
     }
 
     // A missing file is a failed step, not an error.
-    let one: BTreeMap<String, PathBuf> = [("lines".to_string(), left)].into();
+    let one: BTreeMap<String, Vec<PathBuf>> = [("lines".to_string(), vec![left])].into();
     let partial = audit_core::workflow_store::run_draft(&mut conn, &definition, DAY, &one).unwrap();
     assert_ne!(partial.status, RunStatus::Completed);
 

@@ -46,6 +46,35 @@ test("a Thư mục Excel step gives one run per day; unclear files wait for the 
   await expect(dialog.getByRole("group", { name: "Kết quả trên sơ đồ" })).toBeVisible();
 });
 
+test("a folder read as one table: pick the column, the range and the files, then one run", async ({ page }) => {
+  await openWorkflowScreen(page, WORKFLOW);
+  await startEditing(page);
+  const diagram = page.getByRole("group", { name: "Sơ đồ đang sửa" });
+  const inspector = page.getByRole("complementary", { name: "Thuộc tính" });
+  await diagram.getByRole("button", { name: /^Tệp Excel/ }).first().click();
+  await inspector.getByRole("button", { name: "Đổi sang Thư mục Excel" }).click();
+  await inspector.getByRole("tab", { name: "Gộp các ngày" }).click();
+  await inspector.getByLabel("Cột mã đơn *").click();
+  await page.getByRole("listbox").getByRole("option").nth(1).click();
+  await saveInEditor(page);
+  await page.getByRole("button", { name: /^Chạy v\d+…$/ }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Chọn thư mục…" }).click();
+  const range = dialog.getByRole("region", { name: /^Khoảng ngày của/ });
+  await expect(range.getByText(/gộp 4 tệp thành một bảng/)).toBeVisible();
+  await expect(range.getByText(/Tệp trùng ngày nhau: mau 3\.12\.2026 \(1\)\.xlsx và mau 3\.12\.2026\.xlsx/)).toBeVisible();
+  await expect(range.getByText(/Tên không rõ ngày, không đọc: EndOfDayDocument\.xlsx/)).toBeVisible();
+  await range.getByText("Các tệp trong khoảng (4)").click();
+  await range.getByRole("checkbox", { name: "mau 2.12.2026.xlsx" }).click();
+  await expect(range.getByText(/gộp 3 tệp thành một bảng/)).toBeVisible();
+  await expect(range.getByText("Không có tệp cho 1 ngày: 02/12/2026.")).toBeVisible();
+  // No list of days: it is one run, filed under the last day.
+  await expect(dialog.getByRole("region", { name: "Các ngày trong thư mục" })).toHaveCount(0);
+  await expect(dialog.getByText("Lần chạy được ghi vào ngày 03/12/2026.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Chạy", exact: true }).click();
+  await expect(dialog.getByRole("group", { name: "Kết quả trên sơ đồ" })).toBeVisible();
+});
+
 test("a Tệp Excel step still takes one file", async ({ page }) => {
   await openWorkflowScreen(page, WORKFLOW);
   await page.getByRole("button", { name: /^Chạy v\d+…$/ }).click();

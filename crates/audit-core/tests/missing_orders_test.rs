@@ -369,7 +369,7 @@ fn reconcile_findings_are_stored_through_merge_and_store() {
         &missing_workflow(true).to_string(),
     )
     .unwrap_or_else(|error| panic!("{error:?}"));
-    let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
+    let files: BTreeMap<String, Vec<PathBuf>> = common::user_files(&left, &right);
     let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);
     // CR-022: the editor sees each reconcile step's table, as the stored run keeps it.
@@ -469,7 +469,7 @@ fn a_set_that_starts_reporting_after_the_save_has_its_findings_stored() {
         2
     );
 
-    let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
+    let files: BTreeMap<String, Vec<PathBuf>> = common::user_files(&left, &right);
     let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |row| row.get(0)).unwrap() };
@@ -501,7 +501,7 @@ fn the_reconcile_table_is_stored_once_with_its_values_and_source_rows() {
         &missing_workflow(true).to_string(),
     )
     .unwrap_or_else(|error| panic!("{error:?}"));
-    let files: BTreeMap<String, PathBuf> = common::user_files(&left, &right);
+    let files: BTreeMap<String, Vec<PathBuf>> = common::user_files(&left, &right);
     let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
     let run_id = run.audit_run_id.unwrap();
 

@@ -246,10 +246,14 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "source.folder",
         label: "Thư mục Excel",
-        description: "Nhiều tệp Excel cùng một khai báo cột, ví dụ hóa đơn cả tháng. Khi chạy bạn chọn thư mục; app ghép tệp theo ngày trong tên và chạy từng ngày, mỗi ngày một tệp.",
+        description: "Nhiều tệp Excel cùng một khai báo cột, ví dụ hóa đơn cả tháng. Khi chạy bạn chọn thư mục; app nhận ngày trong tên tệp, rồi chạy riêng từng ngày hoặc gộp các ngày thành một bảng. Cổng Kết quả (tùy chọn, khi gộp): các mã có ở nhiều tệp.",
         status: NodeStatus::Available,
         inputs: NEEDS_START,
-        outputs: &[output("table", DataType::SourceTable)],
+        // LNK-003: `findings` has something only when the days are merged.
+        outputs: &[
+            output("table", DataType::SourceTable),
+            output("findings", DataType::Findings),
+        ],
         params: &[
             ParamSpec {
                 name: "schema",
@@ -258,6 +262,21 @@ pub const CATALOG: &[NodeSpec] = &[
                 required: true,
             },
             version("schema_version", "Phiên bản khai báo cột"),
+            // Absent = "each_day", as before LNK-003.
+            ParamSpec {
+                name: "mode",
+                label: "Cách chạy",
+                kind: ParamKind::Choice {
+                    options: &["each_day", "merged"],
+                },
+                required: false,
+            },
+            ParamSpec {
+                name: "code_column",
+                label: "Cột mã đơn",
+                kind: ParamKind::Text { max: 64 },
+                required: false,
+            },
         ],
     },
     // --- Import ------------------------------------------------------------
@@ -503,6 +522,12 @@ pub fn parse_color(value: &str) -> Option<u32> {
 #[must_use]
 pub fn reads_workbook(kind: &str) -> bool {
     matches!(kind, "source.excel" | "source.folder")
+}
+
+/// LNK-003: whether a step reads the days of its folder into one table.
+#[must_use]
+pub fn merges_days(kind: &str, params: &Map<String, Value>) -> bool {
+    kind == "source.folder" && params.get("mode").and_then(Value::as_str) == Some("merged")
 }
 
 /// The spec of a node type, if it is in the catalog.

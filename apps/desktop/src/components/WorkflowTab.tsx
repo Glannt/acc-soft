@@ -47,7 +47,7 @@ import {
   runStatusTone,
   shortHash,
   skipText,
-  stepCodeText,
+  stepErrorText,
   triggerLabel,
 } from '../lib/workflow';
 import type {
@@ -831,11 +831,10 @@ export function WorkflowTab({
                 {technical.on ? (
                   <>
                     <code>{step.errorCode}</code>
-                    {stepCodeText(step.errorCode) &&
-                      ` · ${stepCodeText(step.errorCode)}`}
+                    {stepErrorText(step) && ` · ${stepErrorText(step)}`}
                   </>
                 ) : (
-                  (stepCodeText(step.errorCode) ??
+                  (stepErrorText(step) ??
                   'Bước gặp lỗi; bật “Kỹ thuật” để xem mã lỗi.')
                 )}
               </dd>

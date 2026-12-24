@@ -1110,7 +1110,7 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
     let not_possible = || AuditError::Workflow {
         code: "RERUN_NOT_POSSIBLE".to_string(),
     };
-    let inputs: Value = inputs
+    let mut inputs: Value = inputs
         .and_then(|json| serde_json::from_str(&json).ok())
         .ok_or_else(not_possible)?;
     let workflow = match load_version(conn, &id, &key, version) {
@@ -1129,6 +1129,13 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
     };
     let started_at = now_vietnam_iso();
     let run = run_workflow(conn, &workflow.validated, &request);
+    // The file that stopped a step belongs to this run, not to the old one.
+    if let Some(inputs) = inputs.as_object_mut() {
+        inputs.remove("problem_files");
+        if !run.used.problem_files.is_empty() {
+            inputs.insert("problem_files".into(), json!(run.used.problem_files));
+        }
+    }
     let origin = RunOrigin {
         trigger: "rerun",
         started_at: &started_at,
@@ -1172,6 +1179,8 @@ pub struct EditorRun {
     pub inputs: Option<Value>,
     /// CR-042 §5: the workbooks "Xuất Excel" steps wrote.
     pub exported: Vec<PathBuf>,
+    /// LNK-003: step id → the name of the file that stopped it.
+    pub problem_files: BTreeMap<String, String>,
 }
 
 fn reconciles_of(run: &WorkflowRun) -> Vec<crate::user_steps::UserReconciled> {
@@ -1194,6 +1203,8 @@ pub const FILTER_ROWS_SHOWN: usize = 500;
 pub struct FilterTable {
     pub node_id: String,
     pub file_name: String,
+    /// Every file by its number in the rows (LNK-003); empty for totals.
+    pub files: Vec<String>,
     pub sheet: String,
     /// The kept columns of the line table.
     pub columns: Vec<import_engine::source_schema::ColumnSpec>,
@@ -1213,6 +1224,7 @@ fn filter_table(node_id: &str, table: &crate::user_steps::UserTable) -> FilterTa
     FilterTable {
         node_id: node_id.to_string(),
         file_name: crate::user_steps::file_names(&table.files),
+        files: table.files.iter().map(|f| f.file_name.clone()).collect(),
         sheet: crate::user_steps::sheet_names(&table.files),
         columns,
         total: lines.records.len(),
@@ -1236,6 +1248,7 @@ fn totals_filter(node_id: &str, totals: &crate::user_steps::UserTotals) -> Filte
     FilterTable {
         node_id: node_id.to_string(),
         file_name,
+        files: Vec::new(),
         sheet: String::new(),
         columns: totals.columns.clone(),
         total: totals.table.records.len(),
@@ -1340,24 +1353,38 @@ fn findings_of(run: &WorkflowRun) -> Vec<Finding> {
 /// run again, with their SHA-256) and every definition version.
 fn add_used(inputs: &mut Value, used: &Used) {
     let mut excel = serde_json::Map::new();
-    for (node, (path, file)) in &used.files {
-        excel.insert(
-            node.clone(),
-            json!({
-                "path": path.to_string_lossy(),
-                "file_name": file.file_name,
-                "sha256": file.sha256,
-            }),
-        );
+    for (node, files) in &used.files {
+        let mut read: Vec<Value> = files
+            .iter()
+            .map(|(path, file)| {
+                json!({
+                    "path": path.to_string_lossy(),
+                    "file_name": file.file_name,
+                    "sha256": file.sha256,
+                })
+            })
+            .collect();
+        // One file is stored as before LNK-003, several as a list.
+        let read = if read.len() == 1 {
+            read.remove(0)
+        } else {
+            Value::Array(read)
+        };
+        excel.insert(node.clone(), read);
         if let Some(sources) = inputs["sources"].as_array_mut() {
-            sources.push(json!({
-                "file_type": "EXCEL",
-                "file_name": file.file_name,
-                "sha256": file.sha256,
-                "profile_version": file.schema.version,
-                "node": node,
+            sources.extend(files.iter().map(|(_, file)| {
+                json!({
+                    "file_type": "EXCEL",
+                    "file_name": file.file_name,
+                    "sha256": file.sha256,
+                    "profile_version": file.schema.version,
+                    "node": node,
+                })
             }));
         }
+    }
+    if !used.problem_files.is_empty() {
+        inputs["problem_files"] = json!(used.problem_files);
     }
     inputs["excel_files"] = Value::Object(excel);
     inputs["definitions"] = used
@@ -1391,25 +1418,38 @@ fn replayed_definitions(inputs: &Value) -> BTreeMap<(String, String), i64> {
         .unwrap_or_default()
 }
 
-/// The "Tệp Excel" files a logged run read, to read them again.
-fn excel_inputs(inputs: &Value) -> BTreeMap<String, ExcelInput> {
+/// The files a logged run read, by step, to read them again. A step with an
+/// entry that cannot be read is left out whole, never run with fewer files.
+fn excel_inputs(inputs: &Value) -> BTreeMap<String, Vec<ExcelInput>> {
+    let one = |file: &Value| {
+        Some(ExcelInput {
+            path: PathBuf::from(file["path"].as_str()?),
+            sha256: file["sha256"].as_str().map(str::to_string),
+        })
+    };
     inputs["excel_files"]
         .as_object()
-        .map(|files| {
-            files
-                .iter()
-                .filter_map(|(node, file)| {
-                    Some((
-                        node.clone(),
-                        ExcelInput {
-                            path: PathBuf::from(file["path"].as_str()?),
-                            sha256: file["sha256"].as_str().map(str::to_string),
-                        },
-                    ))
-                })
-                .collect()
+        .into_iter()
+        .flatten()
+        .filter_map(|(node, files)| {
+            let files = match files {
+                Value::Array(files) => files.iter().map(one).collect::<Option<Vec<_>>>()?,
+                file => vec![one(file)?],
+            };
+            Some((node.clone(), files))
         })
-        .unwrap_or_default()
+        .collect()
+}
+
+/// Files picked for a new run: whatever they hold now.
+fn new_inputs(paths: &[PathBuf]) -> Vec<ExcelInput> {
+    paths
+        .iter()
+        .map(|path| ExcelInput {
+            path: path.clone(),
+            sha256: None,
+        })
+        .collect()
 }
 
 /// Runs one saved version of a workflow for `date` with the files given
@@ -1429,7 +1469,7 @@ pub fn run_from_editor(
     key: &str,
     version: i64,
     date: &str,
-    files: &BTreeMap<String, PathBuf>,
+    files: &BTreeMap<String, Vec<PathBuf>>,
     store: bool,
 ) -> Result<EditorRun, AuditError> {
     run_and_export(conn, key, version, date, files, store, None)
@@ -1446,21 +1486,13 @@ pub fn run_and_export(
     key: &str,
     version: i64,
     date: &str,
-    files: &BTreeMap<String, PathBuf>,
+    files: &BTreeMap<String, Vec<PathBuf>>,
     store: bool,
     output_dir: Option<&Path>,
 ) -> Result<EditorRun, AuditError> {
     let excel = files
         .iter()
-        .map(|(node, path)| {
-            (
-                node.clone(),
-                ExcelInput {
-                    path: path.clone(),
-                    sha256: None,
-                },
-            )
-        })
+        .map(|(node, paths)| (node.clone(), new_inputs(paths)))
         .collect();
     let request = DayRequest {
         date: date.to_string(),
@@ -1494,7 +1526,7 @@ pub fn save_editor_run(
     // `inputs` comes back from the UI: every file must be pinned by its hash,
     // so the files stored are the files shown (AGENTS.md §6.1).
     let excel = excel_inputs(inputs);
-    if excel.is_empty() || excel.values().any(|file| file.sha256.is_none()) {
+    if excel.is_empty() || excel.values().flatten().any(|file| file.sha256.is_none()) {
         return Err(refuse("RERUN_NOT_POSSIBLE"));
     }
     // And every definition must still be the exact content the run used.
@@ -1584,6 +1616,7 @@ fn run_version(
         rule_codes,
         inputs: Some(inputs),
         exported: run.used.exported,
+        problem_files: run.used.problem_files,
     })
 }
 
@@ -1599,7 +1632,7 @@ pub fn run_draft(
     conn: &mut Connection,
     definition: &str,
     date: &str,
-    files: &BTreeMap<String, PathBuf>,
+    files: &BTreeMap<String, Vec<PathBuf>>,
 ) -> Result<EditorRun, AuditError> {
     // CR-042 §3: a draft runs as far as it goes; its wrong steps fail.
     let validated = validate_partial(definition).map_err(|_| AuditError::Workflow {
@@ -1611,14 +1644,8 @@ pub fn run_draft(
         ..DayRequest::default()
     };
     for node in &validated.workflow.nodes {
-        if let (Some(path), true) = (files.get(&node.id), reads_workbook(&node.kind)) {
-            request.excel.insert(
-                node.id.clone(),
-                ExcelInput {
-                    path: path.clone(),
-                    sha256: None,
-                },
-            );
+        if let (Some(paths), true) = (files.get(&node.id), reads_workbook(&node.kind)) {
+            request.excel.insert(node.id.clone(), new_inputs(paths));
         }
     }
     let rule_codes = rule_codes_by_node(conn, &validated.workflow.nodes);
@@ -1639,6 +1666,7 @@ pub fn run_draft(
         rule_codes,
         inputs: None,
         exported: Vec::new(),
+        problem_files: run.used.problem_files,
     })
 }
 // ---------------------------------------------------------------------------
@@ -1944,6 +1972,8 @@ pub struct NodeLog {
     /// `{"kind": "UPSTREAM_FAILED" | "BLOCKED" | "BRANCH_NOT_TAKEN", "node", "port"?}`.
     pub skip: Option<Value>,
     pub error_code: Option<String>,
+    /// LNK-003: the file that stopped the step.
+    pub error_file: Option<String>,
     pub records_in: i64,
     pub records_out: i64,
     pub duration_ms: i64,
@@ -2061,9 +2091,11 @@ pub fn run_detail(conn: &Connection, run_id: &str) -> Result<RunDetail, Workflow
     let Some((run, inputs_json, snapshot_json)) = row else {
         return Err(WorkflowStoreError::RunNotFound);
     };
-    let inputs = inputs_json
-        .and_then(|json| serde_json::from_str::<Value>(&json).ok())
-        .map(|json| inputs_from(&json));
+    let inputs: Option<Value> = inputs_json.and_then(|json| serde_json::from_str(&json).ok());
+    let problem_files = inputs
+        .as_ref()
+        .map_or(Value::Null, |json| json["problem_files"].clone());
+    let inputs = inputs.as_ref().map(inputs_from);
     let snapshot: Value = serde_json::from_str(&snapshot_json)
         .map_err(|_| WorkflowStoreError::Invalid(Vec::new()))?;
     let definition = parse_definition(&snapshot["definition"].to_string())?;
@@ -2110,6 +2142,7 @@ pub fn run_detail(conn: &Connection, run_id: &str) -> Result<RunDetail, Workflow
                 .unwrap_or_default();
             NodeLog {
                 seq,
+                error_file: problem_files[&node_id].as_str().map(str::to_string),
                 node_id,
                 node_kind,
                 status,

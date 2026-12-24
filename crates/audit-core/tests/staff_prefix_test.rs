@@ -549,7 +549,7 @@ fn a_daily_report_step_then_the_table_check_stores_traceable_findings() {
         ]
     });
     let key = create_workflow(&conn, "LOCAL_USER", "Loại đơn", &workflow.to_string()).unwrap();
-    let files = BTreeMap::from([("report".to_string(), report)]);
+    let files = BTreeMap::from([("report".to_string(), vec![report])]);
     let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
     assert_eq!(run.status, RunStatus::Completed, "{:?}", run.nodes);
     let stored = load_run(&conn, run.audit_run_id.as_ref().unwrap()).unwrap();

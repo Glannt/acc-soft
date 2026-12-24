@@ -208,6 +208,8 @@ pub struct WorkflowNodeRunView {
     /// The step the skip started from.
     pub skip_node: Option<String>,
     pub error_code: Option<String>,
+    /// LNK-003: the file that stopped the step.
+    pub error_file: Option<String>,
     pub records_in: i64,
     pub records_out: i64,
     pub duration_ms: i64,

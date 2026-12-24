@@ -4,28 +4,32 @@ import type { ReactNode } from "react";
 import { chooseFolder, chooseWorkbook, errorMessage, runWorkflowDraft, runWorkflowFromEditor, scanRunFolder } from "../api";
 import { Badge } from "./Badge";
 import { FileDetailModal, RowsTable, SourceRowsView } from "./FileDetailModal";
-import { PAGE_SIZE, pageLabel, sourceCellText } from "../lib/sourceRows";
+import { PAGE_SIZE, pageLabel, rowsLabel, sourceCellText } from "../lib/sourceRows";
 import { alwaysSaves } from "../lib/alwaysSave";
 import { matchesSearch } from "../lib/search";
 import { SearchBox } from "./SearchBox";
+import { Select } from "./Select";
 import { TablePager } from "./TablePager";
 import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../lib/audit";
 import { formatDate, formatNumber } from "../lib/format";
 import { checkMark } from "../lib/resultTable";
 import { FilterMenu, FilterSwitch } from "./FilterMenu";
-import { EXCEL_KIND, FOLDER_KIND, readsWorkbook } from "../lib/tableFilter";
+import { EXCEL_KIND, FOLDER_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
 import { useTechnicalView } from "./TechnicalToggle";
 import { useLicense } from "../lib/useLicense";
 import { dayRuns, daysOf, filesOfDay, pickAlike } from "../lib/folderDays";
 import type { DayChoice, FolderDay } from "../lib/folderDays";
+import { filesInRange } from "../lib/mergedDays";
+import type { RangeChoice } from "../lib/mergedDays";
 import { CopyCode } from "./CopyCode";
 import { DatePicker } from "./DatePicker";
+import { FolderRange } from "./FolderRange";
 import { RunDays } from "./RunDays";
 import type { DayResult } from "./RunDays";
 import type { CheckTable, EditorRun, FilterTable, ScannedFile, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
 import { WorkflowDiagram } from "./WorkflowDiagram";
 import { ResultTables } from "./ResultTable";
-import { stepCodeText } from "../lib/workflow";
+import { stepErrorText } from "../lib/workflow";
 import { StepSummary } from "./StepSummary";
 import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
 import { TableIssues } from "./TableIssues";
@@ -93,6 +97,8 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   // CR-042 §4: a folder per "Thư mục Excel" step; each day found is a run of its own.
   const [folders, setFolders] = useState<Record<string, { folder: string; files: ScannedFile[] }>>({});
   const [choices, setChoices] = useState<Record<string, DayChoice>>({});
+  // CR-044 §3: the range of each folder read as one table.
+  const [ranges, setRanges] = useState<Record<string, RangeChoice>>({});
   const [dayResults, setDayResults] = useState<Record<string, DayResult>>({});
   const [openDay, setOpenDay] = useState<string | null>(null);
   const stop = useRef(false);
@@ -117,13 +123,25 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   const [saveRun, setSaveRun] = useState(alwaysSave);
 
   // CR-042 §3: runs as far as it can; a step without its file fails, the others run.
-  const unpicked = fileSteps.filter((node) => !oneFiles[node.id] && !folders[node.id]).length;
-  const folderSteps = fileSteps.filter((node) => node.kind === FOLDER_KIND);
+  const mergedSteps = fileSteps.filter((node) => mergesDays({ type: node.kind, params: node.params }));
+  const merged = mergedSteps.flatMap((node) =>
+    folders[node.id] ? [{ node, files: filesInRange(folders[node.id]!.files, ranges[node.id]) }] : [],
+  );
+  // A "Tệp Excel" and a merged folder beside day folders are the same on every day.
+  const fixedFiles: Record<string, string[]> = {
+    ...Object.fromEntries(Object.entries(oneFiles).map(([step, path]) => [step, [path]])),
+    ...Object.fromEntries(merged.filter((m) => m.files.read.length > 0).map((m) => [m.node.id, m.files.read.map((f) => f.path)])),
+  };
+  const folderSteps = fileSteps.filter((node) => node.kind === FOLDER_KIND && !mergedSteps.includes(node));
+  const dayFolders = folderSteps.flatMap((node) => (folders[node.id] ? [[node.id, folders[node.id]!.files] as const] : []));
+  const unpicked = fileSteps.filter((node) => !fixedFiles[node.id] && !dayFolders.some(([step]) => step === node.id)).length;
   const byDay = folderSteps.length > 0;
-  const { days, undated } = daysOf(Object.fromEntries(Object.entries(folders).map(([step, f]) => [step, f.files])));
+  const { days, undated } = daysOf(Object.fromEntries(dayFolders));
   const stepIds = folderSteps.map((node) => node.id);
-  // A "Tệp Excel" beside a folder is the same file on every day.
-  const filesOn = (day: FolderDay) => ({ ...oneFiles, ...filesOfDay(day, choices[day.date]) });
+  const filesOn = (day: FolderDay): Record<string, string[]> => ({
+    ...fixedFiles,
+    ...Object.fromEntries(Object.entries(filesOfDay(day, choices[day.date])).map(([step, path]) => [step, [path]])),
+  });
   const toRun = days.filter((day) => dayRuns(day, stepIds, choices[day.date]));
   const ready =
     (!exports || !!outputDir) &&
@@ -133,8 +151,11 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
 
   // What the result below is about: the one run, or the day opened from the list.
   const shownDay = byDay ? days.find((day) => day.date === openDay) : undefined;
-  const date = shownDay?.date ?? oneDate;
-  const files = byDay ? (shownDay ? filesOn(shownDay) : {}) : oneFiles;
+  // A run of several days is filed under its last one.
+  const lastDay = merged.flatMap((m) => m.files.to ?? []).sort().at(-1);
+  const runDate = mergedSteps.length > 0 ? (lastDay ?? oneDate) : oneDate;
+  const date = shownDay?.date ?? runDate;
+  const files = byDay ? (shownDay ? filesOn(shownDay) : {}) : fixedFiles;
   const result = byDay ? (shownDay && dayResults[shownDay.date]?.run) || null : oneResult;
 
   const pick = async (nodeId: string) => {
@@ -155,8 +176,10 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     try {
       const found = await scanRunFolder(folder);
       setFolders((current) => ({ ...current, [nodeId]: { folder, files: found } }));
+      setRanges((current) => ({ ...current, [nodeId]: {} }));
       setChoices({});
       setDayResults({});
+      setOneResult(null);
       setOpenDay(null);
     } catch (cause) {
       setError(errorMessage(cause));
@@ -171,7 +194,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     }
   };
 
-  const runOnce = (day: string, dayFiles: Record<string, string>) =>
+  const runOnce = (day: string, dayFiles: Record<string, string[]>) =>
     draft
       ? runWorkflowDraft(draft, day, dayFiles)
       : runWorkflowFromEditor(workflowKey, version, day, dayFiles, saveRun, exports ? outputDir : null);
@@ -204,7 +227,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     setError(null);
     setOneResult(null);
     try {
-      setOneResult(await runOnce(oneDate, oneFiles));
+      setOneResult(await runOnce(runDate, fixedFiles));
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -274,7 +297,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
         </ModalHeader>
 
         <ModalBody>
-          {!byDay && (
+          {!byDay && mergedSteps.length === 0 && (
             <Field>
               <FieldLabel id={`${id}-date-label`} htmlFor={`${id}-date`}>
                 Ngày bán
@@ -351,7 +374,25 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
             </div>
           )}
 
-          {Object.keys(folders).length > 0 && (
+          {merged.map(({ node, files: range }) => (
+            <FolderRange
+              key={node.id}
+              title={declarationName(node) || node.label}
+              files={range}
+              choice={ranges[node.id] ?? {}}
+              today={vietnamToday()}
+              disabled={running}
+              onChange={(choice) => {
+                setRanges((current) => ({ ...current, [node.id]: choice }));
+                // A result belongs to the files it ran with.
+                setOneResult(null);
+                setDayResults({});
+              }}
+            />
+          ))}
+          {!byDay && lastDay && <p className="muted">Lần chạy được ghi vào ngày {formatDate(lastDay)}.</p>}
+
+          {dayFolders.length > 0 && (
             <RunDays
               days={days}
               undated={undated}
@@ -431,7 +472,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                   {stopped.map((node) => (
                     <li key={node.nodeId}>
                       Bước “{nodes.find((n) => n.id === node.nodeId)?.label ?? node.nodeId}”:{" "}
-                      {stepCodeText(node.errorCode) ?? (
+                      {stepErrorText(node) ?? (
                         <>
                           {node.status === "FAILED" ? "lỗi" : "thiếu dữ liệu"}
                           {node.errorCode && codes ? <> (mã <code>{node.errorCode}</code>)</> : null}
@@ -449,9 +490,9 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
           )}
         </ModalBody>
 
-        {detailOf && files[detailOf.id] && (
+        {detailOf && oneFiles[detailOf.id] && (
           <FileDetailModal
-            path={files[detailOf.id]}
+            path={oneFiles[detailOf.id]!}
             schema={String(detailOf.params.schema)}
             schemaVersion={typeof detailOf.params.schema_version === "number" ? detailOf.params.schema_version : null}
             stepLabel={detailOf.label}
@@ -507,8 +548,8 @@ function RunOnDiagram({
 }: {
   /** The table of every finding, shown under the result tables. */
   findings: ReactNode;
-  /** Step id → the file picked for it: a "Tệp Excel" step shows what it read. */
-  files: Record<string, string>;
+  /** Step id → the files picked for it: a file step shows what it read. */
+  files: Record<string, string[]>;
   trial: boolean;
   edges: WorkflowGraph["edges"];
   nodes: WorkflowNode[];
@@ -538,6 +579,7 @@ function RunOnDiagram({
         skipKind: null,
         skipNode: null,
         errorCode: node.errorCode,
+        errorFile: node.errorFile,
         recordsIn: node.recordsIn,
         recordsOut: node.recordsOut,
         durationMs: 0,
@@ -596,7 +638,7 @@ function RunOnDiagram({
                 <div>
                   <dt>Lỗi</dt>
                   <dd>
-                    {stepCodeText(step.errorCode) ?? (codes ? <code>{step.errorCode}</code> : "Bước không chạy được")}
+                    {stepErrorText(step) ?? (codes ? <code>{step.errorCode}</code> : "Bước không chạy được")}
                   </dd>
                 </div>
               )}
@@ -642,8 +684,9 @@ function RunOnDiagram({
             {FILE_STEPS.has(picked.kind) && files[picked.id] && typeof picked.params.schema === "string" && (
               <section aria-label="Dữ liệu đã đọc">
                 <h4 className="run-diagram-title">Dữ liệu đã đọc</h4>
-                <SourceRowsView
-                  path={files[picked.id]}
+                <PickedFileRows
+                  key={picked.id}
+                  paths={files[picked.id]!}
                   schema={picked.params.schema}
                   schemaVersion={typeof picked.params.schema_version === "number" ? picked.params.schema_version : null}
                 />
@@ -653,6 +696,25 @@ function RunOnDiagram({
           </ModalContent>
         </Dialog>
       )}
+    </>
+  );
+}
+
+/** The lines of a step's file; one of them at a time when it read several (CR-044 §3). */
+function PickedFileRows({ paths, schema, schemaVersion }: { paths: string[]; schema: string; schemaVersion: number | null }) {
+  const [path, setPath] = useState(paths[0]!);
+  return (
+    <>
+      {paths.length > 1 && (
+        <Select aria-label="Tệp đang xem" value={path} onChange={(event) => setPath(event.target.value)}>
+          {paths.map((item) => (
+            <option key={item} value={item}>
+              {fileName(item)}
+            </option>
+          ))}
+        </Select>
+      )}
+      <SourceRowsView key={path} path={path} schema={schema} schemaVersion={schemaVersion} />
     </>
   );
 }
@@ -675,7 +737,7 @@ function CheckRows({ check }: { check: CheckTable }) {
       matchesSearch(query, [
         ...(result.record.keys ?? []),
         ...Object.values(record?.cells ?? {}).flatMap((cell) => [cell.raw, sourceCellText(cell)]),
-        ...(record?.group_rows ?? []),
+        rowsLabel(record?.group_rows ?? []),
       ]),
   );
   const shown = found.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -714,6 +776,7 @@ function CheckRows({ check }: { check: CheckTable }) {
       {check.input ? (
         <RowsTable
           columns={check.input.columns}
+          files={check.input.files}
           rows={shown.map((line) => line.record!).filter(Boolean)}
           marks={shown.map((line) => checkMark(line.result.outcome, line.result.severity))}
           caption="Các dòng bước Kiểm tra đã đọc và kết quả"
@@ -765,7 +828,7 @@ function FilterRows({ table, grouped = false, totals = false }: { table: FilterT
   const found = table.rows.filter((record) =>
     matchesSearch(query, [
       ...Object.values(record.cells).flatMap((cell) => [cell.raw, sourceCellText(cell)]),
-      ...(record.group_rows ?? []),
+      rowsLabel(record.group_rows ?? []),
     ]),
   );
   const shown = found.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -776,7 +839,7 @@ function FilterRows({ table, grouped = false, totals = false }: { table: FilterT
       <section aria-label={title}>
         <h4 className="run-diagram-title">{title}</h4>
         <p className="finding-sub">Cộng mọi dòng của {table.fileName} · {formatNumber(table.columns.length)} tổng</p>
-        {(table.issues?.length ?? 0) > 0 && <TableIssues issues={(table.issues ?? []).map((issue) => ({ ...issue, file: table.fileName }))} />}
+        {(table.issues?.length ?? 0) > 0 && <TableIssues issues={(table.issues ?? []).map((issue) => ({ ...issue, file: table.fileName }))} files={table.files} />}
         <RowsTable columns={table.columns} rows={table.rows} caption="Các tổng bước Tính tổng tạo ra" />
       </section>
     );
@@ -793,7 +856,7 @@ function FilterRows({ table, grouped = false, totals = false }: { table: FilterT
         {table.total > table.rows.length && ` · hiện ${formatNumber(table.rows.length)} ${grouped ? "nhóm" : "dòng"} đầu`}
       </p>
       {(table.issues?.length ?? 0) > 0 && (
-        <TableIssues issues={(table.issues ?? []).map((issue) => ({ ...issue, file: table.fileName }))} />
+        <TableIssues issues={(table.issues ?? []).map((issue) => ({ ...issue, file: table.fileName }))} files={table.files} />
       )}
       <SearchBox
         className="mb-3"
@@ -808,6 +871,7 @@ function FilterRows({ table, grouped = false, totals = false }: { table: FilterT
       <RowsTable
         columns={table.columns}
         rows={shown}
+        files={table.files}
         caption={grouped ? "Các nhóm bước Gom nhóm tạo ra" : "Các dòng bước Lọc bảng giữ lại"}
       />
       <div className="table-pager">
