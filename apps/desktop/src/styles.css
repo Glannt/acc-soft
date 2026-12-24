@@ -1642,6 +1642,12 @@ tr.is-clickable:focus-visible {
   pointer-events: none;
 }
 
+.wf-branch-label {
+  font-size: 10px;
+  fill: var(--neutral);
+  pointer-events: none;
+}
+
 .wf-problems ul {
   display: flex;
   flex-direction: column;

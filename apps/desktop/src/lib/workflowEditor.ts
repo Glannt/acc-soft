@@ -48,6 +48,33 @@ export function specOf(catalog: WorkflowCatalog, kind: string): CatalogNode | un
   return catalog.nodes.find((spec) => spec.kind === kind);
 }
 
+/** The port of a class is `class:<id>`: renaming or moving a class keeps its wires. */
+export const CLASS_PORT = "class:";
+
+/**
+ * The outputs of a step: one per class of its "classes" parameter, in the
+ * user's order, then the fixed ones. Mirrors `outputs_of` in the Rust catalog.
+ */
+export function outputsOf(catalog: WorkflowCatalog, node: Pick<DefNode, "type" | "params">): CatalogPort[] {
+  const spec = specOf(catalog, node.type);
+  const param = spec?.params.find((p) => p.kind.kind === "classes");
+  const value = param && node.params[param.name];
+  const classes = (Array.isArray(value) ? value : []).flatMap((item: { id?: unknown; name?: unknown } | null) =>
+    typeof item?.id === "string" && typeof item.name === "string"
+      ? [
+          {
+            name: `${CLASS_PORT}${item.id}`,
+            label: item.name,
+            data: { kind: "fixed" as const, type: "SOURCE_TABLE" as const },
+            required: false,
+            many: false,
+          },
+        ]
+      : [],
+  );
+  return [...classes, ...(spec?.outputs ?? [])];
+}
+
 const ID_PATTERN = /^[a-z0-9_-]{1,40}$/;
 
 export function isValidId(id: string): boolean {
@@ -206,8 +233,7 @@ export function compatibleTargets(
   from: PortRef,
 ): Target[] {
   const source = definition.nodes.find((node) => node.id === from.node);
-  const sourceSpec = source ? specOf(catalog, source.type) : undefined;
-  const out = sourceSpec?.outputs.find((port) => port.name === from.port);
+  const out = source && outputsOf(catalog, source).find((port) => port.name === from.port);
   if (!source || !out) {
     return [];
   }
@@ -331,7 +357,8 @@ export function dropWire(
   port?: string,
 ): { from: PortRef; to: PortRef } | null {
   const source = definition.nodes.find((node) => node.id === from.node);
-  const outputs = (source && specOf(catalog, source.type)?.outputs.map((p) => p.name)) ?? [];
+  // A class is the user's choice: its wire never moves to another output.
+  const outputs = source && !from.port.startsWith(CLASS_PORT) ? outputsOf(catalog, source).map((p) => p.name) : [];
   for (const out of [from.port, ...outputs.filter((name) => name !== from.port)]) {
     const start = { node: from.node, port: out };
     const to = port

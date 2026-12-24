@@ -61,6 +61,7 @@ fn edge_view(edge: GraphEdge) -> WorkflowEdgeView {
         to_node: edge.to_node,
         to_port: edge.to_port,
         data_label: edge.data_label,
+        branch: edge.branch,
     }
 }
 

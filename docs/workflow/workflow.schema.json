@@ -62,6 +62,7 @@
             "table.filter",
             "table.group",
             "table.totals",
+            "table.classify",
             "flow.merge_findings",
             "output.excel",
             "output.store_run"

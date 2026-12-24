@@ -80,6 +80,9 @@ pub enum ParamKind {
         max_columns: usize,
         max_chars: usize,
     },
+    /// CR-044 §5.1: 1..=`max_items` classes `{ "id", "name" }`, each an
+    /// output of the step (see [`outputs_of`]); names of at most `max_chars`.
+    Classes { max_items: usize, max_chars: usize },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -103,6 +106,8 @@ pub enum PortType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct PortSpec {
     pub name: &'static str,
+    /// Set when the data type does not tell the outputs of a step apart.
+    pub label: Option<&'static str>,
     pub data: PortType,
     /// An input that must be connected for the node to run.
     pub required: bool,
@@ -137,11 +142,44 @@ impl NodeSpec {
     pub fn input(&self, name: &str) -> Option<&PortSpec> {
         self.inputs.iter().find(|port| port.name == name)
     }
+}
 
-    #[must_use]
-    pub fn output(&self, name: &str) -> Option<&PortSpec> {
-        self.outputs.iter().find(|port| port.name == name)
-    }
+/// One output of a step, as its parameters make it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Output {
+    pub name: String,
+    pub label: Option<String>,
+    /// `None` when not decided yet (see [`resolve`]).
+    pub data: Option<DataType>,
+}
+
+/// The outputs of a step: one per class of its [`ParamKind::Classes`]
+/// parameter, in the user's order, then the fixed ones. The port of a class
+/// is `class:<id>`, so renaming or reordering classes keeps their wires and
+/// no class can take the name of a fixed port. A malformed class has no
+/// port; the validator reports it.
+#[must_use]
+pub fn outputs_of(spec: &NodeSpec, params: &Map<String, Value>) -> Vec<Output> {
+    let classes = spec
+        .params
+        .iter()
+        .find(|param| matches!(param.kind, ParamKind::Classes { .. }))
+        .and_then(|param| params.get(param.name)?.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|class| {
+            Some(Output {
+                name: format!("class:{}", class.get("id")?.as_str()?),
+                label: Some(class.get("name")?.as_str()?.to_string()),
+                data: Some(DataType::SourceTable),
+            })
+        });
+    let fixed = spec.outputs.iter().map(|port| Output {
+        name: port.name.to_string(),
+        label: port.label.map(str::to_string),
+        data: resolve(&port.data, params),
+    });
+    classes.chain(fixed).collect()
 }
 
 /// Values of the `file` parameter.
@@ -165,6 +203,7 @@ pub fn resolve(port: &PortType, params: &Map<String, Value>) -> Option<DataType>
 const fn input(name: &'static str, data: DataType) -> PortSpec {
     PortSpec {
         name,
+        label: None,
         data: PortType::Fixed(data),
         required: true,
         many: false,
@@ -175,6 +214,7 @@ const fn input(name: &'static str, data: DataType) -> PortSpec {
 const fn optional_input(name: &'static str, data: DataType) -> PortSpec {
     PortSpec {
         name,
+        label: None,
         data: PortType::Fixed(data),
         required: false,
         many: false,
@@ -184,9 +224,17 @@ const fn optional_input(name: &'static str, data: DataType) -> PortSpec {
 const fn output(name: &'static str, data: DataType) -> PortSpec {
     PortSpec {
         name,
+        label: None,
         data: PortType::Fixed(data),
         required: false,
         many: false,
+    }
+}
+
+const fn labelled(name: &'static str, label: &'static str, data: DataType) -> PortSpec {
+    PortSpec {
+        label: Some(label),
+        ..output(name, data)
     }
 }
 
@@ -440,6 +488,28 @@ pub const CATALOG: &[NodeSpec] = &[
             table_param("right_table", "Bảng phải"),
         ],
     },
+    // --- Classify (CR-044 §5) ------------------------------------------------
+    NodeSpec {
+        kind: "table.classify",
+        label: "Phân loại",
+        description: "Chia các dòng của một bảng vào các loại bạn đặt, mỗi loại một nhánh ra. Bước này chưa có trong bản hiện tại.",
+        status: NodeStatus::Reserved,
+        inputs: &[input("table", DataType::SourceTable)],
+        outputs: &[
+            labelled("unclassified", "Chưa phân loại", DataType::SourceTable),
+            labelled("insufficient", "Chưa đủ dữ liệu", DataType::SourceTable),
+            labelled("all", "Tất cả", DataType::SourceTable),
+        ],
+        params: &[ParamSpec {
+            name: "classes",
+            label: "Các loại",
+            kind: ParamKind::Classes {
+                max_items: 12,
+                max_chars: 80,
+            },
+            required: true,
+        }],
+    },
     // --- Flow ----------------------------------------------------------------
     NodeSpec {
         kind: "flow.merge_findings",
@@ -448,6 +518,7 @@ pub const CATALOG: &[NodeSpec] = &[
         status: NodeStatus::Legacy,
         inputs: &[PortSpec {
             name: "findings",
+            label: None,
             data: PortType::Fixed(DataType::Findings),
             required: true,
             many: true,
@@ -463,6 +534,7 @@ pub const CATALOG: &[NodeSpec] = &[
         status: NodeStatus::Available,
         inputs: &[PortSpec {
             name: "findings",
+            label: None,
             data: PortType::Fixed(DataType::Findings),
             required: true,
             many: true,

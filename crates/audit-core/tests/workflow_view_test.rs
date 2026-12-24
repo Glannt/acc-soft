@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 use audit_core::workflow_store::{
     VersionStatus, graph, list_runs, list_workflows, rerun, run_detail, run_from_editor, save_draft,
 };
+use serde_json::json;
+
 use common::{database, user_files, user_workbooks, user_workflow, user_workflow_definition};
 
 const DAY: &str = "2026-12-03";
@@ -190,5 +192,41 @@ fn a_full_run_with_both_files_completes_every_step() {
     assert!(
         names.contains(&"hdct.xlsx") && names.contains(&"bc.xlsx"),
         "{names:?}"
+    );
+}
+
+/// CR-044 §5.1: a wire from a class shows the name the user gave it.
+#[test]
+fn a_wire_from_a_class_is_named_after_it() {
+    let mut conn = database();
+    let key = user_workflow(&mut conn);
+    let edge = |port: &str| json!({ "from": { "node": "split", "port": port }, "to": { "node": "after", "port": "table" } });
+    let definition = json!({
+        "schema_version": 1, "name": "Nhánh",
+        "nodes": [
+            { "id": "split", "type": "table.classify", "params": { "classes": [{ "id": "k1", "name": "Loại một" }] } },
+            { "id": "after", "type": "check.criteria", "params": {} }
+        ],
+        "edges": [edge("class:k1"), edge("all")]
+    });
+    // Written directly: the step cannot be saved until LNK-005.
+    conn.execute(
+        "UPDATE workflow_version SET definition_json = ?1 WHERE workflow_id = (SELECT id FROM workflow WHERE key = ?2)",
+        [definition.to_string(), key.clone()],
+    )
+    .unwrap();
+    let labels: Vec<_> = graph(&conn, &key, None)
+        .unwrap()
+        .edges
+        .into_iter()
+        .map(|e| (e.data_label, e.branch.unwrap()))
+        .collect();
+    let table = || "Bảng từ tệp Excel".to_string();
+    assert_eq!(
+        labels,
+        [
+            (table(), "Loại một".to_string()),
+            (table(), "Tất cả".to_string())
+        ]
     );
 }

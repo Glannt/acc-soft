@@ -311,6 +311,8 @@ export interface WorkflowEdge {
   toPort: string;
   /** What travels on it, e.g. "Chi tiết hóa đơn". */
   dataLabel: string;
+  /** CR-044: the name of the output when the step has several alike ("Tất cả", a class). */
+  branch?: string | null;
 }
 
 /** A workflow version drawn as a diagram, read only (WF-030). */
@@ -423,6 +425,8 @@ export type WorkflowDataType =
 
 export interface CatalogPort {
   name: string;
+  /** Set when the data type does not tell the outputs of a step apart; the user's name for a class. */
+  label?: string | null;
   /** Fixed type, or chosen by the step's `file` parameter. */
   data: { kind: "fixed"; type: WorkflowDataType } | { kind: "by_file" };
   required: boolean;
@@ -442,7 +446,9 @@ export interface CatalogParam {
     /** CR-023: 1..max_items texts of at most max_chars each. */
     | { kind: "list"; max_items: number; max_chars: number }
     /** CR-034: the totals of a "Tính tổng" step (set in its dialog). */
-    | { kind: "totals"; max_items: number; max_columns: number; max_chars: number };
+    | { kind: "totals"; max_items: number; max_columns: number; max_chars: number }
+    /** CR-044 §5.1: the classes of a "Phân loại" step, each an output (`outputsOf`). */
+    | { kind: "classes"; max_items: number; max_chars: number };
   required: boolean;
 }
 

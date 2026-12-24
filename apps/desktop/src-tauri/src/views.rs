@@ -145,6 +145,7 @@ pub struct WorkflowEdgeView {
     pub to_node: String,
     pub to_port: String,
     pub data_label: String,
+    pub branch: Option<String>,
 }
 
 /// A workflow version drawn as a diagram, read only (WF-030).

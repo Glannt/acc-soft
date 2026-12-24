@@ -95,6 +95,8 @@ Nối mỗi dòng bảng trái với **mọi** dòng bảng phải thỏa điề
 - Tối đa 12 loại mỗi bước.
 - Bộ chạy: cổng ra tính từ tham số của bước (`outputs_of(node)`), dùng chung cho kiểm tra sơ đồ, chạy và giao diện. Các bước khác giữ cổng cố định.
 
+**Đã làm (LNK-004):** cổng của loại là `class:<mã>`, tính từ tham số `classes` bằng một hàm dùng chung cho kiểm tra, chạy và sơ đồ (ADR-011, phần sửa đổi). Dây của loại đã xóa thành lỗi của đường nối, không tự chuyển sang loại khác. Bước `table.classify` đã có trong danh mục nhưng ở trạng thái chưa dùng được: danh sách bước ghi “chưa dùng được”, không thêm và không chạy được. **Để LNK-005:** hộp sửa danh sách loại, câu hỏi khi xóa loại đang có dây (AC-7), và chia dòng khi chạy.
+
 ### 5.2 Kiểm tra theo nhóm dòng
 
 Bước Kiểm tra thêm lựa chọn: cột nhóm, và nhóm đạt khi **mọi dòng đạt** hoặc **ít nhất một dòng đạt**. Mặc định như hiện nay, từng dòng. Cần cho Q-44.2; không gắn với trả hàng.
