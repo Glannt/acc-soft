@@ -2,8 +2,8 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Phiên bản | 1.0.0 — viết lại theo sản phẩm đang có |
-| Ngày | 15/12/2026 |
+| Phiên bản | 1.1.0 — thêm mục tiêu, nghiệp vụ trả hàng và mua lại, các bước chung để dựng nghiệp vụ (CR-044) |
+| Ngày | 24/12/2026 (1.0.0: 15/12/2026) |
 | Thay thế | `spec.md` 0.1.0 (04/12/2026). Lịch sử quyết định: `docs/history.md` |
 | Liên quan | `business-rules.md` (ngữ nghĩa kế toán), `plan.md` (kiến trúc), `tasks.md` (việc còn lại), `AGENTS.md` (quy tắc làm việc) |
 
@@ -14,6 +14,13 @@ Tài liệu nói sản phẩm **làm gì** và **tiêu chí nghiệm thu**. Các
 ## 1. Mục đích và nguyên tắc
 
 Phần mềm desktop, chạy offline, giúp kế toán / chủ cửa hàng **rà soát dữ liệu xuất từ KiotViet**: đọc tệp Excel, đối soát hai tệp với nhau, kiểm tra từng dòng theo tiêu chí, và hiện các **phát hiện cần xác minh**.
+
+**Mục tiêu có hai vế, thiếu một vế là chưa đạt:**
+
+1. **Làm được nghiệp vụ thật.** Các nghiệp vụ ở §6 là việc phần mềm phải thực hiện được từ đầu tới cuối trên tệp KiotViet thật.
+2. **Không cố định vào một nghiệp vụ.** Mỗi nghiệp vụ được dựng bằng các bước chung và cấu hình của người dùng. Nghiệp vụ khác, hay cùng nghiệp vụ nhưng đổi quy tắc, thì sửa cấu hình, không sửa code.
+
+Khi một nghiệp vụ ở §6 chưa dựng được, cách xử lý là bổ sung **khả năng chung** cho các bước, không viết bước riêng cho nghiệp vụ đó.
 
 Nguyên tắc:
 
@@ -29,18 +36,19 @@ Nguyên tắc:
 
 ### 2.1 Trong phạm vi (MVP)
 
-- Mỗi nguồn là **một tệp Excel** chứa dữ liệu một ngày, một tháng hoặc một năm; tệp có gì đối soát nấy, không chọn kỳ. Kỳ là kỳ dương lịch.
+- Nguồn là **một tệp Excel** (một ngày hoặc nhiều ngày), hoặc **một thư mục** nhiều tệp: chạy từng ngày riêng (CR-042), hoặc gộp các ngày trong khoảng đã chọn vào một lần chạy (CR-044, chưa làm). Kỳ là kỳ dương lịch.
+- Các nghiệp vụ ở §6, gồm trả hàng và mua lại, kể cả khi đơn gốc khác ngày (CR-044, chưa làm).
 - Người dùng khai báo cột cho từng loại tệp: báo cáo cuối ngày KiotViet, hóa đơn chi tiết, tệp trả hàng, hoặc bất kỳ tệp bảng nào.
-- Quy trình dạng sơ đồ gồm các bước: Bấm chạy, Tệp Excel, Lọc bảng, Gom nhóm, Tính tổng, Đối soát (hai tệp), Kiểm tra (bộ tiêu chí).
+- Quy trình dạng sơ đồ gồm các bước: Bấm chạy, Tệp Excel, Thư mục Excel, Lọc bảng, Gom nhóm, Tính tổng, Ghép bảng và Phân loại (CR-044, chưa làm), Đối soát (hai tệp), Kiểm tra (bộ tiêu chí).
 - Chạy thử bản đang sửa; chạy phiên bản đã lưu; lưu lần chạy; xem lại và xác minh phát hiện.
 - Đăng nhập bằng tài khoản, phân quyền theo permission, chạy offline tối đa 7 ngày.
 
 ### 2.2 Ngoài phạm vi
 
 - Xác minh tiền thực nhận: sao kê ngân hàng, sổ quỹ, ví điện tử, COD. Sao kê ngân hàng là đề xuất riêng, ngoài MVP (`docs/change-requests/off-direction/CR-017-…`).
-- Chạy theo thư mục, N tệp cùng lúc (`off-direction/CR-013-…`).
+- Tự chạy khi thư mục có tệp mới (`off-direction/CR-013-…`).
 - OCR bill giấy; kê khai thuế; nối API KiotViet.
-- Xử lý hủy / trả hàng xuyên kỳ.
+- Hạch toán hủy / trả hàng xuyên kỳ (ghi giảm doanh thu, thuế, điều chỉnh hóa đơn). Kiểm tra phương thức thanh toán của đơn trả khác ngày thì có (§6.2).
 - Bước viết code, HTTP, plugin trong quy trình.
 - Đồng bộ cấu hình lên cloud (CR-031, chưa duyệt). Gửi một bản sao quy trình cho tài khoản khác thì có (§5.1, CR-040); không có quy trình dùng chung.
 
@@ -100,9 +108,12 @@ Danh mục bước:
 |---|---|---|---|
 | Bấm chạy | — | tín hiệu | Điểm bắt đầu, đúng một |
 | Tệp Excel | tín hiệu | bảng | Đọc một tệp theo khai báo cột |
+| Thư mục Excel | tín hiệu | bảng | Đọc các tệp trong một thư mục theo khai báo cột (§5.11) |
 | Lọc bảng | bảng | bảng | Giữ cột đã chọn và dòng có giá trị đã chọn |
 | Gom nhóm | bảng | bảng | Gom dòng theo 1–3 cột; mỗi cột còn lại: Bỏ / Lấy 1 lần / Cộng dồn / Gộp chữ |
 | Tính tổng | bảng trái (bắt buộc), bảng phải | bảng một dòng | Mỗi tổng cộng các cột Tiền hoặc Số lượng đã chọn |
+| Ghép bảng (chưa làm) | bảng trái, bảng phải | bảng | Nối mỗi dòng trái với các dòng phải thỏa điều kiện (§5.12) |
+| Phân loại (chưa làm) | bảng | một bảng cho mỗi loại | Gắn loại do người dùng đặt cho từng dòng (§5.13) |
 | Đối soát | bảng trái, bảng phải | bảng đối soát, kết quả | Ghép hai bảng theo cột khóa, so các cột |
 | Kiểm tra | đúng một: bảng hoặc bảng đối soát | kết quả | Áp bộ tiêu chí lên từng dòng |
 
@@ -188,14 +199,110 @@ Danh mục bước:
 
 - Xuất Excel kết quả lần chạy; giá trị bắt đầu bằng `=`, `+`, `-`, `@`, tab, CR phải được mã hóa an toàn (chống formula injection). Cần permission `run.export`.
 
-## 6. Kịch bản rà soát mẫu
+### 5.11 Nhiều ngày trong một lần chạy (WF-FR-017, CR-044, chưa làm)
+
+- Đọc được một tệp tổng hợp nhiều ngày, hoặc một thư mục nhiều tệp gộp thành một bảng.
+- Hộp chạy có **Từ ngày – Đến ngày** cho từng mục tệp. Khoảng của hóa đơn và của phiếu trả đặt riêng được.
+- Tên tệp có một ngày (`3.12.26`) hoặc một khoảng ngày (`1-5.12.26`, `1.12-5.12.26`) đều nhận được. Tên không rõ thì liệt kê, không đoán.
+- Tên tệp chỉ để chọn tệp. Ngày của một đơn lấy từ cột ngày giờ trong tệp.
+- Một mã xuất hiện ở hai tệp: báo cần kiểm tra, không gộp, không bỏ.
+- Mỗi dòng giữ tệp, sheet, số dòng gốc.
+
+### 5.12 Ghép bảng (WF-FR-018, CR-044, chưa làm)
+
+- Người dùng chọn: 1–5 cặp cột khóa; điều kiện thêm giữa cột trái và cột phải (bằng, khác, lớn hơn, nhỏ hơn); độ lệch giờ tối đa về trước và về sau; cột lấy ra và tên của chúng.
+- Trả về **mọi** dòng phải thỏa điều kiện, không tự chọn một dòng. Có cột cho biết số dòng khớp.
+- Ba trường hợp tách riêng: có khớp, không tìm thấy, không ghép được vì khóa trống hoặc không hợp lệ. Không mất dòng trái nào.
+- Bước chỉ nối dữ liệu, không kết luận đúng sai.
+
+### 5.13 Phân loại (WF-FR-019, CR-044, chưa làm)
+
+- Người dùng đặt tên cột kết quả, tên từng loại, điều kiện và thứ tự. Điều kiện dùng mọi cột của bảng vào và các phép so của §5.6, thêm phép **cùng ngày / khác ngày** giữa hai cột ngày giờ.
+- Một loại nhận nhiều từ khóa; khớp một từ là đủ.
+- Dòng nhận loại đầu tiên khớp. Không khớp thì vào **Chưa phân loại**; thiếu dữ liệu để xét thì vào **Chưa đủ dữ liệu**.
+- **Mỗi loại là một nhánh ra** nối được vào bước khác. Có thêm nhánh **Tất cả**.
+- Nối nhiều bước Phân loại để có nhiều cách phân loại cùng lúc trên một dòng.
+
+### 5.14 Kiểm tra theo nhóm dòng (WF-FR-020, CR-044, chưa làm)
+
+- Bước Kiểm tra có thêm lựa chọn xét theo nhóm: người dùng chọn cột nhóm, và nhóm đạt khi **mọi dòng đạt** hoặc khi **ít nhất một dòng đạt**.
+- Không có dòng nào đạt nhưng có dòng chưa đủ dữ liệu: cả nhóm là chưa đủ dữ liệu.
+- Mỗi nhóm không đạt tạo một phát hiện, kèm danh sách các dòng đã xét.
+
+## 6. Nghiệp vụ phải thực hiện được
+
+Mỗi nghiệp vụ dưới đây phải chạy được từ đầu tới cuối bằng các bước ở §5. Quy tắc, tên loại, từ khóa, tên cột và khoảng giờ là **cấu hình của người dùng**, không nằm trong code.
+
+### 6.1 Đối chiếu, giảm giá, thanh toán
 
 Các nhóm kiểm tra trong `business-rules.md` (BC01–BC09 đối chiếu báo cáo cuối ngày với hóa đơn, DG01–DG06 giảm giá / SALE, TC01–TC08 thanh toán / công nợ, TN / CH phân loại đơn) **không còn là luật cài sẵn**. Người dùng dựng chúng bằng quy trình: Tệp Excel → (Lọc bảng / Gom nhóm / Tính tổng) → Đối soát / Kiểm tra.
 
 - Ví dụ BC02: Tệp HDCT → Gom nhóm theo Mã hóa đơn → Đối soát với BC theo mã → phép so tổng tiền.
 - Ví dụ luật SALE R1–R3 của chủ dự án: bộ tiêu chí "Nếu – thì" trên HDCT đã gom theo đơn.
 
-Ngữ nghĩa, điều kiện áp dụng và trạng thái duyệt của từng nhóm theo `business-rules.md`. Luật do người dùng tạo là cấu hình cá nhân, **không** phải quy tắc kế toán đã duyệt. Chưa có golden data được kế toán duyệt thì không tuyên bố production-ready (`AGENTS.md` §9.3).
+### 6.2 Trả hàng và mua lại (NV-TH, chủ dự án mô tả và chốt 24/12/2026)
+
+**Bối cảnh.** Cuối ngày nhân viên nộp tiền theo từng phương thức thanh toán tính từ KiotViet. Khách trả hàng, có thể mua đơn khác, nên phương thức ghi trên các đơn phải khớp nhau thì số nộp mới đúng.
+
+**Dữ liệu.** Tệp hóa đơn chi tiết và tệp trả hàng. Mỗi phiếu trả hoặc hóa đơn có số tiền theo từng phương thức: Tiền mặt, Thẻ, Ví, Chuyển khoản.
+
+| Từ | Nghĩa |
+|---|---|
+| Phiếu trả | Phiếu có hoàn tiền trong tệp trả hàng; trả một phần hoặc trả hết |
+| Đơn gốc | Hóa đơn bị trả, theo cột Mã hóa đơn của phiếu trả |
+| Đơn mua mới | Hóa đơn khác đơn gốc, cùng khách, có giờ lệch với phiếu trả trong khoảng người dùng chọn, trước hoặc sau |
+
+**Quy tắc**
+
+| Mã | Khi | Phải đúng |
+|---|---|---|
+| NV-TH-01 | Không có đơn mua mới, đơn gốc **cùng ngày** | Phương thức hoàn trùng phương thức đơn gốc: với từng phương thức, tiền hoàn ≤ tiền đơn gốc đã thu |
+| NV-TH-02 | Không có đơn mua mới, đơn gốc **khác ngày** | Không yêu cầu trùng phương thức |
+| NV-TH-03 | Có đơn mua mới, tổng mua **≥** tổng hoàn | Đơn mới có phần thanh toán cùng phương thức đã hoàn: với từng phương thức, tiền mua ≥ tiền hoàn. Phần còn lại tùy khách |
+| NV-TH-04 | Có đơn mua mới, tổng mua **<** tổng hoàn | Phần chênh lệch hoàn lại khách bằng **tiền mặt**: với từng phương thức khác tiền mặt, tiền hoàn = tiền mua |
+| NV-TH-05 | Có nhiều đơn mua mới phù hợp | Chỉ cần **một** đơn đạt NV-TH-03 hoặc NV-TH-04 |
+| NV-TH-06 | Có đơn mua mới, tổng mua **≥** tổng hoàn, **và** đơn gốc cùng ngày | Kiểm cả đơn mua mới (NV-TH-03) **và** đơn gốc (NV-TH-01). Mua ít hơn trả thì chỉ theo NV-TH-04, không so với đơn gốc |
+
+- Khác phương thức là **sai** theo quy tắc: mức Lỗi, câu báo "Không khớp theo quy tắc đã cấu hình".
+- Đơn gốc không có trong dữ liệu đã nạp: "Chưa đủ dữ liệu", **không** coi là khác ngày. Phần kiểm đơn mua mới vẫn chạy.
+- Phiếu trả không có mã khách: "Chưa đủ dữ liệu" cho phần đơn mua mới, không coi là không mua.
+- Phiếu chuyển hoàn và đơn không gọi được khách thuộc phần đối chiếu báo cáo cuối ngày, không thuộc nghiệp vụ này.
+- Vì sao NV-TH-04 không so với đơn gốc: khách mua lại ít hơn thì shop phải bù phần chênh lệch, và phần bù luôn là tiền mặt, dù đơn gốc trả bằng phương thức nào.
+- Có nhiều đơn mua mới thì xét từng đơn theo đúng trường hợp của đơn đó (≥ hay <), rồi áp NV-TH-05.
+- Nhiều phiếu trả cho cùng một đơn gốc: chưa có quy tắc, chờ tệp mẫu. Gặp trường hợp này thì báo "Dữ liệu chưa đủ để kết luận", không tự cộng.
+
+**Ví dụ**
+
+| Phiếu trả | Đơn mua mới | Kết quả |
+|---|---|---|
+| 700.000 tiền mặt | 1.000.000 = 700.000 tiền mặt + 300.000 ví | Đạt |
+| 700.000 tiền mặt | 1.000.000 tiền mặt | Đạt |
+| 700.000 tiền mặt | 1.000.000 ví | Sai: thiếu 700.000 tiền mặt |
+| 500.000 ví + 200.000 tiền mặt | 500.000 ví | Đạt: chênh lệch 200.000 hoàn tiền mặt |
+| 700.000 ví | 500.000 ví | Sai: chênh lệch 200.000 hoàn bằng ví |
+| 500.000 ví + 200.000 tiền mặt, đơn gốc cùng ngày 700.000 ví | 500.000 ví | Đạt: phần bù 200.000 là tiền mặt, không so với đơn gốc |
+
+**Người xem phải thấy** cho mỗi phiếu trả: hàng đã trả, số lượng, tiền hoàn, phương thức; đơn gốc và các đơn mua mới với đủ sản phẩm, tiền, phương thức; quy tắc nào đạt, quy tắc nào sai.
+
+**AC-TH-001** Sáu quy tắc và sáu ví dụ trên cho đúng kết quả, chỉ bằng cấu hình.
+**AC-TH-002** Đơn gốc ở ngày trước, nằm trong khoảng đã nạp, được tìm thấy và nhận đúng cùng ngày hay khác ngày.
+**AC-TH-003** Mỗi phát hiện chỉ ra phiếu trả, đơn gốc, mọi đơn mua mới đã xét, tệp và dòng.
+
+### 6.3 Phân loại đơn theo dấu hiệu người dùng đặt (NV-PL)
+
+- Gắn loại cho đơn theo từ khóa trong Ghi chú, theo nhân viên hoặc bất kỳ cột nào. Ví dụ: giữ hàng cho khách, nhóm nhân viên bán online. Từ khóa do người dùng nhập ở bước Phân loại hoặc Kiểm tra; app không có sẵn danh sách.
+- Mỗi loại đi tiếp vào bước kiểm tra riêng, hoặc được gom nhóm và tính tổng theo loại.
+
+### 6.4 Nghiệp vụ khác
+
+**AC-DYN-001** NV-TH và NV-PL đều dựng được từ cùng một danh mục bước, không có bước riêng cho nghiệp vụ nào.
+**AC-DYN-002** Đổi khoảng giờ, thêm phương thức thanh toán, thêm loại, đổi từ khóa hoặc đổi quy tắc: người dùng tự làm trong app, không cần bản phát hành mới.
+**AC-DYN-003** Code không chứa tên loại, từ khóa, tên phương thức hay quy tắc của NV-TH và NV-PL.
+**AC-DYN-004** Một nghiệp vụ không liên quan tới trả hàng, trên tệp có cột khác, dựng được bằng Ghép bảng và Phân loại.
+
+### 6.5 Trạng thái duyệt
+
+Ngữ nghĩa, điều kiện áp dụng và trạng thái duyệt của từng nhóm theo `business-rules.md`. NV-TH do chủ dự án chốt, chưa được kế toán duyệt. Luật do người dùng tạo là cấu hình cá nhân, **không** phải quy tắc kế toán đã duyệt. Chưa có golden data được kế toán duyệt thì không tuyên bố production-ready (`AGENTS.md` §9.3).
 
 ## 7. Yêu cầu phi chức năng
 
@@ -221,6 +328,7 @@ Ngữ nghĩa, điều kiện áp dụng và trạng thái duyệt của từng n
 | Hai tệp có định nghĩa tương đương, đủ dữ liệu | Có / không có chênh lệch theo phép so |
 | Chỉ có số tổng hợp | Chênh lệch tổng hợp; không chỉ ra hóa đơn gây ra |
 | Mã chỉ có ở một tệp | Cần kiểm tra; không chứng minh mất hóa đơn |
+| Đơn mua mới tìm theo khách và giờ | Có thể liên quan tới phiếu trả; KiotViet không ghi liên kết này nên không chứng minh được |
 | Không có sao kê / sổ quỹ | Không xác minh được tiền thực nhận |
 | Không có chính sách khuyến mại | Chỉ kiểm tra tính toán nội bộ; không kết luận vi phạm chính sách |
 
