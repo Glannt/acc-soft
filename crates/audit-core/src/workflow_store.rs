@@ -1356,12 +1356,17 @@ fn checks_of(run: &WorkflowRun, workflow: &workflow_engine::model::Workflow) -> 
             let Some(Data::Findings(set)) = run.report.output(&node.id, "findings") else {
                 return None;
             };
-            let results: Vec<_> = set
+            let mut results: Vec<_> = set
                 .outcomes
                 .iter()
                 .filter(|outcome| outcome.node == node.id)
                 .cloned()
                 .collect();
+            // Of too many groups to show, the ones to look at come first.
+            // Lines keep their place: they are matched with the input rows.
+            if results.len() > FILTER_ROWS_SHOWN && results.iter().any(|r| !r.lines.is_empty()) {
+                results.sort_by_key(|r| r.outcome == crate::criteria::Outcome::NoMatch);
+            }
             let input = workflow
                 .edges
                 .iter()

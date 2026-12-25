@@ -4,7 +4,7 @@ import { formatNumber } from "../lib/format";
 import { checkMark } from "../lib/resultTable";
 import { matchesSearch } from "../lib/search";
 import { PAGE_SIZE, pageLabel } from "../lib/sourceRows";
-import { groupLines } from "../lib/rowGroups";
+import { groupLines, groupName as nameOf } from "../lib/rowGroups";
 import type { CheckRecordResult, CheckTable, SourceRecord } from "../types";
 import { RowsTable } from "./FileDetailModal";
 import { FilterMenu, FilterSwitch } from "./FilterMenu";
@@ -12,8 +12,6 @@ import { OrderCard } from "./OrderCard";
 import { SearchBox } from "./SearchBox";
 import { TablePager } from "./TablePager";
 import { Button } from "./ui/button";
-
-const nameOf = (result: CheckRecordResult) => result.record.group?.join(" · ") ?? "(để trống cột nhóm)";
 
 /** CR-044 §5.2: the groups a "Kiểm tra" step judged, and the lines of the one opened. */
 export function CheckGroups({ check, head }: { check: CheckTable; head: Set<string> }) {

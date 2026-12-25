@@ -25,6 +25,8 @@ import { filesInRange } from "../lib/mergedDays";
 import type { RangeChoice } from "../lib/mergedDays";
 import { BranchCounts } from "./BranchCounts";
 import { CheckGroups } from "./CheckGroups";
+import { GroupVerdicts } from "./GroupVerdicts";
+import { groupCounts, groupVerdicts } from "../lib/rowGroups";
 import { undecidedSteps } from "../lib/classify";
 import { CopyCode } from "./CopyCode";
 import { DatePicker } from "./DatePicker";
@@ -240,6 +242,14 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     }
   };
 
+  // The setup above is long: bring a new result into view.
+  const resultRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (result) {
+      resultRef.current?.scrollIntoView({ block: "start" });
+    }
+  }, [result]);
+
   const stopped = result?.nodes.filter((node) => node.status === "FAILED" || node.status === "INSUFFICIENT_DATA") ?? [];
   // CR-044 §5: rows no class could be decided for are never a clean result.
   const undecided = undecidedSteps(result?.nodes ?? []);
@@ -426,7 +436,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
           )}
 
           {result && (
-            <section aria-live="polite">
+            <section aria-live="polite" ref={resultRef}>
               {draft ? (
                 <Alert className="mt-4" role="status">
                   <AlertTitle>Chạy thử — không lưu kết quả</AlertTitle>
@@ -479,7 +489,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                   {undecided.map(({ nodeId, records, groups }) => (
                     <li key={nodeId}>
                       Bước “{nodes.find((n) => n.id === nodeId)?.label ?? nodeId}”: {formatNumber(records)}{" "}
-                      {groups ? "nhóm chưa đủ dữ liệu để kết luận" : "dòng chưa đủ dữ liệu để phân loại"}. Bấm bước đó trên sơ đồ để xem.
+                      {groups ? "nhóm chưa đủ dữ liệu để kết luận" : "dòng chưa đủ dữ liệu để phân loại"}. Chọn bước đó ở “Xem kết quả của”.
                     </li>
                   ))}
                 </ul>
@@ -500,7 +510,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                 </ul>
               )}
               {result.nodes.length > 0 && (
-                <RunOnDiagram findings={findings} trial={!!draft} edges={edges} nodes={nodes} result={result} version={version} workflowKey={workflowKey} files={files} />
+                <RunOnDiagram key={openDay} findings={findings} trial={!!draft} edges={edges} nodes={nodes} result={result} version={version} workflowKey={workflowKey} files={files} />
               )}
               {result.nodes.length === 0 && findings}
             </section>
@@ -549,6 +559,14 @@ const nodeStatusLabels: Record<WorkflowNodeRun["status"], string> = {
   INSUFFICIENT_DATA: "Thiếu dữ liệu",
 };
 
+/** A step in words that tell it from others of its kind: "Ghép bảng · Đơn gốc". */
+function stageName(node: WorkflowNode, names: Map<string, string>): string {
+  const ref = stepRefOf(node, node.kind);
+  const link = node.params.link as { name?: string } | undefined;
+  const own = (node.kind === LINK_KIND ? link?.name : node.kind === CLASSIFY_KIND ? node.params.column_name : null) ?? (ref && stepRefName(ref, names));
+  return own ? `${node.label} · ${String(own)}` : node.label;
+}
+
 /**
  * CR-022: the run on the diagram of the definition it ran; a picked
  * step shows its status, counts and its own findings on the right.
@@ -563,7 +581,7 @@ function RunOnDiagram({
   workflowKey,
   files,
 }: {
-  /** The table of every finding, shown under the result tables. */
+  /** The table of every finding, part of the last result. */
   findings: ReactNode;
   /** Step id → the files picked for it: a file step shows what it read. */
   files: Record<string, string[]>;
@@ -574,9 +592,12 @@ function RunOnDiagram({
   version: number;
   workflowKey: string;
 }) {
-  const codes = useTechnicalView().allowed;
+  // Owner 24/12/2026: the last result shows at once; "" = it, else a step's id.
+  const [stage, setStage] = useState("");
+  const names = useStepNames(stepRefsKey(nodes));
   const [selected, setSelected] = useState<string | null>(null);
   const [zoom, setZoom] = useState<Zoom>(1);
+  const stageId = useId();
   const graph: WorkflowGraph = {
     key: `run:${workflowKey}`,
     name: "kết quả chạy",
@@ -609,13 +630,54 @@ function RunOnDiagram({
   const step = selected ? steps.get(selected) ?? null : null;
   const runLabel = trial ? "Lần chạy thử" : "Lần chạy";
   const label = nodes.find((node) => node.id === selected)?.label ?? selected;
-  const own = step ? result.findings.filter((finding) => step.ruleCodes.includes(finding.ruleCode)) : [];
   const picked = nodes.find((node) => node.id === selected) ?? null;
   const tables = { reconciles: result.reconciles, checks: result.checks };
   const head = headColumns(nodes);
+  const stepName = (id: string) => {
+    const node = nodes.find((n) => n.id === id);
+    if (!node) {
+      return id;
+    }
+    if (node.kind === "table.group" && Array.isArray(node.params.group_by)) {
+      const columns = result.filters?.find((table) => table.nodeId === id)?.columns ?? [];
+      const by = node.params.group_by.map((key) => columns.find((column) => column.key === key)?.label).filter(Boolean);
+      return by.length > 0 ? `${node.label} · theo ${by.join(", ")}` : node.label;
+    }
+    return stageName(node, names);
+  };
+  const verdicts = groupVerdicts(result.checkTables ?? [], result.nodes, result.findings);
+  const staged = nodes.find((node) => node.id === stage);
+  const stagedRun = steps.get(stage);
+  const hasTables = result.reconciles.length > 0 || result.checks.length > 0 || !!findings;
   // Feedback 10/12/2026: the canvas takes the width; a step's details open in a dialog.
   return (
     <>
+      <Field orientation="horizontal" className="my-3 max-w-[640px]">
+        <FieldLabel htmlFor={stageId} className="shrink-0 whitespace-nowrap">
+          Xem kết quả của
+        </FieldLabel>
+        <Select id={stageId} value={stage} onChange={(event) => setStage(event.target.value)}>
+          <option value="">Kết quả cuối</option>
+          {result.nodes.map((node, index) => (
+            <option key={node.nodeId} value={node.nodeId}>
+              {`${index + 1}. ${stepName(node.nodeId)}${node.status === "SUCCEEDED" ? "" : ` (${nodeStatusLabels[node.status]})`}`}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <section aria-label="Kết quả đang xem">
+        {staged && stagedRun ? (
+          <StepResult key={stage} node={staged} step={stagedRun} runLabel={runLabel} result={result} files={files} head={head} />
+        ) : (
+          <>
+            {verdicts.length > 0 && <GroupVerdicts verdicts={verdicts} counts={groupCounts(result.nodes)} stepName={stepName} />}
+            <ResultTables results={tables} findings={findings} />
+            {verdicts.length === 0 && !hasTables && (
+              <p className="muted">Không có bảng kết quả nào. Chọn một bước ở trên để xem dữ liệu của bước đó.</p>
+            )}
+          </>
+        )}
+      </section>
       <div className="run-diagram" aria-label="Kết quả trên sơ đồ" role="group">
         <div className="wf-canvas-frame wf-run-stage">
           <WorkflowDiagram
@@ -630,7 +692,6 @@ function RunOnDiagram({
         </div>
       </div>
       <p className="muted">Bấm một bước trên sơ đồ để xem chi tiết của bước đó.</p>
-      <ResultTables results={tables} findings={findings} />
       {step && picked && (
         <Dialog open onOpenChange={(open) => !open && setSelected(null)}>
           <ModalContent className="sm:max-w-[1180px]" aria-label="Kết quả của bước">
@@ -644,92 +705,128 @@ function RunOnDiagram({
               <ModalCloseButton label="Đóng" />
             </ModalHeader>
             <ModalBody>
-            <div className="step-detail">
-            <StepSummary node={picked} nodes={nodes} edges={graph.edges} />
-            <section className="step-detail-run" aria-label={runLabel}>
-            <h4 className="run-diagram-title">{runLabel}</h4>
-            <dl className="wf-facts">
-              <div>
-                <dt>Trạng thái</dt>
-                <dd>{nodeStatusLabels[step.status]}</dd>
-              </div>
-              {step.errorCode && (
-                <div>
-                  <dt>Lỗi</dt>
-                  <dd>
-                    {stepErrorText(step) ?? (codes ? <code>{step.errorCode}</code> : "Bước không chạy được")}
-                  </dd>
-                </div>
-              )}
-              <div>
-                <dt>Bản ghi</dt>
-                <dd>
-                  vào {formatNumber(step.recordsIn)} · ra {formatNumber(step.recordsOut)}
-                </dd>
-              </div>
-            </dl>
-            </section>
-            </div>
-            <BranchCounts branches={step.branches} />
-            {step.ruleCodes.length > 0 && (
-              <>
-                <h4 className="run-diagram-title">Kết quả của bước: {formatNumber(own.length)}</h4>
-                {own.length === 0 ? (
-                  <p className="muted">Không có chênh lệch cần kiểm tra ở bước này.</p>
-                ) : (
-                  <ul className="run-diagram-findings">
-                    {own.slice(0, 200).map((finding, index) => (
-                      <li key={index}>
-                        <Badge tone={severityTone(finding.severity)}>{severityLabels[finding.severity]}</Badge>{" "}
-                        {finding.record ?? ""} · {finding.message}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
-            )}
-            <ResultTables results={tables} step={{ nodeId: step.nodeId, ruleCodes: step.ruleCodes }} />
-            {(picked.kind === "table.filter" || picked.kind === "table.group" || picked.kind === "table.totals" ||
-              picked.kind === CLASSIFY_KIND || picked.kind === LINK_KIND) &&
-              (() => {
-                const kept = result.filters?.find((table) => table.nodeId === picked.id);
-                return kept ? (
-                  <FilterRows
-                    table={kept}
-                    grouped={picked.kind === "table.group"}
-                    totals={picked.kind === "table.totals"}
-                    classified={picked.kind === CLASSIFY_KIND}
-                    linked={picked.kind === LINK_KIND}
-                    head={head}
-                  />
-                ) : null;
-              })()}
-            {picked.kind === "check.criteria" &&
-              (() => {
-                const checked = result.checkTables?.find((table) => table.nodeId === picked.id);
-                if (!checked) {
-                  return null;
-                }
-                return checked.results.some((r) => r.lines) ? (
-                  <CheckGroups check={checked} head={head} />
-                ) : (
-                  <CheckRows check={checked} head={head} />
-                );
-              })()}
-            {FILE_STEPS.has(picked.kind) && files[picked.id] && typeof picked.params.schema === "string" && (
-              <section aria-label="Dữ liệu đã đọc">
-                <h4 className="run-diagram-title">Dữ liệu đã đọc</h4>
-                <PickedFileRows
-                  key={picked.id}
-                  paths={files[picked.id]!}
-                  schema={picked.params.schema}
-                  schemaVersion={typeof picked.params.schema_version === "number" ? picked.params.schema_version : null}
-                />
-              </section>
-            )}
+              <StepResult node={picked} step={step} runLabel={runLabel} result={result} files={files} head={head}>
+                <StepSummary node={picked} nodes={nodes} edges={graph.edges} />
+              </StepResult>
             </ModalBody>
           </ModalContent>
         </Dialog>
+      )}
+    </>
+  );
+}
+
+/** What one step did in the run; `children`, in the step's own dialog, is what the step is set to do. */
+function StepResult({
+  node,
+  step,
+  runLabel,
+  result,
+  files,
+  head,
+  children,
+}: {
+  node: WorkflowNode;
+  step: WorkflowNodeRun;
+  runLabel: string;
+  result: EditorRun;
+  files: Record<string, string[]>;
+  head: Set<string>;
+  children?: ReactNode;
+}) {
+  const codes = useTechnicalView().allowed;
+  const own = result.findings.filter((finding) => step.ruleCodes.includes(finding.ruleCode));
+  return (
+    <>
+      {children ? (
+          <div className="step-detail">
+          {children}
+          <section className="step-detail-run" aria-label={runLabel}>
+          <h4 className="run-diagram-title">{runLabel}</h4>
+          <dl className="wf-facts">
+            <div>
+              <dt>Trạng thái</dt>
+              <dd>{nodeStatusLabels[step.status]}</dd>
+            </div>
+            {step.errorCode && (
+              <div>
+                <dt>Lỗi</dt>
+                <dd>
+                  {stepErrorText(step) ?? (codes ? <code>{step.errorCode}</code> : "Bước không chạy được")}
+                </dd>
+              </div>
+            )}
+            <div>
+              <dt>Bản ghi</dt>
+              <dd>
+                vào {formatNumber(step.recordsIn)} · ra {formatNumber(step.recordsOut)}
+              </dd>
+            </div>
+          </dl>
+          </section>
+          </div>
+      ) : (
+        <p className="finding-sub">
+          {nodeStatusLabels[step.status]} · vào {formatNumber(step.recordsIn)} · ra {formatNumber(step.recordsOut)}
+          {step.errorCode && <> · {stepErrorText(step) ?? (codes ? <code>{step.errorCode}</code> : "Bước không chạy được")}</>}
+        </p>
+      )}
+      <BranchCounts branches={step.branches} />
+      {step.ruleCodes.length > 0 && (
+        <>
+          <h4 className="run-diagram-title">Kết quả của bước: {formatNumber(own.length)}</h4>
+          {own.length === 0 ? (
+            <p className="muted">Không có chênh lệch cần kiểm tra ở bước này.</p>
+          ) : (
+            <ul className="run-diagram-findings">
+              {own.slice(0, 200).map((finding, index) => (
+                <li key={index}>
+                  <Badge tone={severityTone(finding.severity)}>{severityLabels[finding.severity]}</Badge>{" "}
+                  {finding.record ?? ""} · {finding.message}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      <ResultTables results={{ reconciles: result.reconciles, checks: result.checks }} step={{ nodeId: step.nodeId, ruleCodes: step.ruleCodes }} />
+      {(node.kind === "table.filter" || node.kind === "table.group" || node.kind === "table.totals" ||
+        node.kind === CLASSIFY_KIND || node.kind === LINK_KIND) &&
+        (() => {
+          const kept = result.filters?.find((table) => table.nodeId === node.id);
+          return kept ? (
+            <FilterRows
+              table={kept}
+              grouped={node.kind === "table.group"}
+              totals={node.kind === "table.totals"}
+              classified={node.kind === CLASSIFY_KIND}
+              linked={node.kind === LINK_KIND}
+              head={head}
+            />
+          ) : null;
+        })()}
+      {node.kind === "check.criteria" &&
+        (() => {
+          const checked = result.checkTables?.find((table) => table.nodeId === node.id);
+          if (!checked) {
+            return null;
+          }
+          return checked.results.some((r) => r.lines) ? (
+            <CheckGroups check={checked} head={head} />
+          ) : (
+            <CheckRows check={checked} head={head} />
+          );
+        })()}
+      {FILE_STEPS.has(node.kind) && files[node.id] && typeof node.params.schema === "string" && (
+        <section aria-label="Dữ liệu đã đọc">
+          <h4 className="run-diagram-title">Dữ liệu đã đọc</h4>
+          <PickedFileRows
+            key={node.id}
+            paths={files[node.id]!}
+            schema={node.params.schema}
+            schemaVersion={typeof node.params.schema_version === "number" ? node.params.schema_version : null}
+          />
+        </section>
       )}
     </>
   );

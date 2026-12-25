@@ -417,6 +417,24 @@ fn a_group_check_runs_is_stored_and_runs_again() {
     rerun(&mut conn, &id).unwrap();
 }
 
+/// The screen gets the first 500 groups: one to look at must be among them.
+#[test]
+fn a_failing_group_past_the_shown_ones_is_still_shown() {
+    let codes: Vec<String> = (0..600).map(|i| format!("P{i:03}")).collect();
+    let rows: Vec<_> = codes
+        .iter()
+        .map(|c| (c.as_str(), Some(if c == "P599" { 1.0 } else { 100.0 })))
+        .collect();
+    let (mut conn, _dir, files) = ready(&rows);
+    let made = definition(&grouped("all")).to_string();
+    let key = create_workflow(&conn, LOCAL_USER, "Nhiều nhóm", &made).unwrap();
+    let run = run_from_editor(&mut conn, &key, 1, "2026-12-03", &files, true).unwrap();
+    let shown = &run.check_tables[0];
+    assert_eq!((shown.total, shown.results.len()), (600, 500));
+    assert_eq!(shown.results[0].record_ref["group"][0], "P599");
+    assert_eq!(shown.results[0].lines[0].index, 599);
+}
+
 #[test]
 fn a_step_without_groups_still_stops_on_an_undetermined_line() {
     let (mut conn, _dir, files) = ready(&[("P1", Some(100.0)), ("P1", None)]);

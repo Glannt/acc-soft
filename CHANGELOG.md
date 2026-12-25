@@ -2,6 +2,34 @@
 
 Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, schema và quy tắc được đánh số riêng.
 
+## 0.4.0 — 25/12/2026
+
+### Bước mới (CR-044)
+
+- **Ghép bảng**: nối mỗi dòng với mọi dòng thỏa điều kiện ở bảng khác, theo 1–5 cặp cột khóa, điều kiện thêm và độ lệch phút trước / sau. Dòng không khớp vẫn được giữ. Có **Thẻ đơn** để xem một đơn cùng các đơn đã ghép.
+- **Phân loại**: chia dòng vào các loại bạn tự đặt tên và điều kiện, mỗi loại một nhánh ra. Dòng không khớp vào **Chưa phân loại**, dòng thiếu dữ liệu vào **Chưa đủ dữ liệu**.
+- **Kiểm tra** xét được theo nhóm dòng: nhóm đạt khi mọi dòng đạt, hoặc khi ít nhất một dòng đạt. Thêm phép so **cùng ngày / khác ngày**.
+
+### Nhiều ngày trong một lần chạy
+
+- **Thư mục Excel** thêm cách chạy **Gộp các ngày**: chọn Từ ngày – Đến ngày, các tệp nối thành một bảng. Tên tệp có khoảng ngày (`1-5.12.26`) đọc được. Mã có ở nhiều tệp ra kết quả Cảnh báo.
+- Mỗi dòng và mỗi kết quả ghi rõ thuộc tệp nào, kể cả khi xuất Excel.
+
+### Hộp chạy
+
+- Chạy xong hiện ngay **Kết quả cuối**; danh sách **Xem kết quả của** mở kết quả từng bước. Quy trình kiểm tra theo nhóm có bảng kết quả của từng nhóm, cả nhóm đạt.
+
+### Lưu ý
+
+- Ghép bảng sau đó cộng tiền: một dòng khớp nhiều dòng thì tiền của nó lặp lại theo số dòng khớp. Gom nhóm theo mã đơn trước khi cộng.
+- Bước mới là công cụ để bạn tự cấu hình. App không cài sẵn quy tắc trả hàng và mua lại; quy tắc này chưa được kế toán duyệt.
+
+### Lưu ý khi nâng cấp
+
+- Bản này đổi cấu trúc dữ liệu (migration `0021`). App tự sao lưu vào `%APPDATA%\com.accsoft.kiotviet-audit\backup` trước khi nâng cấp, thay bản sao lưu của lần nâng cấp trước.
+- Không quay lại 0.3.2 trên dữ liệu đã nâng cấp.
+- Bản 0.3.2 trở về trước không mở được quy trình có bước Ghép bảng hoặc Phân loại; người nhận cần cập nhật.
+
 ## 0.3.2 — 24/12/2026
 
 ### Quy trình được gửi (CR-042)

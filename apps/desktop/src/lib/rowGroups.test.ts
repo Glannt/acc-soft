@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { CheckTable } from "../types";
 import { undecidedSteps, undecidedText } from "./classify";
-import { groupLines, rowGroupsOf, withRowGroups } from "./rowGroups";
+import { groupCounts, groupLines, groupVerdicts, rowGroupsOf, withRowGroups } from "./rowGroups";
 import type { Definition } from "./workflowEditor";
 
 const definition = {
@@ -36,5 +37,58 @@ describe("groups of a check step", () => {
     expect(undecidedSteps([check])).toEqual([{ nodeId: "k", records: 2, groups: true }]);
     expect(undecidedText([classes, check])).toBe("4 dòng và 2 nhóm");
     expect(undecidedText([{ nodeId: "k", branches: [branch("pass", 3), branch("insufficient", 0)] }])).toBe("");
+  });
+});
+
+describe("the last result of a run", () => {
+  const verdict = (name: string, outcome: "NO_MATCH" | "FULL_MATCH", severity: "ERROR" | null) => ({
+    record: { group: [name] },
+    outcome,
+    severity,
+    hasFinding: severity !== null,
+    lines: [{ index: 0, outcome, severity }],
+  });
+  const table = (nodeId: string, results: CheckTable["results"]): CheckTable => ({ nodeId, input: null, total: results.length, results });
+  const finding = (ruleCode: string, record: string, message: string) => ({ ruleCode, record, message });
+
+  it("lists every group, passed ones too, with what its own step says", () => {
+    const rows = groupVerdicts(
+      [table("k1", [verdict("TH2", "NO_MATCH", null), verdict("TH1", "FULL_MATCH", "ERROR")]), table("k2", [verdict("TH1", "NO_MATCH", null)])],
+      [
+        { nodeId: "k1", ruleCodes: ["r1"] },
+        { nodeId: "k2", ruleCodes: ["r2"] },
+      ],
+      [finding("r1", "TH1", "Thiếu tiền mặt"), finding("r9", "TH1", "của bước khác")],
+    );
+    expect(rows.map((r) => [r.name, r.nodeId, r.result.outcome, r.messages])).toEqual([
+      ["TH1", "k1", "FULL_MATCH", ["Thiếu tiền mặt"]],
+      ["TH1", "k2", "NO_MATCH", []],
+      ["TH2", "k1", "NO_MATCH", []],
+    ]);
+  });
+
+  it("finds the message of a group written in lower case, and of the one without a value", () => {
+    const blank = { ...verdict("", "NO_MATCH", null), record: { group: null } };
+    const rows = groupVerdicts(
+      [table("k", [verdict("NGUYỄN A", "FULL_MATCH", "ERROR"), blank])],
+      [{ nodeId: "k", ruleCodes: ["r"] }],
+      [finding("r", "Nguyễn A", "sai"), finding("r", "Để trống cột “Người bán”", "trống")],
+    );
+    expect(rows.map((r) => r.messages).sort()).toEqual([["sai"], ["trống"]]);
+  });
+
+  it("counts every group of the run, not only the listed ones", () => {
+    const branch = (port: string, records: number) => ({ port, label: port, records });
+    const steps = [
+      { branches: [branch("pass", 599), branch("fail", 1), branch("insufficient", 2)] },
+      { branches: [branch("class:a", 7), branch("insufficient", 3)] },
+      {},
+    ];
+    expect(groupCounts(steps)).toEqual({ passed: 599, notPassed: 3 });
+  });
+
+  it("leaves out checks that judge line by line", () => {
+    const line = { record: { rows: [2] }, outcome: "NO_MATCH" as const, severity: null, hasFinding: false };
+    expect(groupVerdicts([table("k", [line])], [], [])).toEqual([]);
   });
 });

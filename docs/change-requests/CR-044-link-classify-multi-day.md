@@ -158,7 +158,9 @@ Tiêu chí hiện cho tối đa 3 số hạng mỗi vế, trong khi tổng bốn
 
 **Đã làm (LNK-007):** dựng cấu hình này chỉ bằng các bước có sẵn. App không cài sẵn nó; bản dùng để kiểm nằm ở `crates/audit-core/tests/fixtures/returns_and_repurchase.json`.
 
-- Các bước: gom phiếu trả và hóa đơn theo mã → Phân loại bỏ phiếu không hoàn tiền → đếm phiếu trả của mỗi đơn gốc → Ghép đơn gốc → Ghép đơn mua mới (± 5 phút) → Phân loại trường hợp → Kiểm tra theo nhóm mã phiếu trả. Bước phân loại theo Ghi chú (bước 1 ở trên) chưa đưa vào.
+- Các bước (13, kể cả Bắt đầu; rút gọn từ 22 ngày 24/12/2026): gom phiếu trả và hóa đơn theo mã → Phân loại theo Người bán → Kiểm tra mã phiếu; song song, Phân loại bỏ đơn chậm và phiếu không hoàn tiền → Ghép phiếu trả khác của cùng đơn gốc → Ghép đơn gốc → Ghép đơn mua mới (± 5 phút) → Ghép đơn mua nhỏ hơn tiền hoàn → Kiểm tra phương thức thanh toán theo nhóm mã phiếu trả.
+- Các trường hợp (không mua, có mua, thiếu đơn gốc, nhiều phiếu trả) là quy tắc "Nếu – thì" trong một bộ tiêu chí, không còn là nhánh riêng. Phiếu vừa có lỗi vừa thiếu đơn gốc giờ ra một kết quả là lỗi; trước đây ra hai dòng, lỗi và "Chưa đủ dữ liệu".
+- So bản 22 bước với bản 13 bước trên tệp thật 3/12, 24–25/10, 9/12 và 1/10–24/12: phát hiện và số phiếu từng loại như nhau, trừ điểm vừa nêu.
 - Sáu ví dụ và các trường hợp của NV-TH-01…06 trong spec §6.2 ra đúng, trên dữ liệu tự tạo gồm hai tệp ngày (AC-TH-001…003, `return_repurchase_test.rs`). Kết quả này theo spec, chưa được kế toán duyệt.
 - Nghiệp vụ không liên quan (AC-DYN-004): phiếu giao hàng với nhật ký cổng kho, `unrelated_use_case_test.rs`.
 - Tệp thật ngày 3/12, trên app thật: 8 phiếu, 4 phiếu không hoàn tiền bị loại. Phần đơn mua mới: `TH008606`, `TH008607`, `TH008609` đạt. `TH008608` không mua mới, đơn gốc cùng ngày, đạt. Đơn gốc của ba phiếu đầu không có trong tệp đã nạp nên ra "Chưa đủ dữ liệu".
@@ -166,10 +168,31 @@ Tiêu chí hiện cho tối đa 3 số hạng mỗi vế, trong khi tổng bốn
 - Tệp trả hàng ghi "Đã trả khách" là số âm, còn "Cần trả khách" và bốn cột phương thức là số dương. Cấu hình dùng "Cần trả khách" làm tổng tiền hoàn.
 - Tổng mua lấy cột "Khách cần trả", không lấy "Khách đã trả": nếu không, đơn mua chưa thanh toán sẽ bị coi là mua ít hơn và được cho đạt. Vì vậy đơn mua chưa thanh toán (COD, công nợ) ra không khớp NV-TH-03; cách này chờ chủ dự án xác nhận.
 - Nhiều phiếu trả cho một đơn gốc ra một kết quả mức Thông tin "Dữ liệu chưa đủ để kết luận" (Q-44.10 còn chờ tệp mẫu).
-- **Chờ chủ dự án chốt:** đơn gốc cùng ngày không khớp, có một đơn mua ít hơn đạt NV-TH-04 và một đơn mua nhiều hơn. Cấu hình này cho phiếu đạt, vì NV-TH-05 chỉ cần một đơn đạt.
-- **Chờ chủ dự án chốt:** hoàn 700.000 tiền mặt, có đơn mua 1.000.000 ví (không đạt) và một đơn nhỏ 50.000 tiền mặt. Đơn nhỏ đạt NV-TH-04 nên cả phiếu đạt.
+- **Chủ dự án chốt 24/12/2026 (Q-44.13):** phân loại phiếu trả theo Người bán trước, rồi kiểm mã phiếu trả.
+
+  | Loại | Từ khóa Người bán trong cấu hình mẫu | Mã phiếu trả phải bắt đầu bằng | Kiểm tiếp |
+  |---|---|---|---|
+  | Bán trực tiếp | `SHOPEE` | `TH` (`CHHD` là không đạt) | NV-TH-01…06 |
+  | Đơn nhanh | `DN-` | `TH` | NV-TH-01…06, và phải trùng phương thức với hóa đơn |
+  | Đơn chậm | `DT-`, `ONLINE` | `CHHD` | Không, đúng mã là đạt |
+  | Không khớp từ khóa nào | | | Mức Thông tin "Chưa xác định loại", vẫn kiểm NV-TH-01…06 |
+
+  - `DN-`, `DT-` và mức Thông tin theo CR-008 §4.4. `ONLINE` lấy từ tệp thật 3/12: cả 4 phiếu của người bán ONLINE là `CHHD`. Người dùng sửa từ khóa ở bước Phân loại.
+  - `TTTH` là phiếu chi hoàn tiền sinh ra từ phiếu trả `TH` (chủ dự án, 24/12/2026). Các tệp trả hàng, hóa đơn và báo cáo cuối ngày đang có chỉ chứa `TH`, `CHHD`, không có `TTTH`; vì vậy chủ dự án bỏ `TTTH` khỏi quy trình, đơn nhanh kiểm mã phiếu trả `TH`.
+  - Đơn nhanh **luôn** phải trùng phương thức với đơn gốc: mua bằng phương thức nào thì trả bằng phương thức đó, kể cả khi khác ngày hoặc có mua đơn mới (chủ dự án nhấn mạnh 24/12/2026). NV-TH-02 không áp dụng cho loại này. Có mua đơn mới thì vẫn kiểm thêm NV-TH-03, 04. Đơn gốc không có trong tệp thì "Dữ liệu chưa đủ để kết luận".
+  - Cấu hình: quy tắc "Đơn nhanh: trùng PTTT với HD" trong bước Kiểm tra phương thức thanh toán. Với từng phương thức, tiền hoàn ≤ tiền đơn gốc đã thu, như NV-TH-01.
+  - Tệp thật 3/12: 4 phiếu `CHHD` đạt; 4 phiếu `TH` "Chưa xác định loại" vì tên nhân viên chưa có trong từ khóa.
+- **Chủ dự án chốt 24/12/2026 (Q-44.11):** hoàn 700.000 tiền mặt, mua 1.000.000 ví thì không đạt, dù có thêm một đơn nhỏ 50.000 tiền mặt. Muốn đạt, đơn 1.000.000 phải là tiền mặt, hoặc tiền mặt kết hợp ví.
+  - Cấu hình: phiếu trả có đơn mua từ bằng tiền hoàn trở lên thì chỉ xét các đơn đó; đơn nhỏ hơn ra không khớp NV-TH-05. Không có đơn nào như vậy thì mới xét NV-TH-04.
+  - Ý "không hoàn cho khách bằng ví được" của chủ dự án là nói về đơn kết hợp này.
+  - Hệ quả: đơn gốc cùng ngày không khớp thì đơn mua nhỏ hơn cũng không làm phiếu đạt, khi đã có đơn mua đủ (NV-TH-06).
+  - Đề xuất câu mới cho NV-TH-05 ở spec §6.2, chờ duyệt, spec chưa sửa: "Có đơn mua từ bằng tiền hoàn trở lên thì chỉ xét các đơn đó, cần **một** đơn đạt (NV-TH-03, NV-TH-06). Không có thì cần **một** đơn đạt NV-TH-04".
+  - Đối chiếu báo cáo cuối ngày 9/12: `TH008649` hoàn 650.000 ví; `HD302077` thu 106.000 tiền mặt và 650.000 ví, giờ lệch dưới một phút. Theo NV-TH-03 là đạt. Đây là đọc tay từ báo cáo và một test cùng số tiền; chưa chạy trên app vì chưa có tệp hóa đơn và tệp trả hàng ngày 9/12.
+- **Chủ dự án chốt 24/12/2026 (Q-44.12):** khách không mua đơn mới, phiếu trả hoàn bằng ví thì khớp, trừ khi có ghi chú cố định dùng để giữ đơn thì không khớp.
+  - Cấu hình: quy tắc "Ghi chú giữ đơn" xét Ghi chú của phiếu trả và của đơn gốc, chứa từ khóa là không khớp. NV-TH-01 vẫn áp dụng khi đơn gốc cùng ngày.
+  - Từ khóa mẫu là "giữ hàng"; người dùng đổi thành câu ghi chú của shop trong bộ tiêu chí (Q-44.4). Tệp ngày 3/12 không có ghi chú nào chứa chữ "giữ", nên mới kiểm bằng dữ liệu tự tạo.
+  - Đề xuất thêm vào spec §6.2, chờ duyệt, spec chưa sửa: "Không có đơn mua mới, hoàn bằng ví, có ghi chú giữ đơn: không khớp".
 - **Chờ chủ dự án chốt:** một đơn mua khớp với nhiều phiếu trả của các đơn gốc khác nhau. Cấu hình đang cho đơn mua đó dùng chung; cột "Số lần dùng" đã có để chặn nếu cần.
-- Đơn gốc không có trong tệp, có một đơn mua nhiều hơn và một đơn mua ít hơn đã đạt: vẫn ra thêm "Chưa đủ dữ liệu" cho phần đơn gốc.
 
 ## 8. Ảnh hưởng
 
@@ -195,6 +218,9 @@ Tiêu chí hiện cho tối đa 3 số hạng mỗi vế, trong khi tổng bốn
 | Q-44.8 | Bố cục thẻ đơn "giống như hình" | Chưa nhận được hình | |
 | Q-44.9 | Mua lại ít hơn trong cùng ngày, đơn gốc trả bằng ví, phần bù là tiền mặt: có so với đơn gốc không? | — | Không. Mua ít hơn thì phải bù, và bù bằng tiền mặt; Q-44.7 không áp dụng cho trường hợp này (NV-TH-04, NV-TH-06) |
 | Q-44.10 | Nhiều phiếu trả cho cùng một đơn gốc: so thế nào? | Cộng các phiếu rồi so | Hoãn tới khi có tệp mẫu. Trong lúc đó báo "Dữ liệu chưa đủ để kết luận" |
+| Q-44.11 | Đã có đơn mua từ bằng tiền hoàn trở lên nhưng sai phương thức; một đơn nhỏ hơn đạt NV-TH-04 thì phiếu có đạt không? | — | Không. Xét theo đơn mua đủ (chủ dự án, 24/12/2026) |
+| Q-44.12 | Khách không mua đơn mới mà phiếu trả hoàn bằng ví: có báo không khớp không? | — | Khớp, trừ khi có ghi chú cố định dùng để giữ đơn thì không khớp (chủ dự án, 24/12/2026) |
+| Q-44.13 | Loại đơn theo Người bán quyết định mã phiếu trả thế nào? | — | Bán trực tiếp: TH. Đơn nhanh: TH, luôn trùng phương thức với hóa đơn. Đơn chậm: CHHD (chủ dự án, 24/12/2026) |
 
 Chủ dự án trả lời Q-44.1, 2, 3, 4, 7, 9, 10 ngày 24/12/2026, và xác nhận: đơn mua và đơn trả khác phương thức là sai.
 

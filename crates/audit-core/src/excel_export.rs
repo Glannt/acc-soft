@@ -123,9 +123,11 @@ fn sources(node: &Node, findings: &[Finding], files: &[&(PathBuf, FileRef)]) -> 
     let mut marked: BTreeMap<(&str, &str), Rows> = BTreeMap::new();
     for finding in findings.iter().filter(|f| !of_totals(f)) {
         // Of a group, only the lines that do not pass; the list names them all.
+        // An undecided group has none: all its lines need a look.
         let failing = &finding.evidence["row_group"]["failing_sources"];
         let marks = failing
             .as_array()
+            .filter(|failing| !failing.is_empty())
             .or_else(|| finding.evidence["sources"].as_array());
         for source in marks.into_iter().flatten() {
             let rows = marked
@@ -249,11 +251,16 @@ mod tests {
         };
         let node: Node =
             serde_json::from_value(json!({ "id": "x", "type": "output.excel" })).unwrap();
-        let marked = sources(&node, &[finding], &[&first, &second]);
+        let marked = sources(&node, std::slice::from_ref(&finding), &[&first, &second]);
         let rows: Vec<Vec<u32>> = marked
             .iter()
             .map(|s| s.sheets["Sheet1"].keys().copied().collect())
             .collect();
         assert_eq!(rows, [vec![], vec![2]]);
+        // A group nobody could decide has no failing line: all are marked.
+        let mut undecided = finding.clone();
+        undecided.evidence["row_group"] = json!({ "failing_sources": [] });
+        let marked = sources(&node, &[undecided], &[&first, &second]);
+        assert_eq!(marked[1].sheets["Sheet1"].len(), 1);
     }
 }

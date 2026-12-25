@@ -46,10 +46,8 @@ enum Wanted {
     /// The findings' rules, by the name the user gave them.
     Fails(&'static [&'static str]),
     NotEnoughData,
-    /// The purchase is judged, the original order cannot be.
-    FailsAndNotEnoughData(&'static [&'static str]),
 }
-use Wanted::{Fails, FailsAndNotEnoughData, NotEnoughData, Passes};
+use Wanted::{Fails, NotEnoughData, Passes};
 
 fn case(
     code: &'static str,
@@ -130,7 +128,8 @@ fn rules() -> Vec<Case> {
             &[("03/12/2026 10:06:00", [0, 0, 1000, 0])],
             Passes,
         ),
-        // NV-TH-05: one suitable order is enough; none is one finding.
+        // NV-TH-05: one suitable order is enough; none is one finding. With an
+        // order of at least the refund, a smaller one is not suitable (Q-44.11).
         case(
             "R5A",
             CASH,
@@ -143,7 +142,37 @@ fn rules() -> Vec<Case> {
             WALLET,
             Some((DAY_BEFORE, WALLET)),
             &[(NEAR, [900, 0, 0, 0]), (NEAR_BEFORE, [0, 0, 500, 0])],
-            Fails(&["NV-TH-03", "NV-TH-04"]),
+            Fails(&["NV-TH-03", "NV-TH-05"]),
+        ),
+        case(
+            "R5C",
+            CASH,
+            Some((DAY_BEFORE, WALLET)),
+            &[(NEAR, [0, 0, 1000, 0]), (NEAR_BEFORE, [50, 0, 0, 0])],
+            Fails(&["NV-TH-03", "NV-TH-05"]),
+        ),
+        case(
+            "R5D",
+            CASH,
+            Some((DAY_BEFORE, WALLET)),
+            &[(NEAR, [700, 0, 300, 0]), (NEAR_BEFORE, [50, 0, 0, 0])],
+            Passes,
+        ),
+        case(
+            "R5E",
+            [200, 0, 500, 0],
+            Some((DAY_BEFORE, WALLET)),
+            &[(NEAR, [0, 0, 500, 0]), (NEAR_BEFORE, [50, 0, 0, 0])],
+            Passes,
+        ),
+        // The amounts of a real pair: a refund to the wallet, a new order
+        // paid by cash and wallet.
+        case(
+            "R5F",
+            [0, 0, 650, 0],
+            Some((DAY_BEFORE, WALLET)),
+            &[(NEAR, [106, 0, 650, 0])],
+            Passes,
         ),
         // NV-TH-06: the original order of the same day is checked as well.
         case("R6A", CASH, same(CASH), &[(NEAR, CASH)], Passes),
@@ -154,14 +183,27 @@ fn rules() -> Vec<Case> {
             &[(NEAR, CASH)],
             Fails(&["NV-TH-06"]),
         ),
-        // No order passes: one by its original order, one by its difference.
+        // The original order fails the larger one; the smaller does not help.
         case(
             "R6C",
             WALLET,
             same(CASH),
             &[(NEAR, WALLET), (NEAR_BEFORE, [0, 0, 500, 0])],
-            Fails(&["NV-TH-04", "NV-TH-06"]),
+            Fails(&["NV-TH-05", "NV-TH-06"]),
         ),
+        case(
+            "R6D",
+            CASH,
+            same(WALLET),
+            &[(NEAR, CASH), (NEAR_BEFORE, [500, 0, 0, 0])],
+            Fails(&["NV-TH-05", "NV-TH-06"]),
+        ),
+    ]
+}
+
+fn methods_small_orders_and_missing_originals() -> Vec<Case> {
+    let same = |paid| Some((SAME_DAY, paid));
+    vec![
         // Every method is compared with its own.
         case("P1", [0, 700, 0, 0], same([0, 700, 0, 0]), &[], Passes),
         case(
@@ -193,19 +235,39 @@ fn rules() -> Vec<Case> {
             &[(NEAR, [0, 300, 0, 200])],
             Fails(&["NV-TH-04"]),
         ),
+        // Two smaller orders, with a larger one and without.
+        case(
+            "R5G",
+            CASH,
+            Some((DAY_BEFORE, WALLET)),
+            &[
+                (NEAR, [0, 0, 1000, 0]),
+                (NEAR, [50, 0, 0, 0]),
+                (NEAR_BEFORE, [60, 0, 0, 0]),
+            ],
+            Fails(&["NV-TH-03", "NV-TH-05"]),
+        ),
+        case(
+            "R5H",
+            CASH,
+            Some((DAY_BEFORE, WALLET)),
+            &[(NEAR, [0, 0, 500, 0]), (NEAR_BEFORE, [50, 0, 0, 0])],
+            Passes,
+        ),
         // An original order not in the files is not "another day" (AC-10),
         // and the new order is still judged.
         case("G1", CASH, None, &[], NotEnoughData),
         case("G2", CASH, None, &[(NEAR, CASH)], NotEnoughData),
-        case(
-            "G3",
-            CASH,
-            None,
-            &[(NEAR, WALLET)],
-            FailsAndNotEnoughData(&["NV-TH-03"]),
-        ),
+        case("G3", CASH, None, &[(NEAR, WALLET)], Fails(&["NV-TH-03"])),
         // Bought less: the original order is not looked at (NV-TH-04).
         case("G4", CASH, None, &[(NEAR, [500, 0, 0, 0])], Passes),
+        case(
+            "G5",
+            CASH,
+            None,
+            &[(NEAR, [0, 0, 1000, 0]), (NEAR_BEFORE, [50, 0, 0, 0])],
+            Fails(&["NV-TH-03", "NV-TH-05"]),
+        ),
     ]
 }
 
@@ -275,11 +337,24 @@ impl Shop {
         paid: Paid,
         refunded: bool,
     ) {
+        let code = format!("TH{code}");
+        self.give_back_by("SHOPEE", &code, original, customer, paid, refunded);
+    }
+
+    fn give_back_by(
+        &mut self,
+        seller: &str,
+        code: &str,
+        original: &str,
+        customer: &str,
+        paid: Paid,
+        refunded: bool,
+    ) {
         let total: i32 = paid.iter().sum();
         // KiotViet writes the refunded amount as a negative number.
         let back = if refunded { -total } else { 0 };
         self.returns.push((
-            [code, RETURNED, original, customer]
+            [code, RETURNED, original, customer, "", seller]
                 .map(String::from)
                 .into(),
             amounts(paid, &[total, back]),
@@ -293,7 +368,7 @@ impl Shop {
     /// An order of `due` that may not be paid in full.
     fn order_of(&mut self, due: i32, code: &str, at: &str, customer: &str, paid: Paid) {
         self.orders.entry(at[..2].to_string()).or_default().push((
-            [code, at, customer].map(String::from).into(),
+            [code, at, customer, ""].map(String::from).into(),
             amounts(paid, &[due]),
         ));
     }
@@ -308,6 +383,8 @@ impl Shop {
                 "Thời gian",
                 "Mã hóa đơn",
                 "Mã khách hàng",
+                "Ghi chú",
+                "Người bán",
                 "Cần trả khách",
                 "Đã trả khách",
             ]),
@@ -320,7 +397,13 @@ impl Shop {
                 sheet(
                     dir,
                     &format!("HOA DON {day}.12.26.xlsx"),
-                    &heads(&["Mã hóa đơn", "Thời gian", "Mã khách hàng", "Khách cần trả"]),
+                    &heads(&[
+                        "Mã hóa đơn",
+                        "Thời gian",
+                        "Mã khách hàng",
+                        "Ghi chú",
+                        "Khách cần trả",
+                    ]),
                     rows,
                 )
             })
@@ -356,16 +439,25 @@ fn run(shop: &Shop, change: impl Fn(&mut Value)) -> EditorRun {
     run
 }
 
+/// `code` is that of a case: its return is `TH` and the code.
 fn findings<'a>(run: &'a EditorRun, code: &str) -> Vec<&'a Finding> {
+    findings_on(run, &format!("TH{code}"))
+}
+
+fn findings_on<'a>(run: &'a EditorRun, record: &str) -> Vec<&'a Finding> {
     run.findings
         .iter()
-        .filter(|f| f.evidence["record"] == code)
+        .filter(|f| f.evidence["record"] == record)
         .collect()
 }
 
 /// What the run says about a return, over every check that read it.
 fn verdict(run: &EditorRun, code: &str) -> (Vec<String>, bool) {
-    let mut names: Vec<String> = findings(run, code)
+    verdict_on(run, &format!("TH{code}"))
+}
+
+fn verdict_on(run: &EditorRun, record: &str) -> (Vec<String>, bool) {
+    let mut names: Vec<String> = findings_on(run, record)
         .iter()
         .flat_map(|f| f.evidence["failed_rules"].as_array().unwrap())
         .map(|rule| rule["name"].as_str().unwrap().to_string())
@@ -376,7 +468,7 @@ fn verdict(run: &EditorRun, code: &str) -> (Vec<String>, bool) {
         .check_tables
         .iter()
         .flat_map(|t| &t.results)
-        .any(|r| r.record_ref["group"][0] == code && r.outcome == Outcome::InsufficientData);
+        .any(|r| r.record_ref["group"][0] == record && r.outcome == Outcome::InsufficientData);
     (names, unknown)
 }
 
@@ -385,8 +477,9 @@ fn check(cases: &[Case]) {
     let judged = |code: &str| {
         run.check_tables
             .iter()
+            .filter(|t| t.node_id != "k_ma")
             .flat_map(|t| &t.results)
-            .any(|r| r.record_ref["group"][0] == code)
+            .any(|r| r.record_ref["group"][0] == format!("TH{code}"))
     };
     for c in cases {
         assert!(judged(c.code), "{} reached no check", c.code);
@@ -394,7 +487,6 @@ fn check(cases: &[Case]) {
             Passes => (&[][..], false),
             Fails(names) => (*names, false),
             NotEnoughData => (&[][..], true),
-            FailsAndNotEnoughData(names) => (*names, true),
         };
         let wanted: Vec<String> = names.iter().map(|n| (*n).to_string()).collect();
         assert_eq!(verdict(&run, c.code), (wanted, unknown), "{}", c.code);
@@ -412,6 +504,7 @@ fn the_six_examples_of_the_spec() {
 #[test]
 fn each_rule_over_two_day_files() {
     check(&rules());
+    check(&methods_small_orders_and_missing_originals());
 }
 
 /// AC-TH-003: the finding names the return, and its sources are the return,
@@ -474,7 +567,7 @@ fn what_cannot_be_judged_says_so() {
         assert!(found[0].message.starts_with("Dữ liệu chưa đủ để kết luận"));
     }
     assert_eq!(verdict(&run, "K0"), (vec![], false));
-    let left_out = &run.branches["hoan"][0];
+    let left_out = &run.branches["hoan"][1];
     assert_eq!(
         (left_out.label.as_str(), left_out.records),
         ("Không hoàn tiền", 1)
@@ -491,6 +584,49 @@ fn an_unpaid_order_is_not_a_smaller_one() {
     shop.order_of(1000, "MUA-U", NEAR, "KH-U", [0; 4]);
     let run = run(&shop, |_| {});
     assert_eq!(verdict(&run, "U"), (vec!["NV-TH-03".to_string()], false));
+}
+
+/// Q-44.12: a wallet refund without a new order is accepted, unless the note
+/// of the return or of its original order says the order was held.
+#[test]
+fn a_wallet_refund_of_a_held_order_does_not_match() {
+    const HELD: &str = "Khách nhờ GIỮ HÀNG tới thứ 7";
+    let mut shop = Shop::new(&[]);
+    for (code, refund, note, original_note) in [
+        ("H0", WALLET, "", ""),
+        ("H1", WALLET, HELD, ""),
+        ("H2", WALLET, "", HELD),
+        ("H3", WALLET, "đổi size", "giao nhanh"),
+        // The rule is about the wallet only.
+        ("H4", CASH, HELD, HELD),
+    ] {
+        shop.give_back(code, &format!("GOC-{code}"), code, refund, true);
+        shop.returns.last_mut().unwrap().0[4] = note.into();
+        shop.order(&format!("GOC-{code}"), DAY_BEFORE, code, WALLET);
+        let day = shop.orders.get_mut("02").unwrap();
+        day.last_mut().unwrap().0[3] = original_note.into();
+    }
+    // With a new order the usual rules decide.
+    shop.give_back("H5", "GOC-H5", "H5", WALLET, true);
+    shop.returns.last_mut().unwrap().0[4] = HELD.into();
+    shop.order("GOC-H5", DAY_BEFORE, "H5", WALLET);
+    shop.order("MUA-H5", NEAR, "H5", WALLET);
+    // The note of the return decides, even without the original order.
+    shop.give_back("H6", "GOC-H6", "H6", WALLET, true);
+    shop.returns.last_mut().unwrap().0[4] = HELD.into();
+    let run = run(&shop, |_| {});
+    let held = || vec!["Ghi chú giữ đơn".to_string()];
+    for (code, names, unknown) in [
+        ("H0", vec![], false),
+        ("H1", held(), false),
+        ("H2", held(), false),
+        ("H3", vec![], false),
+        ("H4", vec![], false),
+        ("H5", vec![], false),
+        ("H6", held(), false),
+    ] {
+        assert_eq!(verdict(&run, code), (names, unknown), "{code}");
+    }
 }
 
 /// AC-DYN-002: the minutes are the user's; no code changes with them.
@@ -523,4 +659,84 @@ fn the_run_is_stored_and_runs_again() {
         .query_row("SELECT id FROM workflow_run", [], |r| r.get(0))
         .unwrap();
     rerun(&mut conn, &id).unwrap();
+}
+
+/// CR-044 §7, owner 24/12/2026: the seller's name says what kind of sale it
+/// was, and each kind has its own return code. A quick order is refunded the
+/// way its invoice was paid, on any day and with or without a new order; of a slow one only the code counts.
+#[test]
+fn the_return_code_follows_the_seller() {
+    let mut shop = Shop::new(&[]);
+    let direct: &[&str] = &["Mã phiếu: bán trực tiếp"];
+    let method: &[&str] = &["Đơn nhanh: trùng PTTT với HD"];
+    // Every refund is in cash.
+    let cases: [(&str, &str, &str, Paid, &[&str]); 12] = [
+        ("TH1", "Shopee HCM", SAME_DAY, CASH, &[]),
+        ("CHHD1", "SHOPEE", SAME_DAY, CASH, direct),
+        ("TH2", "SHOPEE", DAY_BEFORE, WALLET, &[]),
+        ("CHHD2", "ONLINE (A)", SAME_DAY, WALLET, &[]),
+        ("CHHD3", "DT-05", DAY_BEFORE, WALLET, &[]),
+        ("TH4", "DT-05", SAME_DAY, WALLET, &["Mã phiếu: đơn chậm"]),
+        ("TH8", "DN-01", SAME_DAY, CASH, &[]),
+        ("TH9", "DN-01", DAY_BEFORE, WALLET, method),
+        ("TH10", "DN-01", SAME_DAY, WALLET, &["NV-TH-01", method[0]]),
+        ("TH11", "DN-01", DAY_BEFORE, CASH, &[]),
+        ("CHHD4", "DN-01", SAME_DAY, CASH, &["Mã phiếu: đơn nhanh"]),
+        (
+            "TH5",
+            "Nhân viên A",
+            SAME_DAY,
+            CASH,
+            &["Chưa xác định loại"],
+        ),
+    ];
+    for (code, seller, at, paid, _) in cases {
+        let original = format!("GOC-{code}");
+        shop.give_back_by(seller, code, &original, code, CASH, true);
+        shop.order(&original, at, code, paid);
+    }
+    // No seller at all; and a quick order whose invoice is not in the files.
+    shop.give_back_by("", "TH6", "GOC-TH6", "TH6", CASH, true);
+    shop.order("GOC-TH6", SAME_DAY, "TH6", CASH);
+    shop.give_back_by("DN-01", "TH12", "GOC-TH12", "TH12", CASH, true);
+    // A new order paid in cash does not change what the invoice was paid with;
+    // it does settle the return of a direct sale.
+    let bought = [
+        ("TH13", "DN-01", WALLET, method),
+        ("TH14", "DN-01", CASH, &[]),
+        ("TH7", "SHOPEE", WALLET, &[]),
+    ];
+    for (code, seller, paid, _) in bought {
+        let original = format!("GOC-{code}");
+        shop.give_back_by(seller, code, &original, code, CASH, true);
+        shop.order(&original, DAY_BEFORE, code, paid);
+        shop.order(&format!("MUA-{code}"), NEAR, code, CASH);
+    }
+    let run = run(&shop, |_| {});
+    for (code, _, _, _, names) in cases {
+        let wanted: Vec<String> = names.iter().map(|n| (*n).to_string()).collect();
+        assert_eq!(verdict_on(&run, code), (wanted, false), "{code}");
+    }
+    for (code, _, _, names) in bought {
+        let wanted: Vec<String> = names.iter().map(|n| (*n).to_string()).collect();
+        assert_eq!(verdict_on(&run, code), (wanted, false), "{code}");
+    }
+    let unknown = vec!["Chưa xác định loại".to_string()];
+    assert_eq!(verdict_on(&run, "TH6"), (unknown, false));
+    assert_eq!(findings_on(&run, "TH6")[0].severity, Severity::Info);
+    assert_eq!(verdict_on(&run, "TH12"), (vec![], true));
+    let counts: Vec<(&str, usize)> = run.branches["loai_ban"]
+        .iter()
+        .map(|b| (b.label.as_str(), b.records))
+        .take(4)
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            ("Bán trực tiếp", 4),
+            ("Đơn nhanh", 8),
+            ("Đơn chậm", 3),
+            ("Chưa phân loại", 2)
+        ]
+    );
 }
