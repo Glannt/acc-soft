@@ -33,7 +33,7 @@ import type {
 import { keyFromLabel, tableColumns } from '../lib/sourceSchema';
 import { columnsAfter } from '../lib/tableFilter';
 import { groupedOnKeys } from '../lib/tableGroup';
-import type { Definition } from '../lib/workflowEditor';
+import type { TableStep } from '../lib/tableFilter';
 import type {
   Aggregation,
   DefinitionVersion,
@@ -83,8 +83,8 @@ interface TableReconcileModalProps {
   leftSchemaKey: string | null;
   rightSchemaKey: string | null;
   /** CR-027: the "Lọc bảng" / "Gom nhóm" steps between each file and the step. */
-  leftSteps?: Definition['nodes'];
-  rightSteps?: Definition['nodes'];
+  leftSteps?: TableStep[];
+  rightSteps?: TableStep[];
   onSaved: (saved: Saved) => void;
   /** Opens the column declaration of an Excel file (WF-084); absent in the settings dialog. */
   onOpenSchema?: (schemaKey: string) => void;
@@ -146,10 +146,10 @@ export function TableReconcileModal({
   const right = schemas?.find((s) => s.key === rightSchemaKey) ?? null;
   // CR-027: each side reads its file's table after the steps between them.
   const leftColumns: SchemaColumn[] = left
-    ? columnsAfter(tableColumns(left), leftSteps)
+    ? columnsAfter(tableColumns(left), leftSteps, schemas ?? [])
     : [];
   const rightColumns: SchemaColumn[] = right
-    ? columnsAfter(tableColumns(right), rightSteps)
+    ? columnsAfter(tableColumns(right), rightSteps, schemas ?? [])
     : [];
   const definition = () => toSetDefinition(draft);
   const leftCode = left?.definition.code ?? 'trái';

@@ -219,7 +219,7 @@ fn header_columns_are_found_by_label_and_typed_strictly() {
     assert!(table.is_usable(), "{:?}", table.issues);
     assert_eq!(table.header_row, Some(2));
     assert_eq!(table.blank_rows, 1);
-    let rows: Vec<u32> = table.records.iter().map(|r| r.row).collect();
+    let rows: Vec<u32> = table.records.iter().map(|r| r.row.row).collect();
     assert_eq!(rows, [3, 5, 6]);
     let value = |i: usize, key: &str| table.records[i].cells[key].value.clone();
     assert_eq!(value(0, "payable"), CellValue::Money(500_000));
@@ -238,7 +238,7 @@ fn header_columns_are_found_by_label_and_typed_strictly() {
     let codes: Vec<(&str, bool, Vec<u32>)> = table
         .issues
         .iter()
-        .map(|i| (i.code, i.blocking, i.rows.clone()))
+        .map(|i| (i.code, i.blocking, i.rows.iter().map(|r| r.row).collect()))
         .collect();
     assert!(
         codes.contains(&("COLUMN_MISSING", false, vec![])),
@@ -322,7 +322,7 @@ fn position_columns_with_a_row_filter_count_what_they_leave_out() {
     let kept: Vec<(u32, CellValue)> = table
         .records
         .iter()
-        .map(|r| (r.row, r.cells["amount"].value.clone()))
+        .map(|r| (r.row.row, r.cells["amount"].value.clone()))
         .collect();
     assert_eq!(
         kept,

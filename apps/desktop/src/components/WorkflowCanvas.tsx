@@ -1,13 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MutableRefObject, PointerEvent } from "react";
 
-import { NODE_WIDTH, stepFamily } from "../lib/workflow";
+import { NODE_WIDTH, shorten, stepFamily } from "../lib/workflow";
 import { fitZoom, svgSize } from "../lib/zoom";
 import type { Zoom } from "../lib/zoom";
 import { fileLabels, portLabel, stepName } from "../lib/plainWorkflow";
 import { useCanvasZoom } from "./ZoomControls";
 import { BADGE_HEIGHT, StepBadge, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
-import { dropWire, specOf } from "../lib/workflowEditor";
+import { dropWire, outputsOf, specOf } from "../lib/workflowEditor";
 import type { Definition, PortRef } from "../lib/workflowEditor";
 import type { WorkflowCatalog } from "../types";
 
@@ -63,6 +63,7 @@ const familyKicker: Record<string, string> = {
   import: "Nhập tệp",
   reconcile: "Đối soát",
   check: "Kiểm tra",
+  table: "Bảng",
   rule: "Quy tắc",
   flow: "Luồng",
   output: "Kết quả",
@@ -112,7 +113,8 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
 
   const geometry = new Map(
     definition.nodes.map((node, index) => {
-      const spec = specOf(catalog, node.type);
+      const inputs = specOf(catalog, node.type)?.inputs.map((p) => p.name) ?? [];
+      const outputs = outputsOf(catalog, node).map((p) => p.name);
       const x = node.position?.x ?? (index % 5) * 240;
       const y = node.position?.y ?? Math.floor(index / 5) * 140;
       const head = HEADER + (stepRefOf(node, node.type) === null ? 0 : BADGE_HEIGHT);
@@ -122,9 +124,9 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
           x,
           y,
           head,
-          h: height(spec?.inputs.length ?? 0, spec?.outputs.length ?? 0, head),
-          inputs: spec?.inputs.map((p) => p.name) ?? [],
-          outputs: spec?.outputs.map((p) => p.name) ?? [],
+          h: height(inputs.length, outputs.length, head),
+          inputs,
+          outputs,
         },
       ];
     }),
@@ -430,9 +432,11 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
           if (!from || !to) {
             return null;
           }
-          const out = Math.max(0, from.outputs.indexOf(edge.from.port));
+          // A class that is gone has no dot: its wire leaves from the step, not from another class.
+          const out = from.outputs.indexOf(edge.from.port);
+          const y = from.y + (out < 0 ? from.h / 2 : portY(out, from.head));
           const into = Math.max(0, to.inputs.indexOf(edge.to.port));
-          const d = curve(from.x + NODE_WIDTH, from.y + portY(out, from.head), to.x, to.y + portY(into, to.head));
+          const d = curve(from.x + NODE_WIDTH, y, to.x, to.y + portY(into, to.head));
           const selected = selection?.kind === "edge" && selection.index === index;
           return (
             <g key={`${index}-${edge.from.node}-${edge.to.node}`}>
@@ -531,7 +535,7 @@ export const WorkflowCanvas = memo(function WorkflowCanvas(props: WorkflowCanvas
                   {!technical && box.outputs.length > 1 && (
                     // Two dots out: say which is which, outside the box (owner 11/12/2026).
                     <text x={NODE_WIDTH + 12} y={portY(index, box.head) + 3} className="wf-port-label">
-                      {portLabel(node, port, catalog)}
+                      {shorten(portLabel(node, port, catalog), 24)}
                     </text>
                   )}
                   <circle

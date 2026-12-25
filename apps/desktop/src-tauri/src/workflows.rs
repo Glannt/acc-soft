@@ -61,6 +61,7 @@ fn edge_view(edge: GraphEdge) -> WorkflowEdgeView {
         to_node: edge.to_node,
         to_port: edge.to_port,
         data_label: edge.data_label,
+        branch: edge.branch,
     }
 }
 
@@ -106,11 +107,13 @@ fn node_run_view(node: NodeLog) -> WorkflowNodeRunView {
         node_kind: node.node_kind,
         status: node.status,
         error_code: node.error_code,
+        error_file: node.error_file,
         records_in: node.records_in,
         records_out: node.records_out,
         duration_ms: node.duration_ms,
         missing_inputs: node.missing_inputs,
         rule_codes: node.rule_codes,
+        branches: node.branches,
     }
 }
 
@@ -497,10 +500,14 @@ pub struct EditorNodeView {
     pub node_kind: String,
     pub status: &'static str,
     pub error_code: Option<String>,
+    /// LNK-003: the file that stopped the step.
+    pub error_file: Option<String>,
     pub records_in: usize,
     pub records_out: usize,
     /// CR-019: the finding codes this step produces.
     pub rule_codes: Vec<String>,
+    /// CR-044 §5: how many records each output of a "Phân loại" step got.
+    pub branches: Vec<audit_core::workflow::Branch>,
 }
 
 /// Where a user check's finding comes from: a file, its sheet and rows.
@@ -570,12 +577,25 @@ pub struct CheckResultView {
     pub severity: Option<audit_core::finding::Severity>,
     pub criteria: Vec<(String, audit_core::criteria::Truth)>,
     pub has_finding: bool,
+    /// CR-044 §5.2: the lines of a group, by their place in `input`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lines: Vec<CheckLineView>,
+}
+
+#[derive(Debug, serde::Serialize)]
+pub struct CheckLineView {
+    pub index: usize,
+    pub outcome: audit_core::criteria::Outcome,
+    pub severity: Option<audit_core::finding::Severity>,
 }
 
 fn filter_view(t: audit_core::workflow_store::FilterTable) -> FilterTableView {
     FilterTableView {
         node_id: t.node_id,
         file_name: t.file_name,
+        files: t.files,
+        parts: t.parts,
+        sources: t.sources,
         sheet: t.sheet,
         columns: t.columns,
         total: t.total,
@@ -617,8 +637,8 @@ fn editor_finding(finding: audit_core::Finding) -> EditorFindingView {
     }
 }
 
-/// Runs a saved version of a workflow for `date` with one file per file
-/// step, keyed by step id. CR-023: kept in memory only, unless `store`
+/// Runs a saved version of a workflow for `date` with the files of
+/// each file step, keyed by step id. CR-023: kept in memory only, unless `store`
 /// ("Luôn lưu khi chạy"); the result's `inputs` let "Lưu lần đối soát"
 /// ([`save_workflow_run`]) store it later. Logs carry step ids, codes and
 /// counts only, never paths or cell values.
@@ -627,7 +647,7 @@ pub fn run_workflow_from_editor(
     key: String,
     version: i64,
     date: String,
-    files: std::collections::BTreeMap<String, String>,
+    files: std::collections::BTreeMap<String, Vec<String>>,
     store: Option<bool>,
     output_dir: Option<String>,
     state: State<'_, AppState>,
@@ -643,7 +663,7 @@ pub fn run_workflow_from_editor(
     }
     let files = files
         .into_iter()
-        .map(|(node, path)| (node, std::path::PathBuf::from(path)))
+        .map(|(node, paths)| (node, paths.into_iter().map(Into::into).collect()))
         .collect();
     let mut database = lock_database(&state)?;
     let run = workflow_store::run_and_export(
@@ -687,7 +707,7 @@ pub fn save_workflow_run(
 pub fn run_workflow_draft(
     definition: serde_json::Value,
     date: String,
-    files: std::collections::BTreeMap<String, String>,
+    files: std::collections::BTreeMap<String, Vec<String>>,
     state: State<'_, AppState>,
 ) -> Result<EditorRunView, CommandError> {
     crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
@@ -697,7 +717,7 @@ pub fn run_workflow_draft(
     }
     let files = files
         .into_iter()
-        .map(|(node, path)| (node, std::path::PathBuf::from(path)))
+        .map(|(node, paths)| (node, paths.into_iter().map(Into::into).collect()))
         .collect();
     let mut database = lock_database(&state)?;
     let run = workflow_store::run_draft(&mut database.conn, &definition.to_string(), &date, &files)
@@ -705,8 +725,45 @@ pub fn run_workflow_draft(
     Ok(editor_run_view(run))
 }
 
+/// CR-044 §6: what a "Ghép bảng" step of the editor's definition does with
+/// sample files, and why each candidate is left out. Nothing is stored; the
+/// message of an error is the code of what stopped it, put in words by the UI.
+#[tauri::command]
+pub fn preview_link(
+    definition: serde_json::Value,
+    step: String,
+    files: std::collections::BTreeMap<String, Vec<String>>,
+    query: String,
+    state: State<'_, AppState>,
+) -> Result<audit_core::link::LinkPreview, CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
+    let files = files
+        .into_iter()
+        .map(|(node, paths)| (node, paths.into_iter().map(Into::into).collect()))
+        .collect();
+    let mut database = lock_database(&state)?;
+    let seen = workflow_store::preview_link(
+        &mut database.conn,
+        &definition.to_string(),
+        &step,
+        &files,
+        &query,
+    )
+    .map_err(|error| match error {
+        audit_core::repository::AuditError::Workflow { code } => CommandError {
+            code: "WORKFLOW_FAILED",
+            message: code,
+        },
+        error => crate::commands::audit_error(&error),
+    })?;
+    log::info!("link preview: records={}", seen.total);
+    Ok(seen)
+}
+
 fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
     let mut rule_codes = run.rule_codes;
+    let mut problem_files = run.problem_files;
+    let mut branches = run.branches;
     EditorRunView {
         trial: run.mode == audit_core::definition_store::RunMode::Trial,
         trial_reasons: run.trial_reasons,
@@ -718,9 +775,11 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
                 status: node.status.as_str(),
                 node_kind: node.node_kind,
                 error_code: node.error_code,
+                error_file: problem_files.remove(&node.node_id),
                 records_in: node.records_in,
                 records_out: node.records_out,
                 rule_codes: rule_codes.remove(&node.node_id).unwrap_or_default(),
+                branches: branches.remove(&node.node_id).unwrap_or_default(),
                 node_id: node.node_id,
             })
             .collect(),
@@ -744,13 +803,15 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
             .into_iter()
             .map(|table| RunReconcileView {
                 left: RunTableSideView {
-                    file_name: table.left.file_name.clone(),
-                    sheet: table.left.sheet.clone(),
+                    file_name: audit_core::user_steps::file_names(&table.left),
+                    files: table.left.iter().map(|f| f.file_name.clone()).collect(),
+                    sheet: audit_core::user_steps::sheet_names(&table.left),
                     name: table.left_name,
                 },
                 right: RunTableSideView {
-                    file_name: table.right.file_name.clone(),
-                    sheet: table.right.sheet.clone(),
+                    file_name: audit_core::user_steps::file_names(&table.right),
+                    files: table.right.iter().map(|f| f.file_name.clone()).collect(),
+                    sheet: audit_core::user_steps::sheet_names(&table.right),
                     name: table.right_name,
                 },
                 node_id: table.node,
@@ -777,6 +838,15 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
                         severity: r.severity,
                         criteria: r.criteria,
                         has_finding: r.has_finding,
+                        lines: r
+                            .lines
+                            .into_iter()
+                            .map(|l| CheckLineView {
+                                index: l.index,
+                                outcome: l.outcome,
+                                severity: l.severity,
+                            })
+                            .collect(),
                     })
                     .collect(),
             })
@@ -789,6 +859,8 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
 #[serde(rename_all = "camelCase")]
 pub struct RunTableSideView {
     pub file_name: String,
+    /// Every file by its number in the rows (LNK-003).
+    pub files: Vec<String>,
     pub sheet: String,
     /// The schema name the step read the file with.
     pub name: String,
@@ -888,6 +960,13 @@ pub fn load_run_results(
         .map_err(|error| CommandError::database("Không đọc được bảng đối soát", &error))?;
     let side = |file: &serde_json::Value| RunTableSideView {
         file_name: file["file_name"].as_str().unwrap_or_default().to_string(),
+        // Several files are listed under `files`; one is the side itself.
+        files: file["files"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|f| f["file_name"].as_str().map(str::to_string))
+            .collect(),
         sheet: file["sheet"].as_str().unwrap_or_default().to_string(),
         name: file["name"].as_str().unwrap_or_default().to_string(),
     };
@@ -917,6 +996,12 @@ pub fn load_run_results(
 pub struct FilterTableView {
     pub node_id: String,
     pub file_name: String,
+    /// Every file by its number in the rows (LNK-003).
+    pub files: Vec<String>,
+    /// CR-044 §4: the tables joined into each row, and the files to read its
+    /// source lines from; empty for other tables.
+    pub parts: Vec<String>,
+    pub sources: Vec<workflow_store::TableFile>,
     pub sheet: String,
     pub columns: Vec<import_engine::source_schema::ColumnSpec>,
     pub total: usize,

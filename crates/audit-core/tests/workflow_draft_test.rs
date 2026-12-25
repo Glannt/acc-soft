@@ -155,7 +155,7 @@ fn a_trial_runs_as_far_as_it_goes() {
     assert_eq!(status(&run, "pair").0, "SUCCEEDED");
 
     // One file not picked: its step fails, the other file's branch runs.
-    let one = [("lines".to_string(), left)].into();
+    let one = [("lines".to_string(), vec![left])].into();
     let run = run_draft(
         &mut conn,
         &user_workflow_definition().to_string(),

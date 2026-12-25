@@ -152,25 +152,14 @@ fn check_params(
                 max_columns,
                 max_chars,
             } => totals_valid(value, max_items, max_columns, max_chars),
+            ParamKind::Classes {
+                max_items,
+                max_chars,
+            } => classes_valid(value, spec, max_items, max_chars),
+            ParamKind::Link { .. } => link_valid(value, param.kind),
         };
         if !valid {
-            let expected = match param.kind {
-                ParamKind::Choice { options } => format!("một trong: {}", options.join(", ")),
-                ParamKind::Version => "số phiên bản từ 1 trở lên".to_string(),
-                ParamKind::Text { max } => format!("chữ, tối đa {max} ký tự"),
-                ParamKind::Color { .. } => "màu dạng #RRGGBB".to_string(),
-                ParamKind::List {
-                    max_items,
-                    max_chars,
-                } => format!("danh sách 1–{max_items} mục, mỗi mục tối đa {max_chars} ký tự"),
-                ParamKind::Totals {
-                    max_items,
-                    max_columns,
-                    ..
-                } => format!(
-                    "1–{max_items} tổng, mỗi tổng có mã, tên không trùng và 1–{max_columns} cột (bảng trái hoặc phải)"
-                ),
-            };
+            let expected = expected(param.kind);
             errors.push(
                 WorkflowError::new(
                     "PARAM_INVALID",
@@ -182,6 +171,41 @@ fn check_params(
                 .at_node(node),
             );
         }
+    }
+}
+
+/// What a parameter must look like, in words.
+fn expected(kind: ParamKind) -> String {
+    match kind {
+        ParamKind::Choice { options } => format!("một trong: {}", options.join(", ")),
+        ParamKind::Version => "số phiên bản từ 1 trở lên".to_string(),
+        ParamKind::Text { max } => format!("chữ, tối đa {max} ký tự"),
+        ParamKind::Color { .. } => "màu dạng #RRGGBB".to_string(),
+        ParamKind::List {
+            max_items,
+            max_chars,
+        } => format!("danh sách 1–{max_items} mục, mỗi mục tối đa {max_chars} ký tự"),
+        ParamKind::Totals {
+            max_items,
+            max_columns,
+            ..
+        } => format!(
+            "1–{max_items} tổng, mỗi tổng có mã, tên không trùng và 1–{max_columns} cột (bảng trái hoặc phải)"
+        ),
+        ParamKind::Classes {
+            max_items,
+            max_chars,
+        } => format!(
+            "1–{max_items} loại, mỗi loại có mã (chữ thường, số, _ hoặc -) và tên không trùng nhau hay trùng tên nhánh có sẵn, tên tối đa {max_chars} ký tự"
+        ),
+        ParamKind::Link {
+            max_keys,
+            max_conditions,
+            max_columns,
+            ..
+        } => format!(
+            "tên bảng ghép, 1–{max_keys} cặp cột khóa, tối đa {max_conditions} điều kiện, lệch giờ là số phút nguyên và 1–{max_columns} cột lấy ra"
+        ),
     }
 }
 
@@ -216,6 +240,106 @@ fn totals_valid(value: &Value, max_items: usize, max_columns: usize, max_chars: 
                                 Some("left" | "right")
                             ) && text(c.get("column"), max_chars).is_some()
                         })
+                })
+        })
+}
+
+/// CR-044 §5.1: the shape of a list of classes; ids unique, and names too,
+/// also against the step's fixed outputs ("Tất cả").
+fn classes_valid(value: &Value, spec: &NodeSpec, max_items: usize, max_chars: usize) -> bool {
+    let mut ids = HashSet::new();
+    let mut names: HashSet<String> = spec
+        .outputs
+        .iter()
+        .filter_map(|port| Some(port.label?.to_lowercase()))
+        .collect();
+    value.as_array().is_some_and(|items| {
+        (1..=max_items).contains(&items.len())
+            && items.iter().all(|item| {
+                let text = |key: &str| item.get(key).and_then(Value::as_str);
+                let (Some(id), Some(name)) = (text("id"), text("name")) else {
+                    return false;
+                };
+                item.as_object().is_some_and(|fields| fields.len() == 2)
+                    && valid_id(id)
+                    && !name.trim().is_empty()
+                    && name.chars().count() <= max_chars
+                    && ids.insert(id)
+                    && names.insert(name.trim().to_lowercase())
+            })
+    })
+}
+
+/// CR-044 §4: the shape of a "Ghép bảng" parameter. Whether the columns exist
+/// and can be compared is checked when the step runs.
+fn link_valid(value: &Value, kind: ParamKind) -> bool {
+    let ParamKind::Link {
+        max_keys,
+        max_conditions,
+        max_columns,
+        max_minutes,
+        max_chars,
+    } = kind
+    else {
+        return false;
+    };
+    let texts = |item: &Value, fields: &[&str]| {
+        fields.iter().all(|field| {
+            item.get(*field)
+                .and_then(Value::as_str)
+                .is_some_and(|t| !t.trim().is_empty() && t.chars().count() <= max_chars)
+        })
+    };
+    let only = |item: &Value, fields: &[&str]| {
+        item.as_object()
+            .is_some_and(|o| o.keys().all(|key| fields.contains(&key.as_str())))
+    };
+    let one_of = |item: &Value, field: &str, options: &[&str]| {
+        item.get(field)
+            .and_then(Value::as_str)
+            .is_some_and(|v| options.contains(&v))
+    };
+    let list = |field: &str| value.get(field).and_then(Value::as_array);
+    let minutes = |item: &Value, field: &str| {
+        item.get(field)
+            .is_none_or(|m| m.as_u64().is_some_and(|m| m <= u64::from(max_minutes)))
+    };
+    only(
+        value,
+        &["id", "name", "keys", "conditions", "time", "columns"],
+    ) && value
+        .get("id")
+        .and_then(Value::as_str)
+        .is_some_and(valid_id)
+        && texts(value, &["name"])
+        && list("keys").is_some_and(|keys| {
+            (1..=max_keys).contains(&keys.len())
+                && keys
+                    .iter()
+                    .all(|k| only(k, &["left", "right"]) && texts(k, &["left", "right"]))
+        })
+        && value.get("conditions").is_none_or(|conditions| {
+            conditions.as_array().is_some_and(|conditions| {
+                conditions.len() <= max_conditions
+                    && conditions.iter().all(|c| {
+                        only(c, &["left", "op", "right"])
+                            && texts(c, &["left", "right"])
+                            && one_of(c, "op", &["EQ", "NE", "GT", "LT"])
+                    })
+            })
+        })
+        && value.get("time").is_none_or(|time| {
+            only(time, &["left", "right", "before_minutes", "after_minutes"])
+                && texts(time, &["left", "right"])
+                && minutes(time, "before_minutes")
+                && minutes(time, "after_minutes")
+        })
+        && list("columns").is_some_and(|columns| {
+            (1..=max_columns).contains(&columns.len())
+                && columns.iter().all(|c| {
+                    only(c, &["side", "column", "key", "name"])
+                        && texts(c, &["column", "key", "name"])
+                        && one_of(c, "side", &["left", "right"])
                 })
         })
 }
@@ -279,6 +403,19 @@ fn check_nodes<'w>(workflow: &'w Workflow, errors: &mut Vec<WorkflowError>) -> G
             );
         }
         check_params(id, spec, &node.params, errors);
+        if catalog::merges_days(&node.kind, &node.params)
+            && !node.params.contains_key("code_column")
+        {
+            errors.push(
+                WorkflowError::new(
+                    "PARAM_MISSING",
+                    format!(
+                        "Bước “{id}” gộp nhiều ngày nên cần chọn “Cột mã đơn” để báo mã có ở nhiều tệp."
+                    ),
+                )
+                .at_node(id),
+            );
+        }
         specs.insert(id, spec);
     }
     Graph {
@@ -324,7 +461,9 @@ fn check_edges(
         let (Some(from_spec), Some(to_spec)) = (graph.specs.get(from), graph.specs.get(to)) else {
             continue;
         };
-        let out = from_spec.output(&edge.from.port);
+        let out = catalog::outputs_of(from_spec, params_of(workflow, graph, from))
+            .into_iter()
+            .find(|output| output.name == edge.from.port);
         let inp = to_spec.input(&edge.to.port);
         for (port, node, missing) in [
             (&edge.from.port, from, out.is_none()),
@@ -360,7 +499,7 @@ fn check_edges(
             );
         }
 
-        let given = resolve(&out.data, params_of(workflow, graph, from));
+        let given = out.data;
         let wanted = resolve(&inp.data, params_of(workflow, graph, to));
         if let (Some(given), Some(wanted)) = (given, wanted)
             && given != wanted
@@ -587,7 +726,7 @@ pub fn validate_partial(json: &str) -> Result<ValidatedWorkflow, Vec<WorkflowErr
 
 /// The workflow with every problem that names what is wrong; `Err` when
 /// it cannot be looked at.
-fn inspect(
+pub(crate) fn inspect(
     workflow: Workflow,
 ) -> Result<(ValidatedWorkflow, Vec<WorkflowError>), Vec<WorkflowError>> {
     if workflow.schema_version != SCHEMA_VERSION {
@@ -645,9 +784,9 @@ fn inspect(
         let Some(spec) = graph.specs.get(node.id.as_str()) else {
             continue;
         };
-        for port in spec.outputs {
-            if let Some(data) = resolve(&port.data, &node.params) {
-                outputs.insert((node.id.clone(), port.name.to_string()), data);
+        for output in catalog::outputs_of(spec, &node.params) {
+            if let Some(data) = output.data {
+                outputs.insert((node.id.clone(), output.name), data);
             }
         }
     }

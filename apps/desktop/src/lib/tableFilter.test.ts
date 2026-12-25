@@ -30,7 +30,7 @@ describe("tableSource", () => {
   it("gives the columns every filter keeps", () => {
     const cols = ["a", "b", "c", "d"].map((key): SchemaColumn => ({ key, type: "TEXT", required: false }));
     const steps = tableSource(definition, "chk", "table")?.steps ?? [];
-    expect(columnsAfter(cols, steps).map((c) => c.key)).toEqual(["b", "c"]);
+    expect(columnsAfter(cols, steps, []).map((c) => c.key)).toEqual(["b", "c"]);
   });
 
   it("is null when nothing or something else is connected, or on a loop", () => {

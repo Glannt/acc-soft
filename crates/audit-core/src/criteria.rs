@@ -35,11 +35,13 @@ use std::collections::{BTreeMap, HashSet};
 
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::{ColumnSpec, ColumnType};
-use import_engine::source_table::{CellValue, TableRecord};
+use import_engine::source_table::{CellValue, SourceRow, TableRecord};
 use serde::{Deserialize, Serialize};
 
+mod classification;
 mod conditional;
 mod decision_table;
+pub use classification::{Class, Classification, MAX_CLASSES, Placed};
 pub use conditional::{
     Action, Condition, ConditionalRule, MAX_CONDITIONAL_CRITERIA, MAX_CONDITIONAL_RULES,
     MAX_CONDITIONS, MAX_STOP_PLACES, MAX_TARGETS, STOP_CODES, Target,
@@ -534,8 +536,8 @@ pub struct CriteriaSet {
 /// One evaluated record (a row, or a group of rows).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct RecordResult {
-    /// 1-based rows of the source table (every row of a grouped record).
-    pub rows: Vec<u32>,
+    /// Source rows of the record (every row of a grouped record).
+    pub rows: Vec<SourceRow>,
     /// Result of each criterion, in definition order.
     pub criteria: Vec<(String, Truth)>,
     /// WF-091: result of each rule, in definition order; empty for a set
@@ -1146,8 +1148,8 @@ impl CriteriaSet {
             }
         }
         for criterion in &self.criteria {
-            if let Some((_, left, right, high)) = criterion.compare_sides() {
-                check_compare_columns(criterion, &left, right, high, columns, &mut errors);
+            if let Some((op, left, right, high)) = criterion.compare_sides() {
+                check_compare_columns(criterion, op, &left, right, high, columns, &mut errors);
                 continue;
             }
             let Some(column) = find(&criterion.column) else {
@@ -1198,6 +1200,7 @@ impl CriteriaSet {
 /// WF-114: every column exists and the sides are of one kind.
 fn check_compare_columns(
     criterion: &Criterion,
+    op: CompareOp,
     left: &Operand,
     right: &Operand,
     high: Option<&Operand>,
@@ -1205,7 +1208,7 @@ fn check_compare_columns(
     errors: &mut Vec<ProfileError>,
 ) {
     let find = |key: &str| columns.iter().find(|c| c.key == key).map(|c| c.data_type);
-    if let Err(reason) = check_types(left, right, high, &find) {
+    if let Err(reason) = check_types(op, left, right, high, &find) {
         errors.push(problem(
             "CRITERION_EXPR_TYPE",
             format!("Tiêu chí “{}”: {reason}.", criterion.id),
@@ -1456,7 +1459,7 @@ fn cell_value<'a>(record: &'a TableRecord, column: &str) -> &'a CellValue {
         .map_or(&CellValue::Missing, |cell| &cell.value)
 }
 
-fn finish(set: &CriteriaSet, rows: Vec<u32>, truths: Vec<Truth>) -> RecordResult {
+fn finish(set: &CriteriaSet, rows: Vec<SourceRow>, truths: Vec<Truth>) -> RecordResult {
     let by_id = || -> BTreeMap<&str, Truth> {
         set.criteria
             .iter()
@@ -1527,6 +1530,33 @@ pub fn evaluate(
         }
         return Ok(results);
     }
+    Ok(run(&set.compiled(columns), records))
+}
+
+/// Like [`evaluate`], for lines judged in groups (CR-044 §5.2): a line the
+/// rules cannot conclude is a result, it does not stop the run. A line passes
+/// (`NO_MATCH`) when no rule fails, so also when no rule applies to it.
+///
+/// # Errors
+///
+/// As [`evaluate`]; `CHECK_GROUP_SET_UNSUPPORTED` for a set that is not made
+/// of rules, whose lines do not pass or fail.
+pub fn evaluate_lines(
+    set: &CriteriaSet,
+    columns: &[ColumnSpec],
+    records: &[TableRecord],
+) -> Result<Vec<RecordResult>, Vec<ProfileError>> {
+    if !matches!(
+        set.combination,
+        Combination::Conditional { .. } | Combination::Rules { .. }
+    ) {
+        return Err(vec![problem(
+            "CHECK_GROUP_SET_UNSUPPORTED",
+            "Bộ tiêu chí dạng cũ không xét theo nhóm dòng được.".to_string(),
+        )]);
+    }
+    set.validate()?;
+    set.check_columns(columns)?;
     Ok(run(&set.compiled(columns), records))
 }
 

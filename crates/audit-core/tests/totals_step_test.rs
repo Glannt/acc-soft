@@ -32,7 +32,7 @@ fn column(key: &str, data_type: ColumnType) -> ColumnSpec {
 
 fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
     TableRecord {
-        row,
+        row: row.into(),
         cells: cells
             .iter()
             .map(|(key, value)| {
@@ -48,6 +48,7 @@ fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
             })
             .collect::<BTreeMap<_, _>>(),
         group_rows: Vec::new(),
+        parts: Vec::new(),
     }
 }
 
@@ -60,7 +61,7 @@ fn user_table(name: &str, columns: Vec<ColumnSpec>, records: Vec<TableRecord>) -
     }))
     .unwrap();
     UserTable {
-        file: FileRef {
+        files: vec![FileRef {
             file_name: format!("{name}.xlsx"),
             sha256: name.repeat(64).chars().take(64).collect(),
             sheet: "Sheet1".into(),
@@ -69,7 +70,7 @@ fn user_table(name: &str, columns: Vec<ColumnSpec>, records: Vec<TableRecord>) -
                 version: 1,
                 sha256: "s".repeat(64),
             },
-        },
+        }],
         schema,
         columns,
         table: SourceTable {
@@ -81,6 +82,7 @@ fn user_table(name: &str, columns: Vec<ColumnSpec>, records: Vec<TableRecord>) -
             issues: Vec::new(),
         },
         group_by: Vec::new(),
+        parts: Vec::new(),
     }
 }
 
@@ -196,7 +198,7 @@ fn several_totals_from_one_or_both_tables_in_one_record() {
     // Every summed line is cited, per side.
     assert_eq!(
         (made.left_rows.clone(), made.right_rows.clone()),
-        (vec![2, 3, 4], vec![5, 6])
+        (vec![2.into(), 3.into(), 4.into()], vec![5.into(), 6.into()])
     );
     assert_eq!(made.table.issues.len(), 0, "{:?}", made.table.issues);
 }

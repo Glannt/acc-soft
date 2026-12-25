@@ -80,6 +80,8 @@ function usePagedRows(count: number) {
 export interface TableSide {
   code: string;
   fileName: string;
+  /** Every file by its number in the rows, when there are several. */
+  files?: string[];
   sheet: string;
 }
 
@@ -325,11 +327,11 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
                     <td colSpan={width} data-testid="result-sources">
                       <ul>
                         <li>
-                          {left.code}: {sourceLine({ fileName: left.fileName, sheet: left.sheet, rows: row.left_rows })}
+                          {left.code}: {sourceLine({ fileName: left.fileName, files: left.files, sheet: left.sheet, rows: row.left_rows })}
                         </li>
                         <li>
                           {right.code}:{" "}
-                          {sourceLine({ fileName: right.fileName, sheet: right.sheet, rows: row.right_rows })}
+                          {sourceLine({ fileName: right.fileName, files: right.files, sheet: right.sheet, rows: row.right_rows })}
                         </li>
                       </ul>
                     </td>
@@ -589,8 +591,8 @@ export function ResultTables({
           </h4>
           <ReconcileResultTable
             table={stored.table}
-            left={{ code: stored.left.name, fileName: stored.left.fileName, sheet: stored.left.sheet }}
-            right={{ code: stored.right.name, fileName: stored.right.fileName, sheet: stored.right.sheet }}
+            left={{ code: stored.left.name, fileName: stored.left.fileName, files: stored.left.files, sheet: stored.left.sheet }}
+            right={{ code: stored.right.name, fileName: stored.right.fileName, files: stored.right.files, sheet: stored.right.sheet }}
           />
         </div>
       ))}

@@ -8,17 +8,17 @@
 //! are personal settings checked by the user (Q-4), labelled
 //! [`USER_DEFINED`], not accountant-approved rules.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::{ColumnSpec, ColumnType, SourceSchema};
 use import_engine::source_table::{
-    CellValue, SourceTable, TableCell, TableIssue, TableRecord, group_of,
+    CellValue, SourceRow, SourceTable, TableCell, TableIssue, TableRecord, group_of,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::criteria::{self, CriteriaSet, Outcome, RecordResult, Truth};
+use crate::criteria::{self, Classification, CriteriaSet, Outcome, Placed, RecordResult, Truth};
 use crate::definition_store::DefinitionKind;
 use crate::finding::{Finding, Severity};
 use crate::reconcile_tables::{
@@ -45,10 +45,37 @@ pub struct FileRef {
     pub schema: DefRef,
 }
 
+/// The names of the files, once each, for display.
+#[must_use]
+pub fn file_names(files: &[FileRef]) -> String {
+    distinct(files.iter().map(|f| f.file_name.as_str()))
+}
+
+/// The sheets of the files, once each, for display.
+#[must_use]
+pub fn sheet_names(files: &[FileRef]) -> String {
+    distinct(files.iter().map(|f| f.sheet.as_str()))
+}
+
+fn distinct<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    let mut seen: Vec<&str> = Vec::new();
+    for name in names {
+        if !seen.contains(&name) {
+            seen.push(name);
+        }
+    }
+    // A month of files would not fit where the names are shown.
+    if seen.len() > 3 {
+        return format!("{} + {} tệp khác", seen[0], seen.len() - 1);
+    }
+    seen.join(" + ")
+}
+
 /// What a "Tệp Excel", "Lọc bảng" or "Gom nhóm" step gives.
 #[derive(Debug, Clone)]
 pub struct UserTable {
-    pub file: FileRef,
+    /// The files read, at least one; [`SourceRow::file`] is a position here.
+    pub files: Vec<FileRef>,
     /// The schema the file was read with (its name names the file in messages).
     pub schema: SourceSchema,
     /// The table's columns: the file's, or what a "Lọc bảng" kept or a
@@ -58,6 +85,9 @@ pub struct UserTable {
     /// The columns a "Gom nhóm" step grouped by (each record is a group);
     /// empty for a table of lines.
     pub group_by: Vec<String>,
+    /// CR-044 §4: the name of each table a "Ghép bảng" step joined, one per
+    /// [`TableRecord::parts`]; empty for other tables.
+    pub parts: Vec<String>,
 }
 
 /// CR-023 "Lọc bảng": what to keep of a table.
@@ -135,7 +165,7 @@ pub const JOIN_SEPARATOR: &str = ", ";
 
 /// A value made from several lines: no column letter of its own; its source
 /// is the group's rows.
-fn made(value: CellValue) -> TableCell {
+pub(crate) fn made(value: CellValue) -> TableCell {
     let raw = match &value {
         CellValue::Money(amount) => Some(amount.to_string()),
         CellValue::Decimal(text) | CellValue::Text(text) => Some(text.clone()),
@@ -152,11 +182,11 @@ fn made(value: CellValue) -> TableCell {
 /// The value taken once for a group: the first non-blank cell, or
 /// `GROUP_VALUE_MISMATCH` when the lines disagree (not enough data).
 fn once_cell(lines: &[&TableRecord], key: &str) -> TableCell {
-    let cells: Vec<(&TableCell, u32)> = lines
+    let cells: Vec<(&TableCell, SourceRow)> = lines
         .iter()
         .filter_map(|r| r.cells.get(key).map(|c| (c, r.row)))
         .collect();
-    let present: Vec<&(&TableCell, u32)> = cells
+    let present: Vec<&(&TableCell, SourceRow)> = cells
         .iter()
         .filter(|(c, _)| !matches!(c.value, CellValue::Missing))
         .collect();
@@ -312,7 +342,7 @@ pub fn group_table(
             None => keyless.extend(record.source_rows()),
         }
     }
-    let mut unknown: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+    let mut unknown: BTreeMap<&str, Vec<SourceRow>> = BTreeMap::new();
     let records = order
         .iter()
         .map(|key| {
@@ -352,7 +382,8 @@ pub fn group_table(
             TableRecord {
                 row: first.row,
                 cells,
-                group_rows: lines.iter().flat_map(|r| r.source_rows()).collect(),
+                group_rows: rows_of(lines.iter().copied()),
+                parts: Vec::new(),
             }
         })
         .collect();
@@ -382,6 +413,16 @@ pub fn group_table(
     Ok((columns, table))
 }
 
+/// The source rows of the records, each once: records of a "Ghép bảng" step
+/// share rows.
+pub(crate) fn rows_of<'a>(records: impl Iterator<Item = &'a TableRecord>) -> Vec<SourceRow> {
+    let mut seen = HashSet::new();
+    records
+        .flat_map(TableRecord::source_rows)
+        .filter(|row| seen.insert(*row))
+        .collect()
+}
+
 /// CR-034: which input table a column of a total comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -409,8 +450,8 @@ pub struct TotalColumn {
 /// lines of each table that were summed (CR-034).
 #[derive(Debug, Clone)]
 pub struct UserTotals {
-    pub left: FileRef,
-    pub right: Option<FileRef>,
+    pub left: Vec<FileRef>,
+    pub right: Option<Vec<FileRef>>,
     pub left_name: String,
     pub right_name: Option<String>,
     pub totals: Vec<TotalSpec>,
@@ -419,8 +460,8 @@ pub struct UserTotals {
     /// Exactly one record (row 1).
     pub table: SourceTable,
     /// Every source row summed on each side.
-    pub left_rows: Vec<u32>,
-    pub right_rows: Vec<u32>,
+    pub left_rows: Vec<SourceRow>,
+    pub right_rows: Vec<SourceRow>,
 }
 
 impl UserTotals {
@@ -520,8 +561,8 @@ fn total_value<'t>(
     issues: &mut Vec<TableIssue>,
 ) -> CellValue {
     let mut value: Option<CellValue> = None;
-    // Row numbers of the two files never share one list.
-    let mut unknown: Vec<(&UserTable, BTreeSet<u32>)> = Vec::new();
+    // Rows of the two tables never share one list.
+    let mut unknown: Vec<(&UserTable, BTreeSet<SourceRow>)> = Vec::new();
     for s in [TotalSide::Left, TotalSide::Right] {
         let terms: Vec<Term> = total
             .columns
@@ -611,13 +652,6 @@ pub fn totals_table(
         cells.insert(total.id.clone(), made(value));
     }
     let used = |s: TotalSide| totals.iter().flat_map(|t| &t.columns).any(|c| c.side == s);
-    let rows_of = |t: &UserTable| -> Vec<u32> {
-        t.table
-            .records
-            .iter()
-            .flat_map(TableRecord::source_rows)
-            .collect()
-    };
     for (s, table) in [(TotalSide::Left, Some(left)), (TotalSide::Right, right)] {
         if let Some(table) = table.filter(|t| used(s) && t.table.records.is_empty()) {
             issues.push(TableIssue {
@@ -644,8 +678,8 @@ pub fn totals_table(
         })
         .collect();
     Ok(UserTotals {
-        left: left.file.clone(),
-        right: right.map(|r| r.file.clone()),
+        left: left.files.clone(),
+        right: right.map(|r| r.files.clone()),
         left_name: left.schema.name.clone(),
         right_name: right.map(|r| r.schema.name.clone()),
         totals: totals.to_vec(),
@@ -654,23 +688,127 @@ pub fn totals_table(
             sheet: String::new(),
             header_row: None,
             records: vec![TableRecord {
-                row: 1,
+                row: 1.into(),
                 cells,
                 group_rows: Vec::new(),
+                parts: Vec::new(),
             }],
             blank_rows: 0,
             filtered_rows: 0,
             issues,
         },
         left_rows: if used(TotalSide::Left) {
-            rows_of(left)
+            rows_of(left.table.records.iter())
         } else {
             Vec::new()
         },
         right_rows: match right {
-            Some(r) if used(TotalSide::Right) => rows_of(r),
+            Some(r) if used(TotalSide::Right) => rows_of(r.table.records.iter()),
             _ => Vec::new(),
         },
+    })
+}
+
+/// CR-044 §5: the column a "Phân loại" step adds, and the class names of the
+/// step, in the order of its classification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassColumn {
+    pub key: String,
+    pub name: String,
+    pub classes: Vec<String>,
+}
+
+/// The value of the added column, and the label of the branch, for a record
+/// of no class.
+pub const UNCLASSIFIED: &str = "Chưa phân loại";
+/// The same for a record whose class cannot be decided.
+pub const INSUFFICIENT: &str = "Chưa đủ dữ liệu";
+
+/// What a "Phân loại" step makes: every record of the input is in exactly one
+/// of `classes`, `unclassified` and `insufficient`, and in `all`.
+#[derive(Debug, Clone)]
+pub struct Classified {
+    pub classes: Vec<UserTable>,
+    pub unclassified: UserTable,
+    pub insufficient: UserTable,
+    pub all: UserTable,
+}
+
+/// Puts each record in a class and adds the class name as a Chữ column; a
+/// record keeps its rows and values (AGENTS.md §6.2).
+///
+/// # Errors
+///
+/// `CLASS_COLUMN_EXISTS` when the table has a column of that key or name; the
+/// classification is invalid or does not fit the columns.
+pub fn classify_table(
+    input: &UserTable,
+    classification: &Classification,
+    column: &ClassColumn,
+) -> Result<Classified, Vec<ProfileError>> {
+    let name = column.name.trim();
+    let taken = |c: &ColumnSpec| {
+        c.key == column.key
+            || c.label
+                .as_deref()
+                .is_some_and(|label| label.trim().to_lowercase() == name.to_lowercase())
+    };
+    if input.columns.iter().any(taken) {
+        return Err(vec![ProfileError::new(
+            "CLASS_COLUMN_EXISTS",
+            format!("Bảng vào đã có cột “{name}”: đặt tên khác cho cột kết quả."),
+        )]);
+    }
+    let placed = classification.place(&input.columns, &input.table.records)?;
+    let mut all = input.clone();
+    all.columns.push(ColumnSpec {
+        key: column.key.clone(),
+        label: Some(name.to_string()),
+        letter: None,
+        data_type: ColumnType::Text,
+        required: false,
+    });
+    for (record, place) in all.table.records.iter_mut().zip(&placed) {
+        let class = match place {
+            Placed::Class(index) => &column.classes[*index],
+            Placed::Unclassified => UNCLASSIFIED,
+            Placed::Insufficient => INSUFFICIENT,
+        };
+        let cell = made(CellValue::Text(class.to_string()));
+        record.cells.insert(column.key.clone(), cell);
+    }
+    let branch = |wanted: Placed| {
+        let records: Vec<TableRecord> = all
+            .table
+            .records
+            .iter()
+            .zip(&placed)
+            .filter(|(_, place)| **place == wanted)
+            .map(|(record, _)| record.clone())
+            .collect();
+        UserTable {
+            files: all.files.clone(),
+            schema: all.schema.clone(),
+            columns: all.columns.clone(),
+            table: SourceTable {
+                sheet: all.table.sheet.clone(),
+                header_row: all.table.header_row,
+                blank_rows: all.table.blank_rows,
+                filtered_rows: all.table.filtered_rows,
+                issues: all.table.issues.clone(),
+                records,
+            },
+            group_by: all.group_by.clone(),
+            parts: all.parts.clone(),
+        }
+    };
+    Ok(Classified {
+        classes: (0..column.classes.len())
+            .map(|index| branch(Placed::Class(index)))
+            .collect(),
+        unclassified: branch(Placed::Unclassified),
+        insufficient: branch(Placed::Insufficient),
+        all,
     })
 }
 
@@ -690,14 +828,15 @@ pub fn check_totals(
     let checked = results
         .into_iter()
         .map(|result| {
-            let mut sources = vec![source(&input.left, &input.left_rows)];
+            let mut found = sources(&input.left, &input.left_rows);
             if let Some(right) = &input.right {
-                sources.push(source(right, &input.right_rows));
+                found.extend(sources(right, &input.right_rows));
             }
             Checked {
                 label: "Tổng".to_string(),
                 record_ref: json!({ "totals": true }),
-                sources,
+                sources: found,
+                group: None,
                 result,
             }
         })
@@ -720,9 +859,9 @@ pub struct UserReconciled {
     /// Columns a check can read on the table (Q-3).
     pub columns: Vec<ColumnSpec>,
     pub table: ReconcileTable,
-    pub left: FileRef,
-    pub right: FileRef,
-    /// Schema names of the two files, as messages name them (WF-104).
+    pub left: Vec<FileRef>,
+    pub right: Vec<FileRef>,
+    /// Schema names of the two tables, as messages name them (WF-104).
     pub left_name: String,
     pub right_name: String,
     /// CR-022: each comparison as messages name it, by comparison id.
@@ -744,14 +883,70 @@ pub struct RecordOutcome {
     /// A finding was made for it (its evidence has the same `node` and
     /// `record_ref`).
     pub has_finding: bool,
+    /// CR-044 §5.2: the lines of a group; empty for any other record.
+    pub lines: Vec<LineOutcome>,
 }
+
+/// CR-044 §5.2: one line of a group a check step judged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineOutcome {
+    /// Its place in the table the step read.
+    pub index: usize,
+    pub outcome: Outcome,
+    pub severity: Option<Severity>,
+}
+
+/// CR-044 §5.2: when a group of lines passes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GroupPass {
+    /// Every line passes.
+    All,
+    /// At least one line passes.
+    Any,
+}
+
+impl GroupPass {
+    /// `NO_MATCH` = the group passes, `FULL_MATCH` = it does not (as for a
+    /// line judged by rules). A line not known never decides the group alone.
+    fn of(self, lines: &[RecordResult]) -> Outcome {
+        let has = |outcome: Outcome| lines.iter().any(|line| line.outcome == outcome);
+        let (decides, rest) = match self {
+            Self::All => (Outcome::FullMatch, Outcome::NoMatch),
+            Self::Any => (Outcome::NoMatch, Outcome::FullMatch),
+        };
+        if has(decides) {
+            decides
+        } else if has(Outcome::InsufficientData) {
+            Outcome::InsufficientData
+        } else {
+            rest
+        }
+    }
+}
+
+/// CR-044 §5.2: a check step judges the lines with one value of `column`
+/// together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowGroups {
+    pub column: String,
+    pub pass: GroupPass,
+}
+
+/// What a check step gives: its findings and the outcome of each record.
+pub type Checks = (Vec<Finding>, Vec<RecordOutcome>);
 
 /// How a record of a file is shown: its group (values of the "Gom nhóm"
 /// columns) or its row.
 #[must_use]
 pub fn record_label(result: &RecordResult, group: Option<&[String]>) -> String {
     group.map_or_else(
-        || format!("Dòng {}", result.rows.first().copied().unwrap_or(0)),
+        || {
+            format!(
+                "Dòng {}",
+                result.rows.first().copied().unwrap_or(SourceRow::from(0))
+            )
+        },
         |group| group.join(" · "),
     )
 }
@@ -771,6 +966,7 @@ pub fn reconcile_outcomes(input: &UserReconciled) -> Vec<RecordOutcome> {
             record_ref: json!({ "key": row.key }),
             outcome: row.outcome,
             severity: None,
+            lines: Vec::new(),
             criteria: Vec::new(),
             has_finding: false,
         })
@@ -794,7 +990,7 @@ pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutc
             group_findings(input, row, outcome, &mut findings);
             continue;
         }
-        let (severity, reason, found, absent, file, rows) = match row.presence {
+        let (severity, reason, found, absent, files, rows) = match row.presence {
             Presence::LeftOnly => (
                 report.left_only,
                 "LEFT_ONLY",
@@ -841,13 +1037,62 @@ pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutc
                 "outcome": row.outcome,
                 "record": label,
                 "record_ref": outcome.record_ref,
-                "sources": [source(file, rows)],
+                "sources": sources(files, rows),
             }),
         });
         outcome.severity = Some(severity);
         outcome.has_finding = true;
     }
     (findings, outcomes)
+}
+
+/// LNK-003: one finding per code of `column` found in more than one file of
+/// a merged table. The lines stay as they are; within one file a repeated
+/// code is an ordinary detail file and is not reported.
+#[must_use]
+pub fn codes_in_several_files(node: &str, input: &UserTable, column: &str) -> Vec<Finding> {
+    let key = [column.to_string()];
+    let mut rows: BTreeMap<String, Vec<SourceRow>> = BTreeMap::new();
+    for record in &input.table.records {
+        if let Some(code) = group_of(record, &key).and_then(|mut code| code.pop())
+            && !code.is_empty()
+        {
+            rows.entry(code).or_default().push(record.row);
+        }
+    }
+    let schema = &input.files[0].schema;
+    rows.into_iter()
+        .filter(|(_, rows)| rows.iter().any(|row| row.file != rows[0].file))
+        .map(|(code, rows)| {
+            let sources = sources(&input.files, &rows);
+            Finding {
+                rule_code: schema.key.clone(),
+                severity: Severity::Warning,
+                title: format!("{} · Mã có ở nhiều tệp", input.schema.name),
+                message: format!(
+                    "Mã {code} có ở {} tệp đã gộp — cần xác minh với chứng từ nguồn",
+                    sources.len()
+                ),
+                invoice_code: None,
+                daily_rows: Vec::new(),
+                detail_rows: Vec::new(),
+                product_name: None,
+                expected: None,
+                actual: None,
+                difference: None,
+                evidence: json!({
+                    "origin": USER_DEFINED,
+                    "node": node,
+                    "schema": schema,
+                    "column": column,
+                    "reason_code": "CODE_IN_SEVERAL_FILES",
+                    "record": code,
+                    "record_ref": file_record_ref(&input.files, &rows, None),
+                    "sources": sources,
+                }),
+            }
+        })
+        .collect()
 }
 
 /// CR-022 §3.4: one finding per comparison the set reports that does not
@@ -918,7 +1163,7 @@ fn compared_findings(
                 "outcome": row.outcome,
                 "record": label,
                 "record_ref": outcome.record_ref,
-                "sources": [source(&input.left, &row.left_rows), source(&input.right, &row.right_rows)],
+                "sources": both_sources(input, &row.left_rows, &row.right_rows),
             }),
         });
         outcome.severity = Some(outcome.severity.map_or(severity, |s| s.min(severity)));
@@ -998,7 +1243,7 @@ fn group_findings(
                 "outcome": row.outcome,
                 "record": label,
                 "record_ref": outcome.record_ref,
-                "sources": [source(&input.left, &row.left_rows), source(&input.right, &row.right_rows)],
+                "sources": both_sources(input, &row.left_rows, &row.right_rows),
             }),
         });
         outcome.severity = Some(outcome.severity.map_or(severity, |s| s.min(severity)));
@@ -1006,14 +1251,55 @@ fn group_findings(
     }
 }
 
-fn source(file: &FileRef, rows: &[u32]) -> Value {
-    json!({
-        "file_name": file.file_name,
-        "sha256": file.sha256,
-        "sheet": file.sheet,
-        "schema": file.schema,
-        "rows": rows,
+/// The rows of each file; a file without any is left out, unless no file has.
+fn rows_by_file<'a>(
+    files: &'a [FileRef],
+    rows: &[SourceRow],
+) -> impl Iterator<Item = (&'a FileRef, Vec<u32>)> {
+    files.iter().enumerate().filter_map(move |(index, file)| {
+        let own: Vec<u32> = rows
+            .iter()
+            .filter(|r| usize::from(r.file) == index)
+            .map(|r| r.row)
+            .collect();
+        (rows.is_empty() || !own.is_empty()).then_some((file, own))
     })
+}
+
+/// Where a finding comes from, one entry per file with its plain row numbers.
+fn sources(files: &[FileRef], rows: &[SourceRow]) -> Vec<Value> {
+    rows_by_file(files, rows)
+        .map(|(file, rows)| {
+            json!({
+                "file_name": file.file_name,
+                "sha256": file.sha256,
+                "sheet": file.sheet,
+                "schema": file.schema,
+                "rows": rows,
+            })
+        })
+        .collect()
+}
+
+fn both_sources(input: &UserReconciled, left: &[SourceRow], right: &[SourceRow]) -> Vec<Value> {
+    let mut found = sources(&input.left, left);
+    found.extend(sources(&input.right, right));
+    found
+}
+
+/// Names a record of a table by its file, sheet and rows. A group over
+/// several files lists each of them.
+fn file_record_ref(files: &[FileRef], rows: &[SourceRow], group: Option<&[String]>) -> Value {
+    let mut parts: Vec<Value> = rows_by_file(files, rows)
+        .map(|(file, rows)| json!({ "file": file.sha256, "sheet": file.sheet, "rows": rows }))
+        .collect();
+    let mut named = if parts.len() == 1 {
+        parts.remove(0)
+    } else {
+        json!({ "files": parts })
+    };
+    named["group"] = json!(group);
+    named
 }
 
 /// One evaluated record before it becomes a finding and an outcome.
@@ -1022,6 +1308,17 @@ struct Checked {
     label: String,
     record_ref: Value,
     sources: Vec<Value>,
+    /// Of a group of lines only.
+    group: Option<Group>,
+}
+
+/// CR-044 §5.2: how the lines of a group went.
+struct Group {
+    /// For the evidence of its finding.
+    evidence: Value,
+    /// Ends the finding text: how many lines passed.
+    note: String,
+    lines: Vec<LineOutcome>,
 }
 
 fn finish(
@@ -1082,7 +1379,7 @@ fn finish(
                         .collect::<Vec<_>>()
                 );
             }
-            let message = if failed.is_empty() {
+            let mut message = if failed.is_empty() {
                 set.message.clone()
             } else {
                 failed
@@ -1091,6 +1388,10 @@ fn finish(
                     .collect::<Vec<_>>()
                     .join("; ")
             };
+            if let Some(group) = &item.group {
+                evidence["row_group"] = group.evidence.clone();
+                message.push_str(&group.note);
+            }
             findings.push(Finding {
                 rule_code: criteria.key.clone(),
                 severity,
@@ -1115,9 +1416,180 @@ fn finish(
             severity: item.result.severity,
             criteria: item.result.criteria,
             has_finding: item.result.severity.is_some(),
+            lines: item.group.map(|group| group.lines).unwrap_or_default(),
         });
     }
     (findings, outcomes)
+}
+
+/// Runs a criteria set on the lines of a table and judges them in groups
+/// (CR-044 §5.2): one outcome per group, in the order the groups appear, and
+/// one finding per group that does not pass. Lines with a blank group column
+/// come last as one record without a group, never judged.
+///
+/// # Errors
+///
+/// The set does not fit the columns, or is not made of rules;
+/// `CHECK_GROUP_COLUMN_UNKNOWN` when the table has no such column.
+pub fn check_groups(
+    node: &str,
+    criteria: &DefRef,
+    set: &CriteriaSet,
+    input: &UserTable,
+    by: &RowGroups,
+) -> Result<Checks, Vec<ProfileError>> {
+    let Some(column) = input.columns.iter().find(|c| c.key == by.column) else {
+        return Err(vec![ProfileError::new(
+            "CHECK_GROUP_COLUMN_UNKNOWN",
+            format!("Bảng vào không có cột nhóm “{}”.", by.column),
+        )]);
+    };
+    let records = &input.table.records;
+    let results = criteria::evaluate_lines(set, &input.columns, records)?;
+    let key = std::slice::from_ref(&by.column);
+    let mut order: Vec<Option<Vec<String>>> = Vec::new();
+    let mut members: BTreeMap<Option<Vec<String>>, Vec<usize>> = BTreeMap::new();
+    for (index, record) in records.iter().enumerate() {
+        let lines = members.entry(group_of(record, key)).or_default();
+        if lines.is_empty() {
+            order.push(group_of(record, key));
+        }
+        lines.push(index);
+    }
+    order.sort_by_key(Option::is_none);
+    let compiled = set.compiled(&input.columns);
+    let name = column.label.as_deref().unwrap_or(&column.key);
+    let checked = order
+        .into_iter()
+        .map(|group| {
+            let lines = &members[&group];
+            let own: Vec<RecordResult> = lines.iter().map(|i| results[*i].clone()).collect();
+            let rows = rows_of(lines.iter().map(|i| &records[*i]));
+            let outcome = if group.is_some() {
+                by.pass.of(&own)
+            } else {
+                Outcome::InsufficientData
+            };
+            let failing = rows_of(
+                lines
+                    .iter()
+                    .filter(|i| results[**i].outcome == Outcome::FullMatch)
+                    .map(|i| &records[*i]),
+            );
+            let failing = if failing.is_empty() {
+                Vec::new()
+            } else {
+                sources(&input.files, &failing)
+            };
+            let label = group.as_ref().map_or_else(
+                || format!("Để trống cột “{name}”"),
+                |_| {
+                    let cell = records[lines[0]].cells.get(&by.column);
+                    cell.and_then(|c| c.raw.as_deref())
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string()
+                },
+            );
+            Checked {
+                label,
+                record_ref: file_record_ref(&input.files, &rows, group.as_deref()),
+                sources: sources(&input.files, &rows),
+                group: Some(group_lines(by, name, lines, &own, &failing)),
+                result: group_result(&compiled, rows, outcome, &own),
+            }
+        })
+        .collect();
+    Ok(finish(node, criteria, &compiled, None, checked))
+}
+
+/// The result of a group as one record: a rule fails when it fails for a
+/// line, and the severity is that of the most severe one.
+fn group_result(
+    set: &CriteriaSet,
+    rows: Vec<SourceRow>,
+    outcome: Outcome,
+    lines: &[RecordResult],
+) -> RecordResult {
+    let severity = if outcome == Outcome::FullMatch {
+        lines
+            .iter()
+            .filter(|line| line.outcome == Outcome::FullMatch)
+            .filter_map(|line| line.severity)
+            .min()
+    } else {
+        set.severity.get(&outcome).copied()
+    };
+    let rules = if outcome == Outcome::FullMatch {
+        set.rules()
+            .iter()
+            .enumerate()
+            .map(|(i, rule)| {
+                let truth = lines
+                    .iter()
+                    .fold(Truth::False, |any, line| any.or(line.rules[i].1));
+                (rule.id.clone(), truth)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    RecordResult {
+        rows,
+        criteria: Vec::new(),
+        rules,
+        outcome,
+        severity,
+    }
+}
+
+fn group_lines(
+    by: &RowGroups,
+    name: &str,
+    lines: &[usize],
+    results: &[RecordResult],
+    failing: &[Value],
+) -> Group {
+    let count = |outcome: Outcome| results.iter().filter(|r| r.outcome == outcome).count();
+    let open = match count(Outcome::InsufficientData) {
+        0 => String::new(),
+        unknown => format!(", {unknown} dòng chưa đủ dữ liệu"),
+    };
+    let note = format!(
+        " · nhóm theo “{name}”: {}/{} dòng đạt{open}",
+        count(Outcome::NoMatch),
+        results.len()
+    );
+    let evidence: Vec<Value> = results
+        .iter()
+        .map(|r| {
+            let failed: Vec<&str> = r
+                .rules
+                .iter()
+                .filter(|(_, truth)| *truth == Truth::True)
+                .map(|(id, _)| id.as_str())
+                .collect();
+            json!({ "rows": r.rows, "outcome": r.outcome, "rules": failed })
+        })
+        .collect();
+    Group {
+        evidence: json!({
+            "column": by.column,
+            "pass": by.pass,
+            "lines": evidence,
+            "failing_sources": failing,
+        }),
+        note,
+        lines: lines
+            .iter()
+            .zip(results)
+            .map(|(index, r)| LineOutcome {
+                index: *index,
+                outcome: r.outcome,
+                severity: r.severity,
+            })
+            .collect(),
+    }
 }
 
 /// Runs a criteria set on a file's table.
@@ -1140,15 +1612,16 @@ pub fn check_file(
             let group = (!input.group_by.is_empty())
                 .then(|| group_of(record, &input.group_by))
                 .flatten();
+            let mut record_ref = file_record_ref(&input.files, &result.rows, group.as_deref());
+            if !record.parts.is_empty() {
+                // Two pairs may have the same rows, the other way round.
+                record_ref["link"] = json!([record.group_rows, record.parts]);
+            }
             Checked {
                 label: record_label(&result, group.as_deref()),
-                record_ref: json!({
-                    "file": input.file.sha256,
-                    "sheet": input.file.sheet,
-                    "rows": result.rows,
-                    "group": group,
-                }),
-                sources: vec![source(&input.file, &result.rows)],
+                record_ref,
+                sources: sources(&input.files, &result.rows),
+                group: None,
                 result,
             }
         })
@@ -1184,15 +1657,17 @@ pub fn check_reconciled(
             let rows: Vec<_> = result
                 .rows
                 .iter()
-                .filter_map(|row| input.table.rows.get((*row as usize).saturating_sub(1)))
+                .filter_map(|row| input.table.rows.get((row.row as usize).saturating_sub(1)))
                 .collect();
             let keys: Vec<&Vec<String>> = rows.iter().map(|row| &row.key).collect();
-            let left: Vec<u32> = rows.iter().flat_map(|row| row.left_rows.clone()).collect();
-            let right: Vec<u32> = rows.iter().flat_map(|row| row.right_rows.clone()).collect();
+            let left: Vec<SourceRow> = rows.iter().flat_map(|row| row.left_rows.clone()).collect();
+            let right: Vec<SourceRow> =
+                rows.iter().flat_map(|row| row.right_rows.clone()).collect();
             Checked {
                 label: keys.first().map(|key| key.join(" · ")).unwrap_or_default(),
                 record_ref: json!({ "keys": keys }),
-                sources: vec![source(&input.left, &left), source(&input.right, &right)],
+                sources: both_sources(input, &left, &right),
+                group: None,
                 result,
             }
         })

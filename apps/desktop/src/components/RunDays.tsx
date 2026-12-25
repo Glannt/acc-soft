@@ -1,4 +1,5 @@
 import { formatDate, formatNumber } from "../lib/format";
+import { undecidedText } from "../lib/classify";
 import { dayRuns, dayState } from "../lib/folderDays";
 import type { DayChoice, FolderDay } from "../lib/folderDays";
 import type { EditorRun } from "../types";
@@ -22,10 +23,13 @@ function ResultCell({ result }: { result: DayResult | undefined }) {
   if (result.state === "error") {
     return <Badge tone="error">{result.message}</Badge>;
   }
-  const { status, findings } = result.run;
-  const count = `${formatNumber(findings.length)} kết quả`;
+  const { status, findings, nodes } = result.run;
+  const undecided = undecidedText(nodes);
+  const count = `${formatNumber(findings.length)} kết quả${
+    undecided ? ` · ${undecided} chưa đủ dữ liệu` : ""
+  }`;
   return status === "COMPLETED" ? (
-    <Badge tone={findings.length > 0 ? "warn" : "ok"}>{count}</Badge>
+    <Badge tone={findings.length > 0 || undecided ? "warn" : "ok"}>{count}</Badge>
   ) : (
     <Badge tone="error">Có bước lỗi · {count}</Badge>
   );

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
-import { listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
+import { listClassifications, listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
 import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
-import { EXCEL_KIND, FOLDER_KIND } from "../lib/tableFilter";
+import { CLASSIFY_KIND, EXCEL_KIND, FOLDER_KIND } from "../lib/tableFilter";
 import { NODE_WIDTH } from "../lib/workflow";
 
 /** Height a badge adds below a step's title. */
@@ -13,6 +13,7 @@ const BADGED: Record<string, { param: string; label: string; empty: string }> = 
   "source.excel": { param: "schema", label: "Khai báo cột", empty: "Chưa khai báo cột" },
   "reconcile.tables": { param: "set", label: "Cấu hình đối soát", empty: "Chưa chọn cấu hình đối soát" },
   "check.criteria": { param: "criteria", label: "Bộ tiêu chí", empty: "Chưa chọn bộ tiêu chí" },
+  [CLASSIFY_KIND]: { param: "classification", label: "Cột kết quả", empty: "Chưa có loại nào" },
 };
 
 export interface StepRef {
@@ -50,16 +51,19 @@ export function useStepNames(refs: string): Map<string, string> {
     let live = true;
     const named = (kind: string, sets: { key: string; definition: { name: string } }[]) =>
       sets.map((s) => [`${kind}:${s.key}`, s.definition.name] as [string, string]);
-    Promise.all([listSourceSchemas(), listReconcileSets(), listCriteriaSets()])
-      .then(([schemas, sets, criteria]) => withRunDefinitions({ schemas, sets, criteria }, run))
+    Promise.all([listSourceSchemas(), listReconcileSets(), listCriteriaSets(), listClassifications()])
+      .then(([schemas, sets, criteria, classifications]) =>
+        withRunDefinitions({ schemas, sets, criteria, classifications }, run),
+      )
       .then(
-        ({ schemas, sets, criteria }) =>
+        ({ schemas, sets, criteria, classifications }) =>
           live &&
           setNames(
             new Map([
               ...named("source.excel", schemas),
               ...named("reconcile.tables", sets),
               ...named("check.criteria", criteria),
+              ...named(CLASSIFY_KIND, classifications),
             ]),
           ),
       )

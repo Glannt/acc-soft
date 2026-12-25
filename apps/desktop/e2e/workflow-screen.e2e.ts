@@ -434,6 +434,15 @@ test('CR-019: Chạy thử runs the draft and says nothing is stored', async ({
   await dialog.getByRole('button', { name: 'Chạy thử' }).click();
   await expect(dialog.getByText('Chạy thử — không lưu kết quả')).toBeVisible();
   // CR-022: the result on the diagram; a picked step shows its own result.
+  // Owner 24/12/2026: the last result is in view at once; a list picks a step.
+  const stages = dialog.getByRole('combobox', { name: 'Xem kết quả của' });
+  await expect(stages).toBeInViewport();
+  await expect(stages).toHaveText('Kết quả cuối');
+  await stages.click();
+  await page.getByRole('listbox').getByRole('option').nth(1).click();
+  const stage = dialog.getByRole('region', { name: 'Kết quả đang xem' });
+  await expect(stage).toContainText(/ · vào \d+ · ra \d+/);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
   const onDiagram = dialog.getByRole('group', { name: 'Kết quả trên sơ đồ' });
   await expect(onDiagram.locator('.wf-node').first()).toBeVisible();
   await onDiagram.locator('.wf-node').first().click();

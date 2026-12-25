@@ -36,7 +36,7 @@ fn money(amount: Option<i64>) -> CellValue {
 
 fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
     TableRecord {
-        row,
+        row: row.into(),
         cells: cells
             .iter()
             .map(|(key, value)| {
@@ -53,6 +53,7 @@ fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
             })
             .collect::<BTreeMap<_, _>>(),
         group_rows: Vec::new(),
+        parts: Vec::new(),
     }
 }
 
@@ -106,7 +107,7 @@ fn summary(results: &[RecordResult]) -> Summary {
                 .filter(|(_, t)| *t == Truth::True)
                 .map(|(id, _)| id.clone())
                 .collect();
-            (r.rows[0], r.outcome, r.severity, failed)
+            (r.rows[0].row, r.outcome, r.severity, failed)
         })
         .collect()
 }

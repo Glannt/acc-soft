@@ -1,10 +1,14 @@
+import { LINK_OPS, linkDraft, linkedColumns } from "../lib/tableLink";
 import { useEffect, useState } from "react";
 
-import { listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
+import { listClassifications, listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
 import { severityLabels } from "../lib/audit";
 import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
 import { paramValueText } from "../lib/plainWorkflow";
-import { EXCEL_KIND, FOLDER_KIND, readsWorkbook } from "../lib/tableFilter";
+import { classifyDraft } from "../lib/classify";
+import { GROUP_PASS, rowGroupsOf } from "../lib/rowGroups";
+import { whenSummary } from "../lib/conditionalDraft";
+import { CLASSIFY_KIND, LINK_KIND, EXCEL_KIND, FOLDER_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
 import { COLUMN_TYPES } from "../lib/sourceSchema";
 import type {
   DefinitionVersion,
@@ -63,9 +67,12 @@ export function StepSummary({
   const run = useRunDefinitions();
   useEffect(() => {
     let live = true;
-    Promise.all([listSourceSchemas(), listReconcileSets(), listCriteriaSets()])
-      .then(([schemas, sets, criteria]) => live && setSaved(withRunDefinitions({ schemas, sets, criteria }, run)))
-      .catch(() => live && setSaved(run ?? { schemas: [], sets: [], criteria: [] }));
+    Promise.all([listSourceSchemas(), listReconcileSets(), listCriteriaSets(), listClassifications()])
+      .then(
+        ([schemas, sets, criteria, classifications]) =>
+          live && setSaved(withRunDefinitions({ schemas, sets, criteria, classifications }, run)),
+      )
+      .catch(() => live && setSaved(run ?? { schemas: [], sets: [], criteria: [], classifications: [] }));
     return () => {
       live = false;
     };
@@ -80,6 +87,13 @@ export function StepSummary({
     for (const column of [...schema.definition.columns, ...(schema.columns ?? [])]) {
       columnLabel.set(column.key, column.label ?? column.key);
     }
+  }
+  // CR-044 §4: the columns a "Ghép bảng" step names and adds.
+  for (const other of nodes.filter((n) => n.kind === LINK_KIND)) {
+    linkedColumns(other.params, [], []).forEach((c) => columnLabel.set(c.key, c.label ?? c.key));
+    linkDraft(other.params)?.columns.forEach((c) => {
+      if (c.key !== c.column) columnLabel.set(c.key, c.name);
+    });
   }
   // Columns of a reconciliation table: presence and each comparison's result.
   columnLabel.set("presence", "Có ở cả hai tệp");
@@ -103,7 +117,9 @@ export function StepSummary({
           ? used(saved.sets, other.params.set, other.params.set_version)
           : other.kind === "check.criteria"
             ? used(saved.criteria, other.params.criteria, other.params.criteria_version)
-            : null)?.definition.name;
+            : other.kind === CLASSIFY_KIND
+              ? used(saved.classifications, other.params.classification, other.params.classification_version)
+              : null)?.definition.name;
     return name ? `${other.label} “${name}”` : other.label;
   };
   const terms = (items: ReconcileTerm[]) =>
@@ -132,7 +148,11 @@ export function StepSummary({
     ) : (
       <>
         <p>
-          {node.kind === FOLDER_KIND ? "Mỗi ngày đọc một tệp trong thư mục" : "Đọc tệp"} theo khai báo <strong>“{schema.definition.name}”</strong> (v{schema.version}).
+          {mergesDays({ type: node.kind, params: node.params })
+            ? "Gộp các tệp trong khoảng ngày thành một bảng, đọc"
+            : node.kind === FOLDER_KIND
+              ? "Mỗi ngày đọc một tệp trong thư mục"
+              : "Đọc tệp"} theo khai báo <strong>“{schema.definition.name}”</strong> (v{schema.version}).
         </p>
         <dl className="wf-facts">
           <div>
@@ -208,6 +228,64 @@ export function StepSummary({
         </div>
       </>
     );
+  } else if (node.kind === LINK_KIND) {
+    // CR-044 §4: the sentence of the step, from its own parameters.
+    const link = linkDraft(node.params);
+    const op = Object.fromEntries(LINK_OPS.map((o) => [o.op, o.label]));
+    body = !link ? (
+      <p>Chưa có cách ghép.</p>
+    ) : (
+      <>
+        <p>
+          Ghép vào <strong>“{link.name}”</strong>: mỗi dòng bảng trái với mọi dòng bảng phải thỏa các điều kiện sau.
+        </p>
+        <ul className="wf-summary-list">
+          {link.keys.map((k, i) => (
+            <li key={`k${i}`}>
+              {col(k.left)} bằng {col(k.right)}
+            </li>
+          ))}
+          {link.conditions.map((c, i) => (
+            <li key={`c${i}`}>
+              {col(c.left)} {op[c.op]} {col(c.right)}
+            </li>
+          ))}
+          {link.time && (
+            <li>
+              {col(link.time.right)} từ {link.time.before || "không giới hạn"} phút trước đến{" "}
+              {link.time.after || "không giới hạn"} phút sau {col(link.time.left)}
+            </li>
+          )}
+        </ul>
+        <h4>Cột lấy ra ({link.columns.length})</h4>
+        <Limited items={link.columns.map((c) => c.name)} />
+      </>
+    );
+  } else if (node.kind === CLASSIFY_KIND) {
+    // CR-044 §5: the classes in the order they are tried.
+    const conditions =
+      saved && used(saved.classifications, node.params.classification, node.params.classification_version);
+    const draft = classifyDraft(node.params, conditions?.definition ?? null);
+    body = !saved ? (
+      <p className="muted">Đang đọc các loại…</p>
+    ) : draft.classes.length === 0 ? (
+      <p>Chưa có loại nào.</p>
+    ) : (
+      <>
+        <p>
+          Thêm cột <strong>“{draft.name}”</strong>. Mỗi dòng nhận loại đầu tiên khớp, xét từ trên xuống; không khớp loại
+          nào thì vào “Chưa phân loại”, thiếu dữ liệu để xét thì vào “Chưa đủ dữ liệu”.
+        </p>
+        <h4>Các loại ({draft.classes.length})</h4>
+        <ol className="wf-summary-list">
+          {draft.classes.map((c) => (
+            <li key={c.id}>
+              <strong>{c.name}</strong>: {whenSummary(c.when, draft.criteria)}
+            </li>
+          ))}
+        </ol>
+      </>
+    );
   } else if (node.kind === "reconcile.tables") {
     const set = saved && used(saved.sets, node.params.set, node.params.set_version);
     body = !saved ? (
@@ -248,6 +326,7 @@ export function StepSummary({
   } else if (node.kind === "check.criteria") {
     const set = saved && used(saved.criteria, node.params.criteria, node.params.criteria_version);
     const combination = set?.definition.combination;
+    const groups = rowGroupsOf(node.params);
     body = !saved ? (
       <p className="muted">Đang đọc bộ tiêu chí…</p>
     ) : !set || !combination ? (
@@ -255,9 +334,14 @@ export function StepSummary({
     ) : (
       <>
         <p>
-          Kiểm tra từng dòng của bảng vào theo bộ tiêu chí{" "}
+          Kiểm tra {groups ? "các dòng của bảng vào theo nhóm" : "từng dòng của bảng vào"} theo bộ tiêu chí{" "}
           <strong>“{set.definition.name}”</strong> (v{set.version}).
         </p>
+        {groups && (
+          <p>
+            Nhóm theo <strong>{col(groups.column)}</strong>, đạt khi {GROUP_PASS[groups.pass].toLowerCase()}.
+          </p>
+        )}
         {combination.kind === "CONDITIONAL" || combination.kind === "RULES" ? (
           <>
             <h4>Quy tắc ({combination.rules.length})</h4>
@@ -296,6 +380,7 @@ export function StepSummary({
         [FOLDER_KIND]: [run.schemas, node.params.schema],
         "reconcile.tables": [run.sets, node.params.set],
         "check.criteria": [run.criteria, node.params.criteria],
+        [CLASSIFY_KIND]: [run.classifications, node.params.classification],
       }
     : {};
   const ref = kept[node.kind];
@@ -310,7 +395,7 @@ export function StepSummary({
       <dl className="wf-facts">
         <div>
           <dt>Nhận từ</dt>
-          <dd>{from.length === 0 ? "Không" : from.map((edge) => (edge.dataLabel ? `${labelOf(edge.fromNode)} (${edge.dataLabel})` : labelOf(edge.fromNode))).join(", ")}</dd>
+          <dd>{from.length === 0 ? "Không" : from.map((edge) => (edge.branch || edge.dataLabel ? `${labelOf(edge.fromNode)} (${edge.branch || edge.dataLabel})` : labelOf(edge.fromNode))).join(", ")}</dd>
         </div>
         <div>
           <dt>Gửi tới</dt>

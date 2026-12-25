@@ -3,7 +3,7 @@ import { Plus, X } from 'lucide-react';
 
 import { errorMessage, listSourceSchemas } from '../api';
 import { columnName } from '../lib/reconcileSet';
-import { columnsAfter, fileTableColumns, tableSource } from '../lib/tableFilter';
+import { schemaOf, tableSource, upstreamColumns } from '../lib/tableFilter';
 import {
   MAX_TOTAL_COLUMNS,
   MAX_TOTALS,
@@ -37,16 +37,11 @@ interface Side {
 /** The table reaching `port` of the step, through Lọc bảng / Gom nhóm steps. */
 export function totalsSide(definition: Definition, nodeId: string, port: TotalSide, schemas: Schemas): Side | null {
   const upstream = tableSource(definition, nodeId, port);
-  const key = upstream?.source.params.schema;
-  const pinned = upstream?.source.params.schema_version;
-  const schema = schemas
-    .filter((s) => s.key === key)
-    .sort((a, b) => b.version - a.version)
-    .find((s) => typeof pinned !== 'number' || s.version === pinned);
+  const schema = upstream && schemaOf(upstream.source, schemas);
   return upstream && schema
     ? {
         name: schema.definition.code || schema.definition.name,
-        columns: columnsAfter(fileTableColumns(schema, upstream.tableKey), upstream.steps),
+        columns: upstreamColumns(upstream, schemas),
       }
     : null;
 }

@@ -311,6 +311,8 @@ export interface WorkflowEdge {
   toPort: string;
   /** What travels on it, e.g. "Chi tiết hóa đơn". */
   dataLabel: string;
+  /** CR-044: the name of the output when the step has several alike ("Tất cả", a class). */
+  branch?: string | null;
 }
 
 /** A workflow version drawn as a diagram, read only (WF-030). */
@@ -356,6 +358,13 @@ export interface WorkflowRun {
   rerunnable: boolean;
 }
 
+/** CR-044 §5: how many rows one output of a "Phân loại" step got; `label` as it was when it ran. */
+export interface RunBranch {
+  port: string;
+  label: string;
+  records: number;
+}
+
 /** One step of a logged run: codes and counts only. */
 export interface WorkflowNodeRun {
   seq: number;
@@ -365,9 +374,13 @@ export interface WorkflowNodeRun {
   skipKind: SkipKind | null;
   skipNode: string | null;
   errorCode: string | null;
+  /** CR-044: the file that stopped the step. */
+  errorFile?: string | null;
   recordsIn: number;
   recordsOut: number;
   durationMs: number;
+  /** CR-044 §5: rows of each output of a "Phân loại" step; empty for other steps. */
+  branches?: RunBranch[];
   missingInputs: string[];
   /** Finding codes this step produces (rule steps only). */
   ruleCodes: string[];
@@ -404,6 +417,7 @@ export interface StepDefinitions {
   schemas: DefinitionVersion<SourceSchemaDefinition>[];
   sets: DefinitionVersion<ReconcileSetDefinition>[];
   criteria: DefinitionVersion<CriteriaSetDefinition>[];
+  classifications: DefinitionVersion<ClassificationDefinition>[];
 }
 
 // --- Workflow editing (WF-040, WF-041) ------------------------------------
@@ -421,6 +435,8 @@ export type WorkflowDataType =
 
 export interface CatalogPort {
   name: string;
+  /** Set when the data type does not tell the outputs of a step apart; the user's name for a class. */
+  label?: string | null;
   /** Fixed type, or chosen by the step's `file` parameter. */
   data: { kind: "fixed"; type: WorkflowDataType } | { kind: "by_file" };
   required: boolean;
@@ -440,7 +456,18 @@ export interface CatalogParam {
     /** CR-023: 1..max_items texts of at most max_chars each. */
     | { kind: "list"; max_items: number; max_chars: number }
     /** CR-034: the totals of a "Tính tổng" step (set in its dialog). */
-    | { kind: "totals"; max_items: number; max_columns: number; max_chars: number };
+    | { kind: "totals"; max_items: number; max_columns: number; max_chars: number }
+    /** CR-044 §5.1: the classes of a "Phân loại" step, each an output (`outputsOf`). */
+    | { kind: "classes"; max_items: number; max_chars: number }
+    /** CR-044 §4: how a "Ghép bảng" step joins (set in its dialog). */
+    | {
+        kind: "link";
+        max_keys: number;
+        max_conditions: number;
+        max_columns: number;
+        max_minutes: number;
+        max_chars: number;
+      };
   required: boolean;
 }
 
@@ -653,8 +680,8 @@ export type MatchOutcome = "FULL_MATCH" | "PARTIAL_MATCH" | "NO_MATCH" | "INSUFF
 export interface ReconcileRow {
   key: string[];
   presence: "BOTH" | "LEFT_ONLY" | "RIGHT_ONLY";
-  left_rows: number[];
-  right_rows: number[];
+  left_rows: SourceRow[];
+  right_rows: SourceRow[];
   left_duplicate: boolean;
   right_duplicate: boolean;
   comparisons: {
@@ -679,12 +706,15 @@ export interface ReconcileTableData {
   labels?: Record<string, string>;
 }
 
+/** An Excel row: its number, or `[file, row]` in any file but the first of a table read from several. */
+export type SourceRow = number | [number, number];
+
 /** A problem found while reading a file through its schema; no cell values. */
 export interface TableIssue {
   code: string;
   blocking: boolean;
   column: string | null;
-  rows: number[];
+  rows: SourceRow[];
   message: string;
 }
 
@@ -723,7 +753,7 @@ export type CriteriaTest =
   | { op: "COMPARE"; cmp: CompareOp; left?: Operand; right: Operand; high?: Operand };
 
 export type TextMatchOp = "TEXT_EQ" | "TEXT_NE" | "STARTS_WITH" | "ENDS_WITH" | "CONTAINS" | "NOT_CONTAINS" | "MATCHES";
-export type CompareOp = "EQ" | "NE" | "GT" | "GTE" | "LT" | "LTE" | "BETWEEN";
+export type CompareOp = "EQ" | "NE" | "GT" | "GTE" | "LT" | "LTE" | "BETWEEN" | "SAME_DAY" | "OTHER_DAY";
 export type ArithOp = "ADD" | "SUB" | "MUL" | "DIV" | "ABS";
 /** WF-114 (CR-010 §6.2.1): division rounding, chosen by the user. */
 export type Rounding = { mode: "NONE" } | { mode: "DOWN" | "UP"; scale: number };
@@ -775,6 +805,8 @@ export interface CriterionDefinition {
 
 /** CR-033 (Q-33.2): a criteria set copying a library criterion, and the workflows reading it. */
 export interface CriterionUse {
+  /** CR-044 §5: a "Phân loại" step's conditions count too, when a workflow reads them. */
+  kind: "CRITERIA_SET" | "CLASSIFICATION";
   set_key: string;
   set_name: string;
   workflows: { key: string; name: string; versions: number[] }[];
@@ -872,13 +904,39 @@ export interface CriteriaSetDefinition {
   message: string;
 }
 
+/** CR-044 §5: the conditions of a "Phân loại" step; the classes' names are in the step. */
+export interface ClassificationDefinition {
+  /** The result column's name. */
+  name: string;
+  criteria: CriterionDefinition[];
+  /** In the order they are tried; a row is of the first one that holds. */
+  classes: { id: string; when: ConditionalCondition[] }[];
+}
+
+/** One sample file split by a classification, not stored; `counts` is `null` when the file has a blocking issue. */
+export interface ClassificationPreview {
+  side: ReconcilePreviewSide;
+  /** `classes` in the order of the classification. */
+  counts: { classes: number[]; unclassified: number; insufficient: number } | null;
+}
+
+/** One side of a preview: a sample file and the schema to read it with. */
+export interface PreviewSource {
+  path: string;
+  schema: SourceSchemaDefinition;
+  /** CR-027: the "Gom nhóm" step between the file and the step previewed. */
+  group?: TableGroupParams;
+  /** CR-038: which table of the file; absent = its first. */
+  table?: string;
+}
+
 /** What a check reads in a preview. */
 export type CheckInput =
-  | { kind: "FILE"; source: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams; table?: string } }
+  | { kind: "FILE"; source: PreviewSource }
   | {
       kind: "RECONCILE";
-      left: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams; table?: string };
-      right: { path: string; schema: SourceSchemaDefinition; group?: TableGroupParams; table?: string };
+      left: PreviewSource;
+      right: PreviewSource;
       set: ReconcileSetDefinition;
     };
 
@@ -915,8 +973,12 @@ export interface EditorRunNode {
   nodeKind: string;
   status: "SUCCEEDED" | "FAILED" | "SKIPPED" | "INSUFFICIENT_DATA";
   errorCode: string | null;
+  /** CR-044: the file that stopped the step. */
+  errorFile?: string | null;
   recordsIn: number;
   recordsOut: number;
+  /** CR-044 §5: rows of each output of a "Phân loại" step. */
+  branches?: RunBranch[];
   /** CR-022: the finding codes this step produces. */
   ruleCodes: string[];
 }
@@ -936,6 +998,8 @@ export interface ScannedFile {
   path: string;
   name: string;
   date: string | null;
+  /** First and last day the name gives; `null` when it is not clear. */
+  days: [string, string] | null;
 }
 
 /** A run started from the editor: a trial (nothing stored) or a real run. */
@@ -962,22 +1026,53 @@ export interface EditorRun {
 
 // --- Definition approval (WF-079) -------------------------------------------
 
-export type DefinitionKind = "SOURCE_SCHEMA" | "RECONCILE_SET" | "CRITERIA_SET";
+export type DefinitionKind = "SOURCE_SCHEMA" | "RECONCILE_SET" | "CRITERIA_SET" | "CLASSIFICATION";
 
 /** One cell of a file read through a schema (WF-097). */
 export interface SourceCell {
   raw: string | null;
   value: CellValue;
   column: string;
-  row?: number;
+  row?: SourceRow;
 }
 
 /** One kept row of the file, by column key. */
 export interface SourceRecord {
-  row: number;
+  row: SourceRow;
   cells: Record<string, SourceCell>;
   /** CR-027: every source row of a record a "Gom nhóm" step made; absent for a sheet row. */
-  group_rows?: number[];
+  group_rows?: SourceRow[];
+  /** CR-044 §4: how many of `group_rows` come from each joined table, in order. */
+  parts?: number[];
+}
+
+/** CR-044 §6: what a "Ghép bảng" step does with sample files. */
+export interface LinkPreview {
+  left_columns: SchemaColumn[];
+  right_columns: SchemaColumn[];
+  /** Left rows the search finds; `lines` holds the first ones. */
+  total: number;
+  lines: {
+    record: SourceRecord;
+    result: string;
+    matches: number;
+    candidates: { record: SourceRecord; matched: boolean; reasons: string[] }[];
+    candidate_total: number;
+  }[];
+}
+
+/** CR-044 §6: the source lines of an order on a card. */
+export interface CardLines {
+  columns: SchemaColumn[];
+  rows: SourceRecord[];
+}
+
+/** A file the rows of a joined table come from. */
+export interface TableFile {
+  path: string;
+  sha256: string;
+  schema: string;
+  schema_version: number;
 }
 
 /** One page of a file read through a step's schema (WF-097). */
@@ -1011,8 +1106,8 @@ export interface RunReconcile {
   nodeId: string;
   setKey: string;
   setVersion: number;
-  left: { fileName: string; sheet: string; name: string };
-  right: { fileName: string; sheet: string; name: string };
+  left: { fileName: string; files?: string[]; sheet: string; name: string };
+  right: { fileName: string; files?: string[]; sheet: string; name: string };
   table: ReconcileTableData;
 }
 
@@ -1063,12 +1158,19 @@ export interface CheckRecordResult {
   outcome: MatchOutcome;
   severity: Severity | null;
   hasFinding: boolean;
+  /** CR-044 §5.2: the lines of a group, by their place in `input.rows`. */
+  lines?: { index: number; outcome: MatchOutcome; severity: Severity | null }[];
 }
 
 /** CR-023: a "Lọc bảng" step's kept columns and first lines after a run. */
 export interface FilterTable {
   nodeId: string;
   fileName: string;
+  /** Every file by its number in the rows; absent in runs saved before CR-044. */
+  files?: string[];
+  /** CR-044 §4: the joined tables, by a row's `parts`, and their files; empty for other tables. */
+  parts?: string[];
+  sources?: TableFile[];
   sheet: string;
   columns: SchemaColumn[];
   total: number;

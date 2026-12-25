@@ -3,11 +3,12 @@
 //! and its place in the file; rows left out by the filter and blank rows are
 //! counted. Nothing here decides accounting meaning.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::fmt;
 
 use calamine::{Data, Range};
 use chrono::NaiveDateTime;
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 
 use crate::cell;
 use crate::daily_preset::Excluded;
@@ -34,6 +35,50 @@ pub enum CellValue {
     Invalid(&'static str),
 }
 
+/// A 1-based Excel row and the file it is in (LNK-002): a table may be read
+/// from several files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SourceRow {
+    /// Position of the file in the table's list of files.
+    pub file: u16,
+    pub row: u32,
+}
+
+impl From<u32> for SourceRow {
+    /// A row of the first (or only) file.
+    fn from(row: u32) -> Self {
+        Self { file: 0, row }
+    }
+}
+
+impl PartialEq<u32> for SourceRow {
+    fn eq(&self, row: &u32) -> bool {
+        *self == Self::from(*row)
+    }
+}
+
+impl fmt::Display for SourceRow {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.row)?;
+        if self.file > 0 {
+            write!(f, " (tệp {})", u32::from(self.file) + 1)?;
+        }
+        Ok(())
+    }
+}
+
+/// The plain number for the first file, as stored before LNK-002;
+/// `[file, row]` for the others.
+impl Serialize for SourceRow {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.file == 0 {
+            self.row.serialize(serializer)
+        } else {
+            (self.file, self.row).serialize(serializer)
+        }
+    }
+}
+
 /// One cell: raw text (as read), typed value and column letter.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TableCell {
@@ -43,30 +88,49 @@ pub struct TableCell {
     /// 1-based row of the cell when it is not the record's row (a value the
     /// end-of-day report wraps onto the next line).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub row: Option<u32>,
+    pub row: Option<SourceRow>,
 }
 
 /// One kept row of the sheet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TableRecord {
-    /// 1-based Excel row.
-    pub row: u32,
+    pub row: SourceRow,
     pub cells: BTreeMap<String, TableCell>,
     /// WF-089: every source row of a record that stands for a whole group
     /// (order table); empty for a sheet row.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub group_rows: Vec<u32>,
+    pub group_rows: Vec<SourceRow>,
+    /// CR-044 §4: how many of `group_rows` come from each table a "Ghép
+    /// bảng" step joined, in order (0 = no match); empty for other records.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<u32>,
 }
 
 impl TableRecord {
-    /// The 1-based source rows the record comes from.
+    /// The source rows the record comes from, each once.
     #[must_use]
-    pub fn source_rows(&self) -> Vec<u32> {
+    pub fn source_rows(&self) -> Vec<SourceRow> {
         if self.group_rows.is_empty() {
             vec![self.row]
         } else {
-            self.group_rows.clone()
+            let mut seen = HashSet::new();
+            self.group_rows
+                .iter()
+                .copied()
+                .filter(|row| seen.insert(*row))
+                .collect()
         }
+    }
+
+    /// Whether a cell, as read from the sheet, contains `needle` (already
+    /// lower case).
+    #[must_use]
+    pub fn contains(&self, needle: &str) -> bool {
+        self.cells.values().any(|cell| {
+            cell.raw
+                .as_deref()
+                .is_some_and(|raw| raw.to_lowercase().contains(needle))
+        })
     }
 }
 
@@ -77,7 +141,7 @@ pub struct TableIssue {
     /// `true` = the table cannot be used.
     pub blocking: bool,
     pub column: Option<String>,
-    pub rows: Vec<u32>,
+    pub rows: Vec<SourceRow>,
     pub message: String,
 }
 
@@ -98,6 +162,30 @@ impl SourceTable {
     #[must_use]
     pub fn is_usable(&self) -> bool {
         !self.issues.iter().any(|issue| issue.blocking)
+    }
+
+    /// Adds the lines of the same table read from another file, which is
+    /// number `file` of this table's files (LNK-003). Nothing is merged or
+    /// dropped; every row keeps its number in its own file.
+    pub fn append(&mut self, mut other: Self, file: u16) {
+        for record in &mut other.records {
+            record.row.file = file;
+            for row in &mut record.group_rows {
+                row.file = file;
+            }
+            for cell in record.cells.values_mut() {
+                if let Some(row) = &mut cell.row {
+                    row.file = file;
+                }
+            }
+        }
+        for row in other.issues.iter_mut().flat_map(|i| &mut i.rows) {
+            row.file = file;
+        }
+        self.records.append(&mut other.records);
+        self.issues.append(&mut other.issues);
+        self.blank_rows += other.blank_rows;
+        self.filtered_rows += other.filtered_rows;
     }
 }
 
@@ -189,7 +277,7 @@ fn read_daily(
             } else {
                 Excluded::PaymentGroup
             };
-            left_out.push((reason, total.record.row));
+            left_out.push((reason, total.record.row.row));
         }
     }
     left_out.sort_by_key(|(_, row)| *row);
@@ -504,12 +592,13 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
             table.blank_rows += 1;
         } else if keep(schema.row_filter.as_ref(), &cells) {
             table.records.push(TableRecord {
-                row: row + 1,
+                row: (row + 1).into(),
                 cells,
                 group_rows: Vec::new(),
+                parts: Vec::new(),
             });
         } else {
-            filtered.push(row + 1);
+            filtered.push((row + 1).into());
         }
     }
     report_filtered(&mut table, schema.row_filter.as_ref(), filtered);
@@ -537,10 +626,10 @@ fn report_excluded(table: &mut SourceTable, excluded: &[(Excluded, u32)]) {
             "dòng không phải chứng từ không đưa vào đối soát.",
         ),
     ] {
-        let rows: Vec<u32> = excluded
+        let rows: Vec<SourceRow> = excluded
             .iter()
             .filter(|(r, _)| *r == reason)
-            .map(|(_, row)| *row)
+            .map(|(_, row)| (*row).into())
             .collect();
         if !rows.is_empty() {
             let mut found = issue(code, false, None, format!("{} {message}", rows.len()));
@@ -551,7 +640,7 @@ fn report_excluded(table: &mut SourceTable, excluded: &[(Excluded, u32)]) {
 }
 
 /// WF-088: rows the row filter left out — count and positions, never values. Not blocking.
-fn report_filtered(table: &mut SourceTable, filter: Option<&RowFilter>, rows: Vec<u32>) {
+fn report_filtered(table: &mut SourceTable, filter: Option<&RowFilter>, rows: Vec<SourceRow>) {
     table.filtered_rows = rows.len();
     let Some(filter) = filter.filter(|_| !rows.is_empty()) else {
         return;
@@ -574,7 +663,7 @@ fn report_filtered(table: &mut SourceTable, filter: Option<&RowFilter>, rows: Ve
 
 /// WF-087: documents under no payment group are kept with the group unknown.
 fn report_unknown_groups(table: &mut SourceTable) {
-    let rows: Vec<u32> = table
+    let rows: Vec<SourceRow> = table
         .records
         .iter()
         .filter(|r| {
@@ -602,7 +691,7 @@ fn report_unknown_groups(table: &mut SourceTable) {
 
 fn report_cells(table: &mut SourceTable, columns: &[ColumnSpec]) {
     for column in columns {
-        let mut invalid: BTreeMap<&'static str, Vec<u32>> = BTreeMap::new();
+        let mut invalid: BTreeMap<&'static str, Vec<SourceRow>> = BTreeMap::new();
         let mut missing = Vec::new();
         for record in &table.records {
             match record.cells.get(&column.key).map(|cell| &cell.value) {

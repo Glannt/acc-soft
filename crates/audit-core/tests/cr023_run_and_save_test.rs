@@ -44,7 +44,7 @@ fn a_run_stores_nothing_until_saved_and_the_save_stores_what_was_shown() {
     let (left, right) = user_workbooks(dir.path());
     let mut conn = common::database();
     let key = user_workflow(&mut conn);
-    let files: BTreeMap<String, PathBuf> = user_files(&left, &right);
+    let files: BTreeMap<String, Vec<PathBuf>> = user_files(&left, &right);
 
     let shown = run_from_editor(&mut conn, &key, 1, DAY, &files, false).unwrap();
     assert_eq!(shown.mode, RunMode::Trial);

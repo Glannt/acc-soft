@@ -7,17 +7,20 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use workflow_engine::catalog::reads_workbook;
 use workflow_engine::execute::{NodeRun, RunStatus};
+use workflow_engine::model::PortRef;
 use workflow_engine::{Node, ValidatedWorkflow, WorkflowError, validate_json, validate_partial};
 
 use crate::definition_store::{self, DefinitionKind, DefinitionStatus, RunMode, StoredDefinition};
 use crate::finding::Finding;
+use crate::link::LinkPreview;
 use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
-use crate::workflow::{Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
+use crate::workflow::{Branch, Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
 use import_engine::time::now_vietnam_iso;
 
 pub(crate) fn sha256(text: &str) -> String {
@@ -459,10 +462,15 @@ pub fn overwrite_version(
 }
 
 /// The (kind, key param, version param) of each configuration a step reads.
-pub(crate) const DEFINITION_PARAMS: [(DefinitionKind, &str, &str); 3] = [
+pub(crate) const DEFINITION_PARAMS: [(DefinitionKind, &str, &str); 4] = [
     (DefinitionKind::SourceSchema, "schema", "schema_version"),
     (DefinitionKind::ReconcileSet, "set", "set_version"),
     (DefinitionKind::CriteriaSet, "criteria", "criteria_version"),
+    (
+        DefinitionKind::Classification,
+        "classification",
+        "classification_version",
+    ),
 ];
 
 /// Longest name of a workflow the user creates (WF-FR-015).
@@ -1110,7 +1118,7 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
     let not_possible = || AuditError::Workflow {
         code: "RERUN_NOT_POSSIBLE".to_string(),
     };
-    let inputs: Value = inputs
+    let mut inputs: Value = inputs
         .and_then(|json| serde_json::from_str(&json).ok())
         .ok_or_else(not_possible)?;
     let workflow = match load_version(conn, &id, &key, version) {
@@ -1129,6 +1137,12 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
     };
     let started_at = now_vietnam_iso();
     let run = run_workflow(conn, &workflow.validated, &request);
+    // What happened in the steps belongs to this run, not to the old one.
+    if let Some(inputs) = inputs.as_object_mut() {
+        inputs.remove("problem_files");
+        inputs.remove("branches");
+    }
+    add_happened(&mut inputs, &run.used);
     let origin = RunOrigin {
         trigger: "rerun",
         started_at: &started_at,
@@ -1172,6 +1186,10 @@ pub struct EditorRun {
     pub inputs: Option<Value>,
     /// CR-042 §5: the workbooks "Xuất Excel" steps wrote.
     pub exported: Vec<PathBuf>,
+    /// LNK-003: step id → the name of the file that stopped it.
+    pub problem_files: BTreeMap<String, String>,
+    /// CR-044 §5: "Phân loại" step → how many records each output got.
+    pub branches: BTreeMap<String, Vec<Branch>>,
 }
 
 fn reconciles_of(run: &WorkflowRun) -> Vec<crate::user_steps::UserReconciled> {
@@ -1194,6 +1212,12 @@ pub const FILTER_ROWS_SHOWN: usize = 500;
 pub struct FilterTable {
     pub node_id: String,
     pub file_name: String,
+    /// Every file by its number in the rows (LNK-003); empty for totals.
+    pub files: Vec<String>,
+    /// CR-044 §4: the tables joined into each row, by the row's `parts`.
+    pub parts: Vec<String>,
+    /// Where to read the source lines of a joined table, by file number.
+    pub sources: Vec<TableFile>,
     pub sheet: String,
     /// The kept columns of the line table.
     pub columns: Vec<import_engine::source_schema::ColumnSpec>,
@@ -1208,12 +1232,47 @@ pub struct FilterTable {
     pub issues: Vec<import_engine::source_table::TableIssue>,
 }
 
-fn filter_table(node_id: &str, table: &crate::user_steps::UserTable) -> FilterTable {
+/// A file a joined table's rows come from, to read its lines again
+/// ("Thẻ đơn", CR-044 §6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TableFile {
+    pub path: String,
+    pub sha256: String,
+    pub schema: String,
+    pub schema_version: i64,
+}
+
+/// The files of a joined table, in their order; empty for other tables.
+fn joined_files(table: &crate::user_steps::UserTable, used: &Used) -> Vec<TableFile> {
+    if table.parts.is_empty() {
+        return Vec::new();
+    }
+    let path = |file: &crate::user_steps::FileRef| {
+        let mut read = used.files.values().flatten();
+        read.find(|(_, f)| f == file)
+            .map(|(path, _)| path.to_string_lossy().into_owned())
+    };
+    table
+        .files
+        .iter()
+        .map(|file| TableFile {
+            path: path(file).unwrap_or_default(),
+            sha256: file.sha256.clone(),
+            schema: file.schema.key.clone(),
+            schema_version: file.schema.version,
+        })
+        .collect()
+}
+
+fn filter_table(node_id: &str, table: &crate::user_steps::UserTable, used: &Used) -> FilterTable {
     let (columns, lines) = (table.columns.clone(), table.table.clone());
     FilterTable {
         node_id: node_id.to_string(),
-        file_name: table.file.file_name.clone(),
-        sheet: table.file.sheet.clone(),
+        file_name: crate::user_steps::file_names(&table.files),
+        files: table.files.iter().map(|f| f.file_name.clone()).collect(),
+        parts: table.parts.clone(),
+        sources: joined_files(table, used),
+        sheet: crate::user_steps::sheet_names(&table.files),
         columns,
         total: lines.records.len(),
         filtered_rows: lines.filtered_rows,
@@ -1226,12 +1285,19 @@ fn filter_table(node_id: &str, table: &crate::user_steps::UserTable) -> FilterTa
 /// Its row is not an Excel row; each issue names its table in its message.
 fn totals_filter(node_id: &str, totals: &crate::user_steps::UserTotals) -> FilterTable {
     let file_name = match &totals.right {
-        Some(right) => format!("{} + {}", totals.left.file_name, right.file_name),
-        None => totals.left.file_name.clone(),
+        Some(right) => format!(
+            "{} + {}",
+            crate::user_steps::file_names(&totals.left),
+            crate::user_steps::file_names(right)
+        ),
+        None => crate::user_steps::file_names(&totals.left),
     };
     FilterTable {
         node_id: node_id.to_string(),
         file_name,
+        files: Vec::new(),
+        parts: Vec::new(),
+        sources: Vec::new(),
         sheet: String::new(),
         columns: totals.columns.clone(),
         total: totals.table.records.len(),
@@ -1248,11 +1314,19 @@ fn filters_of(run: &WorkflowRun) -> Vec<FilterTable> {
         .filter(|node| {
             matches!(
                 node.node_kind.as_str(),
-                "table.filter" | "table.group" | "table.totals"
+                "table.filter" | "table.group" | "table.link" | "table.totals" | "table.classify"
             )
         })
-        .filter_map(|node| match run.report.output(&node.node_id, "table") {
-            Some(Data::Table(table)) => Some(filter_table(&node.node_id, table)),
+        .map(|node| {
+            let port = if node.node_kind == "table.classify" {
+                "all"
+            } else {
+                "table"
+            };
+            (node, run.report.output(&node.node_id, port))
+        })
+        .filter_map(|(node, output)| match output {
+            Some(Data::Table(table)) => Some(filter_table(&node.node_id, table, &run.used)),
             Some(Data::Totals(totals)) => Some(totals_filter(&node.node_id, totals)),
             _ => None,
         })
@@ -1282,12 +1356,17 @@ fn checks_of(run: &WorkflowRun, workflow: &workflow_engine::model::Workflow) -> 
             let Some(Data::Findings(set)) = run.report.output(&node.id, "findings") else {
                 return None;
             };
-            let results: Vec<_> = set
+            let mut results: Vec<_> = set
                 .outcomes
                 .iter()
                 .filter(|outcome| outcome.node == node.id)
                 .cloned()
                 .collect();
+            // Of too many groups to show, the ones to look at come first.
+            // Lines keep their place: they are matched with the input rows.
+            if results.len() > FILTER_ROWS_SHOWN && results.iter().any(|r| !r.lines.is_empty()) {
+                results.sort_by_key(|r| r.outcome == crate::criteria::Outcome::NoMatch);
+            }
             let input = workflow
                 .edges
                 .iter()
@@ -1299,7 +1378,7 @@ fn checks_of(run: &WorkflowRun, workflow: &workflow_engine::model::Workflow) -> 
                         data => crate::workflow::table_input(data, node, "table")
                             .ok()
                             .flatten()
-                            .map(|table| filter_table(&node.id, table)),
+                            .map(|table| filter_table(&node.id, table, &run.used)),
                     },
                 );
             Some(CheckTable {
@@ -1336,25 +1415,37 @@ fn findings_of(run: &WorkflowRun) -> Vec<Finding> {
 /// run again, with their SHA-256) and every definition version.
 fn add_used(inputs: &mut Value, used: &Used) {
     let mut excel = serde_json::Map::new();
-    for (node, (path, file)) in &used.files {
-        excel.insert(
-            node.clone(),
-            json!({
-                "path": path.to_string_lossy(),
-                "file_name": file.file_name,
-                "sha256": file.sha256,
-            }),
-        );
+    for (node, files) in &used.files {
+        let mut read: Vec<Value> = files
+            .iter()
+            .map(|(path, file)| {
+                json!({
+                    "path": path.to_string_lossy(),
+                    "file_name": file.file_name,
+                    "sha256": file.sha256,
+                })
+            })
+            .collect();
+        // One file is stored as before LNK-003, several as a list.
+        let read = if read.len() == 1 {
+            read.remove(0)
+        } else {
+            Value::Array(read)
+        };
+        excel.insert(node.clone(), read);
         if let Some(sources) = inputs["sources"].as_array_mut() {
-            sources.push(json!({
-                "file_type": "EXCEL",
-                "file_name": file.file_name,
-                "sha256": file.sha256,
-                "profile_version": file.schema.version,
-                "node": node,
+            sources.extend(files.iter().map(|(_, file)| {
+                json!({
+                    "file_type": "EXCEL",
+                    "file_name": file.file_name,
+                    "sha256": file.sha256,
+                    "profile_version": file.schema.version,
+                    "node": node,
+                })
             }));
         }
     }
+    add_happened(inputs, used);
     inputs["excel_files"] = Value::Object(excel);
     inputs["definitions"] = used
         .definitions
@@ -1364,6 +1455,16 @@ fn add_used(inputs: &mut Value, used: &Used) {
                     "sha256": def.sha256 })
         })
         .collect();
+}
+
+/// Logs what happened in the steps of a run: file names and counts only.
+fn add_happened(inputs: &mut Value, used: &Used) {
+    if !used.problem_files.is_empty() {
+        inputs["problem_files"] = json!(used.problem_files);
+    }
+    if !used.branches.is_empty() {
+        inputs["branches"] = json!(used.branches);
+    }
 }
 
 /// The definition versions a logged run used, by (kind, key).
@@ -1387,25 +1488,38 @@ fn replayed_definitions(inputs: &Value) -> BTreeMap<(String, String), i64> {
         .unwrap_or_default()
 }
 
-/// The "Tệp Excel" files a logged run read, to read them again.
-fn excel_inputs(inputs: &Value) -> BTreeMap<String, ExcelInput> {
+/// The files a logged run read, by step, to read them again. A step with an
+/// entry that cannot be read is left out whole, never run with fewer files.
+fn excel_inputs(inputs: &Value) -> BTreeMap<String, Vec<ExcelInput>> {
+    let one = |file: &Value| {
+        Some(ExcelInput {
+            path: PathBuf::from(file["path"].as_str()?),
+            sha256: file["sha256"].as_str().map(str::to_string),
+        })
+    };
     inputs["excel_files"]
         .as_object()
-        .map(|files| {
-            files
-                .iter()
-                .filter_map(|(node, file)| {
-                    Some((
-                        node.clone(),
-                        ExcelInput {
-                            path: PathBuf::from(file["path"].as_str()?),
-                            sha256: file["sha256"].as_str().map(str::to_string),
-                        },
-                    ))
-                })
-                .collect()
+        .into_iter()
+        .flatten()
+        .filter_map(|(node, files)| {
+            let files = match files {
+                Value::Array(files) => files.iter().map(one).collect::<Option<Vec<_>>>()?,
+                file => vec![one(file)?],
+            };
+            Some((node.clone(), files))
         })
-        .unwrap_or_default()
+        .collect()
+}
+
+/// Files picked for a new run: whatever they hold now.
+fn new_inputs(paths: &[PathBuf]) -> Vec<ExcelInput> {
+    paths
+        .iter()
+        .map(|path| ExcelInput {
+            path: path.clone(),
+            sha256: None,
+        })
+        .collect()
 }
 
 /// Runs one saved version of a workflow for `date` with the files given
@@ -1425,7 +1539,7 @@ pub fn run_from_editor(
     key: &str,
     version: i64,
     date: &str,
-    files: &BTreeMap<String, PathBuf>,
+    files: &BTreeMap<String, Vec<PathBuf>>,
     store: bool,
 ) -> Result<EditorRun, AuditError> {
     run_and_export(conn, key, version, date, files, store, None)
@@ -1442,21 +1556,13 @@ pub fn run_and_export(
     key: &str,
     version: i64,
     date: &str,
-    files: &BTreeMap<String, PathBuf>,
+    files: &BTreeMap<String, Vec<PathBuf>>,
     store: bool,
     output_dir: Option<&Path>,
 ) -> Result<EditorRun, AuditError> {
     let excel = files
         .iter()
-        .map(|(node, path)| {
-            (
-                node.clone(),
-                ExcelInput {
-                    path: path.clone(),
-                    sha256: None,
-                },
-            )
-        })
+        .map(|(node, paths)| (node.clone(), new_inputs(paths)))
         .collect();
     let request = DayRequest {
         date: date.to_string(),
@@ -1490,7 +1596,7 @@ pub fn save_editor_run(
     // `inputs` comes back from the UI: every file must be pinned by its hash,
     // so the files stored are the files shown (AGENTS.md §6.1).
     let excel = excel_inputs(inputs);
-    if excel.is_empty() || excel.values().any(|file| file.sha256.is_none()) {
+    if excel.is_empty() || excel.values().flatten().any(|file| file.sha256.is_none()) {
         return Err(refuse("RERUN_NOT_POSSIBLE"));
     }
     // And every definition must still be the exact content the run used.
@@ -1580,7 +1686,28 @@ fn run_version(
         rule_codes,
         inputs: Some(inputs),
         exported: run.used.exported,
+        problem_files: run.used.problem_files,
+        branches: run.used.branches,
     })
+}
+
+/// A run of the editor's unsaved definition that stores nothing.
+fn trial_request(
+    workflow: &ValidatedWorkflow,
+    date: &str,
+    files: &BTreeMap<String, Vec<PathBuf>>,
+) -> DayRequest {
+    let mut request = DayRequest {
+        date: date.to_string(),
+        mode: RunMode::Trial,
+        ..DayRequest::default()
+    };
+    for node in &workflow.workflow.nodes {
+        if let (Some(paths), true) = (files.get(&node.id), reads_workbook(&node.kind)) {
+            request.excel.insert(node.id.clone(), new_inputs(paths));
+        }
+    }
+    request
 }
 
 /// CR-019: runs the editor's unsaved definition once to show what it finds.
@@ -1595,28 +1722,13 @@ pub fn run_draft(
     conn: &mut Connection,
     definition: &str,
     date: &str,
-    files: &BTreeMap<String, PathBuf>,
+    files: &BTreeMap<String, Vec<PathBuf>>,
 ) -> Result<EditorRun, AuditError> {
     // CR-042 §3: a draft runs as far as it goes; its wrong steps fail.
     let validated = validate_partial(definition).map_err(|_| AuditError::Workflow {
         code: "WORKFLOW_INVALID".to_string(),
     })?;
-    let mut request = DayRequest {
-        date: date.to_string(),
-        mode: RunMode::Trial,
-        ..DayRequest::default()
-    };
-    for node in &validated.workflow.nodes {
-        if let (Some(path), true) = (files.get(&node.id), reads_workbook(&node.kind)) {
-            request.excel.insert(
-                node.id.clone(),
-                ExcelInput {
-                    path: path.clone(),
-                    sha256: None,
-                },
-            );
-        }
-    }
+    let request = trial_request(&validated, date, files);
     let rule_codes = rule_codes_by_node(conn, &validated.workflow.nodes);
     let run = run_workflow(conn, &validated, &request);
     Ok(EditorRun {
@@ -1635,8 +1747,75 @@ pub fn run_draft(
         rule_codes,
         inputs: None,
         exported: Vec::new(),
+        problem_files: run.used.problem_files,
+        branches: run.used.branches,
     })
 }
+
+/// CR-044 §6: what the "Ghép bảng" step `step` of the editor's unsaved
+/// definition does with the given files, and why. Runs only the steps before
+/// it, stores nothing.
+///
+/// # Errors
+///
+/// `WORKFLOW_INVALID`, the code of the step that failed, or the code of what
+/// does not fit in the link.
+pub fn preview_link(
+    conn: &mut Connection,
+    definition: &str,
+    step: &str,
+    files: &BTreeMap<String, Vec<PathBuf>>,
+    query: &str,
+) -> Result<LinkPreview, AuditError> {
+    let refuse = |code: &str| AuditError::Workflow {
+        code: code.to_string(),
+    };
+    let invalid = |_| refuse("WORKFLOW_INVALID");
+    let mut workflow = validate_partial(definition).map_err(invalid)?.workflow;
+    let node = workflow
+        .nodes
+        .iter()
+        .find(|n| n.id == step && n.kind == "table.link")
+        .cloned()
+        .ok_or_else(|| refuse("WORKFLOW_INVALID"))?;
+    let port = |name: &str| {
+        workflow
+            .edges
+            .iter()
+            .find(|e| e.to.node == step && e.to.port == name)
+            .map(|e| e.from.clone())
+            .ok_or_else(|| refuse("NODE_INPUT_INVALID"))
+    };
+    let (left, right) = (port("left")?, port("right")?);
+    let before = crate::excel_export::steps_before(&workflow.edges, step);
+    let kept = |id: &str| before.contains(id);
+    let edges = workflow
+        .edges
+        .iter()
+        .filter(|e| kept(&e.from.node) && kept(&e.to.node))
+        .cloned()
+        .collect();
+    workflow.nodes.retain(|n| kept(&n.id));
+    workflow.edges = edges;
+    let json = serde_json::to_string(&workflow).map_err(|_| refuse("WORKFLOW_INVALID"))?;
+    let validated = validate_partial(&json).map_err(invalid)?;
+    let request = trial_request(&validated, "", files);
+    let run = run_workflow(conn, &validated, &request);
+    if let Some(code) = run
+        .report
+        .nodes
+        .iter()
+        .find_map(|n| n.error_code.as_deref())
+    {
+        return Err(refuse(code));
+    }
+    let output = |from: &PortRef| run.report.output(&from.node, &from.port);
+    let (left, right, link) =
+        crate::workflow::link_inputs(&node, output(&left), output(&right)).map_err(refuse)?;
+    crate::link::explain(left, right, &link, query)
+        .map_err(|errors| refuse(errors.first().map_or("NODE_PARAM_INVALID", |e| e.code)))
+}
+
 // ---------------------------------------------------------------------------
 // Viewing: the diagram (WF-030) and the run inspector (WF-031). Read only.
 // ---------------------------------------------------------------------------
@@ -1710,6 +1889,9 @@ pub struct GraphEdge {
     pub to_port: String,
     /// What travels on it, in Vietnamese ("Chi tiết hóa đơn").
     pub data_label: String,
+    /// CR-044: the name of the output when the step has several of one type
+    /// ("Tất cả", or a class of the user).
+    pub branch: Option<String>,
 }
 
 /// A stored version drawn as a diagram.
@@ -1728,7 +1910,7 @@ fn parse_definition(definition: &str) -> Result<workflow_engine::Workflow, Workf
 }
 
 fn graph_of(key: &str, info: VersionInfo, workflow: workflow_engine::Workflow) -> WorkflowGraph {
-    use workflow_engine::catalog::{resolve, spec};
+    use workflow_engine::catalog::{outputs_of, spec};
     let nodes = workflow
         .nodes
         .iter()
@@ -1749,22 +1931,26 @@ fn graph_of(key: &str, info: VersionInfo, workflow: workflow_engine::Workflow) -
         .edges
         .iter()
         .map(|edge| {
-            let data_label = workflow
+            let output = workflow
                 .nodes
                 .iter()
                 .find(|node| node.id == edge.from.node)
                 .and_then(|node| {
-                    let port = spec(&node.kind)?.output(&edge.from.port)?;
-                    resolve(&port.data, &node.params)
-                })
-                .map(|data| data.label().to_string())
-                .unwrap_or_default();
+                    outputs_of(spec(&node.kind)?, &node.params)
+                        .into_iter()
+                        .find(|output| output.name == edge.from.port)
+                });
             GraphEdge {
                 from_node: edge.from.node.clone(),
                 from_port: edge.from.port.clone(),
                 to_node: edge.to.node.clone(),
                 to_port: edge.to.port.clone(),
-                data_label,
+                data_label: output
+                    .as_ref()
+                    .and_then(|o| o.data)
+                    .map(|data| data.label().to_string())
+                    .unwrap_or_default(),
+                branch: output.and_then(|o| o.label),
             }
         })
         .collect();
@@ -1940,10 +2126,14 @@ pub struct NodeLog {
     /// `{"kind": "UPSTREAM_FAILED" | "BLOCKED" | "BRANCH_NOT_TAKEN", "node", "port"?}`.
     pub skip: Option<Value>,
     pub error_code: Option<String>,
+    /// LNK-003: the file that stopped the step.
+    pub error_file: Option<String>,
     pub records_in: i64,
     pub records_out: i64,
     pub duration_ms: i64,
     pub missing_inputs: Vec<String>,
+    /// CR-044 §5: how many records each output of a "Phân loại" step got.
+    pub branches: Vec<Branch>,
     /// Finding codes this step produces (rule steps only).
     pub rule_codes: Vec<String>,
 }
@@ -2057,9 +2247,15 @@ pub fn run_detail(conn: &Connection, run_id: &str) -> Result<RunDetail, Workflow
     let Some((run, inputs_json, snapshot_json)) = row else {
         return Err(WorkflowStoreError::RunNotFound);
     };
-    let inputs = inputs_json
-        .and_then(|json| serde_json::from_str::<Value>(&json).ok())
-        .map(|json| inputs_from(&json));
+    let inputs: Option<Value> = inputs_json.and_then(|json| serde_json::from_str(&json).ok());
+    let problem_files = inputs
+        .as_ref()
+        .map_or(Value::Null, |json| json["problem_files"].clone());
+    let mut branches: BTreeMap<String, Vec<Branch>> = inputs
+        .as_ref()
+        .and_then(|json| serde_json::from_value(json["branches"].clone()).ok())
+        .unwrap_or_default();
+    let inputs = inputs.as_ref().map(inputs_from);
     let snapshot: Value = serde_json::from_str(&snapshot_json)
         .map_err(|_| WorkflowStoreError::Invalid(Vec::new()))?;
     let definition = parse_definition(&snapshot["definition"].to_string())?;
@@ -2106,6 +2302,8 @@ pub fn run_detail(conn: &Connection, run_id: &str) -> Result<RunDetail, Workflow
                 .unwrap_or_default();
             NodeLog {
                 seq,
+                error_file: problem_files[&node_id].as_str().map(str::to_string),
+                branches: branches.remove(&node_id).unwrap_or_default(),
                 node_id,
                 node_kind,
                 status,
@@ -2139,10 +2337,11 @@ pub struct WorkflowUse {
     pub versions: Vec<i64>,
 }
 
-/// CR-033 (Q-33.2): a criteria set holding a copy of a library criterion,
-/// and the workflows that read the set.
+/// CR-033 (Q-33.2): a criteria set, or the conditions of a "Phân loại" step,
+/// holding a copy of a library criterion, and the workflows that read it.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct CriterionUse {
+    pub kind: DefinitionKind,
     pub set_key: String,
     pub set_name: String,
     pub workflows: Vec<WorkflowUse>,
@@ -2150,7 +2349,8 @@ pub struct CriterionUse {
 
 /// CR-033 (Q-33.2): where library criterion `lib_key` is used: the newest
 /// version of each criteria set that copies it, and every workflow version
-/// with a step reading one of those sets.
+/// with a step reading one of those sets. A classification no workflow reads
+/// is left out: every change of a step makes a new one.
 ///
 /// # Errors
 ///
@@ -2159,8 +2359,13 @@ pub fn criterion_usage(
     conn: &Connection,
     lib_key: &str,
 ) -> Result<Vec<CriterionUse>, WorkflowStoreError> {
-    let sets = definition_store::latest(conn, DefinitionKind::CriteriaSet)
-        .map_err(|error| WorkflowStoreError::Definition(error.code()))?;
+    let mut sets = Vec::new();
+    for kind in [DefinitionKind::CriteriaSet, DefinitionKind::Classification] {
+        sets.extend(
+            definition_store::latest(conn, kind)
+                .map_err(|error| WorkflowStoreError::Definition(error.code()))?,
+        );
+    }
     let names: BTreeMap<String, String> = list_workflows(conn)?
         .into_iter()
         .map(|w| (w.key, w.name))
@@ -2170,7 +2375,7 @@ pub fn criterion_usage(
          FROM workflow_version v
          JOIN workflow w ON w.id = v.workflow_id,
               json_each(v.definition_json, '$.nodes') n
-         WHERE json_extract(n.value, '$.params.criteria') = ?1
+         WHERE json_extract(n.value, '$.params.' || ?2) = ?1
          ORDER BY w.key, v.version",
     )?;
     let mut out = Vec::new();
@@ -2183,8 +2388,15 @@ pub fn criterion_usage(
         if !copies {
             continue;
         }
+        let param = if set.kind == DefinitionKind::Classification {
+            "classification"
+        } else {
+            "criteria"
+        };
         let rows: Vec<(String, i64)> = statement
-            .query_map(params![set.key], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .query_map(params![set.key, param], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         let mut workflows: Vec<WorkflowUse> = Vec::new();
         for (key, version) in rows {
@@ -2197,7 +2409,11 @@ pub fn criterion_usage(
                 }),
             }
         }
+        if workflows.is_empty() && set.kind == DefinitionKind::Classification {
+            continue;
+        }
         out.push(CriterionUse {
+            kind: set.kind,
             set_name: set.definition["name"]
                 .as_str()
                 .unwrap_or(&set.key)

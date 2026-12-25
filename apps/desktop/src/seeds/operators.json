@@ -99,6 +99,28 @@
   },
   {
     "blank": "UNKNOWN",
+    "code": "SAME_DAY",
+    "family": "COMPARISON",
+    "name": "cùng ngày",
+    "operands": 1,
+    "symbol": "cùng ngày",
+    "types": [
+      "DATE_TIME"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
+    "code": "OTHER_DAY",
+    "family": "COMPARISON",
+    "name": "khác ngày",
+    "operands": 1,
+    "symbol": "khác ngày",
+    "types": [
+      "DATE_TIME"
+    ]
+  },
+  {
+    "blank": "UNKNOWN",
     "code": "ADD",
     "family": "ARITHMETIC",
     "name": "cộng",

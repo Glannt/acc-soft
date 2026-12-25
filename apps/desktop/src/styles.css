@@ -1642,6 +1642,12 @@ tr.is-clickable:focus-visible {
   pointer-events: none;
 }
 
+.wf-branch-label {
+  font-size: 10px;
+  fill: var(--neutral);
+  pointer-events: none;
+}
+
 .wf-problems ul {
   display: flex;
   flex-direction: column;
@@ -2039,6 +2045,32 @@ tr.is-clickable:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.folder-range {
+  margin: 12px 0;
+}
+
+.folder-range-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.folder-range-files {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.folder-range-files li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 0;
 }
 
 .run-stopped {

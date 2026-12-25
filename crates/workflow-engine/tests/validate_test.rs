@@ -416,6 +416,8 @@ fn the_catalog_lists_exactly_the_dynamic_kinds() {
             "table.filter",
             "table.group",
             "table.totals",
+            "table.link",
+            "table.classify",
             "flow.merge_findings",
             "output.excel",
             "output.store_run",
@@ -496,6 +498,63 @@ fn the_json_schema_lists_exactly_the_catalog() {
     let catalog: Vec<&str> = CATALOG.iter().map(|spec| spec.kind).collect();
     assert_eq!(listed, catalog);
     assert_eq!(schema["properties"]["schema_version"]["const"], 1);
+}
+
+/// CR-044 §4: the shape of a "Ghép bảng" step; the columns are checked when
+/// it runs.
+#[test]
+fn a_link_step_needs_keys_and_columns_of_a_known_shape() {
+    let good = json!({
+        "id": "k1", "name": "Đơn mua",
+        "keys": [{ "left": "a", "right": "b" }],
+        "conditions": [{ "left": "a", "op": "NE", "right": "b" }],
+        "time": { "left": "a", "right": "b", "before_minutes": 0, "after_minutes": 5 },
+        "columns": [{ "side": "left", "column": "a", "key": "a", "name": "A" }]
+    });
+    let ok = |change: &dyn Fn(&mut Value)| {
+        let mut link = good.clone();
+        change(&mut link);
+        let mut workflow = base();
+        workflow["nodes"].as_array_mut().unwrap().push(json!({
+            "id": "ghep", "type": "table.link", "params": { "link": link }
+        }));
+        push_edge(&mut workflow, ("f1", "table"), ("ghep", "left"));
+        push_edge(&mut workflow, ("f1", "table"), ("ghep", "right"));
+        validate_json(&workflow.to_string())
+            .err()
+            .unwrap_or_default()
+            .iter()
+            .all(|e| e.code != "PARAM_INVALID")
+    };
+    assert!(ok(&|_| {}));
+    let remove = |field: &'static str| {
+        move |link: &mut Value| {
+            link.as_object_mut().unwrap().remove(field);
+        }
+    };
+    assert!(ok(&remove("conditions")) && ok(&remove("time")));
+    for field in ["id", "name", "keys", "columns"] {
+        assert!(!ok(&remove(field)), "{field}");
+    }
+    let key = json!({ "left": "a", "right": "b" });
+    for (path, value) in [
+        ("/id", json!("K 1")),
+        ("/keys", json!([])),
+        ("/keys", json!(vec![key; 6])),
+        ("/keys/0/right", json!(" ")),
+        ("/conditions/0/op", json!("BETWEEN")),
+        ("/time/after_minutes", json!(-1)),
+        ("/time/after_minutes", json!(2.5)),
+        ("/time/after_minutes", json!(527_041)),
+        ("/columns", json!([])),
+        ("/columns/0/side", json!("up")),
+    ] {
+        assert!(
+            !ok(&|link| *link.pointer_mut(path).unwrap() = value.clone()),
+            "{path}"
+        );
+    }
+    assert!(!ok(&|link| link["script"] = json!("x")));
 }
 
 /// CR-023: "Lọc bảng" takes a list of columns; an empty list or a blank
@@ -581,4 +640,155 @@ fn a_totals_step_needs_well_formed_totals() {
         .map(|i| one(&format!("t{i}"), &format!("T{i}"), "left"))
         .collect();
     assert_eq!(totals(json!(many)), vec!["PARAM_INVALID"]);
+}
+
+/// LNK-003: merged files need the column a repeated code is looked for in.
+#[test]
+fn a_merged_folder_needs_its_code_column() {
+    let folder = |params: serde_json::Value| {
+        let workflow = serde_json::json!({
+            "schema_version": 1, "name": "n",
+            "nodes": [
+                { "id": "start", "type": "trigger.manual", "params": {}, "position": { "x": 0, "y": 0 } },
+                { "id": "days", "type": "source.folder", "params": params, "position": { "x": 0, "y": 0 } }
+            ],
+            "edges": [{ "from": { "node": "start", "port": "start" }, "to": { "node": "days", "port": "start" } }]
+        });
+        match validate_json(&workflow.to_string()) {
+            Ok(_) => Vec::new(),
+            Err(errors) => errors.into_iter().map(|e| e.code).collect::<Vec<_>>(),
+        }
+    };
+    assert_eq!(folder(json!({ "schema": "a" })), [""; 0]);
+    assert_eq!(
+        folder(json!({ "schema": "a", "mode": "each_day" })),
+        [""; 0]
+    );
+    assert_eq!(
+        folder(json!({ "schema": "a", "mode": "merged", "code_column": "c" })),
+        [""; 0]
+    );
+    assert_eq!(
+        folder(json!({ "schema": "a", "mode": "merged" })),
+        ["PARAM_MISSING"]
+    );
+    assert_eq!(
+        folder(json!({ "schema": "a", "mode": "all" })),
+        ["PARAM_INVALID"]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Outputs worked out from a step's parameters (CR-044 §5.1, LNK-004)
+// ---------------------------------------------------------------------------
+
+/// f1 → split; each of `wired` (an output of split) → a check of its own.
+fn split(classes: &Value, wired: &[&str]) -> Value {
+    let mut workflow = base();
+    let nodes = workflow["nodes"].as_array_mut().unwrap();
+    nodes.push(json!({ "id": "split", "type": "table.classify", "params": {
+        "classification": "c", "classes": classes, "column": "loai", "column_name": "Loại" } }));
+    for (i, _) in wired.iter().enumerate() {
+        nodes.push(json!({ "id": format!("c{i}"), "type": "check.criteria", "params": { "criteria": "x" } }));
+    }
+    push_edge(&mut workflow, ("f1", "table"), ("split", "table"));
+    for (i, port) in wired.iter().enumerate() {
+        push_edge(&mut workflow, ("split", port), (&format!("c{i}"), "table"));
+    }
+    workflow
+}
+
+fn split_codes(classes: &Value, wired: &[&str]) -> Vec<&'static str> {
+    match validate_json(&split(classes, wired).to_string()) {
+        Ok(_) => Vec::new(),
+        Err(errors) => errors.iter().map(|error| error.code).collect(),
+    }
+}
+
+#[test]
+fn a_step_has_one_output_for_each_class_the_user_made() {
+    let classes = json!([{ "id": "k1", "name": "Loại một" }, { "id": "k2", "name": "Loại hai" }]);
+    let params = json!({ "classes": classes });
+    let spec = workflow_engine::catalog::spec("table.classify").unwrap();
+    let outputs = workflow_engine::catalog::outputs_of(spec, params.as_object().unwrap());
+    let shown: Vec<_> = outputs
+        .iter()
+        .map(|o| (o.name.as_str(), o.label.as_deref().unwrap()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("class:k1", "Loại một"),
+            ("class:k2", "Loại hai"),
+            ("unclassified", "Chưa phân loại"),
+            ("insufficient", "Chưa đủ dữ liệu"),
+            ("all", "Tất cả"),
+        ]
+    );
+    assert!(
+        outputs
+            .iter()
+            .all(|o| o.data == Some(DataType::SourceTable))
+    );
+    let every = [
+        "class:k1",
+        "class:k2",
+        "unclassified",
+        "insufficient",
+        "all",
+    ];
+    assert_eq!(split_codes(&classes, &every), Vec::<&str>::new());
+}
+
+/// AC-7: a wire holds the class's id, so its name and place may change.
+#[test]
+fn renaming_or_reordering_classes_keeps_their_wires() {
+    let after = json!([{ "id": "k2", "name": "Tên khác" }, { "id": "k1", "name": "Loại hai" }]);
+    assert_eq!(
+        split_codes(&after, &["class:k1", "class:k2"]),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn a_wire_from_a_class_that_is_gone_is_a_problem() {
+    let left = json!([{ "id": "k1", "name": "Loại một" }]);
+    assert_eq!(
+        split_codes(&left, &["class:k1", "class:k2"]),
+        // The check the wire fed has no table any more.
+        ["EDGE_PORT_UNKNOWN", "INPUT_UNCONNECTED"]
+    );
+    // A class never takes the place of a fixed output.
+    let named_all = json!([{ "id": "all", "name": "Mọi thứ" }]);
+    assert_eq!(
+        split_codes(&named_all, &["all", "class:all"]),
+        Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn classes_have_unique_ids_and_names_and_at_most_twelve() {
+    let class = |id: &str, name: &str| json!({ "id": id, "name": name });
+    let many = |n: usize| {
+        json!(
+            (0..n)
+                .map(|i| class(&format!("k{i}"), &format!("Loại {i}")))
+                .collect::<Vec<_>>()
+        )
+    };
+    assert_eq!(split_codes(&many(12), &[]), Vec::<&str>::new());
+    for wrong in [
+        many(0),
+        many(13),
+        json!("k1"),
+        json!([class("k1", "A"), class("k1", "B")]),
+        json!([class("k1", "A"), class("k2", " a ")]),
+        json!([class("Khóa", "A")]),
+        json!([class("k1", "tất cả")]),
+        json!([class("k1", " ")]),
+        json!([class("k1", &"a".repeat(81))]),
+        json!([{ "id": "k1", "name": "A", "script": "x" }]),
+    ] {
+        assert_eq!(split_codes(&wrong, &[]), ["PARAM_INVALID"], "{wrong}");
+    }
 }

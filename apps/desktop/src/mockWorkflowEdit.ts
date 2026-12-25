@@ -3,7 +3,6 @@
 // small subset so the preview can be clicked through.
 
 import type {
-  TableGroupParams,
   SourceRows,
   CatalogNode,
   CatalogPort,
@@ -12,16 +11,23 @@ import type {
   ScannedFile,
   CheckInput,
   CheckPreview,
+  ClassificationDefinition,
+  ClassificationPreview,
   ConditionalRule,
   CriteriaRule,
   CriteriaSetDefinition,
   CriterionDefinition,
+  CriterionUse,
   LibrarySave,
+  PreviewSource,
   ReconcilePreview,
   ReconcilePreviewSide,
   ReconcileSetDefinition,
   ReportTableCatalog,
   ReportTableSpec,
+  CardLines,
+  LinkPreview,
+  SourceRecord,
   SchemaColumn,
   SchemaTable,
   SourceSchemaDefinition,
@@ -33,6 +39,7 @@ import type {
   WorkflowVersion,
   VersionDraft,
 } from "./types";
+import { outputsOf } from "./lib/workflowEditor";
 import orderSeedJson from "./seeds/hdct-bc-theo-don.json";
 import saleConditionalJson from "../../../crates/audit-core/tests/fixtures/sale_rules_conditional.json";
 
@@ -68,9 +75,11 @@ export const catalog: WorkflowCatalog = {
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
     ]),
-    spec("source.folder", "Thư mục Excel", "Nhiều tệp Excel cùng một khai báo cột, ví dụ hóa đơn cả tháng. Khi chạy bạn chọn thư mục; app ghép tệp theo ngày trong tên và chạy từng ngày, mỗi ngày một tệp.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false)], [
+    spec("source.folder", "Thư mục Excel", "Nhiều tệp Excel cùng một khai báo cột, ví dụ hóa đơn cả tháng. Khi chạy bạn chọn thư mục; app nhận ngày trong tên tệp, rồi chạy riêng từng ngày hoặc gộp các ngày thành một bảng. Cổng Kết quả (tùy chọn, khi gộp): các mã có ở nhiều tệp.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false), fixed("findings", "FINDINGS", false)], [
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
+      { name: "mode", label: "Cách chạy", kind: { kind: "choice", options: ["each_day", "merged"] }, required: false },
+      { name: "code_column", label: "Cột mã đơn", kind: { kind: "text", max: 64 }, required: false },
     ]),
     spec("reconcile.tables", "Đối soát", "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng. Cổng Kết quả (tùy chọn): các đơn chỉ có ở một tệp, khi cấu hình bật báo.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false), fixed("findings", "FINDINGS", false)], [
       { name: "set", label: "Cấu hình đối soát", kind: { kind: "text", max: 64 }, required: true },
@@ -81,6 +90,8 @@ export const catalog: WorkflowCatalog = {
     spec("check.criteria", "Kiểm tra", "Kiểm tra từng dòng của một bảng (Tệp Excel, Lọc bảng hoặc Gom nhóm), hoặc đọc bảng đối soát (chỉ đọc), theo tiêu chí bạn tạo. Nối đúng một cổng vào.", [fixed("table", "SOURCE_TABLE", false), fixed("reconcile", "RECONCILE_TABLE", false)], findingsOut, [
       { name: "criteria", label: "Bộ tiêu chí", kind: { kind: "text", max: 64 }, required: true },
       version("criteria_version", "Phiên bản bộ tiêu chí"),
+      { name: "group_column", label: "Cột nhóm", kind: { kind: "text", max: 64 }, required: false },
+      { name: "group_pass", label: "Nhóm đạt khi", kind: { kind: "choice", options: ["all", "any"] }, required: false },
       tableParam("table", "Bảng"),
     ]),
     spec("table.filter", "Lọc bảng", "Giữ các cột bạn chọn và, nếu muốn, chỉ các dòng có giá trị bạn chọn ở một cột. Không đổi giá trị; mỗi dòng giữ nguồn gốc của nó. Nối tiếp vào Kiểm tra, Đối soát hoặc một bước Lọc bảng khác.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
@@ -100,6 +111,23 @@ export const catalog: WorkflowCatalog = {
       { name: "totals", label: "Các tổng", kind: { kind: "totals", max_items: 50, max_columns: 20, max_chars: 80 }, required: true },
       tableParam("left_table", "Bảng trái"),
       tableParam("right_table", "Bảng phải"),
+    ]),
+    spec("table.link", "Ghép bảng", "Ghép mỗi dòng của bảng trái với mọi dòng của bảng phải thỏa điều kiện bạn đặt. Dòng trái không ghép được vẫn được giữ và ghi rõ lý do.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
+      { name: "link", label: "Cách ghép", kind: { kind: "link", max_keys: 5, max_conditions: 5, max_columns: 100, max_minutes: 527040, max_chars: 80 }, required: true },
+      tableParam("left_table", "Bảng trái"),
+      tableParam("right_table", "Bảng phải"),
+    ]),
+    spec("table.classify", "Phân loại", "Chia các dòng của một bảng vào các loại bạn đặt, mỗi loại một nhánh ra; dòng không thuộc loại nào và dòng chưa đủ dữ liệu đi hai nhánh riêng.", [fixed("table", "SOURCE_TABLE")], [
+      { ...fixed("unclassified", "SOURCE_TABLE", false), label: "Chưa phân loại" },
+      { ...fixed("insufficient", "SOURCE_TABLE", false), label: "Chưa đủ dữ liệu" },
+      { ...fixed("all", "SOURCE_TABLE", false), label: "Tất cả" },
+    ], [
+      { name: "classification", label: "Điều kiện phân loại", kind: { kind: "text", max: 64 }, required: true },
+      version("classification_version", "Phiên bản điều kiện phân loại"),
+      { name: "classes", label: "Các loại", kind: { kind: "classes", max_items: 12, max_chars: 80 }, required: true },
+      { name: "column", label: "Mã cột kết quả", kind: { kind: "text", max: 40 }, required: true },
+      { name: "column_name", label: "Tên cột kết quả", kind: { kind: "text", max: 80 }, required: true },
+      tableParam("table", "Bảng"),
     ]),
     spec("output.excel", "Xuất Excel", "Ghi kết quả của các bước Kiểm tra, Đối soát ra tệp Excel mới, tô màu dòng theo mức độ. Thư mục lưu chọn khi chạy. Không sửa tệp đã nạp, không ghi đè tệp có sẵn.", [fixed("findings", "FINDINGS", true, true)], [], [
       { name: "mode", label: "Kiểu tệp", kind: { kind: "choice", options: ["report", "copy"] }, required: false },
@@ -192,13 +220,13 @@ export function graphOf(key: string, entry: Stored): WorkflowGraph {
     }),
     edges: definition.edges.map((e) => {
       const from = definition.nodes.find((n) => n.id === e.from.node);
-      const port = catalog.nodes.find((c) => c.kind === from?.type)?.outputs.find((p) => p.name === e.from.port);
+      const port = from && outputsOf(catalog, from).find((p) => p.name === e.from.port);
       const file = typeof from?.params.file === "string" ? from.params.file : "";
       const type: WorkflowDataType | null =
         port?.data.kind === "fixed"
           ? port.data.type
           : ({ daily_report: "DAILY_REPORT", invoice_detail: "INVOICE_DETAIL", return_detail: "RETURN_DETAIL" } as Record<string, WorkflowDataType>)[file] ?? null;
-      return { fromNode: e.from.node, fromPort: e.from.port, toNode: e.to.node, toPort: e.to.port, dataLabel: label(type) };
+      return { fromNode: e.from.node, fromPort: e.from.port, toNode: e.to.node, toPort: e.to.port, dataLabel: label(type), branch: port?.label ?? null };
     }),
   };
 }
@@ -471,6 +499,42 @@ export async function readSourceRows(
   throw {
     code: "PREVIEW_NO_FILES",
     message: "Trình duyệt không đọc được tệp Excel. Mở app desktop để xem chi tiết tệp.",
+  };
+}
+
+export async function readCardLines(): Promise<CardLines> {
+  await wait(80);
+  throw {
+    code: "PREVIEW_NO_FILES",
+    message: "Trình duyệt không đọc được tệp Excel. Mở app desktop để xem thẻ đơn.",
+  };
+}
+
+/** Made-up lines: the browser reads no Excel file. */
+export async function previewLink(): Promise<LinkPreview> {
+  await wait(120);
+  const record = (row: number, code: string): SourceRecord => ({
+    row,
+    cells: { code: { raw: code, value: { kind: "TEXT", value: code }, column: "A" } },
+  });
+  const column: SchemaColumn = { key: "code", label: "Mã", type: "CODE", required: false };
+  return {
+    left_columns: [column],
+    right_columns: [column],
+    total: 2,
+    lines: [
+      {
+        record: record(2, "MAU01"),
+        result: "Có khớp",
+        matches: 1,
+        candidate_total: 2,
+        candidates: [
+          { record: record(5, "MAU11"), matched: true, reasons: [] },
+          { record: record(8, "MAU12"), matched: false, reasons: ["Lệch giờ: sau 12 phút 30 giây"] },
+        ],
+      },
+      { record: record(3, "MAU02"), result: "Không tìm thấy", matches: 0, candidate_total: 0, candidates: [] },
+    ],
   };
 }
 
@@ -752,6 +816,12 @@ export async function saveLibraryCriterion(key: string, definition: CriterionDef
     versions[versions.length - 1] = { ...newest, definition: { ...newest.definition, criteria } };
     updated.push(setKey);
   }
+  for (const [itemKey, item] of classifications) {
+    if (!item.definition.criteria.some((c) => c.lib === key)) continue;
+    const criteria = item.definition.criteria.map((c) => (c.lib === key ? { ...definition, id: c.id, lib: key } : c));
+    classifications.set(itemKey, { ...item, definition: { ...item.definition, criteria } });
+    updated.push(itemKey);
+  }
   return { saved, updated, refused: [] };
 }
 
@@ -761,18 +831,61 @@ export async function archiveLibraryCriterion(key: string): Promise<void> {
   library.delete(key);
 }
 
-/** The newest version of each criteria set that copies library criterion `key`. */
-export async function setsCopying(key: string): Promise<{ key: string; name: string }[]> {
-  const sets = await listCriteriaSets();
-  return sets.filter((s) => s.definition.criteria.some((c) => c.lib === key)).map((s) => ({ key: s.key, name: s.definition.name }));
+/** The newest version of each criteria set and classification that copies library criterion `key`. */
+export async function definitionsCopying(key: string): Promise<{ kind: CriterionUse["kind"]; key: string; name: string }[]> {
+  const copying = (kind: CriterionUse["kind"], all: DefinitionVersion<{ name: string; criteria: CriterionDefinition[] }>[]) =>
+    all
+      .filter((s) => s.definition.criteria.some((c) => c.lib === key))
+      .map((s) => ({ kind, key: s.key, name: s.definition.name }));
+  return [...copying("CRITERIA_SET", await listCriteriaSets()), ...copying("CLASSIFICATION", [...classifications.values()])];
+}
+
+const classifications = new Map<string, DefinitionVersion<ClassificationDefinition>>();
+
+export async function listClassifications(): Promise<DefinitionVersion<ClassificationDefinition>[]> {
+  await wait(60);
+  return [...classifications.values()];
+}
+
+/** Mirrors `definition_store::save_classification`: a change makes a new key. */
+export async function saveClassification(
+  basedOn: string | null,
+  definition: ClassificationDefinition,
+): Promise<DefinitionVersion<ClassificationDefinition>> {
+  await wait(100);
+  if (definition.classes.length === 0 || definition.classes.some((c) => c.when.length === 0)) {
+    throw { code: "DEFINITION_INVALID", message: "Mỗi loại cần ít nhất một điều kiện." };
+  }
+  const based = basedOn === null ? undefined : classifications.get(basedOn);
+  if (based && JSON.stringify(based.definition) === JSON.stringify(definition)) {
+    return based;
+  }
+  const saved: DefinitionVersion<ClassificationDefinition> = {
+    ...saleConditionalSet,
+    key: `phan-loai-${classifications.size + 1}`,
+    definition,
+    changeReason: null,
+  };
+  classifications.set(saved.key, saved);
+  return saved;
+}
+
+/** The browser reads no file: four sample rows, two of the first class, one undecided, one of no class. */
+export async function previewClassification(
+  source: PreviewSource,
+  definition: ClassificationDefinition,
+): Promise<ClassificationPreview> {
+  await wait(120);
+  return {
+    side: { fileName: source.path.split(/[\\/]/).pop() ?? source.path, sheet: "Sheet1", records: 4, issues: [] },
+    counts: { classes: definition.classes.map((_, i) => (i === 0 ? 2 : 0)), unclassified: 1, insufficient: 1 },
+  };
 }
 
 // shortcut: mirrors ReconcileSet::table_columns for the preview only (money columns);
 // the desktop app asks Rust.
 export async function reconcileTableColumns(
   definition: ReconcileSetDefinition,
-  _leftSchema: SourceSchemaDefinition,
-  _leftGroup?: TableGroupParams,
 ): Promise<SchemaColumn[]> {
   const col = (key: string, label: string, type: SchemaColumn["type"]): SchemaColumn => ({
     key,
@@ -1006,7 +1119,7 @@ function stepsWithoutData(definition: WorkflowDefinition | undefined): EditorRun
 export async function runWorkflowDraft(
   definition: WorkflowDefinition,
   date: string,
-  files: Record<string, string>,
+  files: Record<string, string[]>,
 ): Promise<EditorRun> {
   const run = await runWorkflowFromEditor("", 0, date, files);
   return { ...run, nodes: stepsWithoutData(definition) };
@@ -1015,7 +1128,12 @@ export async function runWorkflowDraft(
 /** CR-042 §4: the browser reads no folder; three sample days, one with two files. */
 export async function scanRunFolder(folder: string): Promise<ScannedFile[]> {
   await wait(80);
-  const file = (name: string, date: string | null) => ({ path: `${folder}/${name}`, name, date });
+  const file = (name: string, date: string | null): ScannedFile => ({
+    path: `${folder}/${name}`,
+    name,
+    date,
+    days: date ? [date, date] : null,
+  });
   return [
     file("EndOfDayDocument.xlsx", null),
     file("mau 1.12.2026.xlsx", "2026-12-01"),
@@ -1029,7 +1147,7 @@ export async function runWorkflowFromEditor(
   key: string,
   version: number,
   _date: string,
-  _files: Record<string, string>,
+  _files: Record<string, string[]>,
 ): Promise<EditorRun> {
   await wait(200);
   // The browser cannot read Excel files, so it invents no findings.

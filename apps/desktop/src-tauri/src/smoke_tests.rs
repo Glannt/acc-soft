@@ -336,7 +336,7 @@ fn a_user_workflow_run_is_logged_read_and_rerun_through_ipc() {
     let run = invoke(
         &webview,
         "run_workflow_from_editor",
-        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": left_path }, "store": true }),
+        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": [left_path] }, "store": true }),
     )
     .unwrap();
     assert_eq!(run["status"], "COMPLETED", "{run}");
@@ -438,7 +438,7 @@ fn a_user_workflow_run_is_loaded_and_its_finding_verified_through_ipc() {
     let run = invoke(
         &webview,
         "run_workflow_from_editor",
-        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": left_path }, "store": true }),
+        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": [left_path] }, "store": true }),
     )
     .unwrap();
     let audit_run_id = run["auditRunId"]
@@ -1051,7 +1051,7 @@ fn a_criteria_set_previews_on_a_file_and_on_a_reconciliation_table_through_ipc()
     let columns = invoke(
         &webview,
         "reconcile_table_columns",
-        json!({ "definition": reconcile_set, "leftSchema": lines_schema, "leftGroup": lines_group }),
+        json!({ "definition": reconcile_set, "leftColumns": lines_schema["columns"] }),
     )
     .unwrap();
     let keys: Vec<&str> = columns
@@ -1145,7 +1145,7 @@ fn a_workflow_with_excel_steps_runs_and_is_stored_from_a_draft_through_ipc() {
         "run_workflow_from_editor",
         json!({
             "key": key, "version": version, "date": "2026-12-03",
-            "files": { "lines": left_path }, "store": true
+            "files": { "lines": [left_path] }, "store": true
         }),
     )
     .unwrap();
@@ -1213,6 +1213,25 @@ fn a_picked_file_reads_one_page_of_rows_through_its_schema() {
         json!({ "kind": "MONEY", "value": 500_000 })
     );
     assert_eq!(rows[1]["cells"]["invoice"]["raw"], "HD2");
+
+    // CR-044 §6: the lines of a card, only of the file that was read.
+    let sha = import_engine::persist::file_sha256(std::path::Path::new(&left_path)).unwrap();
+    let card = |sha: &str| {
+        invoke(
+            &webview,
+            "read_card_lines",
+            json!({ "path": left_path, "sha256": sha, "schema": "hdct", "schemaVersion": 1, "rows": [3, 4] }),
+        )
+    };
+    let lines = card(&sha).unwrap();
+    let numbers: Vec<_> = lines["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["row"].clone())
+        .collect();
+    assert_eq!(numbers, [3, 4]);
+    assert_eq!(card("khac").unwrap_err()["code"], "SOURCE_FILE_CHANGED");
 
     // No version given: the newest one.
     let newest = invoke(
@@ -1283,7 +1302,7 @@ fn the_order_seed_installs_and_runs_on_the_real_samples_as_a_trial() {
         "run_workflow_from_editor",
         json!({
             "key": key, "version": 1, "date": "2026-12-03",
-            "files": { "hdct": lines, "bc": report }, "store": true
+            "files": { "hdct": [lines], "bc": [report] }, "store": true
         }),
     )
     .unwrap();
@@ -1527,7 +1546,7 @@ fn a_stored_run_gives_its_result_tables_through_ipc() {
         "run_workflow_from_editor",
         json!({
             "key": key, "version": 1, "date": "2026-12-03",
-            "files": { "lines": left_path, "report": right_path }, "store": true
+            "files": { "lines": [left_path], "report": [right_path] }, "store": true
         }),
     )
     .unwrap();

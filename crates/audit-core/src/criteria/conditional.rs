@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::ColumnSpec;
-use import_engine::source_table::{CellValue, TableRecord};
+use import_engine::source_table::{CellValue, SourceRow, TableRecord};
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -397,7 +397,7 @@ pub(super) fn undetermined(
     columns: &[ColumnSpec],
     records: &[TableRecord],
     results: &[RecordResult],
-) -> Vec<(u32, ProfileError)> {
+) -> Vec<(SourceRow, ProfileError)> {
     let label = |key: &str| {
         columns
             .iter()
@@ -405,16 +405,14 @@ pub(super) fn undetermined(
             .and_then(|c| c.label.clone())
             .unwrap_or_else(|| key.to_string())
     };
-    let by_row: HashMap<u32, &TableRecord> = records
-        .iter()
-        .filter_map(|r| r.source_rows().first().map(|row| (*row, r)))
-        .collect();
     let mut out = Vec::new();
-    for result in results
+    // One result per record, in order; records may share their source rows.
+    for (result, record) in results
         .iter()
-        .filter(|r| r.outcome == Outcome::InsufficientData)
+        .zip(records)
+        .filter(|(r, _)| r.outcome == Outcome::InsufficientData)
     {
-        let first = result.rows.first().copied().unwrap_or(0);
+        let first = result.rows.first().copied().unwrap_or(SourceRow::from(0));
         let truth_of = |id: &str| {
             result
                 .criteria
@@ -437,7 +435,7 @@ pub(super) fn undetermined(
             {
                 let keys = reads(criterion);
                 let shown = criterion.label.as_deref().unwrap_or(&criterion.id);
-                for record in result.rows.iter().filter_map(|row| by_row.get(row)) {
+                {
                     let values: Vec<&CellValue> =
                         keys.iter().map(|k| cell_value(record, k)).collect();
                     if criterion_truth(criterion, &keys, &values) != Truth::Unknown {
@@ -512,7 +510,7 @@ fn cause<'a>(
 }
 
 /// Places in source order, at most [`MAX_STOP_PLACES`], then how many more.
-pub(super) fn stop_list(mut stops: Vec<(u32, ProfileError)>) -> Vec<ProfileError> {
+pub(super) fn stop_list(mut stops: Vec<(SourceRow, ProfileError)>) -> Vec<ProfileError> {
     stops.sort_by_key(|(row, _)| *row);
     let more = stops.len().saturating_sub(MAX_STOP_PLACES);
     let mut errors: Vec<ProfileError> = stops
@@ -548,7 +546,7 @@ fn criterion_ids(expr: &Expr, out: &mut Vec<String>) {
 /// The `RULES` set a `CONDITIONAL` set evaluates as.
 /// CR-030: runs of VÀ conditions, the runs joined by HOẶC (VÀ binds first).
 /// One item per VÀ condition when there is no HOẶC, as before CR-030.
-fn when_items(when: &[Condition], leaf: &mut impl FnMut(&str) -> Expr) -> Vec<Expr> {
+pub(super) fn when_items(when: &[Condition], leaf: &mut impl FnMut(&str) -> Expr) -> Vec<Expr> {
     let mut runs: Vec<Vec<Expr>> = Vec::new();
     for (i, c) in when.iter().enumerate() {
         let item = leaf(&c.criterion);

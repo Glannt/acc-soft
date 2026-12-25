@@ -12,7 +12,7 @@ use audit_core::user_steps::{TableGroup, group_table};
 use audit_core::workflow_store::run_draft;
 use common::{save_user_definitions, user_files, user_workbooks};
 use import_engine::source_schema::{ColumnSpec, ColumnType};
-use import_engine::source_table::{CellValue, SourceTable, TableCell, TableRecord};
+use import_engine::source_table::{CellValue, SourceRow, SourceTable, TableCell, TableRecord};
 use serde_json::{Value, json};
 use workflow_engine::execute::RunStatus;
 
@@ -72,9 +72,10 @@ fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
         })
         .collect();
     TableRecord {
-        row,
+        row: row.into(),
         cells,
         group_rows: Vec::new(),
+        parts: Vec::new(),
     }
 }
 
@@ -228,18 +229,19 @@ fn values_are_taken_once_summed_or_joined_per_group() {
 #[test]
 fn every_group_keeps_its_source_rows() {
     let (_, grouped) = group_table(&columns(), &table(lines()), &step()).unwrap();
-    let rows: Vec<(u32, Vec<u32>)> = grouped
+    let rows: Vec<(u32, Vec<SourceRow>)> = grouped
         .records
         .iter()
-        .map(|r| (r.row, r.source_rows()))
+        .map(|r| (r.row.row, r.source_rows()))
         .collect();
-    assert_eq!(rows, [(2, vec![2, 3, 4]), (5, vec![5]), (6, vec![6, 7])]);
+    let on = |rows: &[u32]| rows.iter().map(|r| (*r).into()).collect();
+    assert_eq!(rows, [(2, on(&[2, 3, 4])), (5, on(&[5])), (6, on(&[6, 7]))]);
 }
 
 #[test]
 fn keyless_lines_and_unknown_group_values_are_listed() {
     let (_, grouped) = group_table(&columns(), &table(lines()), &step()).unwrap();
-    let issues: Vec<(&str, Option<&str>, &[u32], bool)> = grouped
+    let issues: Vec<(&str, Option<&str>, &[SourceRow], bool)> = grouped
         .issues
         .iter()
         .map(|i| (i.code, i.column.as_deref(), i.rows.as_slice(), i.blocking))
@@ -247,8 +249,8 @@ fn keyless_lines_and_unknown_group_values_are_listed() {
     assert_eq!(
         issues,
         [
-            ("GROUP_KEY_MISSING", None, &[8][..], false),
-            ("GROUP_VALUE_UNKNOWN", Some("total"), &[6][..], false),
+            ("GROUP_KEY_MISSING", None, &[8.into()][..], false),
+            ("GROUP_VALUE_UNKNOWN", Some("total"), &[6.into()][..], false),
         ]
     );
     // The keyless line is in no group.
@@ -256,7 +258,7 @@ fn keyless_lines_and_unknown_group_values_are_listed() {
         grouped
             .records
             .iter()
-            .all(|r| !r.source_rows().contains(&8))
+            .all(|r| !r.source_rows().contains(&8.into()))
     );
 }
 

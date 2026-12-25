@@ -1,0 +1,1882 @@
+{
+ "schemas": {
+  "th_tra": {
+   "name": "Phiếu trả",
+   "code": "THTRA",
+   "sheet": {
+    "kind": "FIRST"
+   },
+   "layout": {
+    "kind": "HEADER",
+    "header_row": null
+   },
+   "columns": [
+    {
+     "key": "ma_tra",
+     "label": "Mã trả hàng",
+     "type": "CODE",
+     "required": false
+    },
+    {
+     "key": "gio",
+     "label": "Thời gian",
+     "type": "DATE_TIME",
+     "required": false
+    },
+    {
+     "key": "ma_goc",
+     "label": "Mã hóa đơn",
+     "type": "CODE",
+     "required": false
+    },
+    {
+     "key": "khach",
+     "label": "Mã khách hàng",
+     "type": "CODE",
+     "required": false
+    },
+    {
+     "key": "ghi_chu",
+     "label": "Ghi chú",
+     "type": "TEXT",
+     "required": false
+    },
+    {
+     "key": "nguoi_ban",
+     "label": "Người bán",
+     "type": "TEXT",
+     "required": false
+    },
+    {
+     "key": "can_tra",
+     "label": "Cần trả khách",
+     "type": "MONEY",
+     "required": false
+    },
+    {
+     "key": "da_tra",
+     "label": "Đã trả khách",
+     "type": "MONEY",
+     "required": false
+    },
+    {
+     "key": "tien_mat",
+     "label": "Tiền mặt",
+     "type": "MONEY",
+     "required": false
+    },
+    {
+     "key": "the",
+     "label": "Thẻ",
+     "type": "MONEY",
+     "required": false
+    },
+    {
+     "key": "vi",
+     "label": "Ví",
+     "type": "MONEY",
+     "required": false
+    },
+    {
+     "key": "ck",
+     "label": "Chuyển khoản",
+     "type": "MONEY",
+     "required": false
+    }
+   ]
+  },
+  "th_hd": {
+   "name": "Hóa đơn",
+   "code": "THHD",
+   "sheet": {
+    "kind": "FIRST"
+   },
+   "layout": {
+    "kind": "HEADER",
+    "header_row": null
+   },
+   "columns": [
+    {
+     "key": "ma",
+     "label": "Mã hóa đơn",
+     "type": "CODE",
+     "required": false
+    },
+    {
+     "key": "gio",
+     "label": "Thời gian",
+     "type": "DATE_TIME",
+     "required": false
+    },
+    {
+     "key": "khach",
+     "label": "Mã khách hàng",
+     "type": "CODE",
+     "required": false
+    },
+    {
+     "key": "ghi_chu",
+     "label": "Ghi chú",
+     "type": "TEXT",
+     "required": false
+    },
+    {
+     "key": "can_thu",
+     "label": "Khách cần trả",
+     "type": "MONEY",
+     "required": false
+    },
+    {
+     "key": "tien_mat",
+     "label": "Tiền mặt",
+     "type": "MONEY",
+     "required": false
+    },
+    {
+     "key": "the",
+     "label": "Thẻ",
+     "type": "MONEY",
+     "required": false
+    },
+    {
+     "key": "vi",
+     "label": "Ví",
+     "type": "MONEY",
+     "required": false
+    },
+    {
+     "key": "ck",
+     "label": "Chuyển khoản",
+     "type": "MONEY",
+     "required": false
+    }
+   ]
+  }
+ },
+ "criteria": {
+  "th_ma_phieu": {
+   "name": "Mã phiếu theo loại đơn",
+   "criteria": [
+    {
+     "id": "la_truc_tiep",
+     "label": "Loại đơn là Bán trực tiếp",
+     "column": "loai_ban",
+     "test": {
+      "op": "TEXT_EQ",
+      "values": [
+       "Bán trực tiếp"
+      ]
+     }
+    },
+    {
+     "id": "la_nhanh",
+     "label": "Loại đơn là Đơn nhanh",
+     "column": "loai_ban",
+     "test": {
+      "op": "TEXT_EQ",
+      "values": [
+       "Đơn nhanh"
+      ]
+     }
+    },
+    {
+     "id": "la_cham",
+     "label": "Loại đơn là Đơn chậm",
+     "column": "loai_ban",
+     "test": {
+      "op": "TEXT_EQ",
+      "values": [
+       "Đơn chậm"
+      ]
+     }
+    },
+    {
+     "id": "la_chua",
+     "label": "Loại đơn là Chưa phân loại",
+     "column": "loai_ban",
+     "test": {
+      "op": "TEXT_EQ",
+      "values": [
+       "Chưa phân loại"
+      ]
+     }
+    },
+    {
+     "id": "ma_truc_tiep",
+     "label": "Mã phiếu trả bắt đầu bằng TH",
+     "column": "ma_tra",
+     "test": {
+      "op": "STARTS_WITH",
+      "values": [
+       "TH"
+      ]
+     }
+    },
+    {
+     "id": "ma_nhanh",
+     "label": "Mã phiếu trả bắt đầu bằng TH",
+     "column": "ma_tra",
+     "test": {
+      "op": "STARTS_WITH",
+      "values": [
+       "TH"
+      ]
+     }
+    },
+    {
+     "id": "ma_cham",
+     "label": "Mã phiếu trả bắt đầu bằng CHHD",
+     "column": "ma_tra",
+     "test": {
+      "op": "STARTS_WITH",
+      "values": [
+       "CHHD"
+      ]
+     }
+    }
+   ],
+   "combination": {
+    "kind": "CONDITIONAL",
+    "rules": [
+     {
+      "id": "truc_tiep",
+      "name": "Mã phiếu: bán trực tiếp",
+      "when": [
+       {
+        "criterion": "la_truc_tiep",
+        "holds": true
+       }
+      ],
+      "then": [
+       {
+        "criterion": "ma_truc_tiep",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: bán trực tiếp thì mã phiếu trả phải bắt đầu bằng TH"
+       }
+      ],
+      "severity": "ERROR"
+     },
+     {
+      "id": "nhanh",
+      "name": "Mã phiếu: đơn nhanh",
+      "when": [
+       {
+        "criterion": "la_nhanh",
+        "holds": true
+       }
+      ],
+      "then": [
+       {
+        "criterion": "ma_nhanh",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: đơn nhanh thì mã phiếu trả phải bắt đầu bằng TH"
+       }
+      ],
+      "severity": "ERROR"
+     },
+     {
+      "id": "cham",
+      "name": "Mã phiếu: đơn chậm",
+      "when": [
+       {
+        "criterion": "la_cham",
+        "holds": true
+       }
+      ],
+      "then": [
+       {
+        "criterion": "ma_cham",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: đơn chậm thì mã phiếu trả phải bắt đầu bằng CHHD"
+       }
+      ],
+      "severity": "ERROR"
+     },
+     {
+      "id": "chua",
+      "name": "Chưa xác định loại",
+      "when": [],
+      "then": [
+       {
+        "criterion": "la_chua",
+        "action": "FORBID",
+        "message": "Chưa xác định loại đơn: người bán không khớp từ khóa nào"
+       }
+      ],
+      "severity": "INFO"
+     }
+    ]
+   },
+   "severity": {},
+   "message": "Dữ liệu chưa đủ để kết luận"
+  },
+  "th_pttt": {
+   "name": "Phương thức thanh toán của phiếu trả",
+   "criteria": [
+    {
+     "id": "don_nhanh",
+     "label": "Đơn nhanh",
+     "column": "loai_ban",
+     "test": {
+      "op": "TEXT_EQ",
+      "values": [
+       "Đơn nhanh"
+      ]
+     }
+    },
+    {
+     "id": "nhieu",
+     "label": "Đơn gốc có nhiều phiếu trả",
+     "column": "g0_result",
+     "test": {
+      "op": "TEXT_EQ",
+      "values": [
+       "Có khớp"
+      ]
+     }
+    },
+    {
+     "id": "khong_mua",
+     "label": "Không có đơn mua mới",
+     "column": "g2_result",
+     "test": {
+      "op": "TEXT_EQ",
+      "values": [
+       "Không tìm thấy"
+      ]
+     }
+    },
+    {
+     "id": "mua_du",
+     "label": "Mua mới từ bằng tiền hoàn trở lên",
+     "column": "g2_can_thu",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "GTE",
+      "right": {
+       "column": "can_tra"
+      }
+     }
+    },
+    {
+     "id": "co_du",
+     "label": "Phiếu trả có đơn mua từ bằng tiền hoàn trở lên",
+     "column": "g2_matches",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "GT",
+      "right": {
+       "column": "g3_matches"
+      }
+     }
+    },
+    {
+     "id": "cung_ngay",
+     "label": "Đơn gốc cùng ngày",
+     "column": "g1_gio",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "SAME_DAY",
+      "right": {
+       "column": "gio"
+      }
+     }
+    },
+    {
+     "id": "goc_tien_mat",
+     "label": "Tiền mặt hoàn trong mức đơn gốc đã thu",
+     "column": "g1_tien_mat",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "GTE",
+      "right": {
+       "column": "tien_mat"
+      }
+     }
+    },
+    {
+     "id": "goc_the",
+     "label": "Thẻ hoàn trong mức đơn gốc đã thu",
+     "column": "g1_the",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "GTE",
+      "right": {
+       "column": "the"
+      }
+     }
+    },
+    {
+     "id": "goc_vi",
+     "label": "Ví hoàn trong mức đơn gốc đã thu",
+     "column": "g1_vi",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "GTE",
+      "right": {
+       "column": "vi"
+      }
+     }
+    },
+    {
+     "id": "goc_ck",
+     "label": "Chuyển khoản hoàn trong mức đơn gốc đã thu",
+     "column": "g1_ck",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "GTE",
+      "right": {
+       "column": "ck"
+      }
+     }
+    },
+    {
+     "id": "mua_tien_mat",
+     "label": "Tiền mặt mua mới đủ tiền mặt đã hoàn",
+     "column": "g2_tien_mat",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "GTE",
+      "right": {
+       "column": "tien_mat"
+      }
+     }
+    },
+    {
+     "id": "mua_the",
+     "label": "Thẻ mua mới đủ thẻ đã hoàn",
+     "column": "g2_the",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "GTE",
+      "right": {
+       "column": "the"
+      }
+     }
+    },
+    {
+     "id": "mua_vi",
+     "label": "Ví mua mới đủ ví đã hoàn",
+     "column": "g2_vi",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "GTE",
+      "right": {
+       "column": "vi"
+      }
+     }
+    },
+    {
+     "id": "mua_ck",
+     "label": "Chuyển khoản mua mới đủ chuyển khoản đã hoàn",
+     "column": "g2_ck",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "GTE",
+      "right": {
+       "column": "ck"
+      }
+     }
+    },
+    {
+     "id": "bu_the",
+     "label": "Thẻ hoàn bằng thẻ mua mới",
+     "column": "g2_the",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "EQ",
+      "right": {
+       "column": "the"
+      }
+     }
+    },
+    {
+     "id": "bu_vi",
+     "label": "Ví hoàn bằng ví mua mới",
+     "column": "g2_vi",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "EQ",
+      "right": {
+       "column": "vi"
+      }
+     }
+    },
+    {
+     "id": "bu_ck",
+     "label": "Chuyển khoản hoàn bằng chuyển khoản mua mới",
+     "column": "g2_ck",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "EQ",
+      "right": {
+       "column": "ck"
+      }
+     }
+    },
+    {
+     "id": "hoan_vi",
+     "label": "Có hoàn bằng ví",
+     "column": "vi",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "GT",
+      "right": {
+       "const": "0"
+      }
+     }
+    },
+    {
+     "id": "giu_tra",
+     "label": "Ghi chú phiếu trả là giữ đơn",
+     "column": "ghi_chu",
+     "test": {
+      "op": "CONTAINS",
+      "values": [
+       "giữ hàng"
+      ]
+     },
+     "on_missing": "FALSE"
+    },
+    {
+     "id": "giu_goc",
+     "label": "Ghi chú đơn gốc là giữ đơn",
+     "column": "g1_ghi_chu",
+     "test": {
+      "op": "CONTAINS",
+      "values": [
+       "giữ hàng"
+      ]
+     },
+     "on_missing": "FALSE"
+    }
+   ],
+   "combination": {
+    "kind": "CONDITIONAL",
+    "rules": [
+     {
+      "id": "nhanh_pttt",
+      "name": "Đơn nhanh: trùng PTTT với HD",
+      "when": [
+       {
+        "criterion": "don_nhanh",
+        "holds": true
+       }
+      ],
+      "then": [
+       {
+        "criterion": "goc_tien_mat",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Tiền mặt hoàn trong mức đơn gốc đã thu"
+       },
+       {
+        "criterion": "goc_the",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Thẻ hoàn trong mức đơn gốc đã thu"
+       },
+       {
+        "criterion": "goc_vi",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Ví hoàn trong mức đơn gốc đã thu"
+       },
+       {
+        "criterion": "goc_ck",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Chuyển khoản hoàn trong mức đơn gốc đã thu"
+       }
+      ],
+      "severity": "ERROR"
+     },
+     {
+      "id": "nhieu",
+      "name": "Nhiều phiếu trả một đơn gốc",
+      "when": [
+       {
+        "criterion": "nhieu",
+        "holds": true
+       }
+      ],
+      "then": [
+       {
+        "criterion": "nhieu",
+        "action": "FORBID",
+        "message": "Dữ liệu chưa đủ để kết luận: nhiều phiếu trả cho một đơn gốc"
+       }
+      ],
+      "severity": "INFO",
+      "else_rules": [
+       "th01",
+       "th03",
+       "th04",
+       "th05",
+       "th06",
+       "giu_don"
+      ]
+     },
+     {
+      "id": "th01",
+      "name": "NV-TH-01",
+      "when": [
+       {
+        "criterion": "khong_mua",
+        "holds": true
+       },
+       {
+        "criterion": "cung_ngay",
+        "holds": true
+       }
+      ],
+      "then": [
+       {
+        "criterion": "goc_tien_mat",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Tiền mặt hoàn trong mức đơn gốc đã thu"
+       },
+       {
+        "criterion": "goc_the",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Thẻ hoàn trong mức đơn gốc đã thu"
+       },
+       {
+        "criterion": "goc_vi",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Ví hoàn trong mức đơn gốc đã thu"
+       },
+       {
+        "criterion": "goc_ck",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Chuyển khoản hoàn trong mức đơn gốc đã thu"
+       }
+      ],
+      "severity": "ERROR"
+     },
+     {
+      "id": "th03",
+      "name": "NV-TH-03",
+      "when": [
+       {
+        "criterion": "khong_mua",
+        "holds": false
+       },
+       {
+        "criterion": "mua_du",
+        "holds": true
+       }
+      ],
+      "then": [
+       {
+        "criterion": "mua_tien_mat",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Tiền mặt mua mới đủ tiền mặt đã hoàn (đơn mua mới suy ra từ khách và giờ)"
+       },
+       {
+        "criterion": "mua_the",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Thẻ mua mới đủ thẻ đã hoàn (đơn mua mới suy ra từ khách và giờ)"
+       },
+       {
+        "criterion": "mua_vi",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Ví mua mới đủ ví đã hoàn (đơn mua mới suy ra từ khách và giờ)"
+       },
+       {
+        "criterion": "mua_ck",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Chuyển khoản mua mới đủ chuyển khoản đã hoàn (đơn mua mới suy ra từ khách và giờ)"
+       }
+      ],
+      "severity": "ERROR"
+     },
+     {
+      "id": "th04",
+      "name": "NV-TH-04",
+      "when": [
+       {
+        "criterion": "khong_mua",
+        "holds": false
+       },
+       {
+        "criterion": "mua_du",
+        "holds": false
+       },
+       {
+        "criterion": "co_du",
+        "holds": false
+       }
+      ],
+      "then": [
+       {
+        "criterion": "bu_the",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Thẻ hoàn bằng thẻ mua mới (đơn mua mới suy ra từ khách và giờ)"
+       },
+       {
+        "criterion": "bu_vi",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Ví hoàn bằng ví mua mới (đơn mua mới suy ra từ khách và giờ)"
+       },
+       {
+        "criterion": "bu_ck",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Chuyển khoản hoàn bằng chuyển khoản mua mới (đơn mua mới suy ra từ khách và giờ)"
+       }
+      ],
+      "severity": "ERROR"
+     },
+     {
+      "id": "th05",
+      "name": "NV-TH-05",
+      "when": [
+       {
+        "criterion": "khong_mua",
+        "holds": false
+       },
+       {
+        "criterion": "co_du",
+        "holds": true
+       }
+      ],
+      "then": [
+       {
+        "criterion": "mua_du",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: đã có đơn mua từ bằng tiền hoàn trở lên thì xét theo đơn đó, không xét đơn nhỏ hơn"
+       }
+      ],
+      "severity": "ERROR"
+     },
+     {
+      "id": "th06",
+      "name": "NV-TH-06",
+      "when": [
+       {
+        "criterion": "khong_mua",
+        "holds": false
+       },
+       {
+        "criterion": "mua_du",
+        "holds": true
+       },
+       {
+        "criterion": "cung_ngay",
+        "holds": true
+       }
+      ],
+      "then": [
+       {
+        "criterion": "goc_tien_mat",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Tiền mặt hoàn trong mức đơn gốc đã thu"
+       },
+       {
+        "criterion": "goc_the",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Thẻ hoàn trong mức đơn gốc đã thu"
+       },
+       {
+        "criterion": "goc_vi",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Ví hoàn trong mức đơn gốc đã thu"
+       },
+       {
+        "criterion": "goc_ck",
+        "action": "REQUIRE",
+        "message": "Không khớp theo quy tắc đã cấu hình: Chuyển khoản hoàn trong mức đơn gốc đã thu"
+       }
+      ],
+      "severity": "ERROR"
+     },
+     {
+      "id": "giu_don",
+      "name": "Ghi chú giữ đơn",
+      "when": [
+       {
+        "criterion": "khong_mua",
+        "holds": true
+       },
+       {
+        "criterion": "hoan_vi",
+        "holds": true
+       }
+      ],
+      "then": [
+       {
+        "criterion": "giu_tra",
+        "action": "FORBID",
+        "message": "Không khớp theo quy tắc đã cấu hình: hoàn bằng ví, không mua mới, có ghi chú giữ đơn ở phiếu trả"
+       },
+       {
+        "criterion": "giu_goc",
+        "action": "FORBID",
+        "message": "Không khớp theo quy tắc đã cấu hình: hoàn bằng ví, không mua mới, có ghi chú giữ đơn ở đơn gốc"
+       }
+      ],
+      "severity": "ERROR"
+     }
+    ]
+   },
+   "severity": {},
+   "message": "Dữ liệu chưa đủ để kết luận"
+  }
+ },
+ "classifications": {
+  "th_loai_ban": {
+   "name": "Loại đơn theo người bán",
+   "criteria": [
+    {
+     "id": "ten_truc_tiep",
+     "label": "Người bán là bán trực tiếp",
+     "column": "nguoi_ban",
+     "test": {
+      "op": "CONTAINS",
+      "values": [
+       "SHOPEE"
+      ]
+     },
+     "on_missing": "FALSE"
+    },
+    {
+     "id": "ten_nhanh",
+     "label": "Người bán là đơn nhanh",
+     "column": "nguoi_ban",
+     "test": {
+      "op": "CONTAINS",
+      "values": [
+       "DN-"
+      ]
+     },
+     "on_missing": "FALSE"
+    },
+    {
+     "id": "ten_cham",
+     "label": "Người bán là đơn chậm",
+     "column": "nguoi_ban",
+     "test": {
+      "op": "CONTAINS",
+      "values": [
+       "DT-",
+       "ONLINE"
+      ]
+     },
+     "on_missing": "FALSE"
+    }
+   ],
+   "classes": [
+    {
+     "id": "truc_tiep",
+     "when": [
+      {
+       "criterion": "ten_truc_tiep",
+       "holds": true
+      }
+     ]
+    },
+    {
+     "id": "nhanh",
+     "when": [
+      {
+       "criterion": "ten_nhanh",
+       "holds": true
+      }
+     ]
+    },
+    {
+     "id": "cham",
+     "when": [
+      {
+       "criterion": "ten_cham",
+       "holds": true
+      }
+     ]
+    }
+   ]
+  },
+  "th_hoan": {
+   "name": "Phiếu cần kiểm tiền hoàn",
+   "criteria": [
+    {
+     "id": "don_cham",
+     "label": "Đơn chậm",
+     "column": "loai_ban",
+     "test": {
+      "op": "TEXT_EQ",
+      "values": [
+       "Đơn chậm"
+      ]
+     }
+    },
+    {
+     "id": "khong_hoan",
+     "label": "Đã trả khách bằng 0",
+     "column": "da_tra",
+     "test": {
+      "op": "COMPARE",
+      "cmp": "EQ",
+      "right": {
+       "const": "0"
+      }
+     }
+    }
+   ],
+   "classes": [
+    {
+     "id": "don_cham",
+     "when": [
+      {
+       "criterion": "don_cham",
+       "holds": true
+      }
+     ]
+    },
+    {
+     "id": "khong_hoan",
+     "when": [
+      {
+       "criterion": "khong_hoan",
+       "holds": true
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "workflow": {
+  "schema_version": 1,
+  "name": "Trả hàng và mua lại",
+  "nodes": [
+   {
+    "id": "start",
+    "type": "trigger.manual",
+    "params": {},
+    "position": {
+     "x": 40,
+     "y": 440
+    }
+   },
+   {
+    "id": "tra",
+    "type": "source.excel",
+    "params": {
+     "schema": "th_tra"
+    },
+    "position": {
+     "x": 340,
+     "y": 240
+    }
+   },
+   {
+    "id": "hd",
+    "type": "source.folder",
+    "params": {
+     "schema": "th_hd",
+     "mode": "merged",
+     "code_column": "ma"
+    },
+    "position": {
+     "x": 340,
+     "y": 640
+    }
+   },
+   {
+    "id": "gom_tra",
+    "type": "table.group",
+    "params": {
+     "group_by": [
+      "ma_tra"
+     ],
+     "once": [
+      "gio",
+      "ma_goc",
+      "khach",
+      "ghi_chu",
+      "nguoi_ban",
+      "can_tra",
+      "da_tra",
+      "tien_mat",
+      "the",
+      "vi",
+      "ck"
+     ]
+    },
+    "position": {
+     "x": 640,
+     "y": 240
+    }
+   },
+   {
+    "id": "gom_hd",
+    "type": "table.group",
+    "params": {
+     "group_by": [
+      "ma"
+     ],
+     "once": [
+      "gio",
+      "khach",
+      "ghi_chu",
+      "can_thu",
+      "tien_mat",
+      "the",
+      "vi",
+      "ck"
+     ]
+    },
+    "position": {
+     "x": 640,
+     "y": 640
+    }
+   },
+   {
+    "id": "loai_ban",
+    "type": "table.classify",
+    "params": {
+     "classification": "th_loai_ban",
+     "classes": [
+      {
+       "id": "truc_tiep",
+       "name": "Bán trực tiếp"
+      },
+      {
+       "id": "nhanh",
+       "name": "Đơn nhanh"
+      },
+      {
+       "id": "cham",
+       "name": "Đơn chậm"
+      }
+     ],
+     "column": "loai_ban",
+     "column_name": "Loại đơn"
+    },
+    "position": {
+     "x": 940,
+     "y": 240
+    }
+   },
+   {
+    "id": "k_ma",
+    "type": "check.criteria",
+    "params": {
+     "criteria": "th_ma_phieu",
+     "group_column": "ma_tra",
+     "group_pass": "all"
+    },
+    "position": {
+     "x": 1240,
+     "y": 40
+    }
+   },
+   {
+    "id": "hoan",
+    "type": "table.classify",
+    "params": {
+     "classification": "th_hoan",
+     "classes": [
+      {
+       "id": "don_cham",
+       "name": "Đơn chậm (chỉ kiểm mã)"
+      },
+      {
+       "id": "khong_hoan",
+       "name": "Không hoàn tiền"
+      }
+     ],
+     "column": "hoan",
+     "column_name": "Hoàn tiền"
+    },
+    "position": {
+     "x": 1240,
+     "y": 240
+    }
+   },
+   {
+    "id": "dem",
+    "type": "table.link",
+    "params": {
+     "link": {
+      "id": "g0",
+      "name": "Phiếu trả khác của đơn gốc",
+      "keys": [
+       {
+        "left": "ma_goc",
+        "right": "ma_goc"
+       }
+      ],
+      "columns": [
+       {
+        "side": "left",
+        "column": "ma_tra",
+        "key": "ma_tra",
+        "name": "Mã phiếu trả"
+       },
+       {
+        "side": "left",
+        "column": "loai_ban",
+        "key": "loai_ban",
+        "name": "Loại đơn"
+       },
+       {
+        "side": "left",
+        "column": "gio",
+        "key": "gio",
+        "name": "Giờ trả"
+       },
+       {
+        "side": "left",
+        "column": "ma_goc",
+        "key": "ma_goc",
+        "name": "Mã đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "khach",
+        "key": "khach",
+        "name": "Mã khách"
+       },
+       {
+        "side": "left",
+        "column": "ghi_chu",
+        "key": "ghi_chu",
+        "name": "Ghi chú phiếu trả"
+       },
+       {
+        "side": "left",
+        "column": "can_tra",
+        "key": "can_tra",
+        "name": "Tiền hoàn"
+       },
+       {
+        "side": "left",
+        "column": "tien_mat",
+        "key": "tien_mat",
+        "name": "Tiền mặt hoàn"
+       },
+       {
+        "side": "left",
+        "column": "the",
+        "key": "the",
+        "name": "Thẻ hoàn"
+       },
+       {
+        "side": "left",
+        "column": "vi",
+        "key": "vi",
+        "name": "Ví hoàn"
+       },
+       {
+        "side": "left",
+        "column": "ck",
+        "key": "ck",
+        "name": "Chuyển khoản hoàn"
+       }
+      ],
+      "conditions": [
+       {
+        "left": "ma_tra",
+        "op": "NE",
+        "right": "ma_tra"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 1540,
+     "y": 240
+    }
+   },
+   {
+    "id": "goc",
+    "type": "table.link",
+    "params": {
+     "link": {
+      "id": "g1",
+      "name": "Đơn gốc",
+      "keys": [
+       {
+        "left": "ma_goc",
+        "right": "ma"
+       }
+      ],
+      "columns": [
+       {
+        "side": "left",
+        "column": "ma_tra",
+        "key": "ma_tra",
+        "name": "Mã phiếu trả"
+       },
+       {
+        "side": "left",
+        "column": "loai_ban",
+        "key": "loai_ban",
+        "name": "Loại đơn"
+       },
+       {
+        "side": "left",
+        "column": "gio",
+        "key": "gio",
+        "name": "Giờ trả"
+       },
+       {
+        "side": "left",
+        "column": "ma_goc",
+        "key": "ma_goc",
+        "name": "Mã đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "khach",
+        "key": "khach",
+        "name": "Mã khách"
+       },
+       {
+        "side": "left",
+        "column": "ghi_chu",
+        "key": "ghi_chu",
+        "name": "Ghi chú phiếu trả"
+       },
+       {
+        "side": "left",
+        "column": "can_tra",
+        "key": "can_tra",
+        "name": "Tiền hoàn"
+       },
+       {
+        "side": "left",
+        "column": "tien_mat",
+        "key": "tien_mat",
+        "name": "Tiền mặt hoàn"
+       },
+       {
+        "side": "left",
+        "column": "the",
+        "key": "the",
+        "name": "Thẻ hoàn"
+       },
+       {
+        "side": "left",
+        "column": "vi",
+        "key": "vi",
+        "name": "Ví hoàn"
+       },
+       {
+        "side": "left",
+        "column": "ck",
+        "key": "ck",
+        "name": "Chuyển khoản hoàn"
+       },
+       {
+        "side": "left",
+        "column": "g0_result",
+        "key": "g0_result",
+        "name": "Kết quả tìm phiếu trả khác"
+       },
+       {
+        "side": "right",
+        "column": "gio",
+        "key": "g1_gio",
+        "name": "Giờ đơn gốc"
+       },
+       {
+        "side": "right",
+        "column": "ghi_chu",
+        "key": "g1_ghi_chu",
+        "name": "Ghi chú đơn gốc"
+       },
+       {
+        "side": "right",
+        "column": "tien_mat",
+        "key": "g1_tien_mat",
+        "name": "Tiền mặt đơn gốc"
+       },
+       {
+        "side": "right",
+        "column": "the",
+        "key": "g1_the",
+        "name": "Thẻ đơn gốc"
+       },
+       {
+        "side": "right",
+        "column": "vi",
+        "key": "g1_vi",
+        "name": "Ví đơn gốc"
+       },
+       {
+        "side": "right",
+        "column": "ck",
+        "key": "g1_ck",
+        "name": "Chuyển khoản đơn gốc"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 1840,
+     "y": 440
+    }
+   },
+   {
+    "id": "mua",
+    "type": "table.link",
+    "params": {
+     "link": {
+      "id": "g2",
+      "name": "Đơn mua mới",
+      "keys": [
+       {
+        "left": "khach",
+        "right": "khach"
+       }
+      ],
+      "conditions": [
+       {
+        "left": "ma_goc",
+        "op": "NE",
+        "right": "ma"
+       }
+      ],
+      "time": {
+       "left": "gio",
+       "right": "gio",
+       "before_minutes": 5,
+       "after_minutes": 5
+      },
+      "columns": [
+       {
+        "side": "left",
+        "column": "ma_tra",
+        "key": "ma_tra",
+        "name": "Mã phiếu trả"
+       },
+       {
+        "side": "left",
+        "column": "loai_ban",
+        "key": "loai_ban",
+        "name": "Loại đơn"
+       },
+       {
+        "side": "left",
+        "column": "gio",
+        "key": "gio",
+        "name": "Giờ trả"
+       },
+       {
+        "side": "left",
+        "column": "ma_goc",
+        "key": "ma_goc",
+        "name": "Mã đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "khach",
+        "key": "khach",
+        "name": "Mã khách"
+       },
+       {
+        "side": "left",
+        "column": "ghi_chu",
+        "key": "ghi_chu",
+        "name": "Ghi chú phiếu trả"
+       },
+       {
+        "side": "left",
+        "column": "can_tra",
+        "key": "can_tra",
+        "name": "Tiền hoàn"
+       },
+       {
+        "side": "left",
+        "column": "tien_mat",
+        "key": "tien_mat",
+        "name": "Tiền mặt hoàn"
+       },
+       {
+        "side": "left",
+        "column": "the",
+        "key": "the",
+        "name": "Thẻ hoàn"
+       },
+       {
+        "side": "left",
+        "column": "vi",
+        "key": "vi",
+        "name": "Ví hoàn"
+       },
+       {
+        "side": "left",
+        "column": "ck",
+        "key": "ck",
+        "name": "Chuyển khoản hoàn"
+       },
+       {
+        "side": "left",
+        "column": "g1_gio",
+        "key": "g1_gio",
+        "name": "Giờ đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g1_ghi_chu",
+        "key": "g1_ghi_chu",
+        "name": "Ghi chú đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g1_tien_mat",
+        "key": "g1_tien_mat",
+        "name": "Tiền mặt đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g1_the",
+        "key": "g1_the",
+        "name": "Thẻ đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g1_vi",
+        "key": "g1_vi",
+        "name": "Ví đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g1_ck",
+        "key": "g1_ck",
+        "name": "Chuyển khoản đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g1_result",
+        "key": "g1_result",
+        "name": "Kết quả tìm đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g0_result",
+        "key": "g0_result",
+        "name": "Kết quả tìm phiếu trả khác"
+       },
+       {
+        "side": "right",
+        "column": "ma",
+        "key": "g2_ma",
+        "name": "Mã đơn mua mới"
+       },
+       {
+        "side": "right",
+        "column": "gio",
+        "key": "g2_gio",
+        "name": "Giờ mua mới"
+       },
+       {
+        "side": "right",
+        "column": "can_thu",
+        "key": "g2_can_thu",
+        "name": "Tiền mua mới"
+       },
+       {
+        "side": "right",
+        "column": "tien_mat",
+        "key": "g2_tien_mat",
+        "name": "Tiền mặt mua mới"
+       },
+       {
+        "side": "right",
+        "column": "the",
+        "key": "g2_the",
+        "name": "Thẻ mua mới"
+       },
+       {
+        "side": "right",
+        "column": "vi",
+        "key": "g2_vi",
+        "name": "Ví mua mới"
+       },
+       {
+        "side": "right",
+        "column": "ck",
+        "key": "g2_ck",
+        "name": "Chuyển khoản mua mới"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 2140,
+     "y": 440
+    }
+   },
+   {
+    "id": "co_du",
+    "type": "table.link",
+    "params": {
+     "link": {
+      "id": "g3",
+      "name": "Đơn mua nhỏ hơn tiền hoàn",
+      "keys": [
+       {
+        "left": "ma_tra",
+        "right": "ma_tra"
+       }
+      ],
+      "columns": [
+       {
+        "side": "left",
+        "column": "ma_tra",
+        "key": "ma_tra",
+        "name": "Mã phiếu trả"
+       },
+       {
+        "side": "left",
+        "column": "loai_ban",
+        "key": "loai_ban",
+        "name": "Loại đơn"
+       },
+       {
+        "side": "left",
+        "column": "gio",
+        "key": "gio",
+        "name": "Giờ trả"
+       },
+       {
+        "side": "left",
+        "column": "ma_goc",
+        "key": "ma_goc",
+        "name": "Mã đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "khach",
+        "key": "khach",
+        "name": "Mã khách"
+       },
+       {
+        "side": "left",
+        "column": "ghi_chu",
+        "key": "ghi_chu",
+        "name": "Ghi chú phiếu trả"
+       },
+       {
+        "side": "left",
+        "column": "can_tra",
+        "key": "can_tra",
+        "name": "Tiền hoàn"
+       },
+       {
+        "side": "left",
+        "column": "tien_mat",
+        "key": "tien_mat",
+        "name": "Tiền mặt hoàn"
+       },
+       {
+        "side": "left",
+        "column": "the",
+        "key": "the",
+        "name": "Thẻ hoàn"
+       },
+       {
+        "side": "left",
+        "column": "vi",
+        "key": "vi",
+        "name": "Ví hoàn"
+       },
+       {
+        "side": "left",
+        "column": "ck",
+        "key": "ck",
+        "name": "Chuyển khoản hoàn"
+       },
+       {
+        "side": "left",
+        "column": "g1_gio",
+        "key": "g1_gio",
+        "name": "Giờ đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g1_ghi_chu",
+        "key": "g1_ghi_chu",
+        "name": "Ghi chú đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g1_tien_mat",
+        "key": "g1_tien_mat",
+        "name": "Tiền mặt đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g1_the",
+        "key": "g1_the",
+        "name": "Thẻ đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g1_vi",
+        "key": "g1_vi",
+        "name": "Ví đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g1_ck",
+        "key": "g1_ck",
+        "name": "Chuyển khoản đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g1_result",
+        "key": "g1_result",
+        "name": "Kết quả tìm đơn gốc"
+       },
+       {
+        "side": "left",
+        "column": "g0_result",
+        "key": "g0_result",
+        "name": "Kết quả tìm phiếu trả khác"
+       },
+       {
+        "side": "left",
+        "column": "g2_ma",
+        "key": "g2_ma",
+        "name": "Mã đơn mua mới"
+       },
+       {
+        "side": "left",
+        "column": "g2_gio",
+        "key": "g2_gio",
+        "name": "Giờ mua mới"
+       },
+       {
+        "side": "left",
+        "column": "g2_can_thu",
+        "key": "g2_can_thu",
+        "name": "Tiền mua mới"
+       },
+       {
+        "side": "left",
+        "column": "g2_tien_mat",
+        "key": "g2_tien_mat",
+        "name": "Tiền mặt mua mới"
+       },
+       {
+        "side": "left",
+        "column": "g2_the",
+        "key": "g2_the",
+        "name": "Thẻ mua mới"
+       },
+       {
+        "side": "left",
+        "column": "g2_vi",
+        "key": "g2_vi",
+        "name": "Ví mua mới"
+       },
+       {
+        "side": "left",
+        "column": "g2_ck",
+        "key": "g2_ck",
+        "name": "Chuyển khoản mua mới"
+       },
+       {
+        "side": "left",
+        "column": "g2_result",
+        "key": "g2_result",
+        "name": "Kết quả tìm đơn mua mới"
+       },
+       {
+        "side": "left",
+        "column": "g2_matches",
+        "key": "g2_matches",
+        "name": "Số đơn mua mới"
+       }
+      ],
+      "conditions": [
+       {
+        "left": "can_tra",
+        "op": "GT",
+        "right": "g2_can_thu"
+       }
+      ]
+     }
+    },
+    "position": {
+     "x": 2440,
+     "y": 440
+    }
+   },
+   {
+    "id": "k_pttt",
+    "type": "check.criteria",
+    "params": {
+     "criteria": "th_pttt",
+     "group_column": "ma_tra",
+     "group_pass": "any"
+    },
+    "position": {
+     "x": 2740,
+     "y": 440
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": {
+     "node": "start",
+     "port": "start"
+    },
+    "to": {
+     "node": "tra",
+     "port": "start"
+    }
+   },
+   {
+    "from": {
+     "node": "start",
+     "port": "start"
+    },
+    "to": {
+     "node": "hd",
+     "port": "start"
+    }
+   },
+   {
+    "from": {
+     "node": "tra",
+     "port": "table"
+    },
+    "to": {
+     "node": "gom_tra",
+     "port": "table"
+    }
+   },
+   {
+    "from": {
+     "node": "hd",
+     "port": "table"
+    },
+    "to": {
+     "node": "gom_hd",
+     "port": "table"
+    }
+   },
+   {
+    "from": {
+     "node": "gom_tra",
+     "port": "table"
+    },
+    "to": {
+     "node": "loai_ban",
+     "port": "table"
+    }
+   },
+   {
+    "from": {
+     "node": "loai_ban",
+     "port": "all"
+    },
+    "to": {
+     "node": "k_ma",
+     "port": "table"
+    }
+   },
+   {
+    "from": {
+     "node": "loai_ban",
+     "port": "all"
+    },
+    "to": {
+     "node": "hoan",
+     "port": "table"
+    }
+   },
+   {
+    "from": {
+     "node": "dem",
+     "port": "table"
+    },
+    "to": {
+     "node": "goc",
+     "port": "left"
+    }
+   },
+   {
+    "from": {
+     "node": "gom_hd",
+     "port": "table"
+    },
+    "to": {
+     "node": "goc",
+     "port": "right"
+    }
+   },
+   {
+    "from": {
+     "node": "goc",
+     "port": "table"
+    },
+    "to": {
+     "node": "mua",
+     "port": "left"
+    }
+   },
+   {
+    "from": {
+     "node": "gom_hd",
+     "port": "table"
+    },
+    "to": {
+     "node": "mua",
+     "port": "right"
+    }
+   },
+   {
+    "from": {
+     "node": "hoan",
+     "port": "unclassified"
+    },
+    "to": {
+     "node": "dem",
+     "port": "left"
+    }
+   },
+   {
+    "from": {
+     "node": "hoan",
+     "port": "unclassified"
+    },
+    "to": {
+     "node": "dem",
+     "port": "right"
+    }
+   },
+   {
+    "from": {
+     "node": "mua",
+     "port": "table"
+    },
+    "to": {
+     "node": "co_du",
+     "port": "left"
+    }
+   },
+   {
+    "from": {
+     "node": "mua",
+     "port": "table"
+    },
+    "to": {
+     "node": "co_du",
+     "port": "right"
+    }
+   },
+   {
+    "from": {
+     "node": "co_du",
+     "port": "table"
+    },
+    "to": {
+     "node": "k_pttt",
+     "port": "table"
+    }
+   }
+  ]
+ }
+}

@@ -53,7 +53,7 @@ pub enum Operand {
 }
 
 /// An exact fraction, reduced, with a positive denominator.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Exact {
     n: i128,
     d: i128,
@@ -404,6 +404,7 @@ fn unify(a: Kind, b: Kind) -> Option<Kind> {
 ///
 /// A Vietnamese description of the first problem.
 pub fn check_types(
+    op: CompareOp,
     left: &Operand,
     right: &Operand,
     high: Option<&Operand>,
@@ -417,6 +418,9 @@ pub fn check_types(
     if kind == Kind::Literal {
         return Err("cần ít nhất một cột".into());
     }
+    if matches!(op, CompareOp::SameDay | CompareOp::OtherDay) && kind != Kind::Date {
+        return Err("cùng ngày / khác ngày chỉ so hai cột ngày giờ".into());
+    }
     Ok(())
 }
 
@@ -428,8 +432,14 @@ pub fn compare(op: CompareOp, left: Value, right: Value, high: Option<Value>) ->
         (Value::Date(a), Value::Date(b)) => Some(a.cmp(&b)),
         _ => None,
     };
+    let same_day = || match (left, right) {
+        (Value::Date(a), Value::Date(b)) => Some(a.date() == b.date()),
+        _ => None,
+    };
     let o = order(left, right)?;
     Some(match op {
+        CompareOp::SameDay => same_day()?,
+        CompareOp::OtherDay => !same_day()?,
         CompareOp::Eq => o == Ordering::Equal,
         CompareOp::Ne => o != Ordering::Equal,
         CompareOp::Gt => o == Ordering::Greater,

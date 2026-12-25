@@ -8,6 +8,7 @@ import {
   formatDuration,
   layout,
   nodeStatusLabels,
+  shorten,
   stepFamily,
 } from "../lib/workflow";
 import { fitZoom, svgSize } from "../lib/zoom";
@@ -51,6 +52,7 @@ function splitLabel(node: WorkflowNode): [string, string] {
     import: "Nhập tệp",
     reconcile: "Đối soát",
     check: "Kiểm tra",
+    table: "Bảng",
     flow: "Luồng",
     output: "Kết quả",
     rule: "Quy tắc",
@@ -212,7 +214,7 @@ export function WorkflowDiagram({
             return (
               <g key={`${edge.fromNode}.${edge.fromPort}-${edge.toNode}.${edge.toPort}`}>
                 <path d={d} className={`wf-edge${muted ? " is-muted" : ""}${touches ? " is-focus" : ""}`} markerEnd="url(#wf-arrow)">
-                  <title>{edge.dataLabel || `${edge.fromPort} → ${edge.toPort}`}</title>
+                  <title>{edge.branch || edge.dataLabel || `${edge.fromPort} → ${edge.toPort}`}</title>
                 </path>
                 {/* WF-167: data flowing from start to end; off for skipped edges and reduced motion. */}
                 {!muted && <path d={d} className="wf-edge-flow" aria-hidden="true" />}
@@ -241,6 +243,8 @@ export function WorkflowDiagram({
           ]
             .filter(Boolean)
             .join(" ");
+          // CR-044: the branches it reads, above it: their wires leave the other step from one point.
+          const branches = [...new Set(graph.edges.flatMap((e) => (e.toNode === node.id && e.branch ? [e.branch] : [])))];
           const spoken = step
             ? `${node.label}: ${nodeStatusLabels[step.status]}`
             : node.label;
@@ -296,6 +300,12 @@ export function WorkflowDiagram({
               }}
               onKeyDown={(event) => handleKey(event, node.id)}
             >
+              {branches.length > 0 && (
+                <text x="2" y="-6" className="wf-branch-label">
+                  <title>{branches.join(", ")}</title>
+                  {shorten(branches.join(", "), 34)}
+                </text>
+              )}
               <rect width={NODE_WIDTH} height={h} rx="6" className="wf-node-box" />
               <rect width="5" height={h} rx="2" className="wf-node-band" />
               <text x="16" y="19" className="wf-node-kicker">

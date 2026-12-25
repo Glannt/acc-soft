@@ -481,7 +481,7 @@ mod tests {
         for file in [
             "HOA DON NGAY 3.12.26.xlsx",
             "BAO CAO CUOI NGAY 3.12.26.xls",
-            "DanhSachChiTietTraHang_KV05122026-103832-145.xlsx",
+            "DanhSachChiTietTraHang_KV06122026-111510-620.xlsx",
         ] {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../samples/local")

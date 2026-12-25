@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { dayRuns, dayState, daysOf, filesOfDay, pickAlike } from "./folderDays";
 
-const file = (name: string, date: string | null) => ({ path: `D:/${name}`, name, date });
+const file = (name: string, date: string | null) => ({
+  path: `D:/${name}`,
+  name,
+  date,
+  days: date ? ([date, date] as [string, string]) : null,
+});
 
 const { days, undated } = daysOf({
   hd: [file("hd 2", "2026-12-02"), file("hd 1", "2026-12-01"), file("hd 3a", "2026-12-03"), file("hd 3b", "2026-12-03")],

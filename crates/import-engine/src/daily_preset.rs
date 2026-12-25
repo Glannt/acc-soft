@@ -299,7 +299,7 @@ fn read_with(
                 let heading = *heading;
                 let mut cell = read_cell(range, heading, Some(code_col), ColumnType::Text);
                 cell.value = CellValue::Text(label.clone());
-                cell.row = Some(heading + 1);
+                cell.row = Some((heading + 1).into());
                 cell
             }
             None => missing(Some(code_col)),
@@ -313,8 +313,9 @@ fn read_with(
         cells.insert("payment_group".to_string(), group_cell);
         cells.insert("document_code".to_string(), code);
         records.push(TableRecord {
-            row: row + 1,
+            row: (row + 1).into(),
             group_rows: Vec::new(),
+            parts: Vec::new(),
             cells,
         });
     }
@@ -346,7 +347,7 @@ fn insert_amounts(
             })
             .unwrap_or(row);
         let mut cell = read_cell(range, line, col, ColumnType::Money);
-        cell.row = (line != row).then_some(line + 1);
+        cell.row = (line != row).then_some((line + 1).into());
         cells.insert(key.to_string(), cell);
     }
 }
@@ -409,8 +410,9 @@ fn total_record(
     insert_amounts(&mut cells, range, layout, row, lines);
     cells.insert("label".to_string(), code);
     TableRecord {
-        row: row + 1,
+        row: (row + 1).into(),
         group_rows: Vec::new(),
+        parts: Vec::new(),
         cells,
     }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { catalog } from "../mockWorkflowEdit";
+import { portLabel } from "./plainWorkflow";
 import {
   addNode,
   compatibleTargets,
@@ -9,6 +10,7 @@ import {
   diffDefinitions,
   dropTarget,
   dropWire,
+  outputsOf,
   repairWires,
   freeId,
   isEmptyDiff,
@@ -196,5 +198,43 @@ describe("diffDefinitions", () => {
 describe("WF-104: cổng Kết quả của bước Đối soát", () => {
   it("is offered by the preview catalog", () => {
     expect(specOf(catalog, "reconcile.tables")?.outputs.map((p) => p.name)).toEqual(["table", "findings"]);
+  });
+});
+
+describe("CR-044 §5.1: outputs worked out from a step's parameters", () => {
+  const classes = [
+    { id: "k1", name: "Loại một" },
+    { id: "k2", name: "Loại hai" },
+  ];
+  const branched = () => {
+    let def = addNode(base(), spec("table.classify"), { x: 400, y: 0 }).definition;
+    def = setParam(def, "classify", "classes", classes);
+    def = addNode(def, spec("reconcile.tables"), { x: 700, y: 0 }).definition;
+    return connect(def, catalog, { node: "classify", port: "class:k1" }, { node: "tables", port: "left" });
+  };
+  const step = (def: Definition) => def.nodes.find((n) => n.id === "classify")!;
+
+  it("gives one output per class in the user's order, then the fixed ones", () => {
+    const shown = outputsOf(catalog, step(branched())).map((p) => [p.name, portLabel(step(branched()), p.name, catalog)]);
+    expect(shown).toEqual([
+      ["class:k1", "Loại một"],
+      ["class:k2", "Loại hai"],
+      ["unclassified", "Chưa phân loại"],
+      ["insufficient", "Chưa đủ dữ liệu"],
+      ["all", "Tất cả"],
+    ]);
+    expect(outputsOf(catalog, { type: "table.classify", params: { classes: "x" } })).toHaveLength(3);
+  });
+
+  it("keeps the wire of a class that is renamed or moved", () => {
+    const def = setParam(branched(), "classify", "classes", [classes[1], { id: "k1", name: "Tên khác" }]);
+    expect(repairWires(def, catalog)).toBe(def);
+    expect(portLabel(step(def), def.edges.at(-1)!.from.port, catalog)).toBe("Tên khác");
+  });
+
+  it("never moves the wire of a class that is gone to another class", () => {
+    const def = setParam(branched(), "classify", "classes", [classes[1]]);
+    expect(repairWires(def, catalog)).toBe(def);
+    expect(dropWire(def, catalog, { node: "classify", port: "class:k1" }, "tables")).toBeNull();
   });
 });

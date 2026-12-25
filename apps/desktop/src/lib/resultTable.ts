@@ -3,7 +3,8 @@
 // the Rust core as given; nothing here computes money or decides a match.
 
 import type { Tone } from "./format";
-import type { CheckRow, CriteriaSetDefinition, MatchOutcome, ReconcileRow, Severity, Truth } from "../types";
+import type { CheckRow, CriteriaSetDefinition, MatchOutcome, ReconcileRow, Severity, SourceRow, Truth } from "../types";
+import { rowsLabel } from "./sourceRows";
 
 /** A key's or record's outcome as the core gives it. */
 export const OUTCOME: Record<MatchOutcome, { label: string; tone: Tone }> = {
@@ -105,8 +106,8 @@ export interface SourceRef {
 }
 
 /** "a.xlsx · trang Sheet1 · dòng 2, 3"; "không có dòng" when the key is absent there. */
-export function sourceLine(source: SourceRef): string {
-  const rows = source.rows.length > 0 ? `dòng ${source.rows.join(", ")}` : "không có dòng";
+export function sourceLine(source: Omit<SourceRef, "rows"> & { rows: SourceRow[]; files?: string[] }): string {
+  const rows = source.rows.length > 0 ? `dòng ${rowsLabel(source.rows, source.files)}` : "không có dòng";
   return `${source.fileName} · trang ${source.sheet} · ${rows}`;
 }
 

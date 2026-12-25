@@ -66,7 +66,25 @@ fn of_totals(finding: &Finding) -> bool {
     finding.evidence["record_ref"]["totals"] == Value::Bool(true)
 }
 
-fn list(node: &Node, findings: &[Finding], missing: usize) -> ResultList {
+/// What the results do not cover, or `None`. An empty list without it would
+/// read as "nothing to check". `missing`: steps without a result;
+/// `undecided`: rows and groups that could not be judged (CR-044 §5).
+pub(crate) fn notice(missing: usize, undecided: usize) -> Option<String> {
+    let mut parts = Vec::new();
+    if missing > 0 {
+        parts.push(format!(
+            "{missing} bước Kiểm tra, Đối soát phía trước không cho kết quả"
+        ));
+    }
+    if undecided > 0 {
+        parts.push(format!(
+            "{undecided} dòng hoặc nhóm chưa đủ dữ liệu để kết luận"
+        ));
+    }
+    (!parts.is_empty()).then(|| format!("Chưa đầy đủ: {}.", parts.join("; ")))
+}
+
+fn list(node: &Node, findings: &[Finding], notice: Option<String>) -> ResultList {
     let source_text = |finding: &Finding| {
         let sources = finding.evidence["sources"].as_array();
         let parts = sources.into_iter().flatten().map(|source| {
@@ -93,9 +111,7 @@ fn list(node: &Node, findings: &[Finding], missing: usize) -> ResultList {
         }
     });
     ResultList {
-        notice: (missing > 0).then(|| {
-            format!("Chưa đầy đủ: {missing} bước Kiểm tra, Đối soát phía trước không cho kết quả.")
-        }),
+        notice,
         rows: rows.collect(),
     }
 }
@@ -106,7 +122,14 @@ fn sources(node: &Node, findings: &[Finding], files: &[&(PathBuf, FileRef)]) -> 
     type Rows<'a> = BTreeMap<u32, (Severity, Vec<&'a str>)>;
     let mut marked: BTreeMap<(&str, &str), Rows> = BTreeMap::new();
     for finding in findings.iter().filter(|f| !of_totals(f)) {
-        for source in finding.evidence["sources"].as_array().into_iter().flatten() {
+        // Of a group, only the lines that do not pass; the list names them all.
+        // An undecided group has none: all its lines need a look.
+        let failing = &finding.evidence["row_group"]["failing_sources"];
+        let marks = failing
+            .as_array()
+            .filter(|failing| !failing.is_empty())
+            .or_else(|| finding.evidence["sources"].as_array());
+        for source in marks.into_iter().flatten() {
             let rows = marked
                 .entry((text(source, "sha256"), text(source, "sheet")))
                 .or_default();
@@ -161,7 +184,7 @@ pub(crate) fn write(
     folder: &Path,
     findings: &[Finding],
     files: &[&(PathBuf, FileRef)],
-    missing: usize,
+    notice: Option<String>,
 ) -> Result<Vec<PathBuf>, &'static str> {
     let code = |error| match error {
         ExportError::Read => "EXPORT_SOURCE_UNREADABLE",
@@ -169,7 +192,7 @@ pub(crate) fn write(
     };
     let param = |name: &str| node.params.get(name).and_then(Value::as_str);
     let name = format!("{} {date}", param("name").unwrap_or(DEFAULT_NAME).trim());
-    let list = list(node, findings, missing);
+    let list = list(node, findings, notice);
     let sources = sources(node, findings, files);
     if param("mode") == Some("copy") {
         let copies = sources.iter().map(|source| {
@@ -183,5 +206,61 @@ pub(crate) fn write(
         write_report(folder, &name, &list, &sources)
             .map(|path| vec![path])
             .map_err(code)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::user_steps::DefRef;
+    use serde_json::json;
+
+    /// LNK-002: row 2 of one day's file is not row 2 of another day's.
+    #[test]
+    fn a_row_is_marked_only_in_its_own_file() {
+        let read = |name: &str, sha: &str| {
+            let schema = DefRef {
+                key: "hdct".into(),
+                version: 1,
+                sha256: "s".into(),
+            };
+            let file = FileRef {
+                file_name: name.into(),
+                sha256: sha.into(),
+                sheet: "Sheet1".into(),
+                schema,
+            };
+            (PathBuf::from(name), file)
+        };
+        let (first, second) = (read("HD 1.12.xlsx", "a"), read("HD 2.12.xlsx", "b"));
+        let finding = Finding {
+            rule_code: "c".into(),
+            severity: Severity::Error,
+            title: "T".into(),
+            message: "M".into(),
+            invoice_code: None,
+            daily_rows: Vec::new(),
+            detail_rows: Vec::new(),
+            product_name: None,
+            expected: None,
+            actual: None,
+            difference: None,
+            evidence: json!({ "sources": [
+                { "file_name": "HD 2.12.xlsx", "sha256": "b", "sheet": "Sheet1", "rows": [2] }
+            ] }),
+        };
+        let node: Node =
+            serde_json::from_value(json!({ "id": "x", "type": "output.excel" })).unwrap();
+        let marked = sources(&node, std::slice::from_ref(&finding), &[&first, &second]);
+        let rows: Vec<Vec<u32>> = marked
+            .iter()
+            .map(|s| s.sheets["Sheet1"].keys().copied().collect())
+            .collect();
+        assert_eq!(rows, [vec![], vec![2]]);
+        // A group nobody could decide has no failing line: all are marked.
+        let mut undecided = finding.clone();
+        undecided.evidence["row_group"] = json!({ "failing_sources": [] });
+        let marked = sources(&node, &[undecided], &[&first, &second]);
+        assert_eq!(marked[1].sheets["Sheet1"].len(), 1);
     }
 }

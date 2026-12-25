@@ -9,27 +9,29 @@ use std::path::PathBuf;
 use import_engine::persist::{self, file_sha256};
 use import_engine::profile_store::{self, ProfileKind};
 use import_engine::source_schema::{DOCUMENTS_TABLE, Layout, SourceSchema};
-use import_engine::source_table::read_tables;
+use import_engine::source_table::{NamedTable, read_tables};
 use import_engine::time::now_vietnam_iso;
 use import_engine::workbook::read_sheet;
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
-use workflow_engine::catalog::NodeSpec;
+use workflow_engine::catalog::{self, NodeSpec};
 use workflow_engine::execute::{Inputs, NodeHandler, Outcome, RunReport, execute};
 use workflow_engine::{Node, ValidatedWorkflow};
 
-use crate::criteria::{self, CriteriaSet};
+use crate::criteria::{self, Classification, CriteriaSet};
 use crate::definition_store::{self, DefinitionKind, RunMode};
 use crate::excel_export;
 use crate::finding::{Finding, Severity};
+use crate::link::{self, TableLink};
 use crate::reconcile_profile::ReconcileProfile;
 use crate::reconcile_tables::{self, ReconcileSet, Side};
 use crate::repository::{self, AuditRun, ReviewStatus, StoredFinding};
 use crate::rules::sort_findings;
 use crate::user_steps::{
-    self, DefRef, FileRef, RecordOutcome, UserReconciled, UserTable, reconcile_outcomes,
+    self, DefRef, FileRef, RecordOutcome, RowGroups, UserReconciled, UserTable, reconcile_outcomes,
 };
 
 /// A file given for one "Tệp Excel" step.
@@ -45,8 +47,9 @@ pub struct ExcelInput {
 pub struct DayRequest {
     /// `YYYY-MM-DD`, Vietnam-local.
     pub date: String,
-    /// One file per "Tệp Excel" step, by step id (WF-078).
-    pub excel: BTreeMap<String, ExcelInput>,
+    /// The files of each file step, by step id (WF-078): one, or those of a
+    /// folder read as one table (LNK-003).
+    pub excel: BTreeMap<String, Vec<ExcelInput>>,
     /// Trial: user definitions that are not active may run, and nothing is
     /// stored (ADR-012 §5).
     pub mode: RunMode,
@@ -147,12 +150,25 @@ pub struct WorkflowRun {
     pub used: Used,
 }
 
+/// CR-044 §5: one output of a "Phân loại" step and how many records it got.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Branch {
+    pub port: String,
+    pub label: String,
+    pub records: usize,
+}
+
 /// Files and definition versions the user-defined steps used.
 #[derive(Debug, Clone, Default)]
 pub struct Used {
-    /// Step id → the file it read.
-    pub files: BTreeMap<String, (PathBuf, FileRef)>,
+    /// Step id → the files it read; only of a step that read them all.
+    pub files: BTreeMap<String, Vec<(PathBuf, FileRef)>>,
+    /// LNK-003: step id → the name of the file that stopped it.
+    pub problem_files: BTreeMap<String, String>,
     pub definitions: Vec<(DefinitionKind, DefRef)>,
+    /// CR-044 §5: "Phân loại" step → its outputs, so records no step reads
+    /// ("Chưa đủ dữ liệu" not connected) are still counted.
+    pub branches: BTreeMap<String, Vec<Branch>>,
     /// CR-042 §5: the workbooks "Xuất Excel" steps wrote.
     pub exported: Vec<PathBuf>,
 }
@@ -266,6 +282,12 @@ pub fn rule_codes(
         "rule.dg06_sale_line_discount" => vec!["DG06".to_string()],
         "rule.dg01_stacked_discount" => vec!["DG01".to_string()],
         "rule.return_pairing" => vec!["RT01".to_string()],
+        "source.folder" if catalog::merges_days(&node.kind, &node.params) => node
+            .params
+            .get("schema")
+            .and_then(Value::as_str)
+            .map(|key| vec![key.to_string()])
+            .unwrap_or_default(),
         // A user check's findings carry its criteria set key as code; a
         // reconcile step's (WF-104) its reconcile set key.
         "check.criteria" | "reconcile.tables" => node
@@ -287,6 +309,31 @@ pub fn rule_codes(
             codes
         }
         _ => Vec::new(),
+    }
+}
+
+/// One file through its schema: its SHA-256, sheet and tables.
+fn read_input(
+    input: &ExcelInput,
+    schema: &SourceSchema,
+) -> std::result::Result<(String, String, Vec<NamedTable>), &'static str> {
+    let sha256 = file_sha256(&input.path).map_err(|e| e.code())?;
+    if input
+        .sha256
+        .as_ref()
+        .is_some_and(|expected| *expected != sha256)
+    {
+        return Err("SOURCE_FILE_CHANGED");
+    }
+    let (sheet, range) = read_sheet(&input.path, &schema.sheet).map_err(|e| e.code())?;
+    let tables = read_tables(&range, &sheet, schema);
+    let blocking = tables
+        .iter()
+        .flat_map(|t| &t.table.issues)
+        .find(|issue| issue.blocking);
+    match blocking {
+        Some(issue) => Err(issue.code),
+        None => Ok((sha256, sheet, tables)),
     }
 }
 
@@ -360,43 +407,62 @@ impl AuditHandler<'_> {
         Ok((reference, parsed))
     }
 
-    /// `source.excel`, `source.folder`: reads the step's file through its schema (WF-072).
+    /// `source.excel`, `source.folder`: reads the step's file through its
+    /// schema (WF-072), or every file of a folder into one table (LNK-003).
+    /// A file that cannot be used stops the step and is named: a table with
+    /// a day silently missing would be read as complete.
     fn excel_source(&mut self, node: &Node) -> Result<Outcome<Data>> {
         let (schema_ref, schema): (DefRef, SourceSchema) = self.definition(
             node,
             DefinitionKind::SourceSchema,
             ("schema", "schema_version"),
         )?;
-        let Some(input) = self.request.excel.get(&node.id) else {
+        let request = self.request;
+        let Some(inputs) = request.excel.get(&node.id).filter(|i| !i.is_empty()) else {
             return failed("SOURCE_FILE_NOT_GIVEN");
         };
-        let sha256 = file_sha256(&input.path).or_else(|e| failed(e.code()))?;
-        if input
-            .sha256
-            .as_ref()
-            .is_some_and(|expected| *expected != sha256)
-        {
-            return failed("SOURCE_FILE_CHANGED");
+        let merged = catalog::merges_days(&node.kind, &node.params);
+        if inputs.len() > 1 && !merged {
+            return failed("SOURCE_FILE_NOT_ONE");
         }
-        let (sheet, range) =
-            read_sheet(&input.path, &schema.sheet).or_else(|e| failed(e.code()))?;
-        let tables = read_tables(&range, &sheet, &schema);
-        if let Some(issue) = tables
-            .iter()
-            .flat_map(|t| &t.table.issues)
-            .find(|issue| issue.blocking)
-        {
-            return failed(issue.code);
+        let mut read: Vec<(PathBuf, FileRef)> = Vec::new();
+        let mut tables: Vec<NamedTable> = Vec::new();
+        for (index, input) in inputs.iter().enumerate() {
+            let Ok(number) = u16::try_from(index) else {
+                return failed("SOURCE_TOO_MANY_FILES");
+            };
+            let name = persist::file_name_of(&input.path);
+            let (sha256, sheet, found) = match read_input(input, &schema) {
+                Ok(found) => found,
+                Err(code) => {
+                    self.used.problem_files.insert(node.id.clone(), name);
+                    return failed(code);
+                }
+            };
+            // A record is named by its file's SHA-256: two equal files would
+            // be one, and every line of them would count twice.
+            if let Some((_, same)) = read.iter().find(|(_, file)| file.sha256 == sha256) {
+                let names = format!("{} + {name}", same.file_name);
+                self.used.problem_files.insert(node.id.clone(), names);
+                return failed("SOURCE_FILES_IDENTICAL");
+            }
+            if index == 0 {
+                tables = found;
+            } else {
+                // One schema gives the same tables, in the same order.
+                for (table, more) in tables.iter_mut().zip(found) {
+                    table.table.append(more.table, number);
+                }
+            }
+            let file = FileRef {
+                file_name: name,
+                sha256,
+                sheet,
+                schema: schema_ref.clone(),
+            };
+            read.push((input.path.clone(), file));
         }
-        let file = FileRef {
-            file_name: persist::file_name_of(&input.path),
-            sha256,
-            sheet,
-            schema: schema_ref,
-        };
-        self.used
-            .files
-            .insert(node.id.clone(), (input.path.clone(), file.clone()));
+        let files: Vec<FileRef> = read.iter().map(|(_, file)| file.clone()).collect();
         let count = tables.iter().map(|t| t.table.records.len()).sum();
         let preset = matches!(schema.layout, Layout::KiotvietDailyReport);
         let mut named: Vec<NamedUserTable> = tables
@@ -405,21 +471,46 @@ impl AuditHandler<'_> {
                 key: t.key,
                 name: t.name,
                 table: UserTable {
-                    file: file.clone(),
+                    files: files.clone(),
                     columns: t.columns,
                     schema: schema.clone(),
                     table: t.table,
                     group_by: Vec::new(),
+                    parts: Vec::new(),
                 },
             })
             .collect();
+        let mut set = FindingSet::default();
+        if merged {
+            set.user_steps = true;
+            let column = node
+                .params
+                .get("code_column")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let mut with_code = named
+                .iter()
+                .filter(|t| t.table.columns.iter().any(|c| c.key == column))
+                .peekable();
+            if with_code.peek().is_none() {
+                return failed("CODE_COLUMN_UNKNOWN");
+            }
+            set.findings = with_code
+                .flat_map(|t| user_steps::codes_in_several_files(&node.id, &t.table, column))
+                .collect();
+        }
         // A file read through declared columns has one table, as before.
         let data = if preset || named.len() != 1 {
             Data::Tables(Box::new(named))
         } else {
             Data::Table(Box::new(named.remove(0).table))
         };
-        Ok(done(vec![("table", data)], 1, count))
+        self.used.files.insert(node.id.clone(), read);
+        let mut outputs = vec![("table", data)];
+        if node.kind == "source.folder" {
+            outputs.push(("findings", Data::Findings(set)));
+        }
+        Ok(done(outputs, inputs.len(), count))
     }
 
     /// `reconcile.tables`: the reconciliation table of two files (WF-076).
@@ -464,8 +555,8 @@ impl AuditHandler<'_> {
             set: set_ref,
             definition: set,
             table,
-            left: left.file.clone(),
-            right: right.file.clone(),
+            left: left.files.clone(),
+            right: right.files.clone(),
             left_name: left.schema.name.clone(),
             right_name: right.schema.name.clone(),
             comparison_names,
@@ -497,17 +588,25 @@ impl AuditHandler<'_> {
             ("criteria", "criteria_version"),
         )?;
         let picked = table_input(inputs.one("table"), node, "table").or_else(failed)?;
+        let groups = row_groups(node)?;
         let (records_in, checked, mut outcomes, tables) =
             match (inputs.one("table"), inputs.one("reconcile")) {
                 (Some(Data::Table(_) | Data::Tables(_)), None) if picked.is_some() => {
                     let table = picked.unwrap_or_else(|| unreachable!("checked by the guard"));
                     (
                         table.table.records.len(),
-                        user_steps::check_file(&node.id, &criteria_ref, &set, table),
+                        match &groups {
+                            Some(by) => {
+                                user_steps::check_groups(&node.id, &criteria_ref, &set, table, by)
+                            }
+                            None => user_steps::check_file(&node.id, &criteria_ref, &set, table),
+                        },
                         Vec::new(),
                         Vec::new(),
                     )
                 }
+                // Totals and reconciled keys are one record each already.
+                _ if groups.is_some() => return failed("CHECK_GROUP_NEEDS_LINES"),
                 (Some(Data::Totals(totals)), None) => (
                     1,
                     user_steps::check_totals(&node.id, &criteria_ref, &set, totals),
@@ -530,9 +629,18 @@ impl AuditHandler<'_> {
             {
                 failed("CRITERIA_UNDETERMINED")
             } else {
-                failed("DEFINITION_COLUMNS_MISMATCH")
+                failed(match errors.first().map(|e| e.code) {
+                    Some("CHECK_GROUP_COLUMN_UNKNOWN") => "CHECK_GROUP_COLUMN_UNKNOWN",
+                    Some("CHECK_GROUP_SET_UNSUPPORTED") => "CHECK_GROUP_SET_UNSUPPORTED",
+                    _ => "DEFINITION_COLUMNS_MISMATCH",
+                })
             }
         })?;
+        if groups.is_some() {
+            self.used
+                .branches
+                .insert(node.id.clone(), group_counts(&checked_outcomes));
+        }
         outcomes.extend(checked_outcomes);
         let count = findings.len();
         Ok(findings_out(
@@ -559,6 +667,43 @@ impl AuditHandler<'_> {
     }
 }
 
+/// CR-044 §5.2: the groups a check step judges; `None` = line by line.
+fn row_groups(node: &Node) -> Result<Option<RowGroups>> {
+    let param = |name: &str| node.params.get(name).filter(|v| !v.is_null());
+    match (param("group_column"), param("group_pass")) {
+        (None, None) => Ok(None),
+        (Some(column), Some(pass)) => {
+            let column = column.as_str().map(str::to_string);
+            let pass = serde_json::from_value(pass.clone()).ok();
+            match (column, pass) {
+                (Some(column), Some(pass)) => Ok(Some(RowGroups { column, pass })),
+                _ => failed("NODE_PARAM_MISSING"),
+            }
+        }
+        _ => failed("NODE_PARAM_MISSING"),
+    }
+}
+
+/// CR-044 §5.2: how many groups passed, did not, and are not known, kept with
+/// the run like the outputs of a "Phân loại" step.
+fn group_counts(outcomes: &[RecordOutcome]) -> Vec<Branch> {
+    [
+        ("pass", "Nhóm đạt", criteria::Outcome::NoMatch),
+        ("fail", "Nhóm cần kiểm tra", criteria::Outcome::FullMatch),
+        (
+            "insufficient",
+            "Nhóm chưa đủ dữ liệu",
+            criteria::Outcome::InsufficientData,
+        ),
+    ]
+    .map(|(port, label, outcome)| Branch {
+        port: port.to_string(),
+        label: label.to_string(),
+        records: outcomes.iter().filter(|o| o.outcome == outcome).count(),
+    })
+    .into()
+}
+
 /// Steps whose `findings` port carries what the run found (CR-023).
 const PRODUCERS: &[&str] = &["check.criteria", "reconcile.tables"];
 
@@ -572,8 +717,15 @@ pub fn gather(report: &RunReport<Data>, to_store: bool) -> Option<FindingSet> {
     let producers: Vec<_> = report
         .nodes
         .iter()
-        .filter(|node| PRODUCERS.contains(&node.node_kind.as_str()))
         .filter(|node| node.status == workflow_engine::execute::NodeRunStatus::Succeeded)
+        .filter(|node| {
+            PRODUCERS.contains(&node.node_kind.as_str())
+                // LNK-003: a folder read as one table reports repeated codes.
+                // Without any it is no result: a run whose check failed must
+                // not be stored as one that found nothing.
+                || matches!(report.output(&node.node_id, "findings"),
+                    Some(Data::Findings(set)) if node.node_kind == "source.folder" && !set.findings.is_empty())
+        })
         .collect();
     if to_store && producers.is_empty() {
         return None;
@@ -708,11 +860,44 @@ fn group_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
         columns,
         table: grouped,
         group_by: group.by,
+        parts: Vec::new(),
         ..table.clone()
     };
     let (records_in, records_out) = (table.table.records.len(), grouped.table.records.len());
     Ok(done(
         vec![("table", Data::Table(Box::new(grouped)))],
+        records_in,
+        records_out,
+    ))
+}
+
+/// The two tables and the parameters of a `table.link` step.
+pub(crate) fn link_inputs<'a>(
+    node: &Node,
+    left: Option<&'a Data>,
+    right: Option<&'a Data>,
+) -> std::result::Result<(&'a UserTable, &'a UserTable, TableLink), &'static str> {
+    let left = table_input(left, node, "left_table")?.ok_or("NODE_INPUT_INVALID")?;
+    let right = table_input(right, node, "right_table")?.ok_or("NODE_INPUT_INVALID")?;
+    let link = node
+        .params
+        .get("link")
+        .and_then(|v| serde_json::from_value(v.clone()).ok())
+        .ok_or("NODE_PARAM_INVALID")?;
+    Ok((left, right, link))
+}
+
+/// CR-044 §4 `table.link`: each left record with every right record that
+/// meets the conditions.
+fn link_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
+    let (left, right, link) =
+        link_inputs(node, inputs.one("left"), inputs.one("right")).or_else(failed)?;
+    let made = link::link_table(left, right, &link)
+        .or_else(|errors| failed(errors.first().map_or("NODE_PARAM_INVALID", |e| e.code)))?;
+    let records_in = left.table.records.len() + right.table.records.len();
+    let records_out = made.table.records.len();
+    Ok(done(
+        vec![("table", Data::Table(Box::new(made)))],
         records_in,
         records_out,
     ))
@@ -748,6 +933,77 @@ fn totals_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
 }
 
 impl AuditHandler<'_> {
+    /// CR-044 §5 `table.classify`: one table per class, one for the records
+    /// of no class, one for those that cannot be decided, and all of them.
+    fn classify_step(
+        &mut self,
+        node: &Node,
+        spec: &NodeSpec,
+        inputs: &Inputs<Data>,
+    ) -> Result<Outcome<Data>> {
+        #[derive(Deserialize)]
+        struct Named {
+            id: String,
+            name: String,
+        }
+        let (_, classification): (DefRef, Classification) = self.definition(
+            node,
+            DefinitionKind::Classification,
+            ("classification", "classification_version"),
+        )?;
+        let Some(table) = table_input(inputs.one("table"), node, "table").or_else(failed)? else {
+            return failed("NODE_INPUT_INVALID");
+        };
+        let named: Vec<Named> = node
+            .params
+            .get("classes")
+            .and_then(|v| serde_json::from_value(v.clone()).ok())
+            .unwrap_or_default();
+        // The step names the classes, the configuration holds their
+        // conditions: a name on the wrong conditions would mislabel records.
+        if !named
+            .iter()
+            .map(|c| &c.id)
+            .eq(classification.classes.iter().map(|c| &c.id))
+        {
+            return failed("CLASSES_CHANGED");
+        }
+        let text = |name: &str| node.params.get(name).and_then(Value::as_str);
+        let (Some(key), Some(name)) = (text("column"), text("column_name")) else {
+            return failed("NODE_PARAM_MISSING");
+        };
+        let column = user_steps::ClassColumn {
+            key: key.to_string(),
+            name: name.to_string(),
+            classes: named.into_iter().map(|c| c.name).collect(),
+        };
+        let made = user_steps::classify_table(table, &classification, &column).or_else(|e| {
+            failed(match e.first().map(|e| e.code) {
+                Some("CLASS_COLUMN_EXISTS") => "CLASS_COLUMN_EXISTS",
+                _ => "DEFINITION_COLUMNS_MISMATCH",
+            })
+        })?;
+        let count = made.all.table.records.len();
+        // In the order of `outputs_of`: the classes, then the fixed ones.
+        let tables =
+            made.classes
+                .into_iter()
+                .chain([made.unclassified, made.insufficient, made.all]);
+        let ports = catalog::outputs_of(spec, &node.params);
+        let mut branches = Vec::new();
+        let mut outputs = Vec::new();
+        for (port, table) in ports.iter().zip(tables) {
+            branches.push(Branch {
+                port: port.name.clone(),
+                label: port.label.clone().unwrap_or_default(),
+                records: table.table.records.len(),
+            });
+            outputs.push((port.name.as_str(), Data::Table(Box::new(table))));
+        }
+        self.used.branches.insert(node.id.clone(), branches);
+        Ok(done(outputs, count, count))
+    }
+
     /// CR-042 §5 "Xuất Excel": the findings of the steps before it, on the
     /// files those steps read.
     fn export_excel(&mut self, node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
@@ -770,12 +1026,21 @@ impl AuditHandler<'_> {
             .filter(|n| before.contains(n.id.as_str()) && PRODUCERS.contains(&n.kind.as_str()))
             .filter(|n| !self.succeeded.contains(&n.id))
             .count();
+        let undecided = self
+            .used
+            .branches
+            .iter()
+            .filter(|(step, _)| before.contains(step.as_str()))
+            .flat_map(|(_, branches)| branches)
+            .filter(|branch| branch.port == "insufficient")
+            .map(|branch| branch.records)
+            .sum();
         let files: Vec<_> = self
             .used
             .files
             .iter()
             .filter(|(step, _)| before.contains(step.as_str()))
-            .map(|(_, file)| file)
+            .flat_map(|(_, files)| files)
             .collect();
         for (path, file) in &files {
             // Rows are marked by number: the file must be the one checked.
@@ -789,7 +1054,7 @@ impl AuditHandler<'_> {
             folder,
             &set.findings,
             &files,
-            missing,
+            excel_export::notice(missing, undecided),
         )
         .or_else(failed)?;
         let count = written.len();
@@ -833,7 +1098,9 @@ impl NodeHandler for AuditHandler<'_> {
             "check.criteria" => self.check_criteria(node, inputs),
             "table.filter" => filter_step(node, inputs),
             "table.group" => group_step(node, inputs),
+            "table.link" => link_step(node, inputs),
             "table.totals" => totals_step(node, inputs),
+            "table.classify" => self.classify_step(node, spec, inputs),
             // Steps outside the catalog (CR-005 removed 17) never pass validation.
             _ => failed("NODE_NOT_IMPLEMENTED"),
         };

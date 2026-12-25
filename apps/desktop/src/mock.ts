@@ -193,7 +193,7 @@ export { listWorkflowVersions } from "./mockWorkflow";
 
 /** Mirrors `workflow_store::criterion_usage` over the mock workflows. */
 export async function criterionUsage(key: string): Promise<CriterionUse[]> {
-  const sets = await edit.setsCopying(key);
+  const sets = await edit.definitionsCopying(key);
   const workflows = await flow.listWorkflows();
   const out: CriterionUse[] = [];
   for (const set of sets) {
@@ -202,7 +202,8 @@ export async function criterionUsage(key: string): Promise<CriterionUse[]> {
       const versions: number[] = [];
       for (const v of await flow.listWorkflowVersions(w.key)) {
         const graph = await flow.getWorkflowGraph(w.key, v.version);
-        if (graph.nodes.some((n) => n.params.criteria === set.key)) {
+        const param = set.kind === "CLASSIFICATION" ? "classification" : "criteria";
+        if (graph.nodes.some((n) => n.params[param] === set.key)) {
           versions.push(v.version);
         }
       }
@@ -210,7 +211,10 @@ export async function criterionUsage(key: string): Promise<CriterionUse[]> {
         using.push({ key: w.key, name: w.name, versions });
       }
     }
-    out.push({ set_key: set.key, set_name: set.name, workflows: using });
+    if (set.kind === "CLASSIFICATION" && using.length === 0) {
+      continue; // Every change of a step makes a new one.
+    }
+    out.push({ kind: set.kind, set_key: set.key, set_name: set.name, workflows: using });
   }
   return out;
 }
@@ -223,6 +227,9 @@ export {
   checkWorkflow,
   listCriteriaSets,
   listCriteriaLibrary,
+  listClassifications,
+  saveClassification,
+  previewClassification,
   saveLibraryCriterion,
   archiveLibraryCriterion,
   listReconcileSets,
@@ -233,6 +240,8 @@ export {
   previewReconcile,
   previewSourceTable,
   readSourceRows,
+  readCardLines,
+  previewLink,
   reportTableCatalog,
   runWorkflowFromEditor,
   scanRunFolder,

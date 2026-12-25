@@ -62,6 +62,8 @@
             "table.filter",
             "table.group",
             "table.totals",
+            "table.link",
+            "table.classify",
             "flow.merge_findings",
             "output.excel",
             "output.store_run"
@@ -72,7 +74,9 @@
           "additionalProperties": {
             "type": [
               "string",
-              "integer"
+              "integer",
+              "array",
+              "object"
             ]
           },
           "description": "Chỉ là giá trị khai báo; không có biểu thức."

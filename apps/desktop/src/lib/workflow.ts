@@ -67,6 +67,8 @@ export function layout(graph: Pick<WorkflowGraph, "nodes">): Layout {
   };
 }
 
+export const shorten = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
 /** A curve from the right side of `from` to the left side of `to`. */
 export function edgePath(from: Box, to: Box): string {
   const x1 = from.x + NODE_WIDTH;
@@ -132,6 +134,16 @@ const stepCodes: Record<string, string> = {
   SOURCE_FILE_NOT_GIVEN: "Chưa chọn tệp",
   // CR-042 §3: a draft's step that is not set up right yet.
   SOURCE_FILE_CHANGED: "Tệp đã thay đổi sau khi đọc; chạy lại với tệp hiện tại",
+  // CR-044 §3: several files in one table.
+  SOURCE_FILE_NOT_ONE: "Bước chỉ đọc một tệp mỗi lần chạy; chọn “Gộp các ngày” để đọc nhiều tệp",
+  SOURCE_FILES_IDENTICAL: "Hai tệp giống hệt nhau; bỏ một tệp rồi chạy lại",
+  SOURCE_TOO_MANY_FILES: "Quá nhiều tệp trong một lần chạy",
+  CODE_COLUMN_UNKNOWN: "Khai báo cột không có cột đã chọn ở “Cột mã đơn”",
+  HEADER_NOT_FOUND: "Tệp không có dòng tiêu đề như khai báo cột",
+  HEADER_MISSING: "Tệp không có dòng tiêu đề như khai báo cột",
+  COLUMN_MISSING: "Tệp thiếu cột bắt buộc trong khai báo cột",
+  SHEET_EMPTY: "Trang tính trống",
+  PRESET_NOT_RECOGNIZED: "Tệp không đúng mẫu đã chọn trong khai báo cột",
   EXPORT_SOURCE_UNREADABLE: "Không đọc lại được tệp nguồn để xuất",
   EXPORT_WRITE_FAILED: "Không ghi được tệp Excel; kiểm tra thư mục lưu còn đó và ghi được",
   PARAM_MISSING: "Bước chưa cấu hình xong",
@@ -157,10 +169,30 @@ const stepCodes: Record<string, string> = {
   // CR-023 §3.3: "Lọc bảng".
   FILTER_COLUMN_UNKNOWN: "Bước Lọc bảng chọn một cột bảng vào không có (hoặc một bước Lọc bảng trước đã bỏ cột đó)",
   FILTER_ROWS_INCOMPLETE: "Bước Lọc bảng có cột lọc dòng nhưng chưa có giá trị cần giữ (hoặc ngược lại)",
+  // CR-044 §5: "Phân loại".
+  CLASSES_CHANGED: "Các loại của bước không còn khớp điều kiện đã lưu; mở bước Phân loại, xem lại rồi bấm Lưu",
+  CLASS_COLUMN_EXISTS: "Bảng vào đã có cột trùng với cột kết quả của bước Phân loại; đặt tên cột kết quả khác",
+  // CR-044 §5.2: "Kiểm tra" by groups of lines.
+  CHECK_GROUP_COLUMN_UNKNOWN: "Bước Kiểm tra xét theo nhóm nhưng bảng vào không còn cột nhóm; mở bước, chọn lại cột",
+  CHECK_GROUP_SET_UNSUPPORTED: "Bộ tiêu chí dạng cũ không xét theo nhóm được; dùng bộ “Nếu – thì” hoặc chọn xét từng dòng",
+  CHECK_GROUP_NEEDS_LINES: "Bước Kiểm tra chỉ xét theo nhóm khi đọc một bảng; bảng đối soát và Tính tổng không có nhóm dòng",
+  // CR-044 §4: "Ghép bảng".
+  LINK_KEYS_INVALID: "Bước Ghép bảng chưa có cặp cột phải bằng nhau (hoặc có quá 5 cặp)",
+  LINK_COLUMN_UNKNOWN: "Bước Ghép bảng chọn một cột bảng vào không còn; mở bước, chọn lại cột",
+  LINK_TYPE_MISMATCH: "Bước Ghép bảng so hai cột khác kiểu; mở bước, chọn lại cột",
+  LINK_COLUMN_DUPLICATE: "Bước Ghép bảng lấy ra hai cột trùng tên; mở bước, đặt tên khác",
+  LINK_TOO_MANY_ROWS:
+    "Ghép ra quá nhiều dòng nên bước dừng, không cắt bớt. Thêm điều kiện ghép, hoặc Gom nhóm mỗi đơn một dòng trước khi ghép",
   // WF-104 (versions before CR-023): the set reported one-sided keys, but the version did not store them.
   FINDINGS_NOT_STORED:
     "Cấu hình đối soát đang bật báo kết quả (đơn chỉ có ở một tệp hoặc phép so không khớp), nhưng cổng “Kết quả” của bước chưa nối tới “Lưu lần đối soát” trong phiên bản quy trình này",
 };
+
+/** What stopped a step, with its file when one did; `null` for a code without words and without a file. */
+export function stepErrorText(step: { errorCode: string | null; errorFile?: string | null }): string | null {
+  const text = stepCodeText(step.errorCode);
+  return step.errorFile ? `${text ?? "Bước dừng ở một tệp"}. Tệp: ${step.errorFile}` : text;
+}
 
 export function stepCodeText(code: string | null): string | null {
   if (!code) {

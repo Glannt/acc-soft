@@ -51,7 +51,7 @@ fn an_unknown_code_is_refused() {
 #[test]
 fn every_entry_is_complete_and_unique() {
     let all = catalog();
-    assert_eq!(all.len(), 7 + 5 + 9 + 2);
+    assert_eq!(all.len(), 9 + 5 + 9 + 2);
     let codes: HashSet<_> = all.iter().map(|op| op.code).collect();
     assert_eq!(codes.len(), all.len(), "duplicate code");
     for op in &all {

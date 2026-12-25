@@ -1,5 +1,4 @@
 import { useContext, useEffect, useId, useState } from 'react';
-import type { ReactNode } from 'react';
 
 import {
   chooseWorkbook,
@@ -11,7 +10,6 @@ import {
   previewCriteria,
   reconcileTableColumns,
   saveCriteriaSet,
-  saveLibraryCriterion,
   criterionUsage,
   archiveLibraryCriterion,
 } from '../api';
@@ -20,32 +18,32 @@ import type { Tone } from '../lib/format';
 import { messageLines } from '../lib/mapping';
 import { opOptions } from '../lib/cells';
 import type { OpOption } from '../lib/cells';
-import { pickTarget } from '../lib/criteriaSet';
-import { columnsAfter, fileTableColumns, previewGroup } from '../lib/tableFilter';
-import type { Definition } from '../lib/workflowEditor';
+import {
+  noSampleAfter,
+  columnsAfter,
+  fileTableColumns,
+  previewGroup,
+} from '../lib/tableFilter';
+import type { TableStep } from '../lib/tableFilter';
 import {
   conditionalProblems,
-  criterionItem,
   emptyConditionalDraft,
   fromConditionalDefinition,
   isConditional,
-  withOwnCriterion,
-  newCriterionItem,
   toConditionalDefinition,
-  toCriterionDefinition,
   withoutUnusedCopies,
 } from '../lib/conditionalDraft';
 import type { ConditionalDraft, CriterionItem } from '../lib/conditionalDraft';
-import { columnName } from '../lib/reconcileSet';
+import { GROUP_PASS } from '../lib/rowGroups';
+import type { GroupPass, RowGroups } from '../lib/rowGroups';
 import { checkItemFromPreview, codeChoices } from '../lib/resultTable';
-import { COLUMN_TYPES, keyFromLabel } from '../lib/sourceSchema';
+import { keyFromLabel } from '../lib/sourceSchema';
 import type {
   CheckInput,
   CheckPreview,
   CriteriaSetDefinition,
   CriterionUse,
   DefinitionVersion,
-  OnMissing,
   ReconcileSetDefinition,
   SchemaColumn,
   Severity,
@@ -53,17 +51,13 @@ import type {
 } from '../types';
 import { Badge } from './Badge';
 import { Button } from './ui/button';
-import { Dialog, DialogTitle } from './ui/dialog';
 import {
-  ModalBody,
-  ModalCloseButton,
-  ModalContent,
-  ModalFooter,
   DialogFrame,
-  ModalHeader,
   ReadOnlyModal,
 } from './Modal';
 import { CriteriaBuilder, UsageNotice } from './CriteriaBuilder';
+import { CriterionEditor, openCriterion } from './CriterionEditor';
+import type { OpenCriterion } from './CriterionEditor';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -76,7 +70,6 @@ import {
 } from './ui/alert-dialog';
 import type { LibraryEntry } from './CriteriaBuilder';
 import { Select } from './Select';
-import { CellEditor } from './CellEditor';
 import { CheckResultTable } from './ResultTable';
 import { CheckState } from './CheckState';
 import { useLicense } from '../lib/useLicense';
@@ -91,7 +84,7 @@ import type { TotalDraft } from '../lib/tableTotals';
 
 type Saved = DefinitionVersion<CriteriaSetDefinition>;
 
-type Steps = Definition['nodes'];
+type Steps = TableStep[];
 
 /**
  * What the check step reads, from the canvas connections; `steps` are the
@@ -136,15 +129,14 @@ const LEGACY_KINDS: Record<string, string> = {
 /** A preview with the definition it ran (the draft may change afterwards). */
 type Previewed = CheckPreview & { definition: CriteriaSetDefinition };
 
-const typeLabel = (type: SchemaColumn['type']) =>
-  COLUMN_TYPES.find((t) => t.type === type)?.label ?? type;
-
 interface CriteriaModalProps {
   stepTitle: string;
   criteriaKey: string | null;
+  /** CR-044 §5.2: the groups the step judges; `null` = line by line. */
+  groups: RowGroups | null;
   /** `null` when the step has no usable input yet. */
   source: CheckSource | null;
-  onSaved: (saved: Saved) => void;
+  onSaved: (saved: Saved, groups: RowGroups | null) => void;
   onClose: () => void;
 }
 
@@ -156,6 +148,7 @@ interface CriteriaModalProps {
 export function CriteriaModal({
   stepTitle,
   criteriaKey,
+  groups: savedGroups,
   source,
   onSaved,
   onClose,
@@ -184,14 +177,8 @@ export function CriteriaModal({
   const [errors, setErrors] = useState<string[] | null>(null);
   useToast(errors, 'error', 'Chưa làm được');
   const [options, setOptions] = useState<OpOption[]>([]);
-  /** CR-023 §3.4: the criterion or rule open in its own dialog, on a copy. */
-  /** CR-033: the criterion open in its dialog; saving it saves the library one. */
-  const [criterion, setCriterion] = useState<{
-    isNew: boolean;
-    item: CriterionItem;
-    /** Library (all sets) or this set only. */
-    scope: 'lib' | 'set';
-  } | null>(null);
+  /** CR-033: the criterion open in its dialog. */
+  const [criterion, setCriterion] = useState<OpenCriterion | null>(null);
   const [tab, setTab] = useState<'rules' | 'preview'>('rules');
   const [library, setLibrary] = useState<LibraryEntry[]>([]);
   /** CR-033 (Q-33.2): where the open criterion is used, for the warnings. */
@@ -203,6 +190,8 @@ export function CriteriaModal({
   const [notice, setNotice] = useState<string | null>(null);
   useToast(notice, 'success');
   const onReconcile = source?.kind === 'RECONCILE';
+  /** `null` = line by line; column "" = not chosen yet. */
+  const [groups, setGroups] = useState<RowGroups | null>(savedGroups);
   // The editor builds `source` on every render; reload only when it really changes.
   const sourceKey = JSON.stringify(source);
 
@@ -246,6 +235,7 @@ export function CriteriaModal({
           found = columnsAfter(
             fileTableColumns(file, source.tableKey),
             source.steps ?? [],
+            allSchemas,
           );
         }
       } else if (source?.kind === 'TOTALS') {
@@ -254,7 +244,11 @@ export function CriteriaModal({
         ) => {
           const file = side && schema(side.schemaKey);
           return file && side
-            ? columnsAfter(fileTableColumns(file, side.tableKey), side.steps)
+            ? columnsAfter(
+                fileTableColumns(file, side.tableKey),
+                side.steps,
+                allSchemas,
+              )
             : null;
         };
         found = totalsColumns(
@@ -274,9 +268,11 @@ export function CriteriaModal({
           });
           found = await reconcileTableColumns(
             set.definition,
-            left.definition,
-            previewGroup(source.leftSteps ?? []),
-            source.leftTable,
+            columnsAfter(
+              fileTableColumns(left, source.leftTable),
+              source.leftSteps ?? [],
+              allSchemas,
+            ),
           );
         }
       }
@@ -287,10 +283,17 @@ export function CriteriaModal({
   }, [criteriaKey, sourceKey]);
 
   const cols = columns ?? [];
-  const problems =
-    !legacy && columns && columns.length > 0 && options.length > 0
+  // Only the lines of a table have groups; an older set cannot be saved here.
+  const groupable = source?.kind === 'FILE' && !legacy;
+  const usedGroups = groupable ? groups : null;
+  const problems = [
+    ...(!legacy && columns && columns.length > 0 && options.length > 0
       ? conditionalProblems(draft, cols, options)
-      : [];
+      : []),
+    ...(columns && usedGroups && !cols.some((c) => c.key === usedGroups.column)
+      ? ['Chọn cột nhóm.']
+      : []),
+  ];
   const ready = cols.length > 0;
 
   const update = (patch: Partial<ConditionalDraft>) => {
@@ -315,6 +318,13 @@ export function CriteriaModal({
     }
   };
 
+  // CR-044: a preview reads the file itself, without what these steps add.
+  const past = noSampleAfter([
+    ...(source?.kind === 'FILE' ? (source.steps ?? []) : []),
+    ...(source?.kind === 'RECONCILE'
+      ? [...(source.leftSteps ?? []), ...(source.rightSteps ?? [])]
+      : []),
+  ]);
   const neededFiles = onReconcile ? 2 : 1;
   const input = (): CheckInput | null => {
     if (onReconcile) {
@@ -388,73 +398,6 @@ export function CriteriaModal({
       ? codeChoices(key, schemas.left.code, schemas.right.code)
       : null;
 
-  /**
-   * CR-033: saves the open criterion to the library (an own criterion of the
-   * set becomes a library one); the copies in this draft follow, and Rust
-   * rewrites the copies in the other saved sets.
-   */
-  const saveCriterion = async (item: CriterionItem) => {
-    if (criterion?.scope === 'set') {
-      // An own criterion of this set: the library is not touched.
-      const own = { ...item, lib: '' };
-      if (criterion.isNew) {
-        const ids = new Set(draft.criteria.map((c) => c.id));
-        update(
-          withOwnCriterion(draft, {
-            ...own,
-            id: keyFromLabel(item.label, ids, 64),
-          })[0],
-        );
-      } else {
-        update({
-          criteria: draft.criteria.map((c) => (c.id === item.id ? own : c)),
-        });
-      }
-      setCriterion(null);
-      return;
-    }
-    const taken = new Set(library.map((l) => l.key));
-    const key = item.lib || keyFromLabel(item.label, taken, 64);
-    try {
-      const done = await saveLibraryCriterion(
-        key,
-        toCriterionDefinition({ ...item, id: key }),
-      );
-      setLibrary((all) =>
-        [...all.filter((l) => l.key !== key), done.saved].sort((a, b) =>
-          a.key.localeCompare(b.key),
-        ),
-      );
-      const copy = (c: CriterionItem): CriterionItem => ({
-        ...criterionItem(done.saved.definition),
-        id: c.id,
-        lib: key,
-      });
-      update({
-        criteria: draft.criteria.map((c) =>
-          c.lib === key || (!item.lib && c.id === item.id && !criterion?.isNew)
-            ? copy(c)
-            : c,
-        ),
-      });
-      const others = done.updated.filter((k) => k !== existingKey);
-      setNotice(
-        [
-          others.length > 0 ? `Đã cập nhật ${others.length} bộ khác.` : '',
-          done.refused.length > 0
-            ? `Không cập nhật: ${done.refused.join('; ')}`
-            : '',
-        ]
-          .filter(Boolean)
-          .join(' ') || null,
-      );
-      setCriterion(null);
-      setErrors(null);
-    } catch (cause) {
-      setErrors(messageLines(cause));
-    }
-  };
-
   // CR-033: own criteria of the other saved sets whose column this step has,
   // listed beside the library so a new set starts with something to drag.
   const others: CriterionItem[] = [];
@@ -511,7 +454,7 @@ export function CriteriaModal({
         ...(all ?? []).filter((s) => s.key !== result.key),
         result,
       ]);
-      onSaved(result);
+      onSaved(result, usedGroups);
     } catch (cause) {
       setErrors(messageLines(cause));
     } finally {
@@ -564,8 +507,12 @@ export function CriteriaModal({
   );
 
   // WF-135: the preview column of the dialog.
-  const previewPart =
-    sets && ready ? (
+  const previewPart = past ? (
+      <p className='muted'>
+        Bảng vào đi qua bước {past} nên không xem trước được ở đây. Dùng “Chạy
+        thử” để xem kết quả.
+      </p>
+    ) : sets && ready ? (
       <>
         <div className='mapping-file-bar'>
           {fileLabels.map((label, index) => (
@@ -690,6 +637,88 @@ export function CriteriaModal({
             </Field>
           </FieldGroup>
 
+          {groupable && (
+            <FieldGroup className='mt-3 grid grid-cols-3 gap-3'>
+              <Field>
+                <FieldLabel htmlFor={`${fieldId}-by`}>Xét theo</FieldLabel>
+                <Select
+                  id={`${fieldId}-by`}
+                  value={groups ? 'group' : 'line'}
+                  disabled={!!readOnly}
+                  onChange={(event) =>
+                    setGroups(
+                      event.target.value === 'group'
+                        ? { column: '', pass: 'all' }
+                        : null,
+                    )
+                  }
+                >
+                  <option value='line'>Từng dòng</option>
+                  <option value='group'>Nhóm dòng</option>
+                </Select>
+              </Field>
+              {groups && (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor={`${fieldId}-group`}>
+                      Các dòng cùng giá trị ở cột
+                    </FieldLabel>
+                    <Select
+                      id={`${fieldId}-group`}
+                      value={groups.column}
+                      disabled={!!readOnly}
+                      onChange={(event) =>
+                        setGroups({ ...groups, column: event.target.value })
+                      }
+                    >
+                      <option value=''>Chọn cột</option>
+                      {cols.map((c) => (
+                        <option
+                          key={c.key}
+                          value={c.key}
+                        >
+                          {c.label ?? c.key}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${fieldId}-pass`}>
+                      Nhóm đạt khi
+                    </FieldLabel>
+                    <Select
+                      id={`${fieldId}-pass`}
+                      value={groups.pass}
+                      disabled={!!readOnly}
+                      onChange={(event) =>
+                        setGroups({
+                          ...groups,
+                          pass: event.target.value as GroupPass,
+                        })
+                      }
+                    >
+                      {Object.entries(GROUP_PASS).map(([value, label]) => (
+                        <option
+                          key={value}
+                          value={value}
+                        >
+                          {label}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                </>
+              )}
+            </FieldGroup>
+          )}
+          {usedGroups && (
+            <p className='finding-sub mt-2'>
+              Dòng không có quy tắc nào áp dụng thì tính là đạt. Dòng để trống
+              cột nhóm thì chưa đủ dữ liệu. Phần Xem trước chỉ xét từng dòng và dừng
+              khi có dòng chưa đủ dữ liệu; xem kết quả nhóm bằng “Chạy thử”.
+            </p>
+          )}
+
           {legacy ? (
             <LegacySummary
               saved={legacy}
@@ -725,20 +754,7 @@ export function CriteriaModal({
                   canEdit={can('config.criteria.edit') && !readOnly}
                   onDraft={(next) => update(next)}
                   onEditCriterion={(item) => {
-                    setCriterion(
-                      item
-                        ? {
-                            item,
-                            isNew: false,
-                            scope: item.lib ? 'lib' : 'set',
-                          }
-                        : {
-                            item: { ...newCriterionItem(draft), id: '' },
-                            isNew: true,
-                            scope: 'lib',
-                          },
-                    );
-                    loadUsage(item?.lib ?? '');
+                    setCriterion(openCriterion(draft, item));
                   }}
                   onDeleteCriterion={(key) => {
                     setDeleting({
@@ -757,12 +773,10 @@ export function CriteriaModal({
       )}
 
       {criterion && (
-        <CriterionDialog
-          criterion={{
-            index: criterion.isNew ? null : 0,
-            item: criterion.item,
-          }}
-          count={0}
+        <CriterionEditor
+          open={criterion}
+          draft={draft}
+          library={library}
           columns={cols}
           options={options}
           sides={
@@ -770,35 +784,17 @@ export function CriteriaModal({
               ? { left: schemas.left.code, right: schemas.right.code }
               : null
           }
-          onChange={(item) => setCriterion({ ...criterion, item })}
+          ownLabel={`Chỉ bộ “${draft.name || 'này'}”`}
+          ownKey={existingKey}
+          onSaved={(next, all) => {
+            update(next);
+            setLibrary(all);
+            setCriterion(null);
+            setErrors(null);
+          }}
+          onNotice={setNotice}
+          onError={(cause) => setErrors(messageLines(cause))}
           onClose={() => setCriterion(null)}
-          onDone={() => saveCriterion(criterion.item)}
-          warning={
-            <>
-              <Field className='mt-4 max-w-[360px]'>
-                <FieldLabel htmlFor={`${fieldId}-scope`}>Dùng cho</FieldLabel>
-                <Select
-                  id={`${fieldId}-scope`}
-                  value={criterion.scope}
-                  onChange={(event) =>
-                    setCriterion({
-                      ...criterion,
-                      scope: event.target.value as 'lib' | 'set',
-                    })
-                  }
-                >
-                  <option value='lib'>Mọi bộ tiêu chí (thư viện)</option>
-                  <option value='set'>Chỉ bộ “{draft.name || 'này'}”</option>
-                </Select>
-              </Field>
-              {criterion.scope === 'lib' && (
-                <UsageNotice
-                  usage={usage}
-                  warning='Lưu sẽ ghi đè, có thể làm lỗi các quy trình đang dùng.'
-                />
-              )}
-            </>
-          }
           onRemove={
             !criterion.isNew && !criterion.item.lib
               ? () => {
@@ -843,97 +839,6 @@ export function CriteriaModal({
         </AlertDialog>
       )}
     </DialogFrame>
-  );
-}
-
-function CriterionRow({
-  index,
-  criterion: c,
-  columns,
-  options,
-  sides,
-  onChange,
-}: {
-  index: number;
-  criterion: CriterionItem;
-  columns: SchemaColumn[];
-  options: OpOption[];
-  /** The two files' codes when the input is a reconciliation table; null for a file. */
-  sides: { left: string; right: string } | null;
-  onChange: (patch: Partial<CriterionItem>) => void;
-}) {
-  const column = columns.find((col) => col.key === c.column);
-  const choicesOf = (key: string) =>
-    sides ? codeChoices(key, sides.left, sides.right) : null;
-  const name = c.label || `Tiêu chí ${index + 1}`;
-  const id = useId();
-  return (
-    <div
-      className='reconcile-comparison criteria-row'
-      data-testid='criterion'
-    >
-      <Field>
-        <FieldLabel htmlFor={`${id}-label`}>Tên tiêu chí</FieldLabel>
-        <Input
-          id={`${id}-label`}
-          type='text'
-          aria-label={`Tên tiêu chí ${index + 1}`}
-          value={c.label}
-          maxLength={80}
-          placeholder='Ví dụ: Sản phẩm SALE'
-          onChange={(event) => onChange({ label: event.target.value })}
-        />
-      </Field>
-      <CellEditor
-        cell={c}
-        type={column?.type}
-        columns={columns}
-        options={options}
-        label={name}
-        left={
-          <Select
-            aria-label={`Cột của ${name}`}
-            value={c.column}
-            onChange={(event) =>
-              onChange(pickTarget(event.target.value, c.op, columns, options))
-            }
-          >
-            <option value=''>Chọn cột</option>
-            {columns.map((col) => (
-              <option
-                key={col.key}
-                value={col.key}
-              >
-                {columnName(col)} ·{' '}
-                {choicesOf(col.key)
-                  ? 'chọn trong danh sách'
-                  : typeLabel(col.type)}
-              </option>
-            ))}
-          </Select>
-        }
-        disabled={!column}
-        choices={choicesOf(c.column)}
-        onChange={(cell) => onChange(cell)}
-      />
-      {c.op !== 'HAS_VALUE' && c.op !== 'IS_EMPTY' && (
-        <Field>
-          <FieldLabel htmlFor={`${id}-missing`}>Ô trống</FieldLabel>
-          <Select
-            id={`${id}-missing`}
-            aria-label={`Ô trống của ${name}`}
-            value={c.onMissing}
-            onChange={(event) =>
-              onChange({ onMissing: event.target.value as OnMissing })
-            }
-          >
-            <option value='UNKNOWN'>không xác định (dừng, báo lỗi)</option>
-            <option value='FALSE'>tính là sai</option>
-            <option value='TRUE'>tính là đúng</option>
-          </Select>
-        </Field>
-      )}
-    </div>
   );
 }
 
@@ -1046,90 +951,5 @@ function CheckPreviewTable({
         </>
       )}
     </div>
-  );
-}
-
-/** CR-023 §3.4: one criterion in its own dialog, on a copy; closing drops the changes. */
-function CriterionDialog({
-  criterion,
-  count,
-  columns,
-  options,
-  sides,
-  onChange,
-  onClose,
-  onDone,
-  onRemove,
-  warning,
-}: {
-  criterion: { index: number | null; item: CriterionItem };
-  /** How many criteria the set has (the number of a new one). */
-  count: number;
-  columns: SchemaColumn[];
-  options: OpOption[];
-  sides: { left: string; right: string } | null;
-  onChange: (item: CriterionItem) => void;
-  onClose: () => void;
-  onDone: () => void;
-  onRemove?: () => void;
-  /** CR-033: shown under the form (where the criterion is used). */
-  warning?: ReactNode;
-}) {
-  const isNew = criterion.index === null;
-  const index = criterion.index ?? count;
-  const name = criterion.item.label || `Tiêu chí ${index + 1}`;
-  return (
-    <Dialog
-      open
-      onOpenChange={(open) => !open && onClose()}
-    >
-      <ModalContent className='sm:max-w-[960px]'>
-        <ModalHeader>
-          <div>
-            <p className='eyebrow'>Thư viện tiêu chí</p>
-            <DialogTitle asChild>
-              <h3 className='mt-0.5 mb-0'>
-                {isNew ? 'Thêm tiêu chí' : `Sửa tiêu chí: ${name}`}
-              </h3>
-            </DialogTitle>
-          </div>
-          <ModalCloseButton label='Đóng' />
-        </ModalHeader>
-        <ModalBody>
-          <CriterionRow
-            index={index}
-            criterion={criterion.item}
-            columns={columns}
-            options={options}
-            sides={sides}
-            onChange={(patch) => onChange({ ...criterion.item, ...patch })}
-          />
-          {warning}
-        </ModalBody>
-        <ModalFooter>
-          {!isNew && onRemove && (
-            <Button
-              variant='outline'
-              className='mr-auto text-out-text'
-              onClick={onRemove}
-            >
-              Xóa tiêu chí
-            </Button>
-          )}
-          <Button
-            variant='outline'
-            onClick={onClose}
-          >
-            Hủy
-          </Button>
-          <Button
-            variant='default'
-            onClick={onDone}
-          >
-            {isNew ? 'Thêm' : 'Lưu'}
-          </Button>
-        </ModalFooter>
-      </ModalContent>
-    </Dialog>
   );
 }

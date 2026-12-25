@@ -9,6 +9,7 @@ import {
   layout,
   skipText,
   stepCodeText,
+  stepErrorText,
   triggerLabel,
 } from "./workflow";
 import type { Finding, WorkflowNode, WorkflowNodeRun } from "../types";
@@ -112,6 +113,12 @@ describe("step wording", () => {
     expect(stepCodeText("SOMETHING_NEW")).toBeNull();
     expect(stepCodeText("FINDINGS_NOT_STORED")).toContain("Lưu lần đối soát");
     expect(stepCodeText(null)).toBeNull();
+  });
+
+  it("says what is wrong with the file it names, also for a code without words", () => {
+    expect(stepErrorText({ errorCode: "HEADER_NOT_FOUND", errorFile: "b.xlsx" })).toMatch(/tiêu đề.*Tệp: b\.xlsx/);
+    expect(stepErrorText({ errorCode: "NEW_CODE", errorFile: "b.xlsx" })).toBe("Bước dừng ở một tệp. Tệp: b.xlsx");
+    expect(stepErrorText({ errorCode: "NEW_CODE" })).toBeNull();
   });
 
   it("formats durations and triggers", () => {

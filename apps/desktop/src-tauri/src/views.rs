@@ -145,6 +145,7 @@ pub struct WorkflowEdgeView {
     pub to_node: String,
     pub to_port: String,
     pub data_label: String,
+    pub branch: Option<String>,
 }
 
 /// A workflow version drawn as a diagram, read only (WF-030).
@@ -208,11 +209,15 @@ pub struct WorkflowNodeRunView {
     /// The step the skip started from.
     pub skip_node: Option<String>,
     pub error_code: Option<String>,
+    /// LNK-003: the file that stopped the step.
+    pub error_file: Option<String>,
     pub records_in: i64,
     pub records_out: i64,
     pub duration_ms: i64,
     pub missing_inputs: Vec<String>,
     pub rule_codes: Vec<String>,
+    /// CR-044 §5: how many records each output of a "Phân loại" step got.
+    pub branches: Vec<audit_core::workflow::Branch>,
 }
 
 /// A source file a run used.

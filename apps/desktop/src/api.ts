@@ -6,7 +6,6 @@ import * as mock from "./mock";
 import { catalogWithCodes, graphWithCodes } from "./lib/sourceCodes";
 import type {
   ReportTableCatalog,
-  TableGroupParams,
   AppStatus,
   AuditRun,
   DefinitionVersion,
@@ -15,14 +14,20 @@ import type {
   SourceSchemaDefinition,
   CheckInput,
   CheckPreview,
+  ClassificationDefinition,
+  ClassificationPreview,
   CriteriaSetDefinition,
   CriterionDefinition,
   CriterionUse,
+  PreviewSource,
   LibrarySave,
   ReconcilePreview,
   ReconcilePreviewSide,
   SourceRows,
   ReconcileSetDefinition,
+  CardLines,
+  LinkPreview,
+  TableFile,
   SchemaColumn,
   Finding,
   FindingDetail,
@@ -407,16 +412,6 @@ export function saveReconcileSet(
     : mock.saveReconcileSet(key, definition, reason);
 }
 
-/** One side of a preview: a sample file and the schema to read it with. */
-export interface PreviewSource {
-  path: string;
-  schema: SourceSchemaDefinition;
-  /** CR-027: the "Gom nhóm" step between the file and the step previewed. */
-  group?: TableGroupParams;
-  /** CR-038: which table of the file; absent = its first. */
-  table?: string;
-}
-
 /** Builds the reconciliation table of a set from two sample files; nothing is stored. */
 /** Reads one chosen file through a schema, not stored (WF-087). */
 export function previewSourceTable(source: PreviewSource): Promise<ReconcilePreviewSide> {
@@ -438,6 +433,26 @@ export function readSourceRows(
   return isDesktop
     ? invoke<SourceRows>("read_source_rows", { path, schema, schemaVersion, offset, limit, query, table })
     : mock.readSourceRows(path, schema, schemaVersion, offset, limit, table);
+}
+
+/** CR-044 §6: the lines of an order, only while the file is the one the run read. */
+export function readCardLines(source: TableFile, rows: number[]): Promise<CardLines> {
+  const { path, sha256, schema, schema_version: schemaVersion } = source;
+  return isDesktop
+    ? invoke<CardLines>("read_card_lines", { path, sha256, schema, schemaVersion, rows })
+    : mock.readCardLines();
+}
+
+/** CR-044 §6: tries a "Ghép bảng" step of the unsaved definition on sample files. */
+export function previewLink(
+  definition: WorkflowDefinition,
+  step: string,
+  files: Record<string, string[]>,
+  query: string,
+): Promise<LinkPreview> {
+  return isDesktop
+    ? invoke<LinkPreview>("preview_link", { definition, step, files, query })
+    : mock.previewLink();
 }
 
 export function previewReconcile(
@@ -505,18 +520,38 @@ export function saveCriteriaSet(
 /** The columns a check can read on a reconcile set's table (Q-3). */
 export function reconcileTableColumns(
   definition: ReconcileSetDefinition,
-  leftSchema: SourceSchemaDefinition,
-  leftGroup?: TableGroupParams,
-  leftTable?: string,
+  leftColumns: SchemaColumn[],
 ): Promise<SchemaColumn[]> {
   return isDesktop
-    ? invoke<SchemaColumn[]>("reconcile_table_columns", {
-        definition,
-        leftSchema,
-        leftGroup: leftGroup ?? null,
-        leftTable: leftTable ?? null,
-      })
-    : mock.reconcileTableColumns(definition, leftSchema, leftGroup);
+    ? invoke<SchemaColumn[]>("reconcile_table_columns", { definition, leftColumns })
+    : mock.reconcileTableColumns(definition);
+}
+
+/** CR-044 §5: the conditions of the "Phân loại" steps. */
+export function listClassifications(): Promise<DefinitionVersion<ClassificationDefinition>[]> {
+  return isDesktop
+    ? invoke<DefinitionVersion<ClassificationDefinition>[]>("list_classifications")
+    : mock.listClassifications();
+}
+
+/** Saves the conditions of a "Phân loại" step: under a new key, or `basedOn` when nothing changed. */
+export function saveClassification(
+  basedOn: string | null,
+  definition: ClassificationDefinition,
+): Promise<DefinitionVersion<ClassificationDefinition>> {
+  return isDesktop
+    ? invoke<DefinitionVersion<ClassificationDefinition>>("save_classification", { basedOn, definition })
+    : mock.saveClassification(basedOn, definition);
+}
+
+/** Counts a sample file's rows by class; nothing is stored. */
+export function previewClassification(
+  source: PreviewSource,
+  definition: ClassificationDefinition,
+): Promise<ClassificationPreview> {
+  return isDesktop
+    ? invoke<ClassificationPreview>("preview_classification", { source, definition })
+    : mock.previewClassification(source, definition);
 }
 
 /** Runs a criteria set on sample files; nothing is stored. */
@@ -530,7 +565,7 @@ export function previewCriteria(input: CheckInput, definition: CriteriaSetDefini
 export function runWorkflowDraft(
   definition: WorkflowDefinition,
   date: string,
-  files: Record<string, string>,
+  files: Record<string, string[]>,
 ): Promise<EditorRun> {
   return isDesktop
     ? invoke<EditorRun>("run_workflow_draft", { definition, date, files })
@@ -538,14 +573,14 @@ export function runWorkflowDraft(
 }
 
 /**
- * Runs a saved workflow version with one file per file step (WF-078).
+ * Runs a saved workflow version with the files of each file step (WF-078).
  * CR-023: kept in memory only unless `store` ("Luôn lưu khi chạy").
  */
 export function runWorkflowFromEditor(
   key: string,
   version: number,
   date: string,
-  files: Record<string, string>,
+  files: Record<string, string[]>,
   store = false,
   outputDir: string | null = null,
 ): Promise<EditorRun> {

@@ -4,7 +4,7 @@
 // "Kỹ thuật" view. Presentation only: nothing here changes a definition.
 
 import type { Tone } from "./format";
-import { portType, specOf } from "./workflowEditor";
+import { CLASS_PORT, outputsOf, portType, specOf } from "./workflowEditor";
 import type { DefEdge, DefNode, DefinitionDiff } from "./workflowEditor";
 import type { LicenseView, WorkflowCatalog, WorkflowProblem } from "../types";
 
@@ -35,6 +35,12 @@ export const exportModes: Record<string, string> = {
   copy: "Tệp đã nạp, tô màu",
 };
 
+/** CR-044 §3: how a "Thư mục Excel" step runs. */
+export const folderModes: Record<string, string> = {
+  each_day: "Từng ngày",
+  merged: "Gộp các ngày",
+};
+
 /** A parameter value as a user reads it ("invoice_detail" → "Chi tiết hóa đơn"). */
 export function paramValueText(name: string, value: unknown): string {
   if (typeof value === "string") {
@@ -42,7 +48,7 @@ export function paramValueText(name: string, value: unknown): string {
       return fileLabels[value] ?? value;
     }
     if (name === "mode") {
-      return exportModes[value] ?? value;
+      return exportModes[value] ?? folderModes[value] ?? value;
     }
     if (name === "min_severity") {
       return severityLabels[value] ?? value;
@@ -72,9 +78,12 @@ export function portLabel(
   catalog: WorkflowCatalog,
 ): string {
   const spec = specOf(catalog, node.type);
-  const found = [...(spec?.inputs ?? []), ...(spec?.outputs ?? [])].find((item) => item.name === port);
+  const found = [...(spec?.inputs ?? []), ...outputsOf(catalog, node)].find((item) => item.name === port);
   if (!found) {
-    return port;
+    return port.startsWith(CLASS_PORT) ? "loại đã xóa" : port;
+  }
+  if (found.label) {
+    return found.label;
   }
   const type = portType(found, node.params);
   const label = type ? (catalog.dataTypes.find((item) => item.type === type)?.label ?? type) : "Dữ liệu theo loại tệp";
@@ -159,8 +168,8 @@ export function problemText(
   const portOwner = (port: string) =>
     owner ??
     nodes.find((node) => {
-      const spec = specOf(catalog, node.type);
-      return [...(spec?.inputs ?? []), ...(spec?.outputs ?? [])].some((item) => item.name === port);
+      const inputs = specOf(catalog, node.type)?.inputs ?? [];
+      return [...inputs, ...outputsOf(catalog, node)].some((item) => item.name === port);
     });
   return (
     problem.message

@@ -312,7 +312,7 @@ pub fn execute<H: NodeHandler>(
                     run.records_out = records_out;
                     for (port, value) in produced {
                         // Only declared ports travel on.
-                        if spec.output(&port).is_some() {
+                        if workflow.output_type(&node.id, &port).is_some() {
                             outputs.insert((node.id.clone(), port), value);
                         }
                     }
@@ -360,5 +360,82 @@ fn run_status(runs: &[NodeRun]) -> RunStatus {
         RunStatus::Completed
     } else {
         RunStatus::Partial
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    /// Puts `node.port` on every output and one the step does not have.
+    #[derive(Default)]
+    struct Fake {
+        got: HashMap<String, String>,
+    }
+
+    impl NodeHandler for Fake {
+        type Data = String;
+
+        fn run(
+            &mut self,
+            node: &Node,
+            spec: &NodeSpec,
+            inputs: &Inputs<String>,
+        ) -> Outcome<String> {
+            if let Some(table) = inputs.one("table") {
+                self.got.insert(node.id.clone(), table.clone());
+            }
+            let mut names: Vec<String> = catalog::outputs_of(spec, &node.params)
+                .into_iter()
+                .map(|output| output.name)
+                .collect();
+            names.push("class:gone".to_string());
+            Outcome::Succeeded {
+                outputs: names
+                    .into_iter()
+                    .map(|name| (name.clone(), format!("{}.{name}", node.id)))
+                    .collect(),
+                records_in: 0,
+                records_out: 0,
+            }
+        }
+    }
+
+    /// CR-044 §5.1: each class's output reaches only the step wired to it.
+    #[test]
+    fn outputs_worked_out_from_parameters_carry_their_own_value() {
+        let edge = |from: &str, port: &str, to: &str, input: &str| json!({ "from": { "node": from, "port": port }, "to": { "node": to, "port": input } });
+        let check =
+            |id: &str| json!({ "id": id, "type": "check.criteria", "params": { "criteria": "x" } });
+        let workflow: Value = json!({
+            "schema_version": 1,
+            "name": "Nhánh",
+            "nodes": [
+                { "id": "start", "type": "trigger.manual", "params": {} },
+                { "id": "f1", "type": "source.excel", "params": { "schema": "s" } },
+                { "id": "split", "type": "table.classify", "params": { "classification": "c", "column": "loai", "column_name": "Loại", "classes": [{ "id": "k1", "name": "A" }, { "id": "k2", "name": "B" }] } },
+                check("one"), check("two"), check("every"),
+            ],
+            "edges": [
+                edge("start", "start", "f1", "start"),
+                edge("f1", "table", "split", "table"),
+                edge("split", "class:k1", "one", "table"),
+                edge("split", "class:k2", "two", "table"),
+                edge("split", "all", "every", "table"),
+            ]
+        });
+        let (validated, errors) =
+            crate::validate::inspect(serde_json::from_value(workflow).unwrap()).unwrap();
+        assert_eq!(errors, []);
+
+        let mut fake = Fake::default();
+        let report = execute(&validated, &mut fake);
+        assert_eq!(report.status, RunStatus::Completed);
+        assert_eq!(fake.got["one"], "split.class:k1");
+        assert_eq!(fake.got["two"], "split.class:k2");
+        assert_eq!(fake.got["every"], "split.all");
+        assert_eq!(report.output("split", "class:gone"), None);
     }
 }

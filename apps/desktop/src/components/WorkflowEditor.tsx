@@ -45,6 +45,7 @@ import {
   connect,
   isValidId,
   moveNode,
+  outputsOf,
   portType,
   removeEdge,
   removeNode,
@@ -64,12 +65,19 @@ import type {
 import { SourceSchemaModal } from './SourceSchemaModal';
 import { TableReconcileModal } from './TableReconcileModal';
 import { CriteriaModal } from './CriteriaModal';
+import { ClassifyModal } from './ClassifyModal';
+import { LinkModal } from './LinkModal';
+import { linkDraft } from '../lib/tableLink';
+import { withClasses } from '../lib/classify';
+import { rowGroupsOf, withRowGroups } from '../lib/rowGroups';
 import { TableFilterPanel } from './TableFilterPanel';
 import { TableGroupPanel } from './TableGroupPanel';
 import { GROUP_KIND } from '../lib/tableGroup';
 import { TOTALS_KIND, totalsOf } from '../lib/tableTotals';
 import { TableTotalsModal, TableTotalsPanel } from './TableTotalsPanel';
 import {
+  CLASSIFY_KIND,
+  LINK_KIND,
   EXCEL_KIND,
   FILTER_KIND,
   FOLDER_KIND,
@@ -77,6 +85,7 @@ import {
   readsWorkbook,
   tableSource,
 } from '../lib/tableFilter';
+import { FolderModeFields } from './FolderModeFields';
 import { TablePickers } from './TablePickers';
 import type { CheckSource } from './CriteriaModal';
 import { TechnicalToggle } from './TechnicalToggle';
@@ -132,7 +141,12 @@ const textParam = (value: unknown) =>
 
 /** The check step (WF-075) and its modal-set parameters. */
 const CHECK_KIND = 'check.criteria';
-const CRITERIA_PARAMS = ['criteria', 'criteria_version'];
+const CRITERIA_PARAMS = [
+  'criteria',
+  'criteria_version',
+  'group_column',
+  'group_pass',
+];
 
 /** What a check step reads: one Excel file, or one reconcile step with its set and two files. */
 function checkSource(definition: Definition, node: string): CheckSource | null {
@@ -287,6 +301,12 @@ export function WorkflowEditor({
   );
   const [criteriaFor, setCriteriaFor] = useState<string | null>(
     openKind === CHECK_KIND ? openStep : null,
+  );
+  const [classifyFor, setClassifyFor] = useState<string | null>(
+    openKind === CLASSIFY_KIND ? openStep : null,
+  );
+  const [linkFor, setLinkFor] = useState<string | null>(
+    openKind === LINK_KIND ? openStep : null,
   );
   // CR-019: side panels fold away; name and description in a dialog; check state on the bar.
   const [paletteOpen, setPaletteOpen] = useState(true);
@@ -568,6 +588,27 @@ export function WorkflowEditor({
       setSelection({ kind: 'node', id: target.id });
       setCriteriaFor(target.id);
     }
+    // CR-044 §5: the same for a classify step without classes.
+    if (
+      next !== definition &&
+      target?.type === CLASSIFY_KIND &&
+      !textParam(target.params.classification) &&
+      inputSchema(next, target.id, 'table')
+    ) {
+      setSelection({ kind: 'node', id: target.id });
+      setClassifyFor(target.id);
+    }
+    // CR-044 §4: and for a link step once both tables reach it.
+    if (
+      next !== definition &&
+      target?.type === LINK_KIND &&
+      !target.params.link &&
+      inputSchema(next, target.id, 'left') &&
+      inputSchema(next, target.id, 'right')
+    ) {
+      setSelection({ kind: 'node', id: target.id });
+      setLinkFor(target.id);
+    }
   };
 
   const deleteSelection = () => {
@@ -765,6 +806,10 @@ export function WorkflowEditor({
   const portOf = (ref: PortRef) => {
     const found = definition.nodes.find((n) => n.id === ref.node);
     return found ? portLabel(found, ref.port, catalog) : ref.port;
+  };
+  const branchOf = (ref: PortRef) => {
+    const from = definition.nodes.find((n) => n.id === ref.node);
+    return from && outputsOf(catalog, from).find((p) => p.name === ref.port)?.label;
   };
   /** One end of a connection, in words or in codes. */
   const endText = (ref: PortRef) =>
@@ -1272,6 +1317,12 @@ export function WorkflowEditor({
                         onClick={() =>
                           apply({
                             ...definition,
+                            // A file step has no "Kết quả" port.
+                            edges: definition.edges.filter(
+                              (e) =>
+                                e.from.node !== selectedNode.id ||
+                                e.from.port === 'table',
+                            ),
                             nodes: definition.nodes.map((n) =>
                               n.id === selectedNode.id
                                 ? {
@@ -1280,6 +1331,12 @@ export function WorkflowEditor({
                                       n.type === EXCEL_KIND
                                         ? FOLDER_KIND
                                         : EXCEL_KIND,
+                                    // Only what both kinds take (CR-044: a folder has more).
+                                    params: Object.fromEntries(
+                                      Object.entries(n.params).filter(([name]) =>
+                                        SCHEMA_PARAMS.includes(name),
+                                      ),
+                                    ),
                                   }
                                 : n,
                             ),
@@ -1290,6 +1347,20 @@ export function WorkflowEditor({
                           ? 'Đổi sang Thư mục Excel'
                           : 'Đổi sang Tệp Excel'}
                       </Button>
+                      {selectedNode.type === FOLDER_KIND && !technical.on && (
+                        <FolderModeFields
+                          key={selectedNode.id}
+                          params={selectedNode.params}
+                          onChange={(params) =>
+                            apply({
+                              ...definition,
+                              nodes: definition.nodes.map((n) =>
+                                n.id === selectedNode.id ? { ...n, params } : n,
+                              ),
+                            })
+                          }
+                        />
+                      )}
                     </>
                   )}
                   {selectedNode.type === TABLE_RECONCILE_KIND && (
@@ -1373,6 +1444,43 @@ export function WorkflowEditor({
                       </p>
                     </>
                   )}
+                  {selectedNode.type === CLASSIFY_KIND && (
+                    <>
+                      <Button
+                        variant='outline'
+                        className='mt-1 mb-2.5'
+                        onClick={() => setClassifyFor(selectedNode.id)}
+                      >
+                        Các loại…
+                      </Button>
+                      <p className='finding-sub'>
+                        {!inputSchema(definition, selectedNode.id, 'table')
+                          ? 'Nối một Tệp Excel đã khai báo cột (hoặc Lọc bảng, Gom nhóm, Phân loại) vào bước này.'
+                          : textParam(selectedNode.params.classification)
+                            ? `Ghi loại vào cột “${usedName(selectedNode)}”.`
+                            : 'Chưa có loại nào.'}
+                      </p>
+                    </>
+                  )}
+                  {selectedNode.type === LINK_KIND && (
+                    <>
+                      <Button
+                        variant='outline'
+                        className='mt-1 mb-2.5'
+                        onClick={() => setLinkFor(selectedNode.id)}
+                      >
+                        Cách ghép…
+                      </Button>
+                      <p className='finding-sub'>
+                        {!inputSchema(definition, selectedNode.id, 'left') ||
+                        !inputSchema(definition, selectedNode.id, 'right')
+                          ? 'Nối hai bảng đã khai báo cột vào cổng trái và cổng phải.'
+                          : linkDraft(selectedNode.params)
+                            ? `Ghép vào “${linkDraft(selectedNode.params)!.name}”.`
+                            : 'Chưa có cách ghép.'}
+                      </p>
+                    </>
+                  )}
                   {technical.on && (
                     <Field>
                       <FieldLabel htmlFor={`${id}-step-id`}>Mã bước</FieldLabel>
@@ -1402,8 +1510,11 @@ export function WorkflowEditor({
                             SET_PARAMS.includes(param.name)) ||
                           (selectedNode.type === CHECK_KIND &&
                             CRITERIA_PARAMS.includes(param.name)) ||
+                          selectedNode.type === FOLDER_KIND ||
                           selectedNode.type === FILTER_KIND ||
-                          selectedNode.type === GROUP_KIND
+                          selectedNode.type === GROUP_KIND ||
+                          selectedNode.type === CLASSIFY_KIND ||
+                          selectedNode.type === LINK_KIND
                         ) &&
                           // CR-034: set in the step's dialog only, technical view too.
                           selectedNode.type !== TOTALS_KIND &&
@@ -1506,16 +1617,16 @@ export function WorkflowEditor({
                     </div>
                   )}
 
-                  {selectedSpec && selectedSpec.outputs.length > 0 && (
+                  {selectedNode && outputsOf(catalog, selectedNode).length > 0 && (
                     <div className='wf-ports'>
                       <h4>Gửi dữ liệu</h4>
-                      {selectedSpec.outputs.map((port) => (
+                      {outputsOf(catalog, selectedNode).map((port) => (
                         <OutputRow
                           key={port.name}
                           label={
                             technical.on
                               ? `${port.name} · ${dataLabel(portType(port, selectedNode.params))}`
-                              : dataLabel(portType(port, selectedNode.params))
+                              : portLabel(selectedNode, port.name, catalog)
                           }
                           targets={compatibleTargets(definition, catalog, {
                             node: selectedNode.id,
@@ -1656,6 +1767,7 @@ export function WorkflowEditor({
               toNode: edge.to.node,
               toPort: edge.to.port,
               dataLabel: '',
+              branch: branchOf(edge.from),
             }))}
             onClose={() => setTrialOpen(false)}
             onOpenRun={() => undefined}
@@ -1729,9 +1841,18 @@ export function WorkflowEditor({
                 definition.nodes.find((node) => node.id === criteriaFor)?.params
                   .criteria,
               )}
+              groups={rowGroupsOf(
+                definition.nodes.find((node) => node.id === criteriaFor)?.params,
+              )}
               source={checkSource(definition, criteriaFor)}
-              onSaved={(saved) => {
-                apply(setParam(definition, criteriaFor, 'criteria', saved.key));
+              onSaved={(saved, groups) => {
+                apply(
+                  withRowGroups(
+                    setParam(definition, criteriaFor, 'criteria', saved.key),
+                    criteriaFor,
+                    groups,
+                  ),
+                );
                 setCriteriaFor(null);
                 setSavedNotice(
                   `Đã lưu bộ tiêu chí v${saved.version}; dùng ngay cho lần chạy sau.`,
@@ -1740,6 +1861,46 @@ export function WorkflowEditor({
               onClose={() => setCriteriaFor(null)}
             />
           )}
+
+        {classifyFor &&
+          definition.nodes.some((node) => node.id === classifyFor) && (
+            <ClassifyModal
+              definition={definition}
+              nodeId={classifyFor}
+              stepTitle={nameOf(classifyFor)}
+              stepLabel={(node) => {
+                const used = usedName(node);
+                return used ? `${nameOf(node.id)} “${used}”` : nameOf(node.id);
+              }}
+              onSave={(params) => {
+                apply(withClasses(definition, classifyFor, params));
+                setClassifyFor(null);
+              }}
+              onClose={() => setClassifyFor(null)}
+            />
+          )}
+
+        {linkFor && definition.nodes.some((node) => node.id === linkFor) && (
+          <LinkModal
+            definition={definition}
+            nodeId={linkFor}
+            stepTitle={nameOf(linkFor)}
+            stepLabel={(step) => {
+              const node = definition.nodes.find((n) => n.id === step);
+              return (node && usedName(node)) || nameOf(step);
+            }}
+            onSave={(params) => {
+              apply({
+                ...definition,
+                nodes: definition.nodes.map((n) =>
+                  n.id === linkFor ? { ...n, params } : n,
+                ),
+              });
+              setLinkFor(null);
+            }}
+            onClose={() => setLinkFor(null)}
+          />
+        )}
       </div>
     </div>
   );
@@ -1772,7 +1933,7 @@ function ParamField({
       </Field>
     );
   }
-  if (param.kind.kind === 'choice' && param.name === 'mode') {
+  if (param.kind.kind === 'choice' && param.kind.options.includes('report')) {
     // CR-042 §5: "Xuất Excel" picks its kind of file on tabs.
     const mode = typeof value === 'string' ? value : param.kind.options[0];
     return (
@@ -1861,8 +2022,8 @@ function ParamField({
       </Field>
     );
   }
-  if (param.kind.kind === 'totals') {
-    return null; // CR-034: set in the step's dialog.
+  if (['totals', 'classes', 'link'].includes(param.kind.kind)) {
+    return null; // CR-034, CR-044: set in the step's dialog.
   }
   return (
     <Field>
@@ -1870,7 +2031,7 @@ function ParamField({
       <Input
         id={id}
         type='text'
-        maxLength={param.kind.max}
+        maxLength={param.kind.kind === 'text' ? param.kind.max : undefined}
         value={typeof value === 'string' ? value : ''}
         onChange={(event) => onChange(event.target.value || undefined)}
       />
@@ -2033,7 +2194,13 @@ function NameDialog({
 /** Steps whose settings open in a modal (and so can be viewed read-only). */
 export const hasSettings = (kind: string) =>
   readsWorkbook(kind) ||
-  [TABLE_RECONCILE_KIND, CHECK_KIND, TOTALS_KIND].includes(kind);
+  [
+    TABLE_RECONCILE_KIND,
+    CHECK_KIND,
+    TOTALS_KIND,
+    CLASSIFY_KIND,
+    LINK_KIND,
+  ].includes(kind);
 
 /**
  * View mode: a step's settings in the same modal as the editor, read-only
@@ -2088,10 +2255,31 @@ export function StepSettingsView({
           onClose={onClose}
         />
       )}
+      {node.type === CLASSIFY_KIND && (
+        <ClassifyModal
+          definition={definition}
+          nodeId={nodeId}
+          stepTitle={title}
+          stepLabel={(n) => n.id}
+          onSave={none}
+          onClose={onClose}
+        />
+      )}
+      {node.type === LINK_KIND && (
+        <LinkModal
+          definition={definition}
+          nodeId={nodeId}
+          stepTitle={title}
+          stepLabel={(step) => step}
+          onSave={none}
+          onClose={onClose}
+        />
+      )}
       {node.type === CHECK_KIND && (
         <CriteriaModal
           stepTitle={title}
           criteriaKey={textParam(node.params.criteria)}
+          groups={rowGroupsOf(node.params)}
           source={checkSource(definition, nodeId)}
           onSaved={none}
           onClose={onClose}

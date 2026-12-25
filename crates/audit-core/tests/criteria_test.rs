@@ -69,9 +69,10 @@ fn record(row: u32, cells: &[(&str, CellValue)]) -> TableRecord {
         })
         .collect();
     TableRecord {
-        row,
+        row: row.into(),
         cells,
         group_rows: Vec::new(),
+        parts: Vec::new(),
     }
 }
 

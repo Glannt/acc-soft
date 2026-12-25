@@ -47,7 +47,7 @@ import {
   runStatusTone,
   shortHash,
   skipText,
-  stepCodeText,
+  stepErrorText,
   triggerLabel,
 } from '../lib/workflow';
 import type {
@@ -72,6 +72,8 @@ import {
   WorkflowEditor,
   hasSettings,
 } from './WorkflowEditor';
+import { undecidedText } from '../lib/classify';
+import { BranchCounts } from './BranchCounts';
 import { ZoomControls } from './ZoomControls';
 import { useSplit } from './ui/split';
 import type { Zoom } from '../lib/zoom';
@@ -106,7 +108,10 @@ function sideOf(graph: WorkflowGraph): Side {
   return {
     name: graph.name,
     stepName: (id) => graph.nodes.find((node) => node.id === id)?.label ?? id,
-    dataOf: (edge) => graph.edges.find(same(edge))?.dataLabel || null,
+    dataOf: (edge) => {
+      const found = graph.edges.find(same(edge));
+      return found?.branch || found?.dataLabel || null;
+    },
   };
 }
 
@@ -831,11 +836,10 @@ export function WorkflowTab({
                 {technical.on ? (
                   <>
                     <code>{step.errorCode}</code>
-                    {stepCodeText(step.errorCode) &&
-                      ` · ${stepCodeText(step.errorCode)}`}
+                    {stepErrorText(step) && ` · ${stepErrorText(step)}`}
                   </>
                 ) : (
-                  (stepCodeText(step.errorCode) ??
+                  (stepErrorText(step) ??
                   'Bước gặp lỗi; bật “Kỹ thuật” để xem mã lỗi.')
                 )}
               </dd>
@@ -860,6 +864,8 @@ export function WorkflowTab({
           )}
         </dl>
       )}
+
+      <BranchCounts branches={step?.branches} />
 
       {step && step.ruleCodes.length > 0 && (
         <div className='wf-findings'>
@@ -1289,6 +1295,7 @@ export function WorkflowTab({
               <RunFindings
                 key={auditRun.id}
                 run={auditRun}
+                undecided={undecidedText([...(steps?.values() ?? [])])}
                 onChanged={(updated) =>
                   setAuditRun((current) =>
                     current

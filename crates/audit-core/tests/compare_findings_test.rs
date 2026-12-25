@@ -38,12 +38,13 @@ fn cell(value: CellValue) -> TableCell {
 fn record(row: u32, code: &str, amount: Option<i64>) -> TableRecord {
     let amount = amount.map_or(CellValue::Missing, CellValue::Money);
     TableRecord {
-        row,
+        row: row.into(),
         cells: BTreeMap::from([
             ("code".to_string(), cell(CellValue::Text(code.into()))),
             ("amount".to_string(), cell(amount)),
         ]),
         group_rows: Vec::new(),
+        parts: Vec::new(),
     }
 }
 
@@ -129,8 +130,8 @@ fn reconciled_with(
         columns: definition.table_columns(&columns),
         definition,
         table,
-        left: file("hdct.xlsx"),
-        right: file("bc.xlsx"),
+        left: vec![file("hdct.xlsx")],
+        right: vec![file("bc.xlsx")],
         left_name: "Hóa đơn chi tiết".into(),
         right_name: "Báo cáo cuối ngày".into(),
         comparison_names: BTreeMap::from([("tong".to_string(), name)]),
