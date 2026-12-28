@@ -28,15 +28,17 @@ import { CheckGroups } from "./CheckGroups";
 import { GroupVerdicts } from "./GroupVerdicts";
 import { groupCounts, groupVerdicts } from "../lib/rowGroups";
 import { undecidedSteps } from "../lib/classify";
+import { leftOutOfDay, leftOutOfRange } from "../lib/skippedFiles";
 import { CopyCode } from "./CopyCode";
 import { DatePicker } from "./DatePicker";
 import { FolderRange } from "./FolderRange";
 import { RunDays } from "./RunDays";
 import type { DayResult } from "./RunDays";
-import type { CheckTable, EditorRun, FilterTable, ScannedFile, SourceRecord, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
+import type { CheckTable, EditorRun, FilterTable, LeftOutFiles, ScannedFile, SourceRecord, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
 import { WorkflowDiagram } from "./WorkflowDiagram";
 import { ResultTables } from "./ResultTable";
 import { stepErrorText } from "../lib/workflow";
+import { SkippedFiles } from "./SkippedFiles";
 import { StepSummary } from "./StepSummary";
 import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
 import { TableIssues } from "./TableIssues";
@@ -55,7 +57,7 @@ const FILE_STEPS = new Set([EXCEL_KIND, FOLDER_KIND, "source.daily_report", "sou
 
 const runStatusLabels: Record<EditorRun["status"], string> = {
   COMPLETED: "Chạy xong mọi bước",
-  PARTIAL: "Có bước không chạy",
+  PARTIAL: "Chưa đầy đủ",
   FAILED: "Không chạy được",
 };
 
@@ -151,6 +153,14 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     ...fixedFiles,
     ...Object.fromEntries(Object.entries(filesOfDay(day, choices[day.date])).map(([step, path]) => [step, [path]])),
   });
+  // CR-046 §3.1: what a run does not read is told with it, so its gaps are named.
+  const leftOutOn = (day?: FolderDay): Record<string, LeftOutFiles> =>
+    Object.fromEntries(
+      [
+        ...merged.map(({ node }) => [node.id, leftOutOfRange(folders[node.id]!.files, ranges[node.id])] as const),
+        ...(day ? dayFolders.map(([step, all]) => [step, leftOutOfDay(all, day, step, choices[day.date])] as const) : []),
+      ].flatMap(([step, left]) => (left && left.files.length > 0 ? [[step, left]] : [])),
+    );
   const toRun = days.filter((day) => dayRuns(day, stepIds, choices[day.date]));
   const ready =
     (!exports || !!outputDir) &&
@@ -203,13 +213,13 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     }
   };
 
-  const runOnce = (day: string, dayFiles: Record<string, string[]>) =>
+  const runOnce = (day: string, dayFiles: Record<string, string[]>, leftOut: Record<string, LeftOutFiles>) =>
     draft
-      ? runWorkflowDraft(draft, day, dayFiles).then((run) => {
+      ? runWorkflowDraft(draft, day, dayFiles, leftOut).then((run) => {
           onTrial?.(run);
           return run;
         })
-      : runWorkflowFromEditor(workflowKey, version, day, dayFiles, saveRun, exports ? outputDir : null);
+      : runWorkflowFromEditor(workflowKey, version, day, dayFiles, saveRun, exports ? outputDir : null, leftOut);
 
   /** One run per day, one after another; a day that fails does not stop the next. */
   const runDays = async () => {
@@ -225,7 +235,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
       setDayResults((current) => ({ ...current, [day.date]: { state: "running" } }));
       let done: DayResult;
       try {
-        done = { state: "done", run: await runOnce(day.date, filesOn(day)) };
+        done = { state: "done", run: await runOnce(day.date, filesOn(day), leftOutOn(day)) };
       } catch (cause) {
         done = { state: "error", message: errorMessage(cause) };
       }
@@ -239,7 +249,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     setError(null);
     setOneResult(null);
     try {
-      setOneResult(await runOnce(runDate, fixedFiles));
+      setOneResult(await runOnce(runDate, fixedFiles, leftOutOn()));
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -482,6 +492,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                   {runStatusLabels[result.status]} · {formatNumber(result.findings.length)} kết quả
                 </p>
               )}
+              <SkippedFiles files={result.skipped ?? []} />
               {(result.exported?.length ?? 0) > 0 && (
                 <ul className="run-stopped" aria-label="Tệp đã xuất">
                   {result.exported!.map((path) => (

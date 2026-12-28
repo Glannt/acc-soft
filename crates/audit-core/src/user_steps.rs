@@ -1397,7 +1397,8 @@ pub fn reconcile_outcomes(input: &UserReconciled) -> Vec<RecordOutcome> {
 /// WF-104 (CR-008 §3): one finding per key found on one side only, for each
 /// side the set reports, with the outcomes of every row (those reported carry
 /// the severity and their finding). Keyless rows are not keys and are never
-/// reported; a duplicate key on both sides is `BOTH`, not reported here.
+/// reported; a duplicate key on both sides is `BOTH`, not reported here. A key
+/// that may be in files not read stays "chưa đủ dữ liệu" without a finding.
 /// Neutral wording (AGENTS.md §7–8): a missing row is not proof of a missing
 /// document.
 #[must_use]
@@ -1409,6 +1410,9 @@ pub fn missing_findings(input: &UserReconciled) -> (Vec<Finding>, Vec<RecordOutc
         if row.presence == Presence::Both {
             compared_findings(input, row, outcome, &mut findings);
             group_findings(input, row, outcome, &mut findings);
+            continue;
+        }
+        if row.other_side_unread {
             continue;
         }
         let (severity, reason, found, absent, files, rows) = match row.presence {

@@ -69,8 +69,12 @@ fn of_totals(finding: &Finding) -> bool {
 /// What the results do not cover, or `None`. An empty list without it would
 /// read as "nothing to check". `missing`: steps without a result;
 /// `undecided`: rows and groups that could not be judged (CR-044 §5).
-pub(crate) fn notice(missing: usize, undecided: usize) -> Option<String> {
+/// `unread`: files not read that hold data of this run (CR-046 §3.1).
+pub(crate) fn notice(missing: usize, undecided: usize, unread: &[&str]) -> Option<String> {
     let mut parts = Vec::new();
+    if !unread.is_empty() {
+        parts.push(format!("không đọc tệp {}", unread.join(", ")));
+    }
     if missing > 0 {
         parts.push(format!(
             "{missing} bước Kiểm tra, Đối soát phía trước không cho kết quả"

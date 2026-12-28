@@ -17,9 +17,11 @@ const MAX_NAME_CHARS: usize = 80;
 const MAX_LABEL_CHARS: usize = 120;
 const MAX_KEY_CHARS: usize = 40;
 const MAX_CODE_CHARS: usize = 10;
+/// CR-046 §3.2: the day an end-of-day report is of, the same on every row.
+pub const SALE_DATE: &str = "sale_date";
 /// Fixed columns of the `KIOTVIET_DAILY_REPORT` preset (ADR-012 Q-2): key,
 /// label shown to the user, type. Amount keys follow the end-of-day parser.
-pub const DAILY_REPORT_COLUMNS: [(&str, &str, ColumnType); 19] = [
+pub const DAILY_REPORT_COLUMNS: [(&str, &str, ColumnType); 20] = [
     ("record_type", "Loại dòng", ColumnType::Code),
     ("payment_method", "Phương thức thanh toán", ColumnType::Code),
     ("document_code", "Mã chứng từ", ColumnType::Code),
@@ -45,10 +47,11 @@ pub const DAILY_REPORT_COLUMNS: [(&str, &str, ColumnType); 19] = [
         "Dòng nhóm thanh toán (Excel)",
         ColumnType::Code,
     ),
+    (SALE_DATE, "Ngày bán", ColumnType::DateTime),
 ];
 /// CR-038 §3.1: columns of every total table of the preset (section totals,
 /// payment methods, payment accounts), so tables can be merged or split.
-pub const DAILY_TOTAL_COLUMNS: [(&str, &str, ColumnType); 15] = [
+pub const DAILY_TOTAL_COLUMNS: [(&str, &str, ColumnType); 16] = [
     ("record_type", "Loại dòng", ColumnType::Code),
     ("section", "Phần", ColumnType::Text),
     ("payment_method", "Phương thức thanh toán", ColumnType::Code),
@@ -64,6 +67,7 @@ pub const DAILY_TOTAL_COLUMNS: [(&str, &str, ColumnType); 15] = [
     ("return_fee_amount", "Phí trả hàng", ColumnType::Money),
     ("paid_amount", "Thực thu", ColumnType::Money),
     ("debt_amount", "Ghi nợ", ColumnType::Money),
+    (SALE_DATE, "Ngày bán", ColumnType::DateTime),
 ];
 /// Key of the preset's table of documents.
 pub const DOCUMENTS_TABLE: &str = "documents";

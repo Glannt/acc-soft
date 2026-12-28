@@ -14,6 +14,7 @@ import {
   groupChecks,
   isDuplicate,
   isMismatch,
+  isOneSided,
   presenceLabel,
   shownComparisons,
   sourceLine,
@@ -135,7 +136,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
   );
   const counts = {
     mismatch: table.rows.filter((row) => isMismatch(row, filter.comparison, filter.group)).length,
-    oneSided: table.rows.filter((row) => row.presence !== "BOTH").length,
+    oneSided: table.rows.filter(isOneSided).length,
     duplicates: table.rows.filter(isDuplicate).length,
   };
   const set = (change: Partial<ReconcileFilter>) => setFilter((current) => ({ ...current, ...change }));

@@ -21,10 +21,10 @@ use std::collections::BTreeMap;
 use calamine::{Data, Range};
 
 use crate::cell;
-use crate::daily_summary::{RecordType, is_document_detail, parse_range_with};
+use crate::daily_summary::{RecordType, is_document_detail, parse_range_with, sale_day};
 use crate::error::ImportError;
 use crate::profile::{DailyField, DailyLayout};
-use crate::source_schema::{ColumnType, Section, TotalKind};
+use crate::source_schema::{ColumnType, SALE_DATE, Section, TotalKind};
 use crate::source_table::{CellValue, TableCell, TableRecord, typed_value};
 use crate::validation::excel_column;
 
@@ -319,6 +319,13 @@ fn read_with(
             cells,
         });
     }
+    let sale_date = sale_date_cell(range, code_col);
+    let all = totals.iter_mut().map(|total| &mut total.record);
+    for record in records.iter_mut().chain(all) {
+        record
+            .cells
+            .insert(SALE_DATE.to_string(), sale_date.clone());
+    }
     DailyRecords {
         layout: layout_id,
         header_row,
@@ -326,6 +333,17 @@ fn read_with(
         totals,
         excluded,
     }
+}
+
+/// CR-046 §3.2: "Ngày bán" from the lines above the table, given to every row.
+fn sale_date_cell(range: &Range<Data>, code_col: u32) -> TableCell {
+    let mut cell = missing(Some(code_col));
+    if let Some((row, text, day)) = sale_day(range, code_col) {
+        cell.raw = Some(text);
+        cell.value = CellValue::DateTime(day);
+        cell.row = Some((row + 1).into());
+    }
+    cell
 }
 
 /// The money cells of a record, each from the first of its lines that has one.

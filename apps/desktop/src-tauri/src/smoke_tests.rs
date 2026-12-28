@@ -336,7 +336,7 @@ fn a_user_workflow_run_is_logged_read_and_rerun_through_ipc() {
     let run = invoke(
         &webview,
         "run_workflow_from_editor",
-        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": [left_path] }, "store": true }),
+        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": [left_path] }, "options": { "store": true } }),
     )
     .unwrap();
     assert_eq!(run["status"], "COMPLETED", "{run}");
@@ -438,7 +438,7 @@ fn a_user_workflow_run_is_loaded_and_its_finding_verified_through_ipc() {
     let run = invoke(
         &webview,
         "run_workflow_from_editor",
-        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": [left_path] }, "store": true }),
+        json!({ "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": [left_path] }, "options": { "store": true } }),
     )
     .unwrap();
     let audit_run_id = run["auditRunId"]
@@ -1145,7 +1145,7 @@ fn a_workflow_with_excel_steps_runs_and_is_stored_from_a_draft_through_ipc() {
         "run_workflow_from_editor",
         json!({
             "key": key, "version": version, "date": "2026-12-03",
-            "files": { "lines": [left_path] }, "store": true
+            "files": { "lines": [left_path] }, "options": { "store": true }
         }),
     )
     .unwrap();
@@ -1302,7 +1302,7 @@ fn the_order_seed_installs_and_runs_on_the_real_samples_as_a_trial() {
         "run_workflow_from_editor",
         json!({
             "key": key, "version": 1, "date": "2026-12-03",
-            "files": { "hdct": [lines], "bc": [report] }, "store": true
+            "files": { "hdct": [lines], "bc": [report] }, "options": { "store": true }
         }),
     )
     .unwrap();
@@ -1546,7 +1546,7 @@ fn a_stored_run_gives_its_result_tables_through_ipc() {
         "run_workflow_from_editor",
         json!({
             "key": key, "version": 1, "date": "2026-12-03",
-            "files": { "lines": [left_path], "report": [right_path] }, "store": true
+            "files": { "lines": [left_path], "report": [right_path] }, "options": { "store": true }
         }),
     )
     .unwrap();
@@ -1724,4 +1724,63 @@ fn write_and_config_commands_are_gated_by_group_through_ipc() {
         )),
         "PERMISSION_DENIED"
     );
+}
+
+/// CR-047 §6: a run has a connection of its own, so the other commands can
+/// use the shared one meanwhile.
+#[test]
+fn a_run_leaves_the_shared_database_free() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, _webview) = app(dir.path());
+    let work = crate::commands::in_background(app.handle().clone(), |state, conn| {
+        let shared = state
+            .database
+            .try_lock()
+            .expect("the shared connection is free");
+        let count = |conn: &rusqlite::Connection| -> i64 {
+            conn.query_row("SELECT count(*) FROM schema_migrations", [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+        };
+        Ok((count(&shared.conn), count(conn)))
+    });
+    let (shared, own) = tauri::async_runtime::block_on(work).unwrap();
+    assert!(own > 0);
+    assert_eq!(shared, own);
+}
+
+/// CR-046 §3.1: a file left out reaches the core, and the result and the
+/// history name it. Here it is gone, so its days are not known.
+#[test]
+fn a_file_left_out_is_named_by_the_run_and_its_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let key = create_file_check_workflow(&webview);
+    let path = invoice_workbook(dir.path(), "HD.xlsx");
+    let gone = dir.path().join("HD-loi.xlsx").display().to_string();
+    let left = |from: &str| json!({ "lines": { "from": from, "to": "2026-12-03", "files": [{ "path": gone, "reason": "UNTICKED" }] } });
+    let run = |from: &str| {
+        invoke(
+            &webview,
+            "run_workflow_from_editor",
+            json!({
+                "key": key, "version": 1, "date": "2026-12-03", "files": { "lines": [path] },
+                "options": { "store": true, "leftOut": left(from) }
+            }),
+        )
+    };
+    let shown = run("2026-12-03").unwrap();
+    assert_eq!(shown["status"], "PARTIAL");
+    let named =
+        json!([{ "fileName": "HD-loi.xlsx", "reason": "BROKEN", "days": null, "affects": true }]);
+    assert_eq!(shown["skipped"], named);
+    let detail = invoke(
+        &webview,
+        "get_workflow_run",
+        json!({ "workflowRunId": shown["workflowRunId"] }),
+    )
+    .unwrap();
+    assert_eq!(detail["inputs"]["skipped"], named);
+    assert_eq!(run("3/12").unwrap_err()["code"], "INVALID_INPUT");
 }

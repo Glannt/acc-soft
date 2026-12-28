@@ -28,6 +28,8 @@ use crate::db::Database;
 /// connection is enough for the MVP.
 pub struct AppState {
     database: Mutex<Database>,
+    /// Held while a workflow runs: one at a time, for the memory it takes.
+    running: Mutex<()>,
     /// Signed-in license session; `None` until sign-in (LIC-005).
     session: Mutex<Option<Session>>,
     /// Largest time seen this run, seeded from the stored clock watermark.
@@ -49,6 +51,7 @@ impl AppState {
     fn new(database: Database, session: Option<Session>) -> Self {
         Self {
             database: Mutex::new(database),
+            running: Mutex::new(()),
             session: Mutex::new(session),
             watermark: Mutex::new(chrono::Utc::now()),
             persisted: Mutex::new(chrono::DateTime::<chrono::Utc>::MIN_UTC),

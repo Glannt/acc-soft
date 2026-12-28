@@ -8,6 +8,9 @@ Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, s
 - **Tên bước dễ hiểu hơn** (CR-046): Bắt đầu, Lấy một tệp Excel, Lọc dòng, chọn cột, Gom dòng, Dò và ghép bảng, Đối soát hai bảng, Kiểm tra điều kiện. Dấu **?** ở danh mục và đầu hộp cấu hình nói khi nào dùng, giống gì trong Excel, và mở trang hướng dẫn. Quy trình cũ không đổi.
 - **Gom dòng** thêm (CR-046): Đếm số dòng, Nhỏ nhất, Lớn nhất, gom theo ngày hoặc theo tháng, tối đa 5 cột nhóm, **Tách thành cột** (ví dụ TM, CK, Ví mỗi loại một cột).
 - Bước **Gom dòng** và **Lọc dòng** nhanh hơn nhiều trên tệp lớn, kết quả không đổi (CR-046).
+- **Tệp không đọc** trong thư mục (hỏng, bỏ chọn, tên không khớp) luôn được nêu tên và lý do ở kết quả và Lịch sử (CR-046). Ngày có dòng trong tệp đó ghi **Chưa đầy đủ**; mã không thấy vì chưa đọc hết tệp là chưa đủ dữ liệu, không còn báo "chỉ có ở một tệp".
+- Cửa sổ không đứng khi chạy quy trình; lần chạy dùng ít bộ nhớ hơn (CR-046).
+- Báo cáo cuối ngày có thêm cột **Ngày bán** (CR-046).
 - Bản này đổi cấu trúc dữ liệu (migration `0022`); không quay lại 0.4.0 trên dữ liệu đã nâng cấp.
 
 ## 0.4.0 — 25/12/2026

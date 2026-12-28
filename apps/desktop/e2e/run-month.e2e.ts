@@ -73,6 +73,11 @@ test("a folder read as one table: pick the column, the range and the files, then
   await expect(dialog.getByText("Lần chạy được ghi vào ngày 03/12/2026.")).toBeVisible();
   await dialog.getByRole("button", { name: "Chạy", exact: true }).click();
   await expect(dialog.getByRole("group", { name: "Kết quả trên sơ đồ" })).toBeVisible();
+  // CR-046 §3.1: the files not read are named with the result, the gaps first.
+  const gaps = dialog.getByRole("list", { name: "Tệp chưa đọc có dữ liệu của lần chạy" });
+  await expect(gaps.getByRole("listitem")).toHaveText("mau 2.12.2026.xlsx có dòng của ngày 01/12/2026 nhưng không đọc (bỏ chọn).");
+  await dialog.getByText("Tệp không đọc (1)").click();
+  await expect(dialog.getByText("EndOfDayDocument.xlsx (tên không rõ một ngày)")).toBeVisible();
 });
 
 test("a Tệp Excel step still takes one file", async ({ page }) => {

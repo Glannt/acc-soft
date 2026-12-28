@@ -8,6 +8,7 @@ import type {
   CatalogPort,
   DefinitionVersion,
   EditorRun,
+  LeftOutFiles,
   ScannedFile,
   CheckInput,
   CheckPreview,
@@ -387,7 +388,7 @@ export async function saveSourceSchema(
   return withColumns(saved);
 }
 
-// shortcut: a few of the 18 preset columns, enough to click through the preview;
+// shortcut: a few of the 20 preset columns, enough to click through the preview;
 // the desktop app gets the full list from Rust.
 const PRESET_COLUMNS: SchemaColumn[] = [
   { key: "document_code", label: "Mã chứng từ", type: "CODE", required: false },
@@ -399,6 +400,7 @@ const PRESET_COLUMNS: SchemaColumn[] = [
   { key: "staff_name", label: "Nhân viên", type: "TEXT", required: false },
   { key: "payment_group", label: "Nhóm thanh toán", type: "TEXT", required: false },
   { key: "payment_group_row", label: "Dòng nhóm thanh toán (Excel)", type: "CODE", required: false },
+  { key: "sale_date", label: "Ngày bán", type: "DATE_TIME", required: false },
 ];
 
 // shortcut: the total tables' columns as Rust gives them (CR-038), kept by hand.
@@ -1140,8 +1142,9 @@ export async function runWorkflowDraft(
   definition: WorkflowDefinition,
   date: string,
   files: Record<string, string[]>,
+  leftOut: Record<string, LeftOutFiles> = {},
 ): Promise<EditorRun> {
-  const run = await runWorkflowFromEditor("", 0, date, files);
+  const run = await runWorkflowFromEditor("", 0, date, files, leftOut);
   return { ...run, nodes: stepsWithoutData(definition) };
 }
 
@@ -1168,6 +1171,7 @@ export async function runWorkflowFromEditor(
   version: number,
   _date: string,
   _files: Record<string, string[]>,
+  leftOut: Record<string, LeftOutFiles> = {},
 ): Promise<EditorRun> {
   await wait(200);
   // The browser cannot read Excel files, so it invents no findings.
@@ -1183,6 +1187,15 @@ export async function runWorkflowFromEditor(
     findings: [],
     reconciles: [],
     checks: [],
+    // No file is opened here: as if each held the days asked for, one without a day in its name being of another kind.
+    skipped: Object.values(leftOut).flatMap(({ from, files }) =>
+      files.map(({ path, reason }) => ({
+        fileName: path.split("/").pop()!,
+        reason,
+        days: reason === "NO_DAY_IN_NAME" ? null : [from],
+        affects: reason !== "NO_DAY_IN_NAME",
+      })),
+    ),
   };
 }
 

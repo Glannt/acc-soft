@@ -398,6 +398,8 @@ export interface WorkflowInputs {
   keywordVersion: number | null;
   reconcileProfileVersion: number | null;
   sources: WorkflowSource[];
+  /** CR-046 §3.1: the files of the folders the run did not read. */
+  skipped?: SkippedFile[];
 }
 
 /** A run with each step and the version it ran (WF-031). */
@@ -716,6 +718,8 @@ export interface ReconcileRow {
     truth: Truth;
   }[];
   outcome: MatchOutcome;
+  /** CR-046 §3.1: on one side only, but files of the other side were not read. */
+  other_side_unread?: boolean;
   /** CR-029: each group's result; absent when the set has no group. */
   groups?: { id: string; outcome: MatchOutcome }[];
 }
@@ -1048,6 +1052,27 @@ export interface EditorRun {
   checkTables?: CheckTable[];
   /** CR-023: what "Lưu lần đối soát" sends back; `null` for a draft run. */
   inputs?: unknown;
+  /** CR-046 §3.1: the files of the folders this run did not read. */
+  skipped?: SkippedFile[];
+}
+
+/** Why a run left a file out (CR-046 §3.1). */
+export type SkipReason = "UNTICKED" | "OTHER_PICKED" | "NAME_FILTER" | "NO_DAY_IN_NAME" | "BROKEN";
+
+/** The files of one step's folder a run over `from`–`to` leaves out. */
+export interface LeftOutFiles {
+  from: string;
+  to: string;
+  files: { path: string; reason: SkipReason }[];
+}
+
+/** A file a run did not read; `days` is `null` when not known. */
+export interface SkippedFile {
+  fileName: string;
+  reason: SkipReason;
+  days: string[] | null;
+  /** The run lacks data because of it. */
+  affects: boolean;
 }
 
 // --- Definition approval (WF-079) -------------------------------------------

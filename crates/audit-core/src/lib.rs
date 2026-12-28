@@ -19,6 +19,7 @@ pub mod reconcile_profile;
 pub mod reconcile_tables;
 pub mod repository;
 pub mod rules;
+pub mod skipped;
 pub mod user_steps;
 pub mod workflow;
 pub mod workflow_copy;

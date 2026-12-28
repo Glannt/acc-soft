@@ -237,6 +237,30 @@ pub struct WorkflowInputsView {
     pub keyword_version: Option<i64>,
     pub reconcile_profile_version: Option<i64>,
     pub sources: Vec<WorkflowSourceView>,
+    /// CR-046 §3.1: the files of the folders the run did not read.
+    pub skipped: Vec<SkippedFileView>,
+}
+
+/// A file a run did not read, why, and the days it holds (`null`: unknown).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SkippedFileView {
+    pub file_name: String,
+    pub reason: audit_core::skipped::SkipReason,
+    pub days: Option<Vec<String>>,
+    /// The run lacks data because of it.
+    pub affects: bool,
+}
+
+impl From<audit_core::skipped::Skipped> for SkippedFileView {
+    fn from(file: audit_core::skipped::Skipped) -> Self {
+        Self {
+            file_name: file.file_name,
+            reason: file.reason,
+            days: file.days,
+            affects: file.affects,
+        }
+    }
 }
 
 /// A run with each step and its own copy of what it ran (WF-031, CR-041).

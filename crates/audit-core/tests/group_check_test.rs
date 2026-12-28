@@ -14,7 +14,7 @@ use audit_core::user_steps::{
     Checks, DefRef, GroupPass, RowGroups, UserTable, check_file, check_groups,
 };
 use audit_core::workflow_store::{
-    create_workflow, rerun, run_and_export, run_detail, run_draft, run_from_editor,
+    RunOptions, create_workflow, rerun, run_detail, run_draft, run_from_editor, run_with,
 };
 use calamine::{Reader, open_workbook_auto};
 use import_engine::source_schema::ColumnType;
@@ -403,8 +403,11 @@ fn a_group_check_runs_is_stored_and_runs_again() {
     );
     let key = create_workflow(&conn, LOCAL_USER, "Xuất", &exported.to_string()).unwrap();
     let out = tempfile::tempdir().unwrap();
-    let files = Some(out.path());
-    let run = run_and_export(&mut conn, &key, 1, "2026-12-03", &again, false, files).unwrap();
+    let options = RunOptions {
+        output_dir: Some(out.path().to_path_buf()),
+        ..RunOptions::default()
+    };
+    let run = run_with(&mut conn, &key, 1, "2026-12-03", &again, options).unwrap();
     let mut book = open_workbook_auto(&run.exported[0]).unwrap();
     let first = book.worksheet_range_at(0).unwrap().unwrap();
     let said = first

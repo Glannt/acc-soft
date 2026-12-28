@@ -81,7 +81,7 @@ export function edgePath(from: Box, to: Box): string {
 
 export const runStatusLabels: Record<WorkflowRunStatus, string> = {
   COMPLETED: "Hoàn tất",
-  PARTIAL: "Một phần",
+  PARTIAL: "Chưa đầy đủ",
   FAILED: "Không lưu được",
 };
 

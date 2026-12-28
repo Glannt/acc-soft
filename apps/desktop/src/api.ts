@@ -10,6 +10,7 @@ import type {
   AuditRun,
   DefinitionVersion,
   EditorRun,
+  LeftOutFiles,
   ScannedFile,
   SourceSchemaDefinition,
   CheckInput,
@@ -574,10 +575,11 @@ export function runWorkflowDraft(
   definition: WorkflowDefinition,
   date: string,
   files: Record<string, string[]>,
+  leftOut: Record<string, LeftOutFiles> = {},
 ): Promise<EditorRun> {
   return isDesktop
-    ? invoke<EditorRun>("run_workflow_draft", { definition, date, files })
-    : mock.runWorkflowDraft(definition, date, files);
+    ? invoke<EditorRun>("run_workflow_draft", { definition, date, files, leftOut })
+    : mock.runWorkflowDraft(definition, date, files, leftOut);
 }
 
 /**
@@ -591,9 +593,10 @@ export function runWorkflowFromEditor(
   files: Record<string, string[]>,
   store = false,
   outputDir: string | null = null,
+  leftOut: Record<string, LeftOutFiles> = {},
 ): Promise<EditorRun> {
   return isDesktop
-    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, store, outputDir })
-    : mock.runWorkflowFromEditor(key, version, date, files);
+    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, options: { store, outputDir, leftOut } })
+    : mock.runWorkflowFromEditor(key, version, date, files, leftOut);
 }
 

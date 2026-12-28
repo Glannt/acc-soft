@@ -25,6 +25,7 @@ import { RunResultTables } from './ResultTable';
 import { RunFindings } from './RunFindings';
 import { RunWorkflowModal } from './RunWorkflowModal';
 import { StepGuide } from './StepGuide';
+import { SkippedFiles } from './SkippedFiles';
 import { StepSummary } from './StepSummary';
 import { RunDefinitions } from '../lib/runDefinitions';
 import { OwnerLicense, useLicense } from '../lib/useLicense';
@@ -1169,6 +1170,7 @@ export function WorkflowTab({
                 </span>
               ))}
             </p>
+            {detail?.inputs?.skipped && <SkippedFiles files={detail.inputs.skipped} />}
             {detail && !detail.snapshotExact && (
               <p className='muted'>
                 Lần chạy từ trước khi lịch sử tự giữ sơ đồ: sơ đồ này được chép

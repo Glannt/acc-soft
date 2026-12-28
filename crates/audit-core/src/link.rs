@@ -388,6 +388,8 @@ struct Found {
     matches: Vec<usize>,
     /// Some candidates cannot be told.
     undecided: bool,
+    /// No match, but files of the right table were not read (CR-046 §3.1).
+    unread: bool,
     result: &'static str,
 }
 
@@ -409,6 +411,7 @@ impl Found {
         Self {
             matches,
             undecided,
+            unread: false,
             result,
         }
     }
@@ -572,12 +575,10 @@ fn link_issues(
                 .map(|(_, record)| record),
         )
     };
-    let undecided = first_rows(
-        left.iter()
-            .zip(found)
-            .filter(|(_, found)| found.undecided)
-            .map(|(record, _)| record),
-    );
+    let left_where = |test: fn(&Found) -> bool| {
+        let rows = left.iter().zip(found);
+        first_rows(rows.filter(|(_, f)| test(f)).map(|(record, _)| record))
+    };
     [
         (
             "LINK_KEY_MISSING",
@@ -591,8 +592,13 @@ fn link_issues(
         ),
         (
             "LINK_UNDECIDED",
-            undecided,
+            left_where(|f| f.undecided),
             "Dòng bảng trái có dòng cùng khóa nhưng ô để so điều kiện hoặc giờ trống hoặc không hợp lệ: chưa đủ dữ liệu để biết có khớp không.",
+        ),
+        (
+            "SOURCE_NOT_READ",
+            left_where(|f| f.unread),
+            "Không thấy dòng khớp trong các tệp đã đọc, và còn tệp của bảng phải chưa đọc: chưa đủ dữ liệu để biết có khớp không.",
         ),
     ]
     .into_iter()
@@ -603,14 +609,16 @@ fn link_issues(
         column: None,
         rows,
         message: message.to_string(),
-values: Vec::new(),
-})
+        values: Vec::new(),
+    })
     .collect()
 }
 
 /// Applies a "Ghép bảng" step: one record per matching pair; a left record
 /// without a match is kept once with blank right cells. A record lists the
-/// source rows of both tables (`group_rows`, cut into `parts`).
+/// source rows of both tables (`group_rows`, cut into `parts`). With
+/// `right_unread` a left record without a match is not "not found": the match
+/// may be in a file the run did not read.
 ///
 /// # Errors
 ///
@@ -619,6 +627,7 @@ pub fn link_table(
     left: &UserTable,
     right: &UserTable,
     link: &TableLink,
+    right_unread: bool,
 ) -> Result<UserTable, Vec<ProfileError>> {
     link.validate(left, right)?;
     let pairs = link.pairs(left, right);
@@ -633,7 +642,17 @@ pub fn link_table(
     if compared > MAX_LINK_PAIRS {
         return Err(too_many());
     }
-    let Judged { found, uses, total } = judge_all(link, &pairs);
+    let Judged {
+        mut found,
+        uses,
+        total,
+    } = judge_all(link, &pairs);
+    for one in found.iter_mut().filter(|_| right_unread) {
+        if one.result == NOT_FOUND {
+            one.result = NOT_LINKED;
+            one.unread = true;
+        }
+    }
     if total > MAX_LINK_ROWS {
         return Err(too_many());
     }

@@ -83,18 +83,24 @@ export const isMismatch = (row: ReconcileRow, comparison: string | null = null, 
 
 export const isDuplicate = (row: ReconcileRow) => row.left_duplicate || row.right_duplicate;
 
+/** On one side only, as far as the files read tell for sure. */
+export const isOneSided = (row: ReconcileRow) => row.presence !== "BOTH" && !row.other_side_unread;
+
 /** Rows kept by every filter that is on (they combine with "and"). */
 export function filterRows(rows: ReconcileRow[], filter: ReconcileFilter): ReconcileRow[] {
   return rows.filter(
     (row) =>
       (!filter.mismatchOnly || isMismatch(row, filter.comparison, filter.group)) &&
-      (!filter.oneSided || row.presence !== "BOTH") &&
+      (!filter.oneSided || isOneSided(row)) &&
       (!filter.duplicates || isDuplicate(row)),
   );
 }
 
-/** Where a row is: "Cả hai", "Chỉ HDCT" or "Chỉ BC". */
+/** Where a row is: "Cả hai", "Chỉ HDCT" or "Chỉ BC"; not "chỉ" while files of the other side were not read. */
 export function presenceLabel(row: ReconcileRow, leftCode: string, rightCode: string): string {
+  if (row.other_side_unread) {
+    return `Không thấy trong các tệp ${row.presence === "LEFT_ONLY" ? rightCode : leftCode} đã đọc`;
+  }
   return row.presence === "BOTH" ? "Cả hai" : row.presence === "LEFT_ONLY" ? `Chỉ ${leftCode}` : `Chỉ ${rightCode}`;
 }
 

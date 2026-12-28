@@ -46,6 +46,7 @@ Quy trình 2:  Lấy cả thư mục (HĐ) → Gộp các tệp → Lọc khoả
   - Ở các ngày đó, mã chỉ thấy ở một phía là chưa đủ dữ liệu, không ra "chỉ có ở một tệp" và không tính là chỗ cần kiểm tra.
   - Ngày mà tệp không chạm tới thì không bị ảnh hưởng. Lần chạy vì vậy phải lưu danh sách ngày của từng tệp không đọc.
   - Thư mục chứa hai loại tệp: tệp bị loại theo tên mà không khớp khai báo cột là tệp loại khác, chỉ nêu tên, không làm ngày nào "Chưa đầy đủ".
+- **Đã làm cho bước Thư mục Excel hiện có, 28/12/2026.** Khai báo cột không nói cột ngày nào là ngày giao dịch, nên một dòng tính cho ngày ở mọi cột Ngày giờ của nó: có thể ghi thừa một ngày "Chưa đầy đủ", không bỏ sót ngày nào. Dòng không có ngày nào thì tệp tính cho mọi ngày. Chỉ mã vắng ở phía **có tệp chưa đọc** mới là chưa đủ dữ liệu; phía đã đọc đủ thì vẫn báo. Dò và ghép cũng vậy: không thấy dòng khớp thì ra "Không ghép được", không ra "Không tìm thấy". **Lưu** và **Chạy lại** dùng danh sách đã ghi, không mở lại tệp bỏ qua.
 - Hai tệp giống hệt nhau (cùng SHA-256) chỉ đọc một, có ghi lại; bước cũ dừng ở trường hợp này.
 - Tối đa 1.000 tệp như hiện nay.
 
@@ -128,6 +129,13 @@ Một cột được dùng cho nhiều phép; mỗi phép ra một cột riêng,
   | Gom, 100.000 nhóm | 3,8 giây | 0,9 giây |
   | Gom, 200 nhóm | 3,1 giây | 0,4 giây |
   | Lọc, giữ 1/10 dòng, 5 cột | 2,3–2,5 giây | 0,2 giây |
+
+- **Đã làm (lát nền), 28/12/2026.** Lần chạy ở luồng nền, có kết nối CSDL riêng nên cửa sổ và lệnh khác không phải chờ; mỗi lúc chỉ một lần chạy. Bảng, bảng đối soát và bộ kết quả dùng chung giữa các bước, không chép qua từng đường nối. Đo bằng `perf_test`, bản release, 50.000 + 25.000 dòng, 3 cột, có lưu, dữ liệu giả; máy đang chạy việc khác nên thời gian dao động:
+
+  | | Trước | Sau |
+  |---|---|---|
+  | Đỉnh bộ nhớ riêng | 1.019 MB | 691 MB |
+  | Cả lần chạy | 6,8–8,2 giây | 5,5–6,1 giây |
 
 - Gộp nối dòng bằng cách chuyển, không chép; so trùng bằng một lượt đi qua dữ liệu, chỉ so từng ô ở mã có trong hai tệp trở lên.
 - Đọc nhiều tệp song song chỉ làm khi số đo cho thấy cần, có giới hạn số luồng, và thứ tự kết quả không phụ thuộc luồng nào xong trước.

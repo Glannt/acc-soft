@@ -4,7 +4,8 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
@@ -20,6 +21,7 @@ use crate::definition_store::{self, DefinitionKind, DefinitionStatus, RunMode, S
 use crate::finding::Finding;
 use crate::link::LinkPreview;
 use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
+use crate::skipped::{FolderRest, Skipped};
 use crate::workflow::{Branch, Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
 use import_engine::time::now_vietnam_iso;
 
@@ -1017,27 +1019,21 @@ pub struct RunOrigin<'a> {
 /// CR-041: what a run ran, kept with the run: the workflow and the content of
 /// every configuration it read. "Lưu" rewrites those in place, so the history
 /// never reads them again.
-fn snapshot(conn: &Connection, workflow: &ActiveWorkflow, used: &Used) -> rusqlite::Result<Value> {
-    let parse = |text: &str| -> rusqlite::Result<Value> {
-        serde_json::from_str(text)
-            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))
-    };
-    let mut definitions = Vec::new();
-    for (kind, def) in &used.definitions {
-        let text: String = conn.query_row(
-            "SELECT definition_json FROM config_definition
-             WHERE kind = ?1 AND def_key = ?2 AND version = ?3 AND sha256 = ?4",
-            params![kind.as_str(), def.key, def.version, def.sha256],
-            |row| row.get(0),
-        )?;
-        definitions.push(json!({
-            "kind": kind.as_str(), "key": def.key, "version": def.version,
-            "sha256": def.sha256, "definition": parse(&text)?,
-        }));
-    }
-    Ok(
-        json!({ "definition": parse(&workflow.definition)?, "sha256": workflow.sha256, "definitions": definitions }),
-    )
+fn snapshot(workflow: &ActiveWorkflow, used: &Used) -> rusqlite::Result<Value> {
+    let definition: Value = serde_json::from_str(&workflow.definition)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+    let definitions: Vec<Value> = used
+        .definitions
+        .iter()
+        .zip(&used.contents)
+        .map(|((kind, def), content)| {
+            json!({
+                "kind": kind.as_str(), "key": def.key, "version": def.version,
+                "sha256": def.sha256, "definition": content,
+            })
+        })
+        .collect();
+    Ok(json!({ "definition": definition, "sha256": workflow.sha256, "definitions": definitions }))
 }
 
 /// Writes the run log once, after the run.
@@ -1054,7 +1050,7 @@ pub fn record_run(
 ) -> rusqlite::Result<String> {
     let id = Uuid::new_v4().to_string();
     let tx = conn.transaction()?;
-    let snapshot = snapshot(&tx, workflow, &run.used)?;
+    let snapshot = snapshot(workflow, &run.used)?;
     tx.execute(
         "INSERT INTO workflow_run (id, workflow_key, version, business_date, trigger, status,
                                    started_at, completed_at, audit_run_id, inputs_json, rerun_of,
@@ -1191,6 +1187,7 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
         excel: excel_inputs(&inputs),
         // The same definition versions, even if another one is active now.
         replay: replayed_definitions(&inputs),
+        rest: known_rest(&inputs).ok_or_else(not_possible)?,
         ..DayRequest::default()
     };
     let started_at = now_vietnam_iso();
@@ -1199,6 +1196,7 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
     if let Some(inputs) = inputs.as_object_mut() {
         inputs.remove("problem_files");
         inputs.remove("branches");
+        inputs.remove("skipped");
     }
     add_happened(&mut inputs, &run.used);
     let origin = RunOrigin {
@@ -1233,7 +1231,7 @@ pub struct EditorRun {
     pub rule_codes: BTreeMap<String, Vec<String>>,
     /// CR-022: each "Đối soát" step's table, so the editor shows it after a
     /// run as a stored run does (nothing is stored for a trial).
-    pub reconciles: Vec<crate::user_steps::UserReconciled>,
+    pub reconciles: Vec<Arc<crate::user_steps::UserReconciled>>,
     /// CR-023: each "Lọc bảng" step's table (first rows only), so a run
     /// shows what the step kept.
     pub filters: Vec<FilterTable>,
@@ -1248,14 +1246,16 @@ pub struct EditorRun {
     pub problem_files: BTreeMap<String, String>,
     /// CR-044 §5: "Phân loại" step → how many records each output got.
     pub branches: BTreeMap<String, Vec<Branch>>,
+    /// CR-046 §3.1: folder step → the files of its folder it did not read.
+    pub skipped: BTreeMap<String, Vec<Skipped>>,
 }
 
-fn reconciles_of(run: &WorkflowRun) -> Vec<crate::user_steps::UserReconciled> {
+fn reconciles_of(run: &WorkflowRun) -> Vec<Arc<crate::user_steps::UserReconciled>> {
     run.report
         .nodes
         .iter()
         .filter_map(|node| match run.report.output(&node.node_id, "table") {
-            Some(Data::Reconciled(table)) => Some((**table).clone()),
+            Some(Data::Reconciled(table)) => Some(Arc::clone(table)),
             _ => None,
         })
         .collect()
@@ -1528,6 +1528,27 @@ fn add_happened(inputs: &mut Value, used: &Used) {
     if !used.branches.is_empty() {
         inputs["branches"] = json!(used.branches);
     }
+    if !used.skipped.is_empty() {
+        inputs["skipped"] = json!(used.skipped);
+    }
+}
+
+/// The files a logged run left out, by step. `None` when they cannot be read:
+/// the run must not be repeated as if it had them all.
+fn skipped_files(inputs: &Value) -> Option<BTreeMap<String, Vec<Skipped>>> {
+    match inputs.get("skipped") {
+        None => Some(BTreeMap::new()),
+        Some(files) => serde_json::from_value(files.clone()).ok(),
+    }
+}
+
+fn known_rest(inputs: &Value) -> Option<BTreeMap<String, FolderRest>> {
+    let steps = skipped_files(inputs)?.into_iter();
+    Some(
+        steps
+            .map(|(step, files)| (step, FolderRest::Known(files)))
+            .collect(),
+    )
 }
 
 /// The definition versions a logged run used, by (kind, key).
@@ -1605,23 +1626,36 @@ pub fn run_from_editor(
     files: &BTreeMap<String, Vec<PathBuf>>,
     store: bool,
 ) -> Result<EditorRun, AuditError> {
-    run_and_export(conn, key, version, date, files, store, None)
+    let options = RunOptions {
+        store,
+        ..RunOptions::default()
+    };
+    run_with(conn, key, version, date, files, options)
 }
 
-/// [`run_from_editor`], with "Xuất Excel" steps writing into `output_dir`
-/// (CR-042 §5).
+/// What a run of a saved version may do besides reading its files.
+#[derive(Debug, Clone, Default)]
+pub struct RunOptions {
+    /// Log and store the run ("Luôn lưu khi chạy").
+    pub store: bool,
+    /// CR-042 §5: where "Xuất Excel" steps write; `None` writes nothing.
+    pub output_dir: Option<PathBuf>,
+    /// CR-046 §3.1: the files each folder step leaves out.
+    pub rest: BTreeMap<String, FolderRest>,
+}
+
+/// [`run_from_editor`] with every option.
 ///
 /// # Errors
 ///
 /// As [`run_from_editor`].
-pub fn run_and_export(
+pub fn run_with(
     conn: &mut Connection,
     key: &str,
     version: i64,
     date: &str,
     files: &BTreeMap<String, Vec<PathBuf>>,
-    store: bool,
-    output_dir: Option<&Path>,
+    options: RunOptions,
 ) -> Result<EditorRun, AuditError> {
     let excel = files
         .iter()
@@ -1630,10 +1664,11 @@ pub fn run_and_export(
     let request = DayRequest {
         date: date.to_string(),
         excel,
-        output_dir: output_dir.map(Path::to_path_buf),
+        output_dir: options.output_dir,
+        rest: options.rest,
         ..DayRequest::default()
     };
-    run_version(conn, key, version, request, store)
+    run_version(conn, key, version, request, options.store)
 }
 
 /// CR-023 "Lưu lần đối soát": runs again what [`run_from_editor`] showed,
@@ -1683,6 +1718,7 @@ pub fn save_editor_run(
         date: date.to_string(),
         excel,
         replay: replayed_definitions(inputs),
+        rest: known_rest(inputs).ok_or_else(|| refuse("RERUN_NOT_POSSIBLE"))?,
         ..DayRequest::default()
     };
     run_version(conn, key, version, request, true)
@@ -1751,6 +1787,7 @@ fn run_version(
         exported: run.used.exported,
         problem_files: run.used.problem_files,
         branches: run.used.branches,
+        skipped: run.used.skipped,
     })
 }
 
@@ -1787,11 +1824,27 @@ pub fn run_draft(
     date: &str,
     files: &BTreeMap<String, Vec<PathBuf>>,
 ) -> Result<EditorRun, AuditError> {
+    run_draft_with(conn, definition, date, files, BTreeMap::new())
+}
+
+/// [`run_draft`], with the files each folder step leaves out.
+///
+/// # Errors
+///
+/// As [`run_draft`].
+pub fn run_draft_with(
+    conn: &mut Connection,
+    definition: &str,
+    date: &str,
+    files: &BTreeMap<String, Vec<PathBuf>>,
+    rest: BTreeMap<String, FolderRest>,
+) -> Result<EditorRun, AuditError> {
     // CR-042 §3: a draft runs as far as it goes; its wrong steps fail.
     let validated = validate_partial(definition).map_err(|_| AuditError::Workflow {
         code: "WORKFLOW_INVALID".to_string(),
     })?;
-    let request = trial_request(&validated, date, files);
+    let mut request = trial_request(&validated, date, files);
+    request.rest = rest;
     let rule_codes = rule_codes_by_node(conn, &validated.workflow.nodes);
     let run = run_workflow(conn, &validated, &request);
     Ok(EditorRun {
@@ -1812,6 +1865,7 @@ pub fn run_draft(
         exported: Vec::new(),
         problem_files: run.used.problem_files,
         branches: run.used.branches,
+        skipped: run.used.skipped,
     })
 }
 
@@ -2216,6 +2270,8 @@ pub struct RunInputs {
     pub keyword_version: Option<i64>,
     pub reconcile_profile_version: Option<i64>,
     pub sources: Vec<SourceUsed>,
+    /// CR-046 §3.1: the files left out, of every folder step.
+    pub skipped: Vec<Skipped>,
 }
 
 /// A logged run with its steps and its own copy of what it ran (CR-041).
@@ -2275,6 +2331,11 @@ fn inputs_from(json: &Value) -> RunInputs {
         keyword_version: json["keyword_version"].as_i64(),
         reconcile_profile_version: json["reconcile_profile_version"].as_i64(),
         sources,
+        skipped: skipped_files(json)
+            .unwrap_or_default()
+            .into_values()
+            .flatten()
+            .collect(),
     }
 }
 

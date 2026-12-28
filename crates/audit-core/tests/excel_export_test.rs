@@ -8,7 +8,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use audit_core::workflow_store::{
-    EditorRun, create_workflow, run_and_export, run_draft, save_editor_run,
+    EditorRun, RunOptions, create_workflow, run_draft, run_with, save_editor_run,
 };
 use calamine::{Data, Range, Reader, open_workbook_auto};
 use common::{
@@ -49,7 +49,15 @@ fn export(
         .unwrap();
     let name = format!("Xuất {count}");
     let key = create_workflow(conn, "LOCAL_USER", &name, &definition).unwrap();
-    run_and_export(conn, &key, 1, DAY, files, true, Some(to)).unwrap()
+    run_with(conn, &key, 1, DAY, files, stored_to(to)).unwrap()
+}
+
+fn stored_to(folder: &Path) -> RunOptions {
+    RunOptions {
+        store: true,
+        output_dir: Some(folder.to_path_buf()),
+        ..RunOptions::default()
+    }
 }
 
 fn sheet(path: &Path, name: &str) -> Range<Data> {
@@ -222,7 +230,7 @@ fn a_trial_writes_nothing_and_a_bad_folder_only_fails_its_step() {
         "to": { "node": "xlsx", "port": "findings" }
     }));
     let key = create_workflow(&conn, "LOCAL_USER", "Gộp", &merged.to_string()).unwrap();
-    let run = run_and_export(&mut conn, &key, 1, DAY, &one, true, Some(out.path())).unwrap();
+    let run = run_with(&mut conn, &key, 1, DAY, &one, stored_to(out.path())).unwrap();
     let list = sheet(&run.exported[0], "Kết quả đối soát");
     assert!(at(&list, 1, 0).starts_with("Chưa đầy đủ: 2 bước"));
 }
