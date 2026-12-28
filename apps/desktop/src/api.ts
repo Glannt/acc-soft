@@ -50,6 +50,7 @@ import type {
   Recipient,
   CopyPreview,
   ReceivedWorkflow,
+  SameNameChoice,
 } from "./types";
 
 export const isDesktop =
@@ -366,9 +367,11 @@ export function listReceivedWorkflows(): Promise<ReceivedWorkflow[]> {
   return isDesktop ? invoke<ReceivedWorkflow[]>("list_received_workflows") : mock.listReceivedWorkflows();
 }
 
-/** "Nhận": the key of the new workflow. */
-export function receiveWorkflow(id: string): Promise<string> {
-  return isDesktop ? invoke<string>("receive_workflow", { id }) : mock.receiveWorkflow(id);
+/** "Nhận": the key of the workflow made or written over. `ask` fails with WORKFLOW_NAME_TAKEN on a taken name. */
+export function receiveWorkflow(id: string, onSameName: SameNameChoice): Promise<string> {
+  return isDesktop
+    ? invoke<string>("receive_workflow", { id, onSameName })
+    : mock.receiveWorkflow(id, onSameName);
 }
 
 /** "Bỏ qua". */

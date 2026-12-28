@@ -2,6 +2,11 @@
 
 Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, schema và quy tắc được đánh số riêng.
 
+## Chưa phát hành
+
+- **Nhận quy trình trùng tên** (CR-045): app hỏi **Ghi đè** quy trình đang có hay **Tạo quy trình mới**, thay vì luôn thêm " (2)". Ghi đè giữ lịch sử chạy, nhưng không hoàn tác được.
+- Bản này đổi cấu trúc dữ liệu (migration `0022`); không quay lại 0.4.0 trên dữ liệu đã nâng cấp.
+
 ## 0.4.0 — 25/12/2026
 
 ### Bước mới (CR-044)

@@ -15,6 +15,7 @@ import {
  * A question before a step that loses work (owner, 15/12/2026): a header, the
  * content, then the red confirm button and Đóng side by side at the end, Đóng
  * on the right. Đóng, Esc and a click outside keep things as they are.
+ * `alternative` is a second way on that loses nothing (CR-045).
  */
 export function ConfirmDialog({
   open,
@@ -24,6 +25,7 @@ export function ConfirmDialog({
   confirmLabel,
   closeLabel = "Đóng",
   onConfirm,
+  alternative,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -32,6 +34,7 @@ export function ConfirmDialog({
   confirmLabel: string;
   closeLabel?: string;
   onConfirm: () => void;
+  alternative?: { label: string; onClick: () => void };
 }) {
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
@@ -46,6 +49,7 @@ export function ConfirmDialog({
           <AlertDialogAction variant="destructive" onClick={onConfirm}>
             {confirmLabel}
           </AlertDialogAction>
+          {alternative && <AlertDialogAction onClick={alternative.onClick}>{alternative.label}</AlertDialogAction>}
           <AlertDialogCancel>{closeLabel}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>

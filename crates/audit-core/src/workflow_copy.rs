@@ -31,6 +31,8 @@ pub enum CopyError {
     /// This step names a configuration that is missing.
     Incomplete(String),
     TooLarge,
+    /// "Ghi đè" of a workflow someone else made, without the right to edit it.
+    NotAllowed,
     Definition(DefinitionError),
     Workflow(WorkflowStoreError),
 }
@@ -43,6 +45,7 @@ impl CopyError {
             Self::Corrupt => "COPY_CORRUPT",
             Self::Incomplete(_) => "COPY_INCOMPLETE",
             Self::TooLarge => "COPY_TOO_LARGE",
+            Self::NotAllowed => "PERMISSION_DENIED",
             Self::Definition(error) => error.code(),
             Self::Workflow(error) => error.code(),
         }
@@ -66,6 +69,7 @@ impl fmt::Display for CopyError {
                 "Quy trình quá lớn để gửi (tối đa {} KB).",
                 MAX_PACKAGE_BYTES / 1024
             ),
+            Self::NotAllowed => write!(f, "Tài khoản không có quyền ghi đè quy trình này."),
             Self::Definition(error) => write!(f, "{error}"),
             Self::Workflow(error) => write!(f, "{error}"),
         }
@@ -337,18 +341,34 @@ fn checked(package: &Value) -> Result<Checked, CopyError> {
     })
 }
 
-/// Makes a new workflow of `actor` from a received package and returns its
-/// key. Transfer `transfer_id` makes at most one workflow: received again,
+/// What to do when a live workflow already has the received one's name (CR-045).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SameName {
+    /// Store nothing and answer `WORKFLOW_NAME_TAKEN`, so the user chooses.
+    Ask,
+    /// Make a new workflow named "… (2)".
+    New,
+    /// Write over that workflow. `may_edit` = the account may edit workflows
+    /// it did not make.
+    Replace { may_edit: bool },
+}
+
+/// Stores a received package for `actor` and returns the workflow's key: a
+/// new one, or the one of the same name when `on_same_name` says to write
+/// over it. Transfer `transfer_id` is stored at most once: received again,
 /// the same key comes back and nothing is written.
 ///
 /// # Errors
 ///
-/// Any problem of the package, or a database error; then nothing is stored.
+/// `WORKFLOW_NAME_TAKEN` for [`SameName::Ask`], `PERMISSION_DENIED` when the
+/// workflow to write over is not `actor`'s, any problem of the package, or a
+/// database error; then nothing is stored.
 pub fn receive(
     conn: &mut Connection,
     actor: &str,
     transfer_id: &str,
     package: &Value,
+    on_same_name: SameName,
 ) -> Result<String, CopyError> {
     let Checked {
         mut workflow,
@@ -358,7 +378,7 @@ pub fn receive(
     let received: Option<String> = tx
         .query_row(
             "SELECT w.key FROM workflow_event e JOIN workflow w ON w.id = e.workflow_id
-             WHERE e.kind = 'CREATED' AND e.source_key = ?1",
+             WHERE e.kind IN ('CREATED', 'REPLACED') AND e.source_key = ?1",
             [transfer_id],
             |row| row.get(0),
         )
@@ -367,6 +387,19 @@ pub fn receive(
         return Ok(key);
     }
 
+    let wanted = workflow["name"].as_str().unwrap_or_default().to_string();
+    let target = match (workflow_store::same_name(&tx, &wanted)?, on_same_name) {
+        (None, _) | (_, SameName::New) => None,
+        (Some(_), SameName::Ask) => return Err(WorkflowStoreError::NameTaken.into()),
+        (Some(key), SameName::Replace { may_edit }) => {
+            if !may_edit && !workflow_store::is_owner(&tx, &key, actor)? {
+                return Err(CopyError::NotAllowed);
+            }
+            Some(key)
+        }
+    };
+
+    // Always new configurations: other workflows may read the old ones.
     let mut new_keys: BTreeMap<Reference, String> = BTreeMap::new();
     for (reference, (kind, definition)) in definitions {
         let prefix: String = reference.1.chars().take(KEY_PREFIX_CHARS).collect();
@@ -386,9 +419,14 @@ pub fn receive(
             }
         }
     }
-    let name = workflow_store::free_name(&tx, workflow["name"].as_str().unwrap_or_default())?;
-    let event = WorkflowEventKind::Created.with_source(actor, (transfer_id, 1));
-    let key = workflow_store::insert_workflow(&tx, &name, &workflow.to_string(), event)?;
+    let key = if let Some(key) = target {
+        workflow_store::replace_workflow(&tx, actor, &key, workflow, transfer_id)?;
+        key
+    } else {
+        let name = workflow_store::free_name(&tx, &wanted)?;
+        let event = WorkflowEventKind::Created.with_source(actor, (transfer_id, 1));
+        workflow_store::insert_workflow(&tx, &name, &workflow.to_string(), event)?
+    };
     tx.commit()?;
     log::info!("workflow received: key={key}");
     Ok(key)

@@ -31,13 +31,12 @@ test("the switch is off at first; on shows the code and what is waiting", async 
   await expect(page.getByRole("button", { name: "Nhận", exact: true })).toHaveCount(0);
 });
 
-test("receiving opens the new workflow; the same name gets a number", async ({ page }) => {
+test("receiving opens the new workflow; a taken name asks: keep, write over or make a new one", async ({ page }) => {
+  const question = page.getByRole("alertdialog");
   const receive = async () => {
     await openInbox(page);
-    if (!(await sharing(page).isChecked())) {
-      await sharing(page).click();
-    }
     await page.getByRole("button", { name: "Nhận", exact: true }).first().click();
+    await expect(question).toContainText("Đã có quy trình “Đối soát cuối ngày”");
   };
   await page.goto("/");
   await openInbox(page);
@@ -47,7 +46,30 @@ test("receiving opens the new workflow; the same name gets a number", async ({ p
   await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
   await expect(page.getByRole("button", { name: "Được gửi, 1 đang chờ" })).toBeVisible();
   await receive();
+  await question.getByRole("button", { name: "Đóng" }).click();
+  await expect(page.getByRole("list", { name: "Quy trình đang chờ" }).getByRole("listitem")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await receive();
+  await question.getByRole("button", { name: "Tạo quy trình mới" }).click();
   await expect(page.getByRole("heading", { name: "Đối soát cuối ngày (2)", level: 2 })).toBeVisible();
+});
+
+test("writing over a workflow of the same name makes no second one", async ({ page }) => {
+  await page.goto("/");
+  await openInbox(page);
+  await sharing(page).click();
+  await page.getByRole("button", { name: "Nhận", exact: true }).first().click();
+  await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
+  const cards = page.getByRole("main").getByRole("listitem");
+  const before = await cards.count();
+  await openInbox(page);
+  await page.getByRole("button", { name: "Nhận", exact: true }).first().click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Ghi đè" }).click();
+  await expect(toast(page).filter({ hasText: "Đã ghi đè quy trình “Đối soát cuối ngày”" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Đối soát cuối ngày", level: 2, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
+  await expect(page.getByRole("button", { name: "Được gửi", exact: true })).toBeVisible();
+  await expect(cards).toHaveCount(before);
 });
 
 // CR-042 §2: the role "account" may only run others' workflows, but a received one is its own.

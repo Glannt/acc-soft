@@ -1,4 +1,4 @@
-import type { CopyPreview, ReceivedWorkflow, Recipient, Sharing, WorkflowDefinition } from "./types";
+import type { CopyPreview, ReceivedWorkflow, Recipient, SameNameChoice, Sharing, WorkflowDefinition } from "./types";
 import { createWorkflow, getWorkflowGraph, listWorkflows } from "./mockWorkflow";
 import * as edit from "./mockWorkflowEdit";
 
@@ -87,9 +87,19 @@ export async function listReceivedWorkflows(): Promise<ReceivedWorkflow[]> {
   return inbox;
 }
 
-export async function receiveWorkflow(id: string): Promise<string> {
+export async function receiveWorkflow(id: string, onSameName: SameNameChoice): Promise<string> {
   await server();
-  const taken = new Set((await listWorkflows()).filter((w) => !w.archived).map((w) => w.name));
+  const live = (await listWorkflows()).filter((w) => !w.archived);
+  const same = live.find((w) => w.name.toLowerCase() === COPY.name.toLowerCase());
+  if (same && onSameName === "ask") {
+    throw { code: "WORKFLOW_NAME_TAKEN", message: "Đã có quy trình mang tên này; chọn tên khác." };
+  }
+  if (same && onSameName === "replace") {
+    await edit.overwriteWorkflowVersion(same.key, 1, { ...COPY, name: same.name });
+    inbox = inbox.filter((item) => item.id !== id);
+    return same.key;
+  }
+  const taken = new Set(live.map((w) => w.name));
   let name = COPY.name;
   for (let number = 2; taken.has(name); number += 1) {
     name = `${COPY.name} (${number})`;

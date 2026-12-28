@@ -7,13 +7,15 @@ import {
   errorMessage,
   findRecipient,
   listReceivedWorkflows,
+  listWorkflows,
   prepareWorkflowCopy,
   receiveWorkflow,
   sendWorkflowCopy,
   sharingSettings,
 } from "../api";
 import { formatDateTime } from "../lib/format";
-import type { CopyPreview, ReceivedWorkflow, Recipient, Sharing } from "../types";
+import { useLicense } from "../lib/useLicense";
+import type { CopyPreview, ReceivedWorkflow, Recipient, SameNameChoice, Sharing } from "../types";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalHeader } from "./Modal";
 import { Alert, AlertDescription } from "./ui/alert";
@@ -311,6 +313,9 @@ export function ReceivedWorkflowsModal({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dismissing, setDismissing] = useState<ReceivedWorkflow | null>(null);
+  /** CR-045: its name is taken; the user picks "Ghi đè" or "Tạo quy trình mới". */
+  const [clashing, setClashing] = useState<ReceivedWorkflow | null>(null);
+  const { can } = useLicense();
 
   const load = useCallback(async () => {
     setError(null);
@@ -336,12 +341,36 @@ export function ReceivedWorkflowsModal({
     }
   }, [enabled, load, onCount]);
 
-  const receive = async (item: ReceivedWorkflow) => {
+  /** Whether this account may write over the live workflow named `name`; the core checks again. */
+  const mayReplace = async (name: string) => {
+    const plain = (text: string) => text.trim().toLowerCase();
+    const same = (await listWorkflows()).find((w) => !w.archived && plain(w.name) === plain(name));
+    return same !== undefined && (same.owned || can("workflow.edit"));
+  };
+
+  const store = async (item: ReceivedWorkflow, onSameName: SameNameChoice) => {
+    const key = await receiveWorkflow(item.id, onSameName);
+    toast.success(onSameName === "replace" ? `Đã ghi đè quy trình “${item.name}”` : `Đã nhận quy trình “${item.name}”`);
+    onOpen(key);
+  };
+
+  const receive = async (item: ReceivedWorkflow, onSameName: SameNameChoice) => {
     setBusy(true);
     try {
-      const key = await receiveWorkflow(item.id);
-      toast.success(`Đã nhận quy trình “${item.name}”`);
-      onOpen(key);
+      try {
+        await store(item, onSameName);
+      } catch (cause) {
+        if (errorCode(cause) !== "WORKFLOW_NAME_TAKEN") {
+          throw cause;
+        }
+        if (await mayReplace(item.name)) {
+          setClashing(item);
+          setBusy(false);
+        } else {
+          // Someone else's workflow has the name: a new one is the only way.
+          await store(item, "new");
+        }
+      }
     } catch (cause) {
       toast.error("Chưa nhận được", { description: errorMessage(cause) });
       // The item may be gone: received on another machine, or expired.
@@ -413,7 +442,7 @@ export function ReceivedWorkflowsModal({
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
-                  <Button size="sm" disabled={busy} onClick={() => void receive(item)}>
+                  <Button size="sm" disabled={busy} onClick={() => void receive(item, "ask")}>
                     Nhận
                   </Button>
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => setDismissing(item)}>
@@ -425,6 +454,22 @@ export function ReceivedWorkflowsModal({
           ))}
         </ul>
       )}
+      <ConfirmDialog
+        open={clashing !== null}
+        onOpenChange={(open) => !open && setClashing(null)}
+        title={`Đã có quy trình “${clashing?.name ?? ""}”`}
+        confirmLabel="Ghi đè"
+        onConfirm={() => clashing && void receive(clashing, "replace")}
+        alternative={{ label: "Tạo quy trình mới", onClick: () => clashing && void receive(clashing, "new") }}
+      >
+        <p className="m-0">
+          <strong>Ghi đè</strong>: quy trình đang có và bản nháp của nó được thay bằng bản {clashing?.senderName} gửi, không
+          hoàn tác được. Lịch sử chạy giữ nguyên.
+        </p>
+        <p className="mt-2 mb-0">
+          <strong>Tạo quy trình mới</strong>: giữ quy trình đang có, bản nhận được thêm số vào tên.
+        </p>
+      </ConfirmDialog>
       <ConfirmDialog
         open={dismissing !== null}
         onOpenChange={(open) => !open && setDismissing(null)}

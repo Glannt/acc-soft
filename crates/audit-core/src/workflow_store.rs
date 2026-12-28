@@ -427,13 +427,28 @@ pub fn overwrite_version(
     version: i64,
     definition: &str,
 ) -> Result<(), WorkflowStoreError> {
+    let tx = conn.unchecked_transaction()?;
+    let changed = write_over(&tx, key, version, definition, "Ghi đè khi Lưu")?;
+    tx.commit()?;
+    log::info!("workflow version overwritten: key={key} version={version} changed={changed}");
+    Ok(())
+}
+
+/// [`overwrite_version`] inside the caller's transaction; `note` says why.
+/// Returns how many versions changed (0 = same content).
+fn write_over(
+    tx: &Transaction<'_>,
+    key: &str,
+    version: i64,
+    definition: &str,
+    note: &str,
+) -> Result<usize, WorkflowStoreError> {
     let validated = validate_json(definition).map_err(WorkflowStoreError::Invalid)?;
-    let id = existing_version(conn, key, version)?;
-    let status = versions_of(conn, &id)?
+    let id = existing_version(tx, key, version)?;
+    let status = versions_of(tx, &id)?
         .into_iter()
         .find(|v| v.version == version)
         .map_or(VersionStatus::Draft, |v| v.status);
-    let tx = conn.unchecked_transaction()?;
     let changed = tx.execute(
         "UPDATE workflow_version SET definition_json = ?3, sha256 = ?4, schema_version = ?5
          WHERE workflow_id = ?1 AND version = ?2 AND sha256 <> ?4",
@@ -448,16 +463,38 @@ pub fn overwrite_version(
     if changed > 0 {
         tx.execute(
             "INSERT INTO workflow_version_event (workflow_id, version, status, note, created_at)
-             VALUES (?1, ?2, ?3, 'Ghi đè khi Lưu', ?4)",
-            params![id, version, status.as_str(), now_vietnam_iso()],
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, version, status.as_str(), note, now_vietnam_iso()],
         )?;
     }
     tx.execute(
         "DELETE FROM workflow_draft WHERE workflow_id = ?1 AND base_version = ?2",
         params![id, version],
     )?;
-    tx.commit()?;
-    log::info!("workflow version overwritten: key={key} version={version} changed={changed}");
+    Ok(changed)
+}
+
+/// CR-045 "Ghi đè" of a received workflow: `key` keeps its name and its runs,
+/// and its newest version becomes `definition`. Recorded as a REPLACED event
+/// of `actor` naming the transfer.
+pub(crate) fn replace_workflow(
+    tx: &Transaction<'_>,
+    actor: &str,
+    key: &str,
+    mut definition: Value,
+    transfer_id: &str,
+) -> Result<(), WorkflowStoreError> {
+    let id = workflow_id(tx, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    let newest = versions_of(tx, &id)?
+        .first()
+        .map(|v| v.version)
+        .ok_or(WorkflowStoreError::VersionNotFound)?;
+    let (name, _) = shown_version(tx, key, newest)?;
+    definition["name"] = Value::String(name);
+    let note = "Ghi đè bằng quy trình được gửi";
+    write_over(tx, key, newest, &definition.to_string(), note)?;
+    let event = WorkflowEventKind::Replaced.with_source(actor, (transfer_id, 1));
+    record_event(tx, &id, &event)?;
     Ok(())
 }
 
@@ -591,15 +628,18 @@ pub enum WorkflowEventKind {
     Renamed,
     Archived,
     Restored,
+    /// Overwritten by a received workflow (CR-045).
+    Replaced,
 }
 
 impl WorkflowEventKind {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Created,
         Self::ClonedFrom,
         Self::Renamed,
         Self::Archived,
         Self::Restored,
+        Self::Replaced,
     ];
 
     #[must_use]
@@ -610,6 +650,7 @@ impl WorkflowEventKind {
             Self::Renamed => "RENAMED",
             Self::Archived => "ARCHIVED",
             Self::Restored => "RESTORED",
+            Self::Replaced => "REPLACED",
         }
     }
 
@@ -676,15 +717,32 @@ fn checked_name(
     if name.is_empty() || name.chars().count() > MAX_WORKFLOW_NAME_CHARS {
         return Err(WorkflowStoreError::NameInvalid);
     }
-    let taken = list_workflows(conn)?.iter().any(|w| {
-        !w.archived
-            && Some(w.key.as_str()) != except_key
-            && w.name.trim().to_lowercase() == name.to_lowercase()
-    });
-    if taken {
+    if live_named(conn, name, except_key)?.is_some() {
         return Err(WorkflowStoreError::NameTaken);
     }
     Ok(name.to_string())
+}
+
+/// The key of the live (not archived) workflow named `name`, case ignored.
+fn live_named(
+    conn: &Connection,
+    name: &str,
+    except_key: Option<&str>,
+) -> rusqlite::Result<Option<String>> {
+    Ok(list_workflows(conn)?
+        .into_iter()
+        .find(|w| {
+            !w.archived
+                && Some(w.key.as_str()) != except_key
+                && w.name.trim().to_lowercase() == name.to_lowercase()
+        })
+        .map(|w| w.key))
+}
+
+/// The live workflow a received one named `name` clashes with, if any.
+pub(crate) fn same_name(conn: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
+    let name: String = name.trim().chars().take(MAX_WORKFLOW_NAME_CHARS).collect();
+    live_named(conn, name.trim_end(), None)
 }
 
 /// `name`, or `name (2)`, `name (3)`… when a live workflow has it; cut to
@@ -842,7 +900,7 @@ pub fn workflow_events(
         .query_map([&id], |row| {
             let kind: String = row.get(0)?;
             Ok(WorkflowEvent {
-                // The CHECK constraint keeps `kind` to these five.
+                // The CHECK constraint keeps `kind` to these six.
                 kind: WorkflowEventKind::ALL
                     .into_iter()
                     .find(|k| k.as_str() == kind)

@@ -1212,6 +1212,9 @@ export interface CopyPreview {
 }
 
 /** One workflow waiting in the inbox. */
+/** CR-045: what "Nhận" does when a workflow already has that name. */
+export type SameNameChoice = "ask" | "new" | "replace";
+
 export interface ReceivedWorkflow {
   id: string;
   name: string;
