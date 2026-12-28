@@ -415,6 +415,13 @@ The import layer must classify:
 
 Do not automatically delete duplicates. Produce a candidate duplicate group with matching keys, source references and confidence/explanation. Deduplication policy requires approval.
 
+Approved policy (project owner, 2026-12-28, CR-046 §4), for orders found in more than one file of a combine step:
+- identical content: one copy is used, the others are kept as evidence with file, row and reason;
+- different content under the same key: never chosen automatically. The step stops for the user to pick a file, or holds every copy out of the main table; results the held copies could affect are insufficient data;
+- repeated lines inside one file, and lines with a blank key, are never removed.
+
+This does not approve any accounting treatment, and golden fixtures still need accountant approval.
+
 A file with partial invalid data must not silently proceed as a complete audit. The user must see accepted, rejected, skipped and ambiguous row counts.
 
 ---
