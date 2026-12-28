@@ -42,6 +42,7 @@ pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("get_workflow_graph", Some(WorkflowView)),
     ("list_workflow_versions", Some(WorkflowView)),
     ("get_workflow_catalog", Some(WorkflowView)),
+    ("open_step_guide", Some(WorkflowView)),
     ("check_workflow", Some(WorkflowView)),
     ("get_version_draft", Some(WorkflowView)),
     ("list_source_schemas", Some(WorkflowView)),

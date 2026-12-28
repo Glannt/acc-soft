@@ -70,7 +70,7 @@ describe("groupedOnKeys", () => {
   });
 });
 
-describe("Gom nhóm (CR-027)", () => {
+describe("Gom dòng (CR-027)", () => {
   const cols: SchemaColumn[] = [
     { key: "ma", type: "CODE", required: false },
     { key: "ten", type: "TEXT", required: false },

@@ -56,7 +56,7 @@ export function TableGroupPanel({
   if (!tableSource(definition, nodeId, 'table')) {
     return (
       <p className='finding-sub'>
-        Nối một Tệp Excel (hoặc một bước Lọc bảng / Gom nhóm) vào bước này.
+        Nối một Tệp Excel (hoặc một bước Lọc dòng / Gom dòng) vào bước này.
       </p>
     );
   }
@@ -163,7 +163,7 @@ function TableGroupModal({
       <ModalContent className='sm:max-w-[900px]'>
         <ModalHeader>
           <div>
-            <p className='eyebrow'>Gom nhóm</p>
+            <p className='eyebrow'>Gom dòng</p>
             <DialogTitle asChild>
               <h3 className='mt-0.5 mb-0'>
                 Gom các dòng thành một dòng mỗi nhóm

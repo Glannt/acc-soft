@@ -66,7 +66,7 @@ export function TableTotalsPanel({
   if (!tableSource(definition, nodeId, 'left')) {
     return (
       <p className='finding-sub'>
-        Nối một Tệp Excel (hoặc Lọc bảng / Gom nhóm) vào cổng trái; cổng phải không bắt buộc.
+        Nối một Tệp Excel (hoặc Lọc dòng / Gom dòng) vào cổng trái; cổng phải không bắt buộc.
       </p>
     );
   }

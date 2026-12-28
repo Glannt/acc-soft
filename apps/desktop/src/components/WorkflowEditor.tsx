@@ -70,6 +70,7 @@ import { LinkModal } from './LinkModal';
 import { linkDraft } from '../lib/tableLink';
 import { withClasses } from '../lib/classify';
 import { rowGroupsOf, withRowGroups } from '../lib/rowGroups';
+import { StepGuide } from './StepGuide';
 import { TableFilterPanel } from './TableFilterPanel';
 import { TableGroupPanel } from './TableGroupPanel';
 import { GROUP_KIND } from '../lib/tableGroup';
@@ -1164,15 +1165,19 @@ export function WorkflowEditor({
                           moved: false,
                         });
                       }}
-                      title={spec.description}
                     >
-                      <span>
+                      <span className='wf-palette-name'>
                         {spec.label}
                         {!available && <small> · chưa dùng được</small>}
                         {technical.on && (
                           <code className='wf-palette-kind'>{spec.kind}</code>
                         )}
                       </span>
+                      <StepGuide
+                        kind={spec.kind}
+                        label={spec.label}
+                        compact
+                      />
                       <button
                         type='button'
                         className='link-button'
@@ -1182,6 +1187,8 @@ export function WorkflowEditor({
                       >
                         Thêm
                       </button>
+                      <p>{spec.description}</p>
+                      {spec.excel && <p className='wf-palette-excel'>Giống trong Excel: {spec.excel}</p>}
                     </li>
                   );
                 })}
@@ -1278,6 +1285,13 @@ export function WorkflowEditor({
                   )}
                   {selectedSpec?.description && (
                     <p>{selectedSpec.description}</p>
+                  )}
+                  {selectedSpec && (
+                    <StepGuide
+                      key={selectedNode.type}
+                      kind={selectedSpec.kind}
+                      label={selectedSpec.label}
+                    />
                   )}
                   {problemNodes.has(selectedNode.id) && (
                     <Alert
@@ -1455,7 +1469,7 @@ export function WorkflowEditor({
                       </Button>
                       <p className='finding-sub'>
                         {!inputSchema(definition, selectedNode.id, 'table')
-                          ? 'Nối một Tệp Excel đã khai báo cột (hoặc Lọc bảng, Gom nhóm, Phân loại) vào bước này.'
+                          ? 'Nối một Tệp Excel đã khai báo cột (hoặc Lọc dòng, Gom dòng, Phân loại) vào bước này.'
                           : textParam(selectedNode.params.classification)
                             ? `Ghi loại vào cột “${usedName(selectedNode)}”.`
                             : 'Chưa có loại nào.'}

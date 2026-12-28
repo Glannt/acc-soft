@@ -80,6 +80,7 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         workflows::get_workflow_run,
         workflows::load_run_results,
         workflows::get_workflow_catalog,
+        workflows::open_step_guide,
         workflows::check_workflow,
         workflows::overwrite_workflow_version,
         workflows::get_version_draft,

@@ -24,6 +24,7 @@ import {
 import { RunResultTables } from './ResultTable';
 import { RunFindings } from './RunFindings';
 import { RunWorkflowModal } from './RunWorkflowModal';
+import { StepGuide } from './StepGuide';
 import { StepSummary } from './StepSummary';
 import { RunDefinitions } from '../lib/runDefinitions';
 import { OwnerLicense, useLicense } from '../lib/useLicense';
@@ -781,6 +782,11 @@ export function WorkflowTab({
         </p>
       )}
       {node.description && <p>{node.description}</p>}
+      <StepGuide
+        key={node.id}
+        kind={node.kind}
+        label={node.label}
+      />
       {/* CR-019: what the step does, in words; the raw parameters in the technical view. */}
       {shown && (
         <StepSummary

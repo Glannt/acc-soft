@@ -46,7 +46,7 @@ export function TableFilterPanel({
   const values = textList(node?.params.row_values);
   const upstream = tableSource(definition, nodeId, "table");
   if (!upstream) {
-    return <p className="finding-sub">Nối một Tệp Excel (hoặc một bước Lọc bảng / Gom nhóm) vào bước này.</p>;
+    return <p className="finding-sub">Nối một Tệp Excel (hoặc một bước Lọc dòng / Gom dòng) vào bước này.</p>;
   }
   return (
     <div className="mb-2.5">
@@ -150,7 +150,7 @@ function TableFilterModal({
       <ModalContent className="sm:max-w-[1180px]">
         <ModalHeader>
           <div>
-            <p className="eyebrow">Lọc bảng</p>
+            <p className="eyebrow">Lọc dòng</p>
             <DialogTitle asChild>
               <h3 className="mt-0.5 mb-0">Chọn cột và dòng giữ lại</h3>
             </DialogTitle>
@@ -261,7 +261,7 @@ function TableFilterModal({
                     />
                     <FieldDescription>
                       So đúng chữ như trong tệp, không phân biệt hoa thường và khoảng trắng hai đầu. Để tách một bảng thành
-                      nhiều bảng (ví dụ Hóa đơn và Trả hàng), dùng nhiều bước Lọc bảng nối từ cùng một bảng.
+                      nhiều bảng (ví dụ Hóa đơn và Trả hàng), dùng nhiều bước Lọc dòng nối từ cùng một bảng.
                     </FieldDescription>
                   </Field>
                 )}

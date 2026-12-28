@@ -8,7 +8,7 @@ test('a step opens read-only from the view; the pencil opens it in the editor', 
   await page.goto('/');
   await openWorkflowScreen(page, 'Đối soát theo đơn (HDCT ↔ BC)');
 
-  const step = page.getByRole('button', { name: 'Đối soát', exact: true });
+  const step = page.getByRole('button', { name: 'Đối soát hai bảng', exact: true });
   await step.click();
   await expect(page.getByRole('button', { name: 'Xem cấu hình' })).toBeVisible();
   await step.dblclick();

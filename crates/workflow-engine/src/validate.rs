@@ -635,7 +635,7 @@ fn check_graph(workflow: &Workflow, graph: &Graph<'_>, errors: &mut Vec<Workflow
     match triggers.as_slice() {
         [] => errors.push(WorkflowError::new(
             "TRIGGER_MISSING",
-            "Workflow cần đúng một bước kích hoạt (Bấm chạy hoặc Theo thư mục).".to_string(),
+            "Workflow cần đúng một bước kích hoạt (Bắt đầu hoặc Theo thư mục).".to_string(),
         )),
         [_] => {}
         [_, extra @ ..] => {

@@ -803,7 +803,7 @@ export function SourceSchemaModal({
                           </table>
                           <p className='finding-sub'>
                             Gom các dòng cùng mã (ví dụ cùng mã hóa đơn) không
-                            làm ở đây: thêm bước <strong>Gom nhóm</strong> sau
+                            làm ở đây: thêm bước <strong>Gom dòng</strong> sau
                             tệp này trên sơ đồ.
                           </p>
                         </div>

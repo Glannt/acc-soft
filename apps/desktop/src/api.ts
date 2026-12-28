@@ -254,6 +254,11 @@ export function getWorkflowRun(workflowRunId: string): Promise<WorkflowRunDetail
     : mock.getWorkflowRun(workflowRunId);
 }
 
+/** CR-046 §7: opens the guide of a step in the default browser; the browser preview has none. */
+export function openStepGuide(kind: string): Promise<void> {
+  return isDesktop ? invoke<void>("open_step_guide", { kind }) : Promise.resolve();
+}
+
 function rawCatalog(): Promise<WorkflowCatalog> {
   return isDesktop ? invoke<WorkflowCatalog>("get_workflow_catalog") : mock.getWorkflowCatalog();
 }

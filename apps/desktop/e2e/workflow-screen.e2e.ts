@@ -271,7 +271,7 @@ test('Sửa: step list, canvas and inspector side by side under one bar', async 
   // A step selected: its properties instead.
   await page
     .getByRole('group', { name: 'Sơ đồ đang sửa' })
-    .getByRole('button', { name: 'Bấm chạy', exact: true })
+    .getByRole('button', { name: 'Bắt đầu', exact: true })
     .focus();
   await expect(
     page.getByRole('button', { name: 'Xóa bước này' }),
@@ -324,14 +324,14 @@ test('CR-019: the step list folds from a tab on the canvas edge; the inspector f
   await expect(inspector).toBeHidden();
   await page
     .getByRole('group', { name: 'Sơ đồ đang sửa' })
-    .getByRole('button', { name: 'Bấm chạy', exact: true })
+    .getByRole('button', { name: 'Bắt đầu', exact: true })
     .click();
   await expect(inspector).toBeVisible();
   await inspector.getByRole('button', { name: 'Đóng thuộc tính' }).click();
   await expect(inspector).toBeHidden();
 
   // Dragging a step or a wire does not open it again.
-  const step = page.getByRole('group', { name: 'Sơ đồ đang sửa' }).getByRole('button', { name: 'Bấm chạy', exact: true });
+  const step = page.getByRole('group', { name: 'Sơ đồ đang sửa' }).getByRole('button', { name: 'Bắt đầu', exact: true });
   const box = (await step.boundingBox())!;
   await page.mouse.move(box.x + 40, box.y + 20);
   await page.mouse.down();
@@ -621,7 +621,7 @@ test('the reconcile dialog: check state by the title, no sample-file pane, Hủy
     .click();
   await expect(dialog.getByText('Khi một mã có nhiều dòng')).toHaveCount(1);
   await expect(dialog.getByText(/^Đã gom theo/)).toContainText(
-    'ở bước Gom nhóm trước',
+    'ở bước Gom dòng trước',
   );
   const cancel = (await dialog
     .getByRole('button', { name: 'Hủy' })
@@ -658,13 +658,13 @@ test('CR-019: a wire dropped anywhere on a step connects to it; the step lights 
 }) => {
   await createWorkflow(page, 'Thả dây');
   await startEditing(page);
-  await page.getByRole('button', { name: 'Thêm bước Tệp Excel' }).click();
+  await page.getByRole('button', { name: 'Thêm bước Lấy một tệp Excel' }).click();
   await page.getByRole('button', { name: 'Thêm bước Kiểm tra' }).click();
   const diagram = page.getByRole('group', { name: 'Sơ đồ đang sửa' });
   const edges = diagram.locator('path.wf-edge');
   const before = await edges.count();
   const excel = diagram
-    .locator('.wf-node', { has: page.locator('text=Tệp Excel') })
+    .locator('.wf-node', { has: page.locator('text=Lấy một tệp Excel') })
     .first();
   const out = (await excel
     .locator('.wf-port-out circle')
@@ -695,10 +695,11 @@ test('CR-019: a step drags from the list onto the canvas with the pointer', asyn
   await expect(diagram.locator('.wf-node').first()).toBeVisible();
   const before = await diagram.locator('.wf-node').count();
   const item = page
-    .locator('.wf-palette-item', { hasText: 'Kiểm tra' })
+    .locator('.wf-palette-item', { hasText: 'Kiểm tra điều kiện' })
     .first()
     .locator('span')
     .first();
+  await item.scrollIntoViewIfNeeded();
   const from = (await item.boundingBox())!;
   const canvas = (await page.locator('.wf-canvas-edit').boundingBox())!;
   await page.mouse.move(from.x + 10, from.y + from.height / 2);
@@ -708,12 +709,12 @@ test('CR-019: a step drags from the list onto the canvas with the pointer', asyn
     canvas.y + canvas.height / 2,
     { steps: 8 },
   );
-  await expect(page.locator('.wf-palette-ghost')).toHaveText('Kiểm tra');
+  await expect(page.locator('.wf-palette-ghost')).toHaveText('Kiểm tra điều kiện');
   await page.mouse.up();
   await expect(diagram.locator('.wf-node')).toHaveCount(before + 1);
   await expect(page.locator('.wf-palette-ghost')).toHaveCount(0);
   // The new step has no wires yet: its panel says why it is marked.
-  await diagram.getByRole('button', { name: /^Kiểm tra, có lỗi/ }).click();
+  await diagram.getByRole('button', { name: /^Kiểm tra điều kiện, có lỗi/ }).click();
   await expect(page.locator('.wf-node-problems')).toContainText(
     'Bước này còn lỗi',
   );
@@ -730,5 +731,5 @@ test('the run dialog names each file by its declaration, not by its step id', as
   );
   await expect(
     files.filter({ hasText: 'Báo cáo cuối ngày (hóa đơn)' }),
-  ).toContainText('· Tệp Excel');
+  ).toContainText('· Lấy một tệp Excel');
 });

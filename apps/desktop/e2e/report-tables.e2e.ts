@@ -6,7 +6,7 @@ import { openWorkflowScreen, startEditing } from "./open";
 // fed by such a file picks its table, and the columns it offers follow that table. Which rows go to which table is the
 // Rust core's; the browser preview uses sample counts.
 
-const excel = (page: Page) => page.getByRole("dialog", { name: /Tệp Excel/ });
+const excel = (page: Page) => page.getByRole("dialog", { name: /Lấy một tệp Excel/ });
 const card = (page: Page, name: string) => excel(page).getByRole("region", { name: `Bảng ${name}` });
 const tab = (page: Page, name: string) =>
   excel(page).getByRole("tab", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) });
@@ -17,7 +17,7 @@ async function presetDialog(page: Page) {
   await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
   await startEditing(page);
   const diagram = page.getByRole("group", { name: "Sơ đồ đang sửa" });
-  await diagram.getByRole("button", { name: /^Tệp Excel/ }).first().click();
+  await diagram.getByRole("button", { name: /^Lấy một tệp Excel/ }).first().click();
   await page.getByRole("button", { name: "Khai báo cột…" }).click();
   await expect(excel(page)).toBeVisible();
   await excel(page).getByRole("radio", { name: /Báo cáo cuối ngày KiotViet/ }).check();
@@ -86,7 +86,7 @@ test("a step fed by the preset picks its table; its columns follow the table", a
   const diagram = page.getByRole("group", { name: "Sơ đồ đang sửa" });
   const totals = diagram.getByRole("button", { name: /^Tính tổng/ });
   const inspector = page.getByRole("complementary", { name: "Thuộc tính" });
-  await diagram.getByRole("button", { name: /^Tệp Excel/ }).first().click();
+  await diagram.getByRole("button", { name: /^Lấy một tệp Excel/ }).first().click();
   await inspector.getByRole("combobox", { name: /^Nối .* tới$/ }).first().click();
   await page.getByRole("listbox").getByRole("option", { name: /Tính tổng/ }).first().click();
   await inspector.getByRole("button", { name: "Nối", exact: true }).first().click();

@@ -131,7 +131,12 @@ pub struct NodeSpec {
     /// Stable type code, e.g. `rule.bc_reconcile`.
     pub kind: &'static str,
     pub label: &'static str,
+    /// When to use the step, in one or two short sentences.
     pub description: &'static str,
+    /// CR-046 §6: what an Excel user knows it as.
+    pub excel: Option<&'static str>,
+    /// CR-046 §7: the step's section on the guide page (an HTML id).
+    pub guide: &'static str,
     pub status: NodeStatus,
     pub inputs: &'static [PortSpec],
     pub outputs: &'static [PortSpec],
@@ -277,8 +282,10 @@ pub const CATALOG: &[NodeSpec] = &[
     // --- Triggers (WF-Q3: manual and folder only) -------------------------
     NodeSpec {
         kind: "trigger.manual",
-        label: "Bấm chạy",
-        description: "Người dùng bấm “Chạy đối soát” và chọn ngày bán.",
+        label: "Bắt đầu",
+        description: "Quy trình chạy từ đây khi bạn bấm Chạy.",
+        excel: None,
+        guide: "bat-dau",
         status: NodeStatus::Available,
         inputs: &[],
         outputs: START,
@@ -287,8 +294,10 @@ pub const CATALOG: &[NodeSpec] = &[
     // --- Sources -----------------------------------------------------------
     NodeSpec {
         kind: "source.excel",
-        label: "Tệp Excel",
-        description: "Tệp Excel bạn tự khai báo cột. Đọc theo khai báo đã lưu; nối vào bước Đối soát.",
+        label: "Lấy một tệp Excel",
+        description: "Khi dữ liệu nằm trong một tệp. Bạn khai báo cột một lần, mỗi lần chạy chọn tệp.",
+        excel: Some("Get Data › From Workbook"),
+        guide: "lay-mot-tep-excel",
         status: NodeStatus::Available,
         inputs: NEEDS_START,
         outputs: &[output("table", DataType::SourceTable)],
@@ -305,7 +314,9 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "source.folder",
         label: "Thư mục Excel",
-        description: "Nhiều tệp Excel cùng một khai báo cột, ví dụ hóa đơn cả tháng. Khi chạy bạn chọn thư mục; app nhận ngày trong tên tệp, rồi chạy riêng từng ngày hoặc gộp các ngày thành một bảng. Cổng Kết quả (tùy chọn, khi gộp): các mã có ở nhiều tệp.",
+        description: "Khi có nhiều tệp cùng mẫu cột và tên tệp có ngày. Chạy riêng từng ngày hoặc gộp thành một bảng.",
+        excel: Some("Get Data › From Folder"),
+        guide: "thu-muc-excel",
         status: NodeStatus::Available,
         inputs: NEEDS_START,
         // LNK-003: `findings` has something only when the days are merged.
@@ -342,8 +353,10 @@ pub const CATALOG: &[NodeSpec] = &[
     // --- Reconcile (CR-002, ADR-012 §2) -------------------------------------
     NodeSpec {
         kind: "reconcile.tables",
-        label: "Đối soát",
-        description: "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng. Cổng Kết quả (tùy chọn): các đơn chỉ có ở một tệp, khi cấu hình bật báo.",
+        label: "Đối soát hai bảng",
+        description: "Khi cần so hai bảng theo mã, ví dụ hóa đơn với báo cáo. Ra mỗi mã một dòng, kèm chênh lệch.",
+        excel: Some("so hai sheet theo mã"),
+        guide: "doi-soat-hai-bang",
         status: NodeStatus::Available,
         inputs: &[
             input("left", DataType::SourceTable),
@@ -369,8 +382,10 @@ pub const CATALOG: &[NodeSpec] = &[
     // --- Check (CR-002, ADR-012 §3) -----------------------------------------
     NodeSpec {
         kind: "check.criteria",
-        label: "Kiểm tra",
-        description: "Kiểm tra từng dòng hoặc từng nhóm của một Tệp Excel, hoặc đọc bảng đối soát (chỉ đọc), theo tiêu chí bạn tạo. Nối đúng một cổng vào.",
+        label: "Kiểm tra điều kiện",
+        description: "Khi cần tìm dòng không đúng quy tắc bạn đặt. Đọc một bảng hoặc một bảng đối soát.",
+        excel: Some("IF, tô màu có điều kiện"),
+        guide: "kiem-tra-dieu-kien",
         status: NodeStatus::Available,
         inputs: &[
             optional_input("table", DataType::SourceTable),
@@ -407,8 +422,10 @@ pub const CATALOG: &[NodeSpec] = &[
     // --- Table (CR-023 §3.3) -------------------------------------------------
     NodeSpec {
         kind: "table.filter",
-        label: "Lọc bảng",
-        description: "Giữ các cột bạn chọn và, nếu muốn, chỉ các dòng có giá trị bạn chọn ở một cột. Không đổi giá trị; mỗi dòng giữ nguồn gốc của nó. Nối tiếp vào Kiểm tra, Đối soát, Gom nhóm hoặc một bước Lọc bảng khác.",
+        label: "Lọc dòng, chọn cột",
+        description: "Khi chỉ cần một số dòng hoặc một số cột. Không đổi giá trị.",
+        excel: Some("Filter (Lọc), ẩn cột"),
+        guide: "loc-dong-chon-cot",
         status: NodeStatus::Available,
         inputs: &[input("table", DataType::SourceTable)],
         outputs: &[output("table", DataType::SourceTable)],
@@ -443,8 +460,10 @@ pub const CATALOG: &[NodeSpec] = &[
     // --- Group (CR-027) ------------------------------------------------------
     NodeSpec {
         kind: "table.group",
-        label: "Gom nhóm",
-        description: "Gom các dòng cùng giá trị ở cột nhóm theo (ví dụ cùng Mã hóa đơn) thành một dòng, như GROUP BY. Mỗi cột chọn: lấy 1 lần (số của cả nhóm, như Tổng tiền hàng), cộng dồn (cộng các dòng, như Thành tiền) hoặc gộp chữ. Cột không chọn thì bỏ. Mỗi dòng gom giữ các dòng Excel gốc.",
+        label: "Gom dòng",
+        description: "Khi muốn nhiều dòng thành một, ví dụ các dòng hàng thành một dòng mỗi đơn.",
+        excel: Some("Group By, PivotTable"),
+        guide: "gom-dong",
         status: NodeStatus::Available,
         inputs: &[input("table", DataType::SourceTable)],
         outputs: &[output("table", DataType::SourceTable)],
@@ -492,7 +511,9 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "table.totals",
         label: "Tính tổng",
-        description: "Cộng các cột Tiền hoặc Số lượng của một hoặc hai bảng. Mỗi tổng có tên và các cột cần cộng, lấy từ bảng trái hoặc phải. Ra một dòng, mỗi tổng một cột, để bước Kiểm tra so sánh. Ô trống hoặc không hợp lệ làm tổng đó chưa có giá trị, không tính là 0.",
+        description: "Khi cần tổng của cả bảng để so sánh. Ra một dòng; có ô trống thì tổng đó chưa có giá trị.",
+        excel: Some("SUM"),
+        guide: "tinh-tong",
         status: NodeStatus::Available,
         inputs: &[
             input("left", DataType::SourceTable),
@@ -517,8 +538,10 @@ pub const CATALOG: &[NodeSpec] = &[
     // --- Link (CR-044 §4) ----------------------------------------------------
     NodeSpec {
         kind: "table.link",
-        label: "Ghép bảng",
-        description: "Nối mỗi dòng bảng trái với mọi dòng bảng phải thỏa điều kiện bạn đặt; dòng trái không khớp vẫn giữ. Bước chỉ nối dữ liệu, không kết luận đúng sai.",
+        label: "Dò và ghép bảng",
+        description: "Khi cần tìm dòng tương ứng ở bảng khác. Lấy mọi dòng khớp; dòng không khớp vẫn giữ.",
+        excel: Some("VLOOKUP, nhưng lấy mọi dòng khớp"),
+        guide: "do-va-ghep-bang",
         status: NodeStatus::Available,
         inputs: &[
             input("left", DataType::SourceTable),
@@ -547,7 +570,9 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "table.classify",
         label: "Phân loại",
-        description: "Chia các dòng của một bảng vào các loại bạn đặt, mỗi loại một nhánh ra; dòng không thuộc loại nào và dòng chưa đủ dữ liệu đi hai nhánh riêng.",
+        description: "Khi cần chia dòng thành từng loại bạn đặt. Mỗi loại một nhánh ra.",
+        excel: Some("IF nhiều nhánh"),
+        guide: "phan-loai",
         status: NodeStatus::Available,
         inputs: &[input("table", DataType::SourceTable)],
         outputs: &[
@@ -594,6 +619,8 @@ pub const CATALOG: &[NodeSpec] = &[
         kind: "flow.merge_findings",
         label: "Gộp kết quả",
         description: "Gộp kết quả của nhiều bước, giữ nguyên từng kết quả.",
+        excel: None,
+        guide: "buoc-cu",
         status: NodeStatus::Legacy,
         inputs: &[PortSpec {
             name: "findings",
@@ -609,7 +636,9 @@ pub const CATALOG: &[NodeSpec] = &[
     NodeSpec {
         kind: "output.excel",
         label: "Xuất Excel",
-        description: "Ghi kết quả của các bước Kiểm tra, Đối soát ra tệp Excel mới, tô màu dòng theo mức độ. Thư mục lưu chọn khi chạy. Không sửa tệp đã nạp, không ghi đè tệp có sẵn.",
+        description: "Khi cần gửi hoặc lưu kết quả. Ghi tệp mới, tô màu dòng; không sửa tệp đã nạp.",
+        excel: Some("Save As"),
+        guide: "xuat-excel",
         status: NodeStatus::Available,
         inputs: &[PortSpec {
             name: "findings",
@@ -643,6 +672,8 @@ pub const CATALOG: &[NodeSpec] = &[
         kind: "output.store_run",
         label: "Lưu lần đối soát",
         description: "Bản cũ: kết quả giờ được gom tự động và lưu bằng nút “Lưu lần đối soát”.",
+        excel: None,
+        guide: "buoc-cu",
         status: NodeStatus::Legacy,
         inputs: &[input("findings", DataType::Findings)],
         outputs: FINDINGS_OUT,

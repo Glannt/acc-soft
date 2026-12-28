@@ -475,6 +475,10 @@ export interface CatalogNode {
   kind: string;
   label: string;
   description: string;
+  /** CR-046 §6: what an Excel user knows the step as. */
+  excel: string | null;
+  /** CR-046 §7: the step's section on the guide page; opened by the Rust core. */
+  guide: string;
   /** CR-023: LEGACY steps still open and run in old versions; they are not offered for new steps. */
   status: "AVAILABLE" | "RESERVED" | "LEGACY";
   inputs: CatalogPort[];

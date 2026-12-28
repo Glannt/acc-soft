@@ -41,11 +41,11 @@ fn the_newest_version_reads_as_a_diagram() {
     );
 
     let pair = diagram.nodes.iter().find(|n| n.id == "pair").unwrap();
-    assert_eq!(pair.label, "Đối soát");
+    assert_eq!(pair.label, "Đối soát hai bảng");
     assert_eq!(pair.position, Some((480.0, 200.0)));
     assert!(!pair.is_rule, "no rule.* step is left in the catalog");
     let lines = diagram.nodes.iter().find(|n| n.id == "lines").unwrap();
-    assert_eq!(lines.label, "Tệp Excel");
+    assert_eq!(lines.label, "Lấy một tệp Excel");
     assert_eq!(lines.params["schema"], "hdct");
 
     let into_pair = diagram

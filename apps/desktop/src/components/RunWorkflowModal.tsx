@@ -1026,12 +1026,12 @@ function FilterRows({
         files={table.files}
         caption={
           grouped
-            ? "Các nhóm bước Gom nhóm tạo ra"
+            ? "Các nhóm bước Gom dòng tạo ra"
             : classified
               ? "Các dòng và loại của từng dòng"
               : linked
-                ? "Các dòng bước Ghép bảng tạo ra"
-                : "Các dòng bước Lọc bảng giữ lại"
+                ? "Các dòng bước Dò và ghép bảng tạo ra"
+                : "Các dòng bước Lọc dòng giữ lại"
         }
         onOpen={table.parts?.length ? setCard : undefined}
       />

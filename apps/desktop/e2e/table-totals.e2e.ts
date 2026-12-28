@@ -16,7 +16,7 @@ test("a Tính tổng step takes the totals chosen in its dialog", async ({ page 
   await expect(inspector.getByText(/Nối một Tệp Excel/)).toBeVisible();
 
   // Wire the first Tệp Excel to the step's left input, from the Excel step's panel.
-  await diagram.getByRole("button", { name: /^Tệp Excel/ }).first().click();
+  await diagram.getByRole("button", { name: /^Lấy một tệp Excel/ }).first().click();
   const connect = inspector.getByRole("combobox", { name: /^Nối .* tới$/ }).first();
   await connect.click();
   await page.getByRole("listbox").getByRole("option", { name: /Tính tổng/ }).first().click();

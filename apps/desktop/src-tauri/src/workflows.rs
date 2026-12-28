@@ -278,6 +278,35 @@ pub struct WorkflowProblemView {
     pub edge: Option<usize>,
 }
 
+/// CR-046 §7: the page that explains the steps; each has a section on it.
+const GUIDE_PAGE: &str =
+    "https://glannt-docs.tongnguyenthanhdo.workers.dev/acc-soft/huong-dan/thanh-phan/loai-buoc/";
+
+/// The guide address of a step kind; `None` for a kind not in the catalog.
+fn guide_url(kind: &str) -> Option<String> {
+    workflow_engine::catalog::spec(kind).map(|spec| format!("{GUIDE_PAGE}#{}", spec.guide))
+}
+
+/// Opens a step's guide in the default browser (CR-046 §7). The UI names the
+/// step, never an address, and nothing about the user goes with it.
+#[tauri::command]
+pub fn open_step_guide(state: State<'_, AppState>, kind: String) -> Result<(), CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
+    let Some(url) = guide_url(&kind) else {
+        return Err(CommandError {
+            code: "STEP_UNKNOWN",
+            message: "Bước này không có trong danh mục.".to_string(),
+        });
+    };
+    tauri_plugin_opener::open_url(&url, None::<&str>).map_err(|error| {
+        log::warn!("guide not opened: {error}");
+        CommandError {
+            code: "GUIDE_NOT_OPENED",
+            message: format!("Không mở được trình duyệt. Sao chép địa chỉ này: {url}"),
+        }
+    })
+}
+
 /// The node catalog with port types, parameters and the source codes.
 #[tauri::command]
 pub fn get_workflow_catalog(
@@ -1008,4 +1037,30 @@ pub struct FilterTableView {
     pub filtered_rows: usize,
     pub rows: Vec<import_engine::source_table::TableRecord>,
     pub issues: Vec<import_engine::source_table::TableIssue>,
+}
+
+#[cfg(test)]
+mod tests {
+    use workflow_engine::catalog::CATALOG;
+
+    use super::guide_url;
+
+    /// CR-046 AC-15: every step has a section, an address made only from the
+    /// catalog, and nothing else gets one.
+    #[test]
+    fn every_step_has_a_guide_and_an_unknown_kind_has_none() {
+        for spec in CATALOG {
+            let url = guide_url(spec.kind).unwrap();
+            let section = url.split_once("/loai-buoc/#").unwrap().1;
+            assert!(!section.is_empty(), "{}", spec.kind);
+            assert!(
+                section
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                "{section}"
+            );
+        }
+        assert_eq!(guide_url("https://example.com"), None);
+        assert_eq!(guide_url("table.filter#x"), None);
+    }
 }

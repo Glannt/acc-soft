@@ -233,7 +233,7 @@ fn an_old_run_of_a_removed_step_is_viewable_but_does_not_run_again() {
     assert_eq!(removed.label, "rule.bc_reconcile");
     assert_eq!(removed.description, "");
     assert_eq!(node("invoices").label, "source.ledger");
-    assert_eq!(node("start").label, "Bấm chạy");
+    assert_eq!(node("start").label, "Bắt đầu");
     assert_eq!(node("merge").label, "Gộp kết quả");
 
     // The diagram of the version opens the same way.

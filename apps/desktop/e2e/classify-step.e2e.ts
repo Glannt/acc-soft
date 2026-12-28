@@ -45,7 +45,7 @@ test("classes become outputs; rename and reorder keep the wires, deleting a wire
   await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
   await startEditing(page);
   await page.getByRole("button", { name: "Thêm bước Phân loại" }).click();
-  await canvas(page).getByRole("button", { name: /^Tệp Excel/ }).first().focus();
+  await canvas(page).getByRole("button", { name: /^Lấy một tệp Excel/ }).first().focus();
   await wire(page, "Bảng từ tệp Excel", /^Phân loại/);
 
   // With data to read and no classes yet, the dialog opens by itself.

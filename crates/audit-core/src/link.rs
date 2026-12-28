@@ -624,7 +624,7 @@ pub fn link_table(
     let too_many = || {
         vec![error(
             "LINK_TOO_MANY_ROWS",
-            "Ghép ra quá nhiều dòng: thêm cặp cột khóa hoặc điều kiện, hoặc Gom nhóm trước."
+            "Ghép ra quá nhiều dòng: thêm cặp cột khóa hoặc điều kiện, hoặc Gom dòng trước."
                 .to_string(),
         )]
     };

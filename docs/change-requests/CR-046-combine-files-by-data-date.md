@@ -199,6 +199,7 @@ Chỉ đổi chữ hiển thị; mã bước và quy trình đã lưu không đ�
 - Mở bằng `tauri-plugin-opener` gọi từ Rust (plugin chính thức của Tauri, MIT hoặc Apache-2.0), không cấp quyền mở địa chỉ cho webview. Kiểm lại giấy phép và phiên bản khi thêm.
 - Không mở được trình duyệt: hiện địa chỉ để sao chép. App vẫn chạy khi không có mạng.
 - Trang "Các loại bước" ở `glannt-docs` hiện là một bảng, chưa có mục cho từng bước nên chưa có `#<bước>` để trỏ tới, và chưa có Thư mục, Ghép bảng, Phân loại, Xuất Excel. Phải viết lại trang, mỗi bước một mục: dùng khi nào, giống gì trong Excel, ví dụ, lỗi thường gặp. Việc này ở repo khác, phải lên trước khi phát hành app.
+- **Đã làm phần app (CMB-006), 28/12/2026.** Mỗi mục trên trang phải có đúng `id` sau: `bat-dau`, `lay-mot-tep-excel`, `thu-muc-excel`, `loc-dong-chon-cot`, `gom-dong`, `tinh-tong`, `do-va-ghep-bang`, `phan-loai`, `doi-soat-hai-bang`, `kiem-tra-dieu-kien`, `xuat-excel`, `buoc-cu`. Chưa có mục thì trình duyệt mở đầu trang. `source.folder` còn tên "Thư mục Excel" tới khi bước thay thế có mặt.
 
 ## 8. Ảnh hưởng
 

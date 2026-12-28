@@ -13,7 +13,7 @@ test("a Thư mục Excel step gives one run per day; unclear files wait for the 
   const diagram = page.getByRole("group", { name: "Sơ đồ đang sửa" });
   const inspector = page.getByRole("complementary", { name: "Thuộc tính" });
   for (let i = 0; i < 2; i += 1) {
-    await diagram.getByRole("button", { name: /^Tệp Excel/ }).first().click();
+    await diagram.getByRole("button", { name: /^Lấy một tệp Excel/ }).first().click();
     await inspector.getByRole("button", { name: "Đổi sang Thư mục Excel" }).click();
     await expect(inspector.getByRole("button", { name: "Đổi sang Tệp Excel" })).toBeVisible();
   }
@@ -51,7 +51,7 @@ test("a folder read as one table: pick the column, the range and the files, then
   await startEditing(page);
   const diagram = page.getByRole("group", { name: "Sơ đồ đang sửa" });
   const inspector = page.getByRole("complementary", { name: "Thuộc tính" });
-  await diagram.getByRole("button", { name: /^Tệp Excel/ }).first().click();
+  await diagram.getByRole("button", { name: /^Lấy một tệp Excel/ }).first().click();
   await inspector.getByRole("button", { name: "Đổi sang Thư mục Excel" }).click();
   await inspector.getByRole("tab", { name: "Gộp các ngày" }).click();
   await inspector.getByLabel("Cột mã đơn *").click();

@@ -4,11 +4,11 @@ import { openWorkflowScreen, startEditing } from "./open";
 // CR-027: the "Gom nhóm" step on the sample workflow (HDCT grouped by invoice
 // before the reconcile and the per-order SALE check).
 
-test("a Gom nhóm step says how it groups and edits each column's way", async ({ page }) => {
+test("a Gom dòng step says how it groups and edits each column's way", async ({ page }) => {
   await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
   await startEditing(page);
   const canvas = page.getByRole("group", { name: "Sơ đồ đang sửa" });
-  await canvas.getByRole("button", { name: "Gom nhóm", exact: true }).first().focus();
+  await canvas.getByRole("button", { name: "Gom dòng", exact: true }).first().focus();
   const inspector = page.getByRole("complementary", { name: "Thuộc tính" });
   await expect(inspector.getByText(/^Nhóm theo ma_hoa_don; lấy \d+ cột\.$/)).toBeVisible();
 
