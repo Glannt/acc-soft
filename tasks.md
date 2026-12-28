@@ -74,7 +74,7 @@ Câu hỏi còn mở khác: `docs/history.md` §11.1.
 | WF-060 / WF-062 | Tệp trả hàng trong quy trình mẫu | P1 | CR-018 Q-8 |
 | WF-170…174 | Tệp nhiều ngày: mã lặp ở hai ngày báo "Cần kiểm tra" (Q-4 CR-018) | P1 | trạng thái chưa xác nhận |
 | LNK-001…008 | Nhiều ngày trong một lần chạy, Ghép bảng, Phân loại có nhánh ra, Kiểm tra theo nhóm dòng | P1 | CR-044 `APPROVED` 24/12/2026, spec §5.11–5.14, §6.2; code LNK-002…008 đưa vào bản 0.4.0; LNK-005, 006, 007, 008 vẫn `IN_REVIEW`; LNK-007 còn chờ tệp thật của hai ngày khác nhau |
-| CMB-001…011 | Gộp các tệp, ngày từ dữ liệu, đơn trùng, Gom dòng học từ Pivot, tốc độ, tên bước, link hướng dẫn | P1 | CR-046 `APPROVED` 28/12/2026; spec 1.2.0 đã sửa. CMB-001 xong trừ cách lưu đơn trùng, CMB-009 `IN_REVIEW`; thứ tự còn lại ở CR-047 §6. Thay WF-170…174 |
+| CMB-001…011 | Gộp các tệp, ngày từ dữ liệu, đơn trùng, Gom dòng học từ Pivot, tốc độ, tên bước, link hướng dẫn | P1 | CR-046 `APPROVED` 28/12/2026; spec 1.2.0 đã sửa. CMB-001 xong trừ cách lưu đơn trùng; CMB-002, 006, 009, 010, 011 và lát nền (chạy nền, tệp không đọc) `IN_REVIEW`; tiếp theo CMB-003, thứ tự ở CR-047 §6. Thay WF-170…174 |
 | UX-047 | Vẽ lại giao diện quy trình với BA, designer, reviewer vai kế toán, Dev | P1 | CR-047: `APPROVED` 28/12/2026, bản vẽ ở `docs/design/cr-047/`; giao diện làm theo từng lát ở CR-047 §6 |
 | WF-200 | Bảng đối soát vào được Lọc bảng | P2 | CR-023 §5 |
 | WF-196 | Trang hướng dẫn sử dụng | P1 | cần cho phát hành |

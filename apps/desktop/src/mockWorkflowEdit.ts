@@ -8,6 +8,7 @@ import type {
   CatalogPort,
   DefinitionVersion,
   EditorRun,
+  FileSummary,
   LeftOutFiles,
   ScannedFile,
   CheckInput,
@@ -1164,6 +1165,17 @@ export async function scanRunFolder(folder: string): Promise<ScannedFile[]> {
     file("mau 3.12.2026 (1).xlsx", "2026-12-03"),
     file("mau 3.12.2026.xlsx", "2026-12-03"),
   ];
+}
+
+/** CMB-002: the browser opens no file; the day in the sample's name stands for its lines. */
+export async function readRunFiles(paths: string[]): Promise<FileSummary[]> {
+  await wait(80);
+  return paths.map((path) => {
+    const fileName = path.split("/").pop()!;
+    const day = /(\d+)\.(\d+)\.(\d{4})/.exec(fileName);
+    const date = day && `${day[3]}-${day[2]!.padStart(2, "0")}-${day[1]!.padStart(2, "0")}`;
+    return { fileName, firstDay: date, lastDay: date, rows: date ? 40 : 0, undated: 0, errorCode: date ? null : "HEADER_NOT_FOUND" };
+  });
 }
 
 export async function runWorkflowFromEditor(

@@ -2077,6 +2077,11 @@ tr.is-clickable:focus-visible {
   align-items: center;
 }
 
+.run-folder-files {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 .run-output {
   display: flex;
   flex-wrap: wrap;

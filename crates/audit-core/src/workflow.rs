@@ -10,9 +10,8 @@ use std::sync::Arc;
 use import_engine::persist::{self, file_sha256};
 use import_engine::profile_store::{self, ProfileKind};
 use import_engine::source_schema::{DOCUMENTS_TABLE, Layout, SourceSchema};
-use import_engine::source_table::{NamedTable, read_tables};
+use import_engine::source_table::NamedTable;
 use import_engine::time::now_vietnam_iso;
-use import_engine::workbook::read_sheet;
 use rusqlite::Connection;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -27,6 +26,7 @@ use crate::definition_store::{self, DefinitionKind, RunMode};
 use crate::excel_export;
 use crate::finding::{Finding, Severity};
 use crate::link::{self, TableLink};
+use crate::read_files::{ReadCache, ReadFile, read_file};
 use crate::reconcile_profile::ReconcileProfile;
 use crate::reconcile_tables::{self, ReconcileSet, Side};
 use crate::repository::{self, AuditRun, ReviewStatus, StoredFinding};
@@ -63,6 +63,8 @@ pub struct DayRequest {
     pub output_dir: Option<PathBuf>,
     /// CR-046 §3.1: the files of each folder step's folder left out.
     pub rest: BTreeMap<String, FolderRest>,
+    /// CMB-002: the files the run dialog has read.
+    pub cache: Option<Arc<ReadCache>>,
 }
 
 /// Findings with what produced them, so the run can store them (CR-023).
@@ -332,31 +334,6 @@ pub fn rule_codes(
     }
 }
 
-/// One file through its schema: its SHA-256, sheet and tables.
-fn read_input(
-    input: &ExcelInput,
-    schema: &SourceSchema,
-) -> std::result::Result<(String, String, Vec<NamedTable>), &'static str> {
-    let sha256 = file_sha256(&input.path).map_err(|e| e.code())?;
-    if input
-        .sha256
-        .as_ref()
-        .is_some_and(|expected| *expected != sha256)
-    {
-        return Err("SOURCE_FILE_CHANGED");
-    }
-    let (sheet, range) = read_sheet(&input.path, &schema.sheet).map_err(|e| e.code())?;
-    let tables = read_tables(&range, &sheet, schema);
-    let blocking = tables
-        .iter()
-        .flat_map(|t| &t.table.issues)
-        .find(|issue| issue.blocking);
-    match blocking {
-        Some(issue) => Err(issue.code),
-        None => Ok((sha256, sheet, tables)),
-    }
-}
-
 /// A stored profile version, or the active one when `version` is `None`.
 fn profile_at<T: DeserializeOwned + Default>(
     conn: &Connection,
@@ -459,7 +436,8 @@ impl AuditHandler<'_> {
         let request = self.request;
         if let Some(rest) = request.rest.get(&node.id) {
             // Named even when the step then fails.
-            let files = skipped::resolve(rest, &schema);
+            let cache = request.cache.as_deref();
+            let files = skipped::resolve(rest, (&schema, &schema_ref.sha256), cache);
             self.used.skipped.insert(node.id.clone(), files);
         }
         let Some(inputs) = request.excel.get(&node.id).filter(|i| !i.is_empty()) else {
@@ -476,8 +454,19 @@ impl AuditHandler<'_> {
                 return failed("SOURCE_TOO_MANY_FILES");
             };
             let name = persist::file_name_of(&input.path);
-            let (sha256, sheet, found) = match read_input(input, &schema) {
-                Ok(found) => found,
+            let found = read_file(
+                &input.path,
+                &schema,
+                &schema_ref.sha256,
+                input.sha256.as_deref(),
+                request.cache.as_deref(),
+            );
+            let ReadFile {
+                sha256,
+                sheet,
+                tables: found,
+            } = match found {
+                Ok(found) => Arc::unwrap_or_clone(found),
                 Err(code) => {
                     self.used.problem_files.insert(node.id.clone(), name);
                     return failed(code);
@@ -524,25 +513,11 @@ impl AuditHandler<'_> {
                 },
             })
             .collect();
-        let mut set = FindingSet::default();
-        if merged {
-            set.user_steps = true;
-            let column = node
-                .params
-                .get("code_column")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let mut with_code = named
-                .iter()
-                .filter(|t| t.table.columns.iter().any(|c| c.key == column))
-                .peekable();
-            if with_code.peek().is_none() {
-                return failed("CODE_COLUMN_UNKNOWN");
-            }
-            set.findings = with_code
-                .flat_map(|t| user_steps::codes_in_several_files(&node.id, &t.table, column))
-                .collect();
-        }
+        let set = if merged {
+            repeated_codes(node, &named)?
+        } else {
+            FindingSet::default()
+        };
         // A file read through declared columns has one table, as before.
         let data = if preset || named.len() != 1 {
             Data::Tables(Arc::new(named))
@@ -715,6 +690,29 @@ impl AuditHandler<'_> {
         let findings = Data::Findings(Arc::clone(set));
         Ok(done(vec![("findings", findings)], count, count))
     }
+}
+
+/// LNK-003: the codes a merged folder has in more than one of its files.
+fn repeated_codes(node: &Node, tables: &[NamedUserTable]) -> Result<FindingSet> {
+    let column = node
+        .params
+        .get("code_column")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut with_code = tables
+        .iter()
+        .filter(|t| t.table.columns.iter().any(|c| c.key == column))
+        .peekable();
+    if with_code.peek().is_none() {
+        return failed("CODE_COLUMN_UNKNOWN");
+    }
+    Ok(FindingSet {
+        findings: with_code
+            .flat_map(|t| user_steps::codes_in_several_files(&node.id, &t.table, column))
+            .collect(),
+        user_steps: true,
+        ..FindingSet::default()
+    })
 }
 
 /// CR-044 §5.2: the groups a check step judges; `None` = line by line.

@@ -20,6 +20,7 @@ use workflow_engine::{Node, ValidatedWorkflow, WorkflowError, validate_json, val
 use crate::definition_store::{self, DefinitionKind, DefinitionStatus, RunMode, StoredDefinition};
 use crate::finding::Finding;
 use crate::link::LinkPreview;
+use crate::read_files::ReadCache;
 use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
 use crate::skipped::{FolderRest, Skipped};
 use crate::workflow::{Branch, Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
@@ -1642,6 +1643,8 @@ pub struct RunOptions {
     pub output_dir: Option<PathBuf>,
     /// CR-046 §3.1: the files each folder step leaves out.
     pub rest: BTreeMap<String, FolderRest>,
+    /// CMB-002: the files the run dialog has read.
+    pub cache: Option<Arc<ReadCache>>,
 }
 
 /// [`run_from_editor`] with every option.
@@ -1666,6 +1669,7 @@ pub fn run_with(
         excel,
         output_dir: options.output_dir,
         rest: options.rest,
+        cache: options.cache,
         ..DayRequest::default()
     };
     run_version(conn, key, version, request, options.store)
@@ -1824,10 +1828,11 @@ pub fn run_draft(
     date: &str,
     files: &BTreeMap<String, Vec<PathBuf>>,
 ) -> Result<EditorRun, AuditError> {
-    run_draft_with(conn, definition, date, files, BTreeMap::new())
+    run_draft_with(conn, definition, date, files, RunOptions::default())
 }
 
-/// [`run_draft`], with the files each folder step leaves out.
+/// [`run_draft`], with the files left out and those already read. A trial
+/// never stores or exports, whatever `options` says.
 ///
 /// # Errors
 ///
@@ -1837,14 +1842,15 @@ pub fn run_draft_with(
     definition: &str,
     date: &str,
     files: &BTreeMap<String, Vec<PathBuf>>,
-    rest: BTreeMap<String, FolderRest>,
+    options: RunOptions,
 ) -> Result<EditorRun, AuditError> {
     // CR-042 §3: a draft runs as far as it goes; its wrong steps fail.
     let validated = validate_partial(definition).map_err(|_| AuditError::Workflow {
         code: "WORKFLOW_INVALID".to_string(),
     })?;
     let mut request = trial_request(&validated, date, files);
-    request.rest = rest;
+    request.rest = options.rest;
+    request.cache = options.cache;
     let rule_codes = rule_codes_by_node(conn, &validated.workflow.nodes);
     let run = run_workflow(conn, &validated, &request);
     Ok(EditorRun {

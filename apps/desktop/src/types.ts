@@ -1056,6 +1056,18 @@ export interface EditorRun {
   skipped?: SkippedFile[];
 }
 
+/** CMB-002: a file of a picked folder as read before the run; days come from its lines, never its name. */
+export interface FileSummary {
+  fileName: string;
+  firstDay: string | null;
+  lastDay: string | null;
+  rows: number;
+  /** Lines that do not say their day. */
+  undated: number;
+  /** Why the file cannot be used. */
+  errorCode: string | null;
+}
+
 /** Why a run left a file out (CR-046 §3.1). */
 export type SkipReason = "UNTICKED" | "OTHER_PICKED" | "NAME_FILTER" | "NO_DAY_IN_NAME" | "BROKEN";
 

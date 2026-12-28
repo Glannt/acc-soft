@@ -8,6 +8,7 @@ mod db;
 mod definitions;
 mod license_client;
 mod license_gate;
+mod run_files;
 mod transfers;
 mod views;
 mod window;
@@ -16,10 +17,11 @@ mod workflows;
 #[cfg(test)]
 mod smoke_tests;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use tauri::Manager;
 
+use audit_core::read_files::ReadCache;
 use licensing::Session;
 
 use crate::db::Database;
@@ -30,6 +32,9 @@ pub struct AppState {
     database: Mutex<Database>,
     /// Held while a workflow runs: one at a time, for the memory it takes.
     running: Mutex<()>,
+    /// CMB-002: the folders the run dialog is reading, and the files it read.
+    readings: run_files::Readings,
+    read_cache: Arc<ReadCache>,
     /// Signed-in license session; `None` until sign-in (LIC-005).
     session: Mutex<Option<Session>>,
     /// Largest time seen this run, seeded from the stored clock watermark.
@@ -52,6 +57,8 @@ impl AppState {
         Self {
             database: Mutex::new(database),
             running: Mutex::new(()),
+            readings: run_files::Readings::default(),
+            read_cache: Arc::default(),
             session: Mutex::new(session),
             watermark: Mutex::new(chrono::Utc::now()),
             persisted: Mutex::new(chrono::DateTime::<chrono::Utc>::MIN_UTC),
@@ -71,6 +78,8 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
         commands::set_finding_status,
         commands::rerun_workflow_run,
         commands::scan_run_folder,
+        run_files::read_run_files,
+        run_files::close_run_files,
         workflows::run_workflow_from_editor,
         workflows::save_workflow_run,
         workflows::run_workflow_draft,

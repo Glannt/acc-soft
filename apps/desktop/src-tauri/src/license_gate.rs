@@ -34,6 +34,8 @@ pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("load_run_results", Some(RunView)),
     ("rerun_workflow_run", Some(WorkflowRun)),
     ("scan_run_folder", Some(WorkflowRun)),
+    ("read_run_files", Some(WorkflowRun)),
+    ("close_run_files", Some(WorkflowRun)),
     ("run_workflow_from_editor", Some(WorkflowRun)),
     ("run_workflow_draft", Some(WorkflowRun)),
     ("save_workflow_run", Some(WorkflowRun)),
@@ -354,6 +356,7 @@ mod tests {
             include_str!("workflows.rs"),
             include_str!("definitions.rs"),
             include_str!("transfers.rs"),
+            include_str!("run_files.rs"),
         ];
         let marker = concat!("#[tauri::", "command]");
         let mut seen = BTreeSet::new();

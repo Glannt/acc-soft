@@ -244,6 +244,7 @@ export {
   previewLink,
   reportTableCatalog,
   runWorkflowFromEditor,
+  readRunFiles,
   scanRunFolder,
   runWorkflowDraft,
   saveReconcileSet,

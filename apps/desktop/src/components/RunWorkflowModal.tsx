@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
-import { chooseFolder, chooseWorkbook, errorMessage, runWorkflowDraft, runWorkflowFromEditor, scanRunFolder } from "../api";
+import { chooseFolder, chooseWorkbook, closeRunFiles, errorMessage, readRunFiles, runWorkflowDraft, runWorkflowFromEditor, scanRunFolder } from "../api";
 import { Badge } from "./Badge";
 import { FileDetailModal, RowsTable, SourceRowsView } from "./FileDetailModal";
 import { PAGE_SIZE, pageLabel, rowsLabel, sourceCellText } from "../lib/sourceRows";
@@ -31,6 +31,8 @@ import { undecidedSteps } from "../lib/classify";
 import { leftOutOfDay, leftOutOfRange } from "../lib/skippedFiles";
 import { CopyCode } from "./CopyCode";
 import { DatePicker } from "./DatePicker";
+import { FolderFiles } from "./FolderFiles";
+import type { FolderReading } from "./FolderFiles";
 import { FolderRange } from "./FolderRange";
 import { RunDays } from "./RunDays";
 import type { DayResult } from "./RunDays";
@@ -118,8 +120,37 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     stop.current = false;
     return () => {
       stop.current = true;
+      void closeRunFiles();
     };
   }, []);
+  // CMB-002: what each folder's files hold, read before the run.
+  const [readings, setReadings] = useState<Record<string, FolderReading>>({});
+  const turns = useRef<Record<string, number>>({});
+  const readFolder = async (node: WorkflowNode, files: ScannedFile[]) => {
+    const { schema, schema_version: version } = node.params;
+    if (typeof schema !== "string" || files.length === 0) {
+      return;
+    }
+    // A later folder of the same step replaces this one: its result is not shown.
+    const turn = (turns.current[node.id] ?? 0) + 1;
+    turns.current[node.id] = turn;
+    const show = (next: FolderReading) => {
+      if (turns.current[node.id] === turn) {
+        setReadings((current) => ({ ...current, [node.id]: next }));
+      }
+    };
+    show({ total: files.length, done: 0 });
+    try {
+      const paths = files.map((file) => file.path);
+      const read = await readRunFiles(node.id, schema, typeof version === "number" ? version : null, paths, (done) =>
+        show({ total: files.length, done }),
+      );
+      show({ total: files.length, done: files.length, files: read });
+    } catch (cause) {
+      show({ total: files.length, done: 0, error: errorMessage(cause) });
+    }
+  };
+  const reading = Object.values(readings).find((one) => !one.files && !one.error);
   const [outputDir, setOutputDir] = useState(() => localStorage.getItem(OUTPUT_DIR_KEY));
   const { can } = useLicense();
   const codes = useTechnicalView().allowed;
@@ -186,7 +217,8 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     }
   };
 
-  const pickFolder = async (nodeId: string) => {
+  const pickFolder = async (node: WorkflowNode) => {
+    const nodeId = node.id;
     const folder = await chooseFolder("Chọn thư mục chứa tệp Excel");
     if (!folder) {
       return;
@@ -200,6 +232,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
       setDayResults({});
       setOneResult(null);
       setOpenDay(null);
+      void readFolder(node, found);
     } catch (cause) {
       setError(errorMessage(cause));
     }
@@ -371,7 +404,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                   </span>
                   <span className="run-file-actions">
                     {node.kind === FOLDER_KIND ? (
-                      <Button variant="outline" disabled={running} onClick={() => void pickFolder(node.id)}>
+                      <Button variant="outline" disabled={running} onClick={() => void pickFolder(node)}>
                         Chọn thư mục…
                       </Button>
                     ) : (
@@ -385,6 +418,9 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                       </Button>
                     )}
                   </span>
+                  {readings[node.id] && (
+                    <FolderFiles title={declarationName(node) || node.label} reading={readings[node.id]!} />
+                  )}
                 </li>
               ))}
             </ul>
@@ -557,9 +593,11 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
               Dừng sau ngày này
             </Button>
           )}
-          <Button variant="default" disabled={!ready || running} onClick={() => void (byDay ? runDays() : run())}>
+          <Button variant="default" disabled={!ready || running || !!reading} onClick={() => void (byDay ? runDays() : run())}>
             {running
               ? "Đang chạy…"
+              : reading
+              ? `Đang đọc ${formatNumber(reading.done)}/${formatNumber(reading.total)} tệp…`
               : `${draft ? "Chạy thử" : "Chạy"}${byDay ? ` ${formatNumber(toRun.length)} ngày` : ""}`}
           </Button>
         </ModalFooter>

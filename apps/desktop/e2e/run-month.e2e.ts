@@ -60,6 +60,11 @@ test("a folder read as one table: pick the column, the range and the files, then
   await page.getByRole("button", { name: /^Chạy v\d+…$/ }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Chọn thư mục…" }).click();
+  // CMB-002: the days and lines of each file, read from the data.
+  await dialog.getByText("4/5 tệp đọc được · 01/12/2026 – 03/12/2026 · 160 dòng").click();
+  const read = dialog.getByRole("table", { name: /^Các tệp của/ });
+  await expect(read.getByRole("row", { name: "mau 1.12.2026.xlsx 01/12/2026 01/12/2026 40" })).toBeVisible();
+  await expect(read.getByRole("row", { name: /EndOfDayDocument\.xlsx Không đọc được: Tệp không có dòng tiêu đề/ })).toBeVisible();
   const range = dialog.getByRole("region", { name: /^Khoảng ngày của/ });
   await expect(range.getByText(/gộp 4 tệp thành một bảng/)).toBeVisible();
   await expect(range.getByText(/Tệp trùng ngày nhau: mau 3\.12\.2026 \(1\)\.xlsx và mau 3\.12\.2026\.xlsx/)).toBeVisible();

@@ -753,6 +753,7 @@ pub async fn run_workflow_from_editor<R: tauri::Runtime>(
             store,
             output_dir: output_dir.map(Into::into),
             rest,
+            cache: Some(std::sync::Arc::clone(&state.read_cache)),
         };
         workflow_store::run_with(conn, &key, version, &date, &paths_of(files), options)
             .map(editor_run_view)
@@ -796,9 +797,20 @@ pub async fn run_workflow_draft<R: tauri::Runtime>(
     let rest = rest_of(left_out.unwrap_or_default())?;
     in_background(app, move |state, conn| {
         crate::license_gate::require(state, licensing::Perm::WorkflowRun)?;
-        workflow_store::run_draft_with(conn, &definition.to_string(), &date, &paths_of(files), rest)
-            .map(editor_run_view)
-            .map_err(|error| crate::commands::audit_error(&error))
+        let options = workflow_store::RunOptions {
+            rest,
+            cache: Some(std::sync::Arc::clone(&state.read_cache)),
+            ..workflow_store::RunOptions::default()
+        };
+        workflow_store::run_draft_with(
+            conn,
+            &definition.to_string(),
+            &date,
+            &paths_of(files),
+            options,
+        )
+        .map(editor_run_view)
+        .map_err(|error| crate::commands::audit_error(&error))
     })
     .await
 }

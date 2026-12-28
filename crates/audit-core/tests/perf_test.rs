@@ -209,3 +209,63 @@ fn measure(what: &str, run: impl Fn() -> SourceTable) {
     format!("{:?}", out.unwrap()).hash(&mut hasher);
     println!("{what}: {:?}, result {:016x}", times[2], hasher.finish());
 }
+
+/// CMB-002: 31 day files of about 1.1 MB read before the run, then read by the
+/// run from what was kept. `PERF_LINES` sets the lines of a file.
+#[test]
+#[ignore = "performance measurement, run on demand"]
+fn read_31_files_time() {
+    use audit_core::read_files::{ReadCache, read_file, summarize};
+    let lines: u32 = std::env::var("PERF_LINES").map_or(6000, |v| v.parse().unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    let mut size = 0;
+    let paths: Vec<_> = (1..=31)
+        .map(|day| {
+            let mut book = Workbook::new();
+            let sheet = book.add_worksheet();
+            for col in 0..20_u16 {
+                sheet.write_string(0, col, format!("Cột {col}")).unwrap();
+            }
+            for row in 1..=lines {
+                let time = format!("{day:02}/12/2026 {:02}:{:02}", row % 24, row % 60);
+                sheet.write_string(row, 0, time).unwrap();
+                for col in 1..20_u16 {
+                    let value = f64::from((row * 7919 + u32::from(col) * 104_729) % 1_000_003);
+                    sheet.write_number(row, col, value).unwrap();
+                }
+            }
+            let path = dir.path().join(format!("{day}.xlsx"));
+            book.save(&path).unwrap();
+            size += std::fs::metadata(&path).unwrap().len();
+            path
+        })
+        .collect();
+    let columns: Vec<_> = (0..20)
+        .map(|col| {
+            let kind = if col == 0 { "DATE_TIME" } else { "MONEY" };
+            json!({ "key": format!("c{col}"), "label": format!("Cột {col}"), "type": kind, "required": true })
+        })
+        .collect();
+    let schema = serde_json::from_value(json!({
+        "name": "S", "code": "S", "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null }, "columns": columns
+    }))
+    .unwrap();
+    let cache = ReadCache::default();
+    cache.open();
+    let start = Instant::now();
+    for path in &paths {
+        let file = summarize(path, &schema, "v1", &cache);
+        assert_eq!((file.rows, file.error_code), (lines as usize, None));
+    }
+    println!(
+        "31 files, {lines} rows x 20, {} KB each: read {:?}",
+        size / 31 / 1024,
+        start.elapsed()
+    );
+    let start = Instant::now();
+    for path in &paths {
+        read_file(path, &schema, "v1", None, Some(&cache)).unwrap();
+    }
+    println!("31 files again, rows kept or read: {:?}", start.elapsed());
+}

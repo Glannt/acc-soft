@@ -2,14 +2,13 @@
 //! named with the reason and the days it holds, so a day it touches is never
 //! shown as complete.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use import_engine::persist::{file_name_of, file_sha256};
-use import_engine::source_schema::{ColumnType, Layout, SALE_DATE, SourceSchema};
-use import_engine::source_table::{CellValue, NamedTable, TableRecord, read_tables};
-use import_engine::workbook::read_sheet;
+use import_engine::source_schema::SourceSchema;
 use serde::{Deserialize, Serialize};
+
+use crate::read_files::{ReadCache, days_of, read_file};
 
 /// Why a file was not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,20 +74,31 @@ pub struct Skipped {
     pub affects: bool,
 }
 
-/// The files `rest` leaves out, with their days read through `schema`.
+/// The files `rest` leaves out, with their days read through the declaration
+/// `schema`: its content and SHA-256.
 #[must_use]
-pub fn resolve(rest: &FolderRest, schema: &SourceSchema) -> Vec<Skipped> {
+pub fn resolve(
+    rest: &FolderRest,
+    schema: (&SourceSchema, &str),
+    cache: Option<&ReadCache>,
+) -> Vec<Skipped> {
     match rest {
         FolderRest::Known(files) => files.clone(),
-        FolderRest::Look { from, to, files } => {
-            files.iter().map(|f| look(f, schema, from, to)).collect()
-        }
+        FolderRest::Look { from, to, files } => files
+            .iter()
+            .map(|file| look(file, days_in(file, schema, cache), from, to))
+            .collect(),
     }
 }
 
-fn look(file: &LeftOut, schema: &SourceSchema, from: &str, to: &str) -> Skipped {
+fn look(
+    file: &LeftOut,
+    days: Result<Option<Vec<String>>, Unusable>,
+    from: &str,
+    to: &str,
+) -> Skipped {
     let sha256 = file_sha256(&file.path).ok();
-    let (reason, days, other_kind) = match days_in(file, schema) {
+    let (reason, days, other_kind) = match days {
         Ok(days) => (file.reason, days, false),
         Err(Unusable::Broken) => (SkipReason::Broken, None, false),
         Err(Unusable::NotThisKind) => (file.reason, None, file.reason.by_name()),
@@ -112,60 +122,25 @@ enum Unusable {
     NotThisKind,
 }
 
-fn days_in(file: &LeftOut, schema: &SourceSchema) -> Result<Option<Vec<String>>, Unusable> {
-    let (sheet, range) =
-        read_sheet(&file.path, &schema.sheet).map_err(|error| match error.code() {
-            // The workbook opens but has no such sheet.
-            "IMPORT_REQUIRED_FIELD_MISSING" => Unusable::NotThisKind,
-            _ => Unusable::Broken,
-        })?;
-    let tables = read_tables(&range, &sheet, schema);
-    let blocking = tables
-        .iter()
-        .flat_map(|t| &t.table.issues)
-        .find(|issue| issue.blocking);
-    match blocking.map(|issue| issue.code) {
-        Some("SHEET_EMPTY") => Ok(Some(Vec::new())),
-        Some(_) => Err(Unusable::NotThisKind),
-        None => Ok(days_of(&tables, schema)),
-    }
-}
-
-/// The days the lines of `tables` are of; `None` when some line does not say.
-/// An end-of-day report is of its "Ngày bán". For other files the declaration
-/// does not say which date is the transaction's, so a line counts for the day
-/// in each of its date columns: a day may be flagged for nothing, never missed.
-#[must_use]
-pub fn days_of(tables: &[NamedTable], schema: &SourceSchema) -> Option<Vec<String>> {
-    let mut days = BTreeSet::new();
-    for table in tables {
-        let columns: Vec<&str> = if matches!(schema.layout, Layout::KiotvietDailyReport) {
-            vec![SALE_DATE]
-        } else {
-            table
-                .columns
-                .iter()
-                .filter(|c| c.data_type == ColumnType::DateTime)
-                .map(|c| c.key.as_str())
-                .collect()
-        };
-        for record in &table.table.records {
-            let found = days_on(record, &columns);
-            if found.is_empty() {
-                return None;
-            }
-            days.extend(found);
+/// The days the file has lines of; `None` when some line does not say.
+fn days_in(
+    file: &LeftOut,
+    (schema, sha256): (&SourceSchema, &str),
+    cache: Option<&ReadCache>,
+) -> Result<Option<Vec<String>>, Unusable> {
+    match read_file(&file.path, schema, sha256, None, cache) {
+        Ok(read) => {
+            let found = days_of(&read.tables, schema);
+            Ok((found.undated == 0).then_some(found.days))
         }
+        Err("SHEET_EMPTY") => Ok(Some(Vec::new())),
+        // It opens, but has no such sheet, header row or column.
+        Err(
+            "IMPORT_REQUIRED_FIELD_MISSING"
+            | "HEADER_NOT_FOUND"
+            | "COLUMN_MISSING"
+            | "PRESET_NOT_RECOGNIZED",
+        ) => Err(Unusable::NotThisKind),
+        Err(_) => Err(Unusable::Broken),
     }
-    Some(days.into_iter().map(|day| day.to_string()).collect())
-}
-
-fn days_on(record: &TableRecord, columns: &[&str]) -> Vec<chrono::NaiveDate> {
-    columns
-        .iter()
-        .filter_map(|key| match record.cells.get(*key)?.value {
-            CellValue::DateTime(at) => Some(at.date()),
-            _ => None,
-        })
-        .collect()
 }

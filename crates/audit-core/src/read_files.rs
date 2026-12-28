@@ -1,0 +1,211 @@
+//! Reading the files of a run through their declaration, and keeping what was
+//! read for a short while (CMB-002, CR-046 §3.1): the run dialog reads a folder
+//! to show its days, and the run that follows does not parse the files again.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use import_engine::persist::file_sha256;
+use import_engine::source_schema::{ColumnType, Layout, SALE_DATE, SourceSchema};
+use import_engine::source_table::{CellValue, NamedTable, TableRecord, read_tables};
+use import_engine::workbook::read_sheet;
+use serde::Serialize;
+
+/// Most cells kept: a cell takes about 0.3 KB (measured in `perf_test`), so
+/// about 300 MB. Files past it are read again by the run.
+pub const MAX_KEPT_CELLS: usize = 1_000_000;
+
+/// One file read through a declaration, with nothing that blocks its use.
+#[derive(Debug, Clone)]
+pub struct ReadFile {
+    pub sha256: String,
+    pub sheet: String,
+    pub tables: Vec<NamedTable>,
+}
+
+#[derive(Debug, Default)]
+struct Kept {
+    /// Only between [`ReadCache::open`] and [`ReadCache::close`]: a run that
+    /// ends after the dialog closed leaves nothing behind.
+    open: bool,
+    /// By the SHA-256 of the file and that of the declaration.
+    files: HashMap<(String, String), Arc<ReadFile>>,
+    cells: usize,
+}
+
+/// The files read since the run dialog opened.
+#[derive(Debug, Default)]
+pub struct ReadCache(Mutex<Kept>);
+
+impl ReadCache {
+    /// Starts keeping files.
+    pub fn open(&self) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).open = true;
+    }
+
+    /// Forgets every file and keeps no more.
+    pub fn close(&self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Kept::default();
+    }
+
+    /// How many files are kept.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.files.len()
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn get(&self, key: &(String, String)) -> Option<Arc<ReadFile>> {
+        let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.files.get(key).cloned()
+    }
+
+    fn keep(&self, key: (String, String), file: &Arc<ReadFile>) {
+        let cells = |record: &TableRecord| record.cells.len();
+        let records = file.tables.iter().flat_map(|t| &t.table.records);
+        let cells: usize = records.map(cells).sum();
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.open && kept.cells + cells <= MAX_KEPT_CELLS {
+            kept.cells += cells;
+            kept.files.insert(key, Arc::clone(file));
+        }
+    }
+}
+
+/// Reads one file through `schema`, whose content has the SHA-256
+/// `schema_sha256`. The file is hashed every time, so a changed file is never
+/// taken from `cache`; with `expected` it must have that SHA-256.
+///
+/// # Errors
+///
+/// The code of what stops the file from being used.
+pub fn read_file(
+    path: &Path,
+    schema: &SourceSchema,
+    schema_sha256: &str,
+    expected: Option<&str>,
+    cache: Option<&ReadCache>,
+) -> Result<Arc<ReadFile>, &'static str> {
+    let sha256 = file_sha256(path).map_err(|e| e.code())?;
+    if expected.is_some_and(|expected| expected != sha256) {
+        return Err("SOURCE_FILE_CHANGED");
+    }
+    let key = (sha256, schema_sha256.to_string());
+    if let Some(file) = cache.and_then(|cache| cache.get(&key)) {
+        return Ok(file);
+    }
+    let (sheet, range) = read_sheet(path, &schema.sheet).map_err(|e| e.code())?;
+    let tables = read_tables(&range, &sheet, schema);
+    let blocking = tables
+        .iter()
+        .flat_map(|t| &t.table.issues)
+        .find(|issue| issue.blocking);
+    if let Some(issue) = blocking {
+        return Err(issue.code);
+    }
+    let file = Arc::new(ReadFile {
+        sha256: key.0.clone(),
+        sheet,
+        tables,
+    });
+    if let Some(cache) = cache {
+        cache.keep(key, &file);
+    }
+    Ok(file)
+}
+
+/// The days the lines of a file are of.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Days {
+    /// `YYYY-MM-DD`, in order.
+    pub days: Vec<String>,
+    /// Lines that do not say their day.
+    pub undated: usize,
+}
+
+/// The days of `tables`, read from the data, never from a file name. An
+/// end-of-day report is of its "Ngày bán". For other files the declaration
+/// does not say which date is the transaction's, so a line counts for the day
+/// in each of its date columns.
+#[must_use]
+pub fn days_of(tables: &[NamedTable], schema: &SourceSchema) -> Days {
+    let mut days = BTreeSet::new();
+    let mut undated = 0;
+    for table in tables {
+        let columns: Vec<&str> = if matches!(schema.layout, Layout::KiotvietDailyReport) {
+            vec![SALE_DATE]
+        } else {
+            let dates = table.columns.iter();
+            dates
+                .filter(|c| c.data_type == ColumnType::DateTime)
+                .map(|c| c.key.as_str())
+                .collect()
+        };
+        for record in &table.table.records {
+            let mut dated = false;
+            for key in &columns {
+                if let Some(CellValue::DateTime(at)) = record.cells.get(*key).map(|c| &c.value) {
+                    days.insert(at.date());
+                    dated = true;
+                }
+            }
+            undated += usize::from(!dated);
+        }
+    }
+    Days {
+        days: days.into_iter().map(|day| day.to_string()).collect(),
+        undated,
+    }
+}
+
+/// What the run dialog shows of a file before the run. No cell value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileSummary {
+    pub file_name: String,
+    pub first_day: Option<String>,
+    pub last_day: Option<String>,
+    pub rows: usize,
+    /// Lines that do not say their day.
+    pub undated: usize,
+    /// Why the file cannot be used; the other fields say nothing then.
+    pub error_code: Option<&'static str>,
+}
+
+/// Reads a file for the run dialog.
+#[must_use]
+pub fn summarize(
+    path: &Path,
+    schema: &SourceSchema,
+    schema_sha256: &str,
+    cache: &ReadCache,
+) -> FileSummary {
+    let mut summary = FileSummary {
+        file_name: import_engine::persist::file_name_of(path),
+        first_day: None,
+        last_day: None,
+        rows: 0,
+        undated: 0,
+        error_code: None,
+    };
+    match read_file(path, schema, schema_sha256, None, Some(cache)) {
+        Err(code) => summary.error_code = Some(code),
+        Ok(file) => {
+            // The first table is the file's own lines; the totals of a report
+            // are not lines more.
+            let lines = &file.tables[..file.tables.len().min(1)];
+            let found = days_of(lines, schema);
+            summary.rows = lines.iter().map(|t| t.table.records.len()).sum();
+            summary.undated = found.undated;
+            summary.first_day = found.days.first().cloned();
+            summary.last_day = found.days.last().cloned();
+        }
+    }
+    summary
+}

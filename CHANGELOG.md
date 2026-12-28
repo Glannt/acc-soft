@@ -11,6 +11,7 @@ Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, s
 - **Tệp không đọc** trong thư mục (hỏng, bỏ chọn, tên không khớp) luôn được nêu tên và lý do ở kết quả và Lịch sử (CR-046). Ngày có dòng trong tệp đó ghi **Chưa đầy đủ**; mã không thấy vì chưa đọc hết tệp là chưa đủ dữ liệu, không còn báo "chỉ có ở một tệp".
 - Cửa sổ không đứng khi chạy quy trình; lần chạy dùng ít bộ nhớ hơn (CR-046).
 - Báo cáo cuối ngày có thêm cột **Ngày bán** (CR-046).
+- Chọn thư mục xong là thấy ngay **ngày đầu, ngày cuối, số dòng** của từng tệp, lấy từ dữ liệu, và tệp nào không đọc được (CR-046). Đóng hộp thì dừng đọc.
 - Bản này đổi cấu trúc dữ liệu (migration `0022`); không quay lại 0.4.0 trên dữ liệu đã nâng cấp.
 
 ## 0.4.0 — 25/12/2026

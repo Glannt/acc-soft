@@ -1784,3 +1784,36 @@ fn a_file_left_out_is_named_by_the_run_and_its_history() {
     assert_eq!(detail["inputs"]["skipped"], named);
     assert_eq!(run("3/12").unwrap_err()["code"], "INVALID_INPUT");
 }
+
+/// CMB-002: a folder is read through IPC before the run, a file that cannot
+/// be used is told with its code, and closing the dialog forgets the files.
+#[test]
+fn a_folder_is_read_before_the_run_and_forgotten_after() {
+    let dir = tempfile::tempdir().unwrap();
+    let (app, webview) = app(dir.path());
+    create_file_check_workflow(&webview);
+    let good = invoice_workbook(dir.path(), "a.xlsx");
+    let gone = dir.path().join("b.xlsx").display().to_string();
+    let read = invoke(
+        &webview,
+        "read_run_files",
+        json!({ "step": "lines", "schema": "hdct", "schemaVersion": 1, "paths": [good, gone] }),
+    )
+    .unwrap();
+    assert_eq!(read[0]["fileName"], "a.xlsx");
+    assert_eq!(
+        (&read[0]["rows"], &read[0]["errorCode"]),
+        (&json!(2), &json!(null))
+    );
+    // The declaration has no date column: no day is guessed from the name.
+    assert_eq!(
+        (&read[0]["firstDay"], &read[0]["undated"]),
+        (&json!(null), &json!(2))
+    );
+    assert_eq!(read[1]["errorCode"], "FILE_IO_ERROR");
+
+    let state = tauri::Manager::state::<AppState>(&app);
+    assert_eq!(state.read_cache.len(), 1);
+    invoke(&webview, "close_run_files", json!({})).unwrap();
+    assert_eq!(state.read_cache.len(), 0);
+}

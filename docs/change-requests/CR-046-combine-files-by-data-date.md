@@ -137,6 +137,14 @@ Một cột được dùng cho nhiều phép; mỗi phép ra một cột riêng,
   | Đỉnh bộ nhớ riêng | 1.019 MB | 691 MB |
   | Cả lần chạy | 6,8–8,2 giây | 5,5–6,1 giây |
 
+- **Đã làm (CMB-002), 28/12/2026.** Chọn thư mục xong, app đọc ngay mọi tệp ở luồng nền, báo "Đang đọc 12/31 tệp…"; đóng hộp thì dừng. Mỗi tệp hiện ngày đầu, ngày cuối, số dòng, lấy từ dữ liệu. Tệp đã đọc được giữ theo SHA-256 của tệp và của khai báo cột tới khi đóng hộp, tối đa 1 triệu ô (khoảng 300 MB); phần vượt quá thì lần chạy đọc lại. Đo bằng `read_31_files_time`, bản release, dữ liệu giả, 20 cột:
+
+  | 31 tệp | Đọc trước khi chạy | Lấy lại khi chạy | Đỉnh bộ nhớ riêng |
+  |---|---|---|---|
+  | 1.500 dòng, 195 KB mỗi tệp | 2,5 giây | 0,01 giây | 320 MB |
+  | 6.000 dòng, 783 KB mỗi tệp | 7,4 giây | 5,2 giây (giữ được 8 tệp) | 408 MB |
+
+  Bước Thư mục Excel hiện có vẫn chọn tệp theo ngày trong tên (AC-11); bảng này chỉ cho người dùng thấy trước. Bước `source.files` chưa có trong danh mục, thêm cùng `table.combine` ở CMB-003. **Lưu lần đối soát** và **Chạy lại** vẫn đọc lại tệp.
 - Gộp nối dòng bằng cách chuyển, không chép; so trùng bằng một lượt đi qua dữ liệu, chỉ so từng ô ở mã có trong hai tệp trở lên.
 - Đọc nhiều tệp song song chỉ làm khi số đo cho thấy cần, có giới hạn số luồng, và thứ tự kết quả không phụ thuộc luồng nào xong trước.
 - Số đo cũ ngày 09/12: khoảng nửa thời gian của lần chạy 200.000 + 100.000 dòng là lưu SQLite. Đổi cách lưu ảnh hưởng truy vết (ADR-012), không làm ở đây.

@@ -10,6 +10,7 @@ import type {
   AuditRun,
   DefinitionVersion,
   EditorRun,
+  FileSummary,
   LeftOutFiles,
   ScannedFile,
   SourceSchemaDefinition,
@@ -174,6 +175,40 @@ export async function chooseFolder(title: string): Promise<string | null> {
   }
   const selected = await open({ multiple: false, directory: true, title });
   return Array.isArray(selected) ? (selected[0] ?? null) : selected;
+}
+
+/** Same name as `RUN_FILES_READ_EVENT` in `run_files.rs`. */
+const RUN_FILES_READ = "run-files-read";
+
+/**
+ * CMB-002: reads the files a step's folder has, before the run, and keeps them
+ * for it. A new call for the same step, or [`closeRunFiles`], stops this one.
+ */
+export async function readRunFiles(
+  step: string,
+  schema: string,
+  schemaVersion: number | null,
+  paths: string[],
+  onProgress: (done: number) => void,
+): Promise<FileSummary[]> {
+  if (!isDesktop) {
+    return mock.readRunFiles(paths);
+  }
+  const stop = await listen<{ step: string; done: number }>(RUN_FILES_READ, ({ payload }) => {
+    if (payload.step === step) {
+      onProgress(payload.done);
+    }
+  });
+  try {
+    return await invoke<FileSummary[]>("read_run_files", { step, schema, schemaVersion, paths });
+  } finally {
+    stop();
+  }
+}
+
+/** Stops reading and forgets the files read; called when the run dialog closes. */
+export function closeRunFiles(): Promise<void> {
+  return isDesktop ? invoke<void>("close_run_files") : Promise.resolve();
 }
 
 export function scanRunFolder(folder: string): Promise<ScannedFile[]> {

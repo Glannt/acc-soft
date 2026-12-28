@@ -15,6 +15,7 @@ pub mod grouping_migration;
 pub mod input;
 pub mod link;
 pub mod operators;
+pub mod read_files;
 pub mod reconcile_profile;
 pub mod reconcile_tables;
 pub mod repository;
