@@ -119,8 +119,8 @@ Danh mục bước:
 | Đối soát | bảng trái, bảng phải | bảng đối soát, kết quả | Ghép hai bảng theo cột khóa, so các cột |
 | Kiểm tra | đúng một: bảng hoặc bảng đối soát | kết quả | Áp bộ tiêu chí lên từng dòng |
 
-- **Tên bước mới** (CR-046 §6, chưa làm; mã bước không đổi): Bấm chạy → Bắt đầu; Tệp Excel → Lấy một tệp Excel; Lọc bảng → Lọc dòng, chọn cột; Gom nhóm → Gom dòng; Ghép bảng → Dò và ghép bảng; Đối soát → Đối soát hai bảng; Kiểm tra → Kiểm tra điều kiện. Các mục khác của spec còn dùng tên cũ.
-- Mỗi bước có nút **Hướng dẫn** mở trang của bước đó bằng trình duyệt; địa chỉ cố định trong lõi, không mang dữ liệu người dùng (CR-046 §7, chưa làm).
+- **Tên bước mới** (CR-046 §6; mã bước không đổi): Bấm chạy → Bắt đầu; Tệp Excel → Lấy một tệp Excel; Lọc bảng → Lọc dòng, chọn cột; Gom nhóm → Gom dòng; Ghép bảng → Dò và ghép bảng; Đối soát → Đối soát hai bảng; Kiểm tra → Kiểm tra điều kiện. Các mục khác của spec còn dùng tên cũ.
+- Mỗi bước có dấu **?** ở danh mục, khung thuộc tính và đầu hộp cấu hình: rê vào thì hiện khi nào dùng, giống gì trong Excel; bấm thì giữ tới khi bấm chỗ khác. Trong đó có nút mở trang hướng dẫn bằng trình duyệt; địa chỉ cố định trong lõi, không mang dữ liệu người dùng (CR-046 §7).
 - Nối cổng khác kiểu, đồ thị có vòng, thiếu tham số bắt buộc, thiếu Bấm chạy, bước không tới được: bị từ chối kèm vị trí bước và mã lỗi ổn định. Giới hạn 100 bước, 400 dây, tên 80 ký tự.
 - Bước cũ "Gộp kết quả", "Lưu lần đối soát" chỉ còn để mở sơ đồ cũ, không thêm được.
 - Trình sửa: kéo bước từ danh mục, kéo nền để di chuyển, thu phóng (Ctrl + lăn chuột / Ctrl + = − 0), thả dây lên bước để nối. Nhãn Hợp lệ / n lỗi do lõi kiểm.
@@ -149,7 +149,7 @@ Danh mục bước:
   - Gộp chữ: các chữ khác nhau nối bằng ", ".
   - Dòng trống ở cột nhóm: không vào nhóm nào, liệt kê `GROUP_KEY_MISSING`.
   - Đếm số dòng; Nhỏ nhất, Lớn nhất cho Tiền, Số lượng, Ngày giờ, mỗi phép một cột riêng cạnh cách lấy của cột, có ô trống thì chưa đủ dữ liệu; cột Ngày giờ gom được theo ngày hoặc theo tháng (CR-046 §3.5).
-  - CR-046 §3.5, chưa làm: Tách thành cột theo các giá trị người dùng khai (giá trị lạ vào cột "Ngoài danh sách" và được nêu tên).
+  - Tách thành cột (CR-046 §3.5): 1–12 giá trị người dùng khai của một cột Chữ hoặc Mã, mỗi giá trị một cột cộng dồn hoặc đếm; giá trị lạ vào cột "Ngoài danh sách" và được nêu tên. Không có dòng của một giá trị thì ô trống; dòng trống ở cột tách, hoặc trống số tiền, thì chưa đủ dữ liệu.
 - **Tính tổng**: tối đa 50 tổng, mỗi tổng tối đa 20 cột cùng kiểu (Tiền hoặc Số lượng), từ bảng trái hoặc phải; không làm tròn; ô trống / không hợp lệ → tổng đó không có giá trị (`TOTALS_VALUE_UNKNOWN`, liệt kê dòng); bảng rỗng → 0 kèm `TOTALS_NO_ROWS` (chờ Q-34.2). Chỉ cộng, không so; bước Kiểm tra phía sau so các tổng.
 
 ### 5.5 Đối soát hai tệp

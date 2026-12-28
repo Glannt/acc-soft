@@ -190,7 +190,7 @@ Chỉ đổi chữ hiển thị; mã bước và quy trình đã lưu không đ�
 | `output.excel` | Xuất Excel | **Xuất Excel** | Save As |
 
 - `source.folder` thành bước cũ "Thư mục Excel (bản cũ)": mở và chạy như trước, không thêm mới được.
-- Mỗi bước có một câu mô tả "dùng khi nào" và dòng "Giống trong Excel: …" trong danh mục.
+- Mỗi bước có một câu mô tả "dùng khi nào" và dòng "Giống trong Excel: …". Chủ dự án, 28/12/2026: không ghi thẳng trong danh mục hay hộp cấu hình; nằm trong popover của dấu **?**, rê vào thì hiện, rê ra thì tắt, bấm thì giữ tới khi bấm chỗ khác.
 
 ## 7. Link hướng dẫn
 

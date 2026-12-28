@@ -36,6 +36,7 @@ export function TableIssues({ issues, files }: TableIssuesProps) {
               <span>
                 <span className="sr-only">Lỗi chặn: </span>
                 {issue.file}: {issue.message}
+                {issue.values && `: ${issue.values.join(", ")}`}
                 {rowsText(issue.rows, files)}
               </span>
             </li>
@@ -50,6 +51,7 @@ export function TableIssues({ issues, files }: TableIssuesProps) {
               <span>
                 <span className="sr-only">Ghi chú: </span>
                 {issue.file}: {issue.message}
+                {issue.values && `: ${issue.values.join(", ")}`}
                 {rowsText(issue.rows, files)}
               </span>
             </li>

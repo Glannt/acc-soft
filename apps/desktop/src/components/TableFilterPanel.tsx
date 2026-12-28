@@ -11,6 +11,7 @@ import { GROUP_KIND } from "../lib/tableGroup";
 import type { Definition } from "../lib/workflowEditor";
 import type { DefinitionVersion, SchemaColumn, SourceRows, SourceSchemaDefinition } from "../types";
 import { Select } from "./Select";
+import { StepGuide } from "./StepGuide";
 import { Button } from "./ui/button";
 import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
@@ -155,7 +156,7 @@ function TableFilterModal({
               <h3 className="mt-0.5 mb-0">Chọn cột và dòng giữ lại</h3>
             </DialogTitle>
           </div>
-          <ModalCloseButton label="Đóng" />
+          <ModalCloseButton label="Đóng" guide={<StepGuide kind="table.filter" />} />
         </ModalHeader>
         <ModalBody>
           {!schemas && !error && <p className="muted">Đang đọc khai báo cột…</p>}

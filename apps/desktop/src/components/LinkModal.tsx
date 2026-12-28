@@ -37,6 +37,7 @@ import { FilterMenu, FilterSwitch } from './FilterMenu';
 import { DialogFrame, ReadOnlyModal } from './Modal';
 import { SearchBox } from './SearchBox';
 import { Select } from './Select';
+import { StepGuide } from './StepGuide';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
 import { Field, FieldLabel } from './ui/field';
@@ -210,6 +211,7 @@ export function LinkModal({
   return (
     <DialogFrame
       eyebrow='Dò và ghép bảng'
+      guide={<StepGuide kind='table.link' />}
       title={stepTitle}
       closeLabel='Đóng ghép bảng'
       onClose={onClose}

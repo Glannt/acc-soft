@@ -174,6 +174,15 @@ export function parseValues(text: string): string[] {
   return [...new Set(text.split(/[\n,]/).map((v) => v.trim()).filter(Boolean))];
 }
 
+/** Values typed one per line, trimmed, without blanks or repeats (whatever the case); a comma is part of a value. */
+export function parseLines(text: string): string[] {
+  const seen = new Set<string>();
+  return text
+    .split("\n")
+    .map((v) => v.trim())
+    .filter((v) => v && !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()));
+}
+
 /**
  * The step's parameters for the columns kept and the lines kept: the row
  * filter is left out unless it has both a column and at least one value.

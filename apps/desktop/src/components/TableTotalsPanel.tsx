@@ -22,6 +22,7 @@ import type {
 } from '../types';
 import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from './Modal';
 import { Select } from './Select';
+import { StepGuide } from './StepGuide';
 import { Button } from './ui/button';
 import { Dialog, DialogTitle } from './ui/dialog';
 import { Input } from './ui/input';
@@ -147,7 +148,7 @@ export function TableTotalsModal({
               <h3 className='mt-0.5 mb-0'>Cộng các cột của một hoặc hai bảng</h3>
             </DialogTitle>
           </div>
-          <ModalCloseButton label='Đóng' />
+          <ModalCloseButton label='Đóng' guide={<StepGuide kind='table.totals' />} />
         </ModalHeader>
         <ModalBody>
           {!schemas && !error && <p className='muted'>Đang đọc khai báo cột…</p>}

@@ -46,6 +46,7 @@ import { Badge } from './Badge';
 import { Select } from './Select';
 import { CheckState } from './CheckState';
 import { useLicense } from '../lib/useLicense';
+import { StepGuide } from './StepGuide';
 import { Button } from './ui/button';
 import { Dialog, DialogTitle } from './ui/dialog';
 import {
@@ -481,6 +482,7 @@ export function TableReconcileModal({
       nav={nav}
       embedded={embedded}
       eyebrow='Cấu hình đối soát'
+      guide={<StepGuide kind='reconcile.tables' />}
       title={stepTitle}
       closeLabel='Đóng cấu hình đối soát'
       onClose={onClose}

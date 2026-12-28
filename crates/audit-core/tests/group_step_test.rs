@@ -8,7 +8,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use audit_core::user_steps::{CountOf, TableGroup, group_table};
+use audit_core::user_steps::{CountOf, Split, SplitHow, SplitValue, TableGroup, group_table};
 use audit_core::workflow_store::run_draft;
 use common::{save_user_definitions, user_files, user_workbooks};
 use import_engine::source_schema::{ColumnSpec, ColumnType};
@@ -475,6 +475,99 @@ fn a_made_column_never_takes_the_key_of_another() {
     };
     let errors = group_table(&columns, &table(lines()), &group).unwrap_err();
     assert_eq!(errors[0].code, "GROUP_COLUMN_EXISTS");
+}
+
+/// AC-19, UX-13: one column per listed value and one for the rest; together
+/// they are the sum of the group, and the values not listed are named.
+#[test]
+fn a_column_splits_into_one_per_listed_value_and_the_rest() {
+    let columns = vec![
+        column("invoice", ColumnType::Code),
+        column("method", ColumnType::Text),
+        column("paid", ColumnType::Money),
+    ];
+    let line = |row: u32, invoice: &str, method: Option<&str>, paid: Option<i64>| {
+        let mut cells = vec![("invoice", text(invoice))];
+        cells.extend(method.map(|m| ("method", text(m))));
+        cells.extend(paid.map(|p| ("paid", money(p))));
+        record(row, &cells)
+    };
+    let input = table(vec![
+        line(2, "HD1", Some("TM"), Some(100)),
+        line(3, "HD1", Some(" tm "), Some(20)),
+        line(4, "HD1", Some("Ví"), Some(3)),
+        line(5, "HD1", Some("COD"), Some(4)),
+        line(6, "HD1", Some("ví"), Some(5)),
+        // No method: it could be any of them.
+        line(7, "HD2", Some("TM"), Some(1)),
+        line(8, "HD2", None, Some(2)),
+        // No amount: its column is unknown, not blank (a blank may count as 0).
+        line(9, "HD3", Some("CK"), None),
+        line(10, "HD3", Some("TM"), Some(7)),
+    ]);
+    let split = |how: SplitHow, measure: Option<&str>| TableGroup {
+        by: keys(&["invoice"]),
+        sum: keys(&["paid"]),
+        split: Some(Split {
+            column: "method".into(),
+            values: [("tm", "TM"), ("ck", "CK")]
+                .map(|(id, value)| SplitValue {
+                    id: id.into(),
+                    value: value.into(),
+                })
+                .to_vec(),
+            how,
+            measure: measure.map(str::to_string),
+        }),
+        ..TableGroup::default()
+    };
+    let (made, grouped) =
+        group_table(&columns, &input, &split(SplitHow::Sum, Some("paid"))).unwrap();
+    let shape: Vec<(&str, &str, ColumnType)> = made[2..]
+        .iter()
+        .map(|c| (c.key.as_str(), c.label.as_deref().unwrap(), c.data_type))
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            ("split_tm", "TM", ColumnType::Money),
+            ("split_ck", "CK", ColumnType::Money),
+            ("split_other", "Ngoài danh sách", ColumnType::Money),
+        ]
+    );
+    let cells = |at: usize| {
+        ["split_tm", "split_ck", "split_other"].map(|key| value(&grouped.records[at], key).clone())
+    };
+    assert_eq!(cells(0), [money(120), CellValue::Missing, money(12)]);
+    assert_eq!(value(&grouped.records[0], "paid"), &money(132));
+    let unplaced = CellValue::Invalid("SPLIT_VALUE_MISSING");
+    assert_eq!(cells(1), [unplaced.clone(), unplaced.clone(), unplaced]);
+    assert_eq!(
+        cells(2),
+        [
+            money(7),
+            CellValue::Invalid("SPLIT_AMOUNT_MISSING"),
+            CellValue::Missing
+        ]
+    );
+    let others = grouped
+        .issues
+        .iter()
+        .find(|i| i.code == "GROUP_SPLIT_OTHER")
+        .unwrap();
+    assert_eq!(others.values, ["Ví", "COD"]);
+    assert_eq!(others.rows, [4, 5, 6].map(SourceRow::from));
+
+    let (made, counted) = group_table(&columns, &input, &split(SplitHow::Count, None)).unwrap();
+    assert_eq!(made[2].data_type, ColumnType::Quantity);
+    assert_eq!(value(&counted.records[0], "split_other"), &dec("3"));
+
+    let code = |group: TableGroup| group_table(&columns, &input, &group).unwrap_err()[0].code;
+    assert_eq!(code(split(SplitHow::Sum, None)), "GROUP_SPLIT_INVALID");
+    assert_eq!(
+        code(split(SplitHow::Sum, Some("method"))),
+        "GROUP_SPLIT_TYPE"
+    );
 }
 
 // --- In a workflow: Tệp Excel → Gom nhóm → Kiểm tra --------------------------

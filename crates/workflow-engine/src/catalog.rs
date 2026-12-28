@@ -83,6 +83,10 @@ pub enum ParamKind {
     /// CR-044 §5.1: 1..=`max_items` classes `{ "id", "name" }`, each an
     /// output of the step (see [`outputs_of`]); names of at most `max_chars`.
     Classes { max_items: usize, max_chars: usize },
+    /// CR-046 §3.5 "Tách thành cột": `{ "column", "values": [{ "id", "value" }],
+    /// "how": "sum"|"count", "measure"? }` with 1..=`max_items` values; the
+    /// measure is given for a sum and only then.
+    Split { max_items: usize, max_chars: usize },
     /// CR-044 §4 "Ghép bảng": `{ "id", "name", "keys": [{ "left", "right" }],
     /// "conditions"?: [{ "left", "op", "right" }], "time"?: { "left", "right",
     /// "before_minutes"?, "after_minutes"? }, "columns": [{ "side", "column",
@@ -545,6 +549,15 @@ pub const CATALOG: &[NodeSpec] = &[
                 label: "Đếm số dòng",
                 kind: ParamKind::Choice {
                     options: &["lines"],
+                },
+                required: false,
+            },
+            ParamSpec {
+                name: "split",
+                label: "Tách thành cột",
+                kind: ParamKind::Split {
+                    max_items: 12,
+                    max_chars: 80,
                 },
                 required: false,
             },

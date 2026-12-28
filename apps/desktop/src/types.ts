@@ -459,6 +459,8 @@ export interface CatalogParam {
     | { kind: "totals"; max_items: number; max_columns: number; max_chars: number }
     /** CR-044 §5.1: the classes of a "Phân loại" step, each an output (`outputsOf`). */
     | { kind: "classes"; max_items: number; max_chars: number }
+    /** CR-046 §3.5: the values a "Gom dòng" step makes columns of (set in its dialog). */
+    | { kind: "split"; max_items: number; max_chars: number }
     /** CR-044 §4: how a "Ghép bảng" step joins (set in its dialog). */
     | {
         kind: "link";
@@ -548,6 +550,16 @@ export interface TableGroupParams {
   /** Columns of `group_by` grouped by calendar day or month. */
   by_day?: string[];
   by_month?: string[];
+  split?: TableSplitParam;
+}
+
+/** CR-046 §3.5 "Tách thành cột" (`user_steps::Split`): one column per listed value, one for the rest. */
+export interface TableSplitParam {
+  column: string;
+  values: { id: string; value: string }[];
+  how: "sum" | "count";
+  /** The column summed; absent for a count. */
+  measure?: string;
 }
 
 /** A source schema as stored in the definition store. */
@@ -728,6 +740,8 @@ export interface TableIssue {
   column: string | null;
   rows: SourceRow[];
   message: string;
+  /** Values named to the user, e.g. those outside a "Tách thành cột" list. */
+  values?: string[];
 }
 
 export interface ReconcilePreviewSide {

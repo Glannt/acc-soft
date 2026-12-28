@@ -315,6 +315,8 @@ export function WorkflowEditor({
   const [naming, setNaming] = useState(false);
   const [problemsOpen, setProblemsOpen] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
+  // CR-046 §3.5: values the last trial found outside each "Tách thành cột" list.
+  const [unlisted, setUnlisted] = useState<Record<string, string[]>>({});
   const centerRef = useRef<(() => { x: number; y: number }) | null>(null);
   const dropRef = useRef<
     ((clientX: number, clientY: number, kind: string) => boolean) | null
@@ -1173,11 +1175,7 @@ export function WorkflowEditor({
                           <code className='wf-palette-kind'>{spec.kind}</code>
                         )}
                       </span>
-                      <StepGuide
-                        kind={spec.kind}
-                        label={spec.label}
-                        compact
-                      />
+                      <StepGuide kind={spec.kind} />
                       <button
                         type='button'
                         className='link-button'
@@ -1187,8 +1185,6 @@ export function WorkflowEditor({
                       >
                         Thêm
                       </button>
-                      <p>{spec.description}</p>
-                      {spec.excel && <p className='wf-palette-excel'>Giống trong Excel: {spec.excel}</p>}
                     </li>
                   );
                 })}
@@ -1277,21 +1273,14 @@ export function WorkflowEditor({
               </button>
               {selectedNode ? (
                 <>
-                  <h3>{stepName(selectedNode, catalog)}</h3>
+                  <h3 className='step-title'>
+                    {stepName(selectedNode, catalog)}
+                    <StepGuide kind={selectedNode.type} />
+                  </h3>
                   {technical.on && (
                     <p className='wf-node-kind'>
                       <code>{selectedNode.type}</code>
                     </p>
-                  )}
-                  {selectedSpec?.description && (
-                    <p>{selectedSpec.description}</p>
-                  )}
-                  {selectedSpec && (
-                    <StepGuide
-                      key={selectedNode.type}
-                      kind={selectedSpec.kind}
-                      label={selectedSpec.label}
-                    />
                   )}
                   {problemNodes.has(selectedNode.id) && (
                     <Alert
@@ -1416,6 +1405,7 @@ export function WorkflowEditor({
                       definition={definition}
                       nodeId={selectedNode.id}
                       technical={technical.on}
+                      unlisted={unlisted[selectedNode.id] ?? []}
                       onChange={(params) =>
                         apply({
                           ...definition,
@@ -1785,6 +1775,13 @@ export function WorkflowEditor({
             }))}
             onClose={() => setTrialOpen(false)}
             onOpenRun={() => undefined}
+            onTrial={(run) =>
+              setUnlisted(
+                Object.fromEntries(
+                  (run.filters ?? []).map((t) => [t.nodeId, (t.issues ?? []).flatMap((i) => i.values ?? [])]),
+                ),
+              )
+            }
           />
         )}
 

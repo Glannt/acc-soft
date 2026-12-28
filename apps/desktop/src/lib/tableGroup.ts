@@ -2,8 +2,9 @@
 // when the workflow runs (`user_steps::group_table`); these helpers only read
 // and write the step's parameters and name the columns it gives.
 
-import type { SchemaColumn, TableGroupParams } from '../types';
-import { LINK_KIND, textList } from './tableFilter';
+import type { SchemaColumn, TableGroupParams, TableSplitParam } from '../types';
+import { keyFromLabel } from './sourceSchema';
+import { LINK_KIND, parseLines, textList } from './tableFilter';
 
 export const GROUP_KIND = 'table.group';
 /** Limits of the step's parameters (`catalog.rs`). */
@@ -23,7 +24,11 @@ export const groupOf = (params: Record<string, unknown>): TableGroupParams => ({
   by_day: textList(params.by_day),
   by_month: textList(params.by_month),
   ...(params.count === 'lines' ? { count: 'lines' as const } : {}),
+  ...(isSplit(params.split) ? { split: params.split } : {}),
 });
+
+const isSplit = (value: unknown): value is TableSplitParam =>
+  typeof value === 'object' && value !== null && Array.isArray((value as TableSplitParam).values);
 
 /** How a date column is grouped: by the exact time in the file, by day or by month. */
 export type DateUnit = 'time' | 'day' | 'month';
@@ -122,7 +127,79 @@ export function groupedColumns(columns: SchemaColumn[], group: TableGroupParams)
       ...(group.max?.includes(c.key) ? [made(`${c.key}_max`, `${name} (lớn nhất)`, c.type)] : []),
     ];
   });
+  const { split } = group;
+  if (split) {
+    const type = columns.find((c) => c.key === split.measure)?.type ?? 'QUANTITY';
+    out.push(
+      ...split.values.map((v) => made(`split_${v.id}`, v.value, type)),
+      made('split_other', SPLIT_OTHER, type),
+    );
+  }
   return group.count ? [...out, made('row_count', 'Số dòng', 'QUANTITY')] : out;
+}
+
+/** Name of the column for values not listed (`user_steps::SPLIT_OTHER`). */
+export const SPLIT_OTHER = 'Ngoài danh sách';
+export const MAX_SPLIT_VALUES = 12;
+
+/** "Tách thành cột" as typed in the dialog: one value per line. */
+export interface SplitDraft {
+  column: string;
+  values: string;
+  how: 'sum' | 'count';
+  measure: string;
+}
+
+export const splitDraft = (split: TableSplitParam | undefined): SplitDraft => ({
+  column: split?.column ?? '',
+  values: split?.values.map((v) => v.value).join('\n') ?? '',
+  how: split?.how ?? 'sum',
+  measure: split?.measure ?? '',
+});
+
+/**
+ * The parameter of a draft. A value keeps the id it was saved with, so the
+ * columns of the next steps stay the same when others are added or moved; a
+ * value rewritten in place keeps it too.
+ */
+export function splitParam(draft: SplitDraft, saved: TableSplitParam | undefined): TableSplitParam {
+  const values = parseLines(draft.values);
+  const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  const old = saved?.values ?? [];
+  const taken = new Set(['other']);
+  const ids = values.map((value, at) => {
+    const kept =
+      old.find((v) => same(v.value, value)) ??
+      (old.length === values.length && old[at] && !values.some((v) => same(v, old[at]!.value)) ? old[at] : undefined);
+    if (kept) taken.add(kept.id);
+    return kept?.id;
+  });
+  return {
+    column: draft.column,
+    values: values.map((value, at) => {
+      const id = ids[at] ?? keyFromLabel(value, taken);
+      taken.add(id);
+      return { id, value };
+    }),
+    how: draft.how,
+    ...(draft.how === 'sum' ? { measure: draft.measure } : {}),
+  };
+}
+
+/** What still blocks "Tách thành cột". */
+export function splitProblems(draft: SplitDraft): string[] {
+  const values = parseLines(draft.values);
+  const problems: string[] = [];
+  if (!draft.column) problems.push('Tách thành cột: chọn cột cần tách.');
+  if (draft.how === 'sum' && !draft.measure) problems.push('Tách thành cột: chọn cột số để cộng.');
+  if (values.length === 0 || values.length > MAX_SPLIT_VALUES) {
+    problems.push(`Tách thành cột: nhập 1–${MAX_SPLIT_VALUES} giá trị, mỗi dòng một giá trị.`);
+  }
+  if (values.some((v) => v.toLowerCase() === SPLIT_OTHER.toLowerCase())) {
+    problems.push(`Tách thành cột: “${SPLIT_OTHER}” là cột có sẵn, không cần nhập.`);
+  }
+  if (values.some((v) => v.length > 80)) problems.push('Tách thành cột: mỗi giá trị tối đa 80 ký tự.');
+  return problems;
 }
 
 /** What still blocks the step, in plain words (Rust checks again when it runs). */
@@ -131,7 +208,7 @@ export function groupProblems(group: TableGroupParams): string[] {
   if (group.group_by.length === 0 || group.group_by.length > MAX_GROUP_BY) {
     problems.push(`Chọn 1–${MAX_GROUP_BY} cột “Nhóm theo”.`);
   }
-  if (!group.count && [group.once, group.sum, group.join, group.min, group.max].every((keys) => !keys?.length)) {
+  if (!group.count && !group.split && [group.once, group.sum, group.join, group.min, group.max].every((keys) => !keys?.length)) {
     problems.push('Chọn ít nhất một cột để lấy, hoặc đếm số dòng.');
   }
   return problems;

@@ -1563,7 +1563,6 @@ tr.is-clickable:focus-visible {
 
 .wf-palette-item {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
@@ -1579,23 +1578,42 @@ tr.is-clickable:focus-visible {
   font-weight: 600;
 }
 
-/* CR-047: when to use the step and its Excel name, under the row of buttons. */
-.wf-palette-item > p {
-  flex-basis: 100%;
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.4;
-}
-
-.wf-palette-item > .wf-palette-excel {
-  color: var(--neutral);
-}
-
 .step-guide {
   display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  color: var(--navy-soft);
+  cursor: help;
+}
+
+.step-guide:hover,
+.step-guide[aria-expanded='true'] {
+  color: var(--blue);
+}
+
+.step-title {
+  display: flex;
   align-items: center;
-  gap: 5px;
-  cursor: pointer;
+  gap: 6px;
+}
+
+.step-guide-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 300px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.step-guide-text p,
+.step-guide-text ul {
+  margin: 0;
+}
+
+.step-guide-text .link-button {
+  align-self: flex-start;
 }
 
 .step-guide-failed {
@@ -3111,4 +3129,27 @@ tr.is-clickable:focus-visible {
 
 .group-how > :first-child {
   flex: 1 1 180px;
+}
+
+/* CR-046 §3.5 "Tách thành cột". */
+.group-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.group-split > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+
+.group-split-found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
 }

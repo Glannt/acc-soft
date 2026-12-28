@@ -603,7 +603,8 @@ fn link_issues(
         column: None,
         rows,
         message: message.to_string(),
-    })
+values: Vec::new(),
+})
     .collect()
 }
 

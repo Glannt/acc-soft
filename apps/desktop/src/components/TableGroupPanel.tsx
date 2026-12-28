@@ -4,7 +4,7 @@ import { errorMessage, listSourceSchemas } from '../api';
 import { columnName } from '../lib/reconcileSet';
 import { matchesSearch } from '../lib/search';
 import { COLUMN_TYPES } from '../lib/sourceSchema';
-import { columnsAfter, fileTableColumns, tableSource } from '../lib/tableFilter';
+import { columnsAfter, fileTableColumns, parseLines, tableSource } from '../lib/tableFilter';
 import {
   MAX_GROUP_BY,
   choiceOf,
@@ -14,8 +14,11 @@ import {
   groupedColumns,
   hasExtremes,
   hows,
+  splitDraft,
+  splitParam,
+  splitProblems,
 } from '../lib/tableGroup';
-import type { ColumnChoice, DateUnit, GroupHow } from '../lib/tableGroup';
+import type { ColumnChoice, DateUnit, GroupHow, SplitDraft } from '../lib/tableGroup';
 import type { Definition } from '../lib/workflowEditor';
 import type {
   DefinitionVersion,
@@ -24,9 +27,11 @@ import type {
 } from '../types';
 import { SearchBox } from './SearchBox';
 import { Select } from './Select';
+import { StepGuide } from './StepGuide';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
 import { Field, FieldLabel } from './ui/field';
+import { Textarea } from './ui/textarea';
 import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
 import { useToast } from '../lib/toast';
@@ -54,11 +59,14 @@ export function TableGroupPanel({
   definition,
   nodeId,
   technical,
+  unlisted,
   onChange,
 }: {
   definition: Definition;
   nodeId: string;
   technical: boolean;
+  /** Values the last "Chạy thử" found outside the "Tách thành cột" list. */
+  unlisted: string[];
   onChange: (params: Record<string, unknown>) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -73,6 +81,7 @@ export function TableGroupPanel({
   }
   const taken =
     [group.once, group.sum, group.join, group.min, group.max].reduce((n, keys) => n + (keys?.length ?? 0), 0) +
+    (group.split ? group.split.values.length + 1 : 0) +
     (group.count ? 1 : 0);
   return (
     <div className='mb-2.5'>
@@ -92,6 +101,7 @@ export function TableGroupPanel({
           definition={definition}
           nodeId={nodeId}
           technical={technical}
+          unlisted={unlisted}
           onSave={(params) => {
             onChange(params);
             setOpen(false);
@@ -108,12 +118,14 @@ function TableGroupModal({
   definition,
   nodeId,
   technical,
+  unlisted,
   onSave,
   onClose,
 }: {
   definition: Definition;
   nodeId: string;
   technical: boolean;
+  unlisted: string[];
   onSave: (params: Record<string, unknown>) => void;
   onClose: () => void;
 }) {
@@ -127,6 +139,7 @@ function TableGroupModal({
   const [choice, setChoice] = useState<Record<string, ColumnChoice>>({});
   const [query, setQuery] = useState('');
   const countId = useId();
+  const splitId = useId();
   useEffect(() => {
     listSourceSchemas()
       .then(setSchemas)
@@ -155,16 +168,27 @@ function TableGroupModal({
       : [];
   const saved = groupOf(node?.params ?? {});
   const [count, setCount] = useState(saved.count === 'lines');
+  const [splits, setSplits] = useState(!!saved.split);
+  const [split, setSplit] = useState<SplitDraft>(() => splitDraft(saved.split));
+  const splitTo = (part: Partial<SplitDraft>) => setSplit((current) => ({ ...current, ...part }));
   const chosen = (key: string) => choice[key] ?? choiceOf(saved, key);
   const change = (key: string, part: Partial<ColumnChoice>) =>
     setChoice((current) => ({ ...current, [key]: { ...chosen(key), ...part } }));
-  const params = groupParams(
-    Object.fromEntries(columns.map((c) => [c.key, chosen(c.key)])),
-    columns.map((c) => c.key),
-    count,
-  );
+  const params = {
+    ...groupParams(
+      Object.fromEntries(columns.map((c) => [c.key, chosen(c.key)])),
+      columns.map((c) => c.key),
+      count,
+    ),
+    ...(splits ? { split: splitParam(split, saved.split) } : {}),
+  };
   const group = groupOf(params);
-  const problems = groupProblems(group);
+  const problems = [...groupProblems(group), ...(splits ? splitProblems(split) : [])];
+  // Only the values of the column still being split.
+  const offered =
+    split.column === saved.split?.column
+      ? unlisted.filter((v) => !parseLines(split.values).some((l) => l.toLowerCase() === v.toLowerCase()))
+      : [];
   const output = groupedColumns(columns, group);
   // The search only hides rows; hidden columns keep their choice.
   const shown = columns.filter(
@@ -187,7 +211,31 @@ function TableGroupModal({
               </h3>
             </DialogTitle>
           </div>
-          <ModalCloseButton label='Đóng' />
+          <ModalCloseButton
+            label='Đóng'
+            guide={
+              <StepGuide kind='table.group'>
+                <ul>
+                  <li>
+                    <strong>Nhóm theo</strong>: các dòng cùng giá trị thành một dòng, ví dụ cùng Mã hóa đơn.
+                  </li>
+                  <li>
+                    <strong>Lấy 1 lần</strong>: số ghi lặp trên mọi dòng của đơn, như Tổng tiền hàng.
+                  </li>
+                  <li>
+                    <strong>Cộng dồn</strong>: cộng từng dòng, như Thành tiền.
+                  </li>
+                  <li>
+                    <strong>Gộp chữ</strong>: nối các chữ khác nhau, như Tên hàng.
+                  </li>
+                  <li>
+                    <strong>Tách thành cột</strong>: mỗi giá trị một cột, ví dụ TM, CK, Ví.
+                  </li>
+                </ul>
+                <p>Có ô trống thì kết quả là chưa đủ dữ liệu, không tính là 0.</p>
+              </StepGuide>
+            }
+          />
         </ModalHeader>
         <ModalBody>
           {!schemas && !error && (
@@ -200,18 +248,6 @@ function TableGroupModal({
           )}
           {schema && (
             <>
-              <ul className='finding-sub mb-2'>
-                <li>
-                  <strong>Nhóm theo</strong>: các dòng cùng giá trị thành một dòng, ví dụ cùng Mã hóa đơn.
-                </li>
-                <li>
-                  <strong>Lấy 1 lần</strong>: số ghi lặp trên mọi dòng của đơn, như Tổng tiền hàng.
-                </li>
-                <li>
-                  <strong>Cộng dồn</strong>: cộng từng dòng, như Thành tiền. <strong>Gộp chữ</strong>: nối các chữ khác nhau.
-                </li>
-                <li>Có ô trống thì kết quả là chưa đủ dữ liệu, không tính là 0.</li>
-              </ul>
               <div className='table-tools'>
                 <SearchBox
                   value={query}
@@ -329,6 +365,97 @@ function TableGroupModal({
                   </tbody>
                 </table>
               </div>
+              <Field
+                orientation='horizontal'
+                className='mt-3 w-auto'
+              >
+                <Checkbox
+                  id={splitId}
+                  checked={splits}
+                  onCheckedChange={(on) => setSplits(on === true)}
+                />
+                <FieldLabel htmlFor={splitId}>Tách thành cột</FieldLabel>
+              </Field>
+              {splits && (
+                <section
+                  className='group-split'
+                  aria-label='Tách thành cột'
+                >
+                  <Field>
+                    <FieldLabel htmlFor={`${splitId}-column`}>Cột cần tách</FieldLabel>
+                    <Select
+                      id={`${splitId}-column`}
+                      value={split.column}
+                      onChange={(event) => splitTo({ column: event.target.value })}
+                    >
+                      <option value=''>Chọn cột…</option>
+                      {columns
+                        .filter((c) => c.type === 'TEXT' || c.type === 'CODE')
+                        .map((c) => (
+                          <option
+                            key={c.key}
+                            value={c.key}
+                          >
+                            {columnName(c)}
+                          </option>
+                        ))}
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${splitId}-how`}>Mỗi cột ghi</FieldLabel>
+                    <Select
+                      id={`${splitId}-how`}
+                      value={split.how === 'count' ? '#' : split.measure}
+                      onChange={(event) =>
+                        splitTo(
+                          event.target.value === '#'
+                            ? { how: 'count', measure: '' }
+                            : { how: 'sum', measure: event.target.value },
+                        )
+                      }
+                    >
+                      <option value=''>Chọn…</option>
+                      <option value='#'>Số dòng</option>
+                      {columns
+                        .filter((c) => c.type === 'MONEY' || c.type === 'QUANTITY')
+                        .map((c) => (
+                          <option
+                            key={c.key}
+                            value={c.key}
+                          >
+                            Cộng {columnName(c)}
+                          </option>
+                        ))}
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor={`${splitId}-values`}>Các giá trị (mỗi dòng một giá trị)</FieldLabel>
+                    <Textarea
+                      id={`${splitId}-values`}
+                      rows={4}
+                      value={split.values}
+                      placeholder={'TM\nCK'}
+                      onChange={(event) => splitTo({ values: event.target.value })}
+                    />
+                  </Field>
+                  {offered.length > 0 && (
+                    <p className='group-split-found'>
+                      Có trong lần chạy thử:{' '}
+                      {offered.map((value) => (
+                        <Button
+                          key={value}
+                          variant='outline'
+                          size='sm'
+                          aria-label={`Thêm giá trị ${value}`}
+                          onClick={() => splitTo({ values: [split.values.trimEnd(), value].filter(Boolean).join('\n') })}
+                        >
+                          + {value}
+                        </Button>
+                      ))}
+                    </p>
+                  )}
+                </section>
+              )}
               <p className='finding-sub mt-2'>
                 Bảng sau bước này: {output.map(columnName).join(' · ') || 'chưa có cột nào'}
               </p>

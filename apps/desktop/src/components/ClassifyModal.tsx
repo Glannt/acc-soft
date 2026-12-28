@@ -57,6 +57,7 @@ import type { OpenCriterion } from './CriterionEditor';
 import { DialogFrame, ReadOnlyModal } from './Modal';
 import { SortableCards } from './SortableCards';
 import { TableIssues } from './TableIssues';
+import { StepGuide } from './StepGuide';
 import { Button } from './ui/button';
 import { Field, FieldLabel } from './ui/field';
 import { Input } from './ui/input';
@@ -301,6 +302,7 @@ export function ClassifyModal({
   return (
     <DialogFrame
       eyebrow='Phân loại'
+      guide={<StepGuide kind='table.classify' />}
       title={stepTitle}
       closeLabel='Đóng phân loại'
       onClose={onClose}

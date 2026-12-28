@@ -124,6 +124,7 @@ export const catalog: WorkflowCatalog = {
       { name: "by_day", label: "Gom theo ngày", kind: { kind: "list", max_items: 5, max_chars: 64 }, required: false },
       { name: "by_month", label: "Gom theo tháng", kind: { kind: "list", max_items: 5, max_chars: 64 }, required: false },
       { name: "count", label: "Đếm số dòng", kind: { kind: "choice", options: ["lines"] }, required: false },
+      { name: "split", label: "Tách thành cột", kind: { kind: "split", max_items: 12, max_chars: 80 }, required: false },
       tableParam("table", "Bảng"),
     ]),
     spec("table.totals", "Tính tổng", "Khi cần tổng của cả bảng để so sánh. Ra một dòng; có ô trống thì tổng đó chưa có giá trị.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE", false)], [fixed("table", "SOURCE_TABLE", false)], [

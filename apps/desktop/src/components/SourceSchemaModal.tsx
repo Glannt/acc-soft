@@ -50,6 +50,7 @@ import { CheckState } from './CheckState';
 import { TableIssues } from './TableIssues';
 import { ReportTablesEditor } from './ReportTablesEditor';
 import { Badge } from './Badge';
+import { StepGuide } from './StepGuide';
 import { Button } from './ui/button';
 import { Dialog, DialogTitle } from './ui/dialog';
 import {
@@ -288,7 +289,7 @@ export function SourceSchemaModal({
               {schemas && <CheckState problems={problems.length} />}
             </div>
           </div>
-          <ModalCloseButton label='Đóng khai báo cột' />
+          <ModalCloseButton label='Đóng khai báo cột' guide={<StepGuide kind='source.excel' />} />
         </ModalHeader>
 
         <ModalBody>

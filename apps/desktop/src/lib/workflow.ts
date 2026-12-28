@@ -170,6 +170,8 @@ const stepCodes: Record<string, string> = {
   GROUP_BY_INVALID: "Bước Gom dòng cần 1–5 cột để nhóm theo",
   GROUP_DATE_UNIT: "Bước Gom dòng gom theo ngày hoặc tháng ở một cột không phải Ngày giờ; mở bước, chọn lại cột",
   GROUP_EXTREME_TYPE: "Bước Gom dòng lấy nhỏ nhất / lớn nhất ở một cột không phải Tiền, Số lượng, Ngày giờ; mở bước, chọn lại cột",
+  GROUP_SPLIT_TYPE: "Bước Gom dòng tách thành cột ở một cột không hợp kiểu; mở bước, chọn lại cột",
+  GROUP_SPLIT_INVALID: "Bước Gom dòng tách thành cột chưa có cột số để cộng",
   GROUP_COLUMN_EXISTS: "Bước Gom dòng ra hai cột cùng mã; mở bước, bỏ bớt một cột",
   FILTER_COLUMN_UNKNOWN: "Bước Lọc dòng chọn một cột bảng vào không có (hoặc một bước Lọc dòng trước đã bỏ cột đó)",
   FILTER_ROWS_INCOMPLETE: "Bước Lọc dòng có cột lọc dòng nhưng chưa có giá trị cần giữ (hoặc ngược lại)",

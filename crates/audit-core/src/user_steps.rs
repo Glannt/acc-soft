@@ -199,6 +199,164 @@ pub struct TableGroup {
     /// Columns of `by` grouped by calendar day or month, not by the exact time.
     pub by_day: Vec<String>,
     pub by_month: Vec<String>,
+    /// CR-046 §3.5 "Tách thành cột".
+    pub split: Option<Split>,
+}
+
+/// One column per listed value of `column` (TM, CK…), like the columns of a
+/// `PivotTable`, and one for every other value. The values are the user's, so
+/// the next steps know the columns before a run.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Split {
+    pub column: String,
+    pub values: Vec<SplitValue>,
+    pub how: SplitHow,
+    /// The column summed; set for a sum.
+    #[serde(default)]
+    pub measure: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SplitValue {
+    pub id: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SplitHow {
+    Sum,
+    Count,
+}
+
+/// Name of the column for values the user did not list (Q-47.3).
+pub const SPLIT_OTHER: &str = "Ngoài danh sách";
+/// Most unlisted values named to the user.
+const MAX_OTHER_VALUES: usize = 50;
+
+impl Split {
+    /// Keys and names of the columns made: the listed values, then the rest.
+    fn made(&self) -> impl Iterator<Item = (String, &str)> {
+        self.values
+            .iter()
+            .map(|v| (format!("split_{}", v.id), v.value.trim()))
+            .chain([("split_other".to_string(), SPLIT_OTHER)])
+    }
+
+    /// Which made column a line belongs to; `None` when its value is blank or
+    /// unreadable.
+    fn place(&self, record: &TableRecord) -> Option<usize> {
+        let cell = record.cells.get(&self.column)?;
+        let CellValue::Text(text) = &cell.value else {
+            return None;
+        };
+        let text = text.trim().to_lowercase();
+        let at = self
+            .values
+            .iter()
+            .position(|v| v.value.trim().to_lowercase() == text);
+        Some(at.unwrap_or(self.values.len()))
+    }
+
+    /// The made cells of one group. No line for a value: blank, not 0. A line
+    /// that cannot be placed could belong to any of them, so none is known. A
+    /// line without its amount makes its column invalid, never blank: a blank
+    /// may be counted as 0 by a later step.
+    fn cells(&self, lines: &[&TableRecord], columns: &[ColumnSpec]) -> Vec<TableCell> {
+        let mut placed: Vec<Vec<&TableRecord>> = vec![Vec::new(); self.values.len() + 1];
+        for line in lines {
+            let Some(at) = self.place(line) else {
+                return vec![made(CellValue::Invalid("SPLIT_VALUE_MISSING")); placed.len()];
+            };
+            placed[at].push(line);
+        }
+        placed
+            .iter()
+            .map(|lines| {
+                made(match (&self.measure, self.how) {
+                    _ if lines.is_empty() => CellValue::Missing,
+                    (Some(measure), SplitHow::Sum) => {
+                        let term = Term {
+                            column: measure.clone(),
+                            negate: false,
+                        };
+                        match side_value(
+                            lines,
+                            &[term],
+                            columns,
+                            Aggregation::SumByKey,
+                            BlankAs::Unknown,
+                        ) {
+                            CellValue::Missing => CellValue::Invalid("SPLIT_AMOUNT_MISSING"),
+                            value => value,
+                        }
+                    }
+                    _ => CellValue::Decimal(lines.len().to_string()),
+                })
+            })
+            .collect()
+    }
+
+    fn validate(&self, columns: &[ColumnSpec], errors: &mut Vec<ProfileError>) {
+        let mut check = |key: &str, allowed: &[ColumnType], what: &str| match columns
+            .iter()
+            .find(|c| c.key == key)
+        {
+            None => errors.push(unknown_column(key)),
+            Some(c) if !allowed.contains(&c.data_type) => errors.push(ProfileError::new(
+                "GROUP_SPLIT_TYPE",
+                format!("Tách thành cột: cột “{key}” phải là {what}."),
+            )),
+            Some(_) => {}
+        };
+        check(
+            &self.column,
+            &[ColumnType::Text, ColumnType::Code],
+            "Chữ hoặc Mã",
+        );
+        match (&self.measure, self.how) {
+            (Some(measure), SplitHow::Sum) => check(
+                measure,
+                &[ColumnType::Money, ColumnType::Quantity],
+                "Tiền hoặc Số lượng",
+            ),
+            (None, SplitHow::Count) => {}
+            _ => errors.push(ProfileError::new(
+                "GROUP_SPLIT_INVALID",
+                "Tách thành cột: cộng dồn cần một cột số, đếm thì không.".to_string(),
+            )),
+        }
+    }
+
+    /// The lines whose value is not listed, and those values once each.
+    fn others(&self, records: &[TableRecord]) -> Option<TableIssue> {
+        let mut rows = Vec::new();
+        let mut values: Vec<String> = Vec::new();
+        for record in records {
+            if self.place(record) != Some(self.values.len()) {
+                continue;
+            }
+            rows.extend(record.source_rows());
+            if let Some(CellValue::Text(text)) = record.cells.get(&self.column).map(|c| &c.value) {
+                let text = text.trim();
+                if values.len() < MAX_OTHER_VALUES
+                    && !values
+                        .iter()
+                        .any(|v| v.to_lowercase() == text.to_lowercase())
+                {
+                    values.push(text.to_string());
+                }
+            }
+        }
+        (!rows.is_empty()).then(|| TableIssue {
+            code: "GROUP_SPLIT_OTHER",
+            blocking: false,
+            column: Some(self.column.clone()),
+            rows,
+            message: format!("Giá trị ngoài danh sách, đã vào cột “{SPLIT_OTHER}”"),
+            values,
+        })
+    }
 }
 
 /// What a "Gom dòng" step counts.
@@ -409,6 +567,9 @@ impl TableGroup {
                 }
             }
         }
+        if let Some(split) = &self.split {
+            split.validate(columns, &mut errors);
+        }
         let mut keys = BTreeSet::new();
         for column in self.columns(columns) {
             if !keys.insert(column.key.clone()) {
@@ -473,6 +634,50 @@ impl TableGroup {
         made(CellValue::Decimal(lines.len().to_string()))
     }
 
+    /// What the grouping has to tell: unlisted split values, lines in no group
+    /// (`keyless`), and by column the groups without a value (`unknown`).
+    fn issues(
+        &self,
+        lines: &[TableRecord],
+        keyless: Vec<SourceRow>,
+        unknown: BTreeMap<&str, Vec<SourceRow>>,
+    ) -> Vec<TableIssue> {
+        let mut issues: Vec<TableIssue> = self
+            .split
+            .iter()
+            .filter_map(|split| split.others(lines))
+            .collect();
+        if !keyless.is_empty() {
+            issues.push(TableIssue {
+                code: "GROUP_KEY_MISSING",
+                blocking: false,
+                column: None,
+                rows: keyless,
+                message: if self.by_day.is_empty() && self.by_month.is_empty() {
+                    "Dòng để trống ở cột nhóm theo: không xếp được vào nhóm nào."
+                } else {
+                    "Dòng để trống hoặc sai ngày ở cột nhóm theo: không xếp được vào nhóm nào."
+                }
+                .to_string(),
+                values: Vec::new(),
+            });
+        }
+        for (key, rows) in unknown {
+            issues.push(TableIssue {
+                code: "GROUP_VALUE_UNKNOWN",
+                blocking: false,
+                column: Some(key.to_string()),
+                message: format!(
+                    "Cột “{key}”: {} nhóm chưa đủ dữ liệu (các dòng ghi khác nhau hoặc ô không hợp lệ).",
+                    rows.len()
+                ),
+                rows,
+                values: Vec::new(),
+            });
+        }
+        issues
+    }
+
     fn chosen(&self, key: &str) -> bool {
         [&self.by, &self.once, &self.sum, &self.join]
             .iter()
@@ -506,6 +711,18 @@ impl TableGroup {
                     ));
                 }
             }
+        }
+        if let Some(split) = &self.split {
+            let data_type = split
+                .measure
+                .as_ref()
+                .and_then(|key| input.iter().find(|c| &c.key == key))
+                .map_or(ColumnType::Quantity, |c| c.data_type);
+            out.extend(
+                split
+                    .made()
+                    .map(|(key, name)| made_column(key, name.to_string(), data_type)),
+            );
         }
         if self.count.is_some() {
             out.push(made_column(
@@ -555,6 +772,15 @@ pub fn group_table(
             let lines = &members[key];
             let first = lines[0];
             let mut cells = BTreeMap::new();
+            let mut split: BTreeMap<String, TableCell> = group
+                .split
+                .iter()
+                .flat_map(|s| {
+                    s.made()
+                        .map(|(key, _)| key)
+                        .zip(s.cells(lines, input_columns))
+                })
+                .collect();
             for column in &columns {
                 let key = column.key.as_str();
                 let cell = if group.by.contains(&column.key) {
@@ -581,6 +807,8 @@ pub fn group_table(
                     ))
                 } else if group.join.iter().any(|k| k == key) {
                     made(joined(lines, key))
+                } else if let Some(cell) = split.remove(key) {
+                    cell
                 } else {
                     group.extra_cell(lines, key)
                 };
@@ -598,32 +826,9 @@ pub fn group_table(
         })
         .collect();
     let mut table = input.with_records(records);
-    if !keyless.is_empty() {
-        table.issues.push(TableIssue {
-            code: "GROUP_KEY_MISSING",
-            blocking: false,
-            column: None,
-            rows: keyless,
-            message: if group.by_day.is_empty() && group.by_month.is_empty() {
-                "Dòng để trống ở cột nhóm theo: không xếp được vào nhóm nào.".to_string()
-            } else {
-                "Dòng để trống hoặc sai ngày ở cột nhóm theo: không xếp được vào nhóm nào."
-                    .to_string()
-            },
-        });
-    }
-    for (key, rows) in unknown {
-        table.issues.push(TableIssue {
-            code: "GROUP_VALUE_UNKNOWN",
-            blocking: false,
-            column: Some(key.to_string()),
-            message: format!(
-                "Cột “{key}”: {} nhóm chưa đủ dữ liệu (các dòng ghi khác nhau hoặc ô không hợp lệ).",
-                rows.len()
-            ),
-            rows,
-        });
-    }
+    table
+        .issues
+        .extend(group.issues(&input.records, keyless, unknown));
     Ok((columns, table))
 }
 
@@ -833,6 +1038,7 @@ fn total_value<'t>(
                     rows.len()
                 ),
                 rows: rows.into_iter().collect(),
+                values: Vec::new(),
             });
         }
     }
@@ -877,6 +1083,7 @@ pub fn totals_table(
                     "Bảng {} không có dòng nào: các tổng lấy từ bảng này bằng 0.",
                     table.schema.name
                 ),
+                values: Vec::new(),
             });
         }
     }

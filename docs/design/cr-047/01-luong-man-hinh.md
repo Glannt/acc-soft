@@ -89,6 +89,7 @@ Dữ liệu: cùng thư mục Hóa đơn của việc A, thêm các tệp từ 0
 | Lỗi | "N lỗi"; bấm vào thì tới đúng bước. Nối sai: M-01. Không mở được trình duyệt: M-02 |
 | Xong | "Hợp lệ" |
 
+- Chủ dự án, 28/12/2026: câu "dùng khi nào" và dòng Excel không ghi thẳng trong danh mục, chỉ hiện ở popover của dấu ? (danh mục, khung thuộc tính, đầu hộp cấu hình).
 - **UX-01** Mọi bước thêm được trong danh mục có tên mới, câu "dùng khi nào" và nút Hướng dẫn mở đúng mục của bước đó; không có mã bước khi tắt "Kỹ thuật".
 - **UX-02** Nối Lấy cả thư mục vào Lọc, Gom hay Đối soát bị từ chối với câu M-01; nối vào Gộp các tệp thì được. Làm được cả bằng bàn phím.
 

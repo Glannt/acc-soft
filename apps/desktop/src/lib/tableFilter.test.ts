@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { columnsAfter, fileTableColumns, filterParams, parseValues, previewGroup, tableSource, textList } from "./tableFilter";
-import { choiceOf, groupOf, groupParams, groupProblems, groupedColumns, groupedOnKeys, hows } from "./tableGroup";
+import { choiceOf, groupOf, groupParams, groupProblems, groupedColumns, groupedOnKeys, hows, splitDraft, splitParam, splitProblems } from "./tableGroup";
 import type { ColumnChoice, GroupHow } from "./tableGroup";
 import type { SchemaColumn } from "../types";
 import type { Definition } from "./workflowEditor";
@@ -106,6 +106,33 @@ describe("Gom dòng (CR-027)", () => {
     ]);
     expect(choiceOf(groupOf(made), "gio")).toEqual(pick("by", { unit: "month" }));
     expect(groupProblems({ group_by: ["ma"], count: "lines" })).toEqual([]);
+  });
+
+  it("CR-046 \"Tách thành cột\": columns known before a run; saved ones keep their id", () => {
+    const draft = { column: "ten", values: "TM\n ck \n\nTM\nChuyển khoản, QR", how: "sum" as const, measure: "tien" };
+    const split = splitParam(draft, undefined);
+    expect(split).toEqual({
+      column: "ten",
+      values: [{ id: "tm", value: "TM" }, { id: "ck", value: "ck" }, { id: "chuyen_khoan_qr", value: "Chuyển khoản, QR" }],
+      how: "sum",
+      measure: "tien",
+    });
+    expect(groupedColumns(cols, groupOf({ group_by: ["ma"], split })).map((c) => `${c.key}:${c.type}:${c.label ?? ""}`)).toEqual([
+      "ma:CODE:",
+      "split_tm:MONEY:TM",
+      "split_ck:MONEY:ck",
+      "split_chuyen_khoan_qr:MONEY:Chuyển khoản, QR",
+      "split_other:MONEY:Ngoài danh sách",
+    ]);
+    // Moved, added and rewritten in place: the steps after still find their column.
+    const ids = (values: string) => splitParam({ ...draft, values }, split).values.map((v) => v.id);
+    expect(ids("CK\nVí\nTM\nQR")).toEqual(["ck", "vi", "tm", "qr"]);
+    expect(ids("Tiền mặt\nck\nChuyển khoản, QR")).toEqual(["tm", "ck", "chuyen_khoan_qr"]);
+    // "Other" is the id of the column for the rest.
+    expect(ids("Other")).toEqual(["other_2"]);
+    expect(splitDraft(split).values).toBe("TM\nck\nChuyển khoản, QR");
+    expect(splitProblems({ ...draft, column: "", measure: "", values: "Ngoài danh sách" })).toHaveLength(3);
+    expect(splitProblems(draft)).toEqual([]);
   });
 
   it("offers a sum only for money and quantities, joining only for text", () => {

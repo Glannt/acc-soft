@@ -5,8 +5,8 @@ Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, s
 ## Chưa phát hành
 
 - **Nhận quy trình trùng tên** (CR-045): app hỏi **Ghi đè** quy trình đang có hay **Tạo quy trình mới**, thay vì luôn thêm " (2)". Ghi đè giữ lịch sử chạy, nhưng không hoàn tác được.
-- **Tên bước dễ hiểu hơn** (CR-046): Bắt đầu, Lấy một tệp Excel, Lọc dòng, chọn cột, Gom dòng, Dò và ghép bảng, Đối soát hai bảng, Kiểm tra điều kiện. Danh mục nói khi nào dùng, giống gì trong Excel, và có nút **Hướng dẫn**. Quy trình cũ không đổi.
-- **Gom dòng** thêm (CR-046): Đếm số dòng, Nhỏ nhất, Lớn nhất, gom theo ngày hoặc theo tháng, tối đa 5 cột nhóm.
+- **Tên bước dễ hiểu hơn** (CR-046): Bắt đầu, Lấy một tệp Excel, Lọc dòng, chọn cột, Gom dòng, Dò và ghép bảng, Đối soát hai bảng, Kiểm tra điều kiện. Dấu **?** ở danh mục và đầu hộp cấu hình nói khi nào dùng, giống gì trong Excel, và mở trang hướng dẫn. Quy trình cũ không đổi.
+- **Gom dòng** thêm (CR-046): Đếm số dòng, Nhỏ nhất, Lớn nhất, gom theo ngày hoặc theo tháng, tối đa 5 cột nhóm, **Tách thành cột** (ví dụ TM, CK, Ví mỗi loại một cột).
 - Bước **Gom dòng** và **Lọc dòng** nhanh hơn nhiều trên tệp lớn, kết quả không đổi (CR-046).
 - Bản này đổi cấu trúc dữ liệu (migration `0022`); không quay lại 0.4.0 trên dữ liệu đã nâng cấp.
 

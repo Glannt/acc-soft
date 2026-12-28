@@ -775,18 +775,15 @@ export function WorkflowTab({
   // The selected step: shown in the canvas drawer, and on the run page (WF-134).
   const nodeDetail = node && (
     <>
-      <h3 id='wf-node-title'>{node.label}</h3>
+      <h3 className='step-title'>
+        <span id='wf-node-title'>{node.label}</span>
+        <StepGuide kind={node.kind} />
+      </h3>
       {technical.on && (
         <p className='wf-node-kind'>
           <code>{node.kind}</code> · <code>{node.id}</code>
         </p>
       )}
-      {node.description && <p>{node.description}</p>}
-      <StepGuide
-        key={node.id}
-        kind={node.kind}
-        label={node.label}
-      />
       {/* CR-019: what the step does, in words; the raw parameters in the technical view. */}
       {shown && (
         <StepSummary

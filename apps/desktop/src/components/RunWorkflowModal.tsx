@@ -79,6 +79,8 @@ interface RunWorkflowModalProps {
   onClose: () => void;
   /** Shows a stored run with its findings in the Workflow tab (WF-098). */
   onOpenRun: (workflowRunId: string) => void;
+  /** A finished "Chạy thử", for the editor behind. */
+  onTrial?: (run: EditorRun) => void;
   /** CR-019: "Chạy thử" of the editor's unsaved definition; nothing is stored. */
   draft?: WorkflowDefinition;
 }
@@ -88,7 +90,7 @@ interface RunWorkflowModalProps {
  * result stays in memory only (closing the dialog drops it) unless "Luôn lưu
  * khi chạy" (the "…" menu) or "Lưu khi chạy" (this dialog) is on. A draft's run is never stored: its version is not saved yet.
  */
-export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, onOpenRun, draft }: RunWorkflowModalProps) {
+export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, onOpenRun, onTrial, draft }: RunWorkflowModalProps) {
   const fileSteps = nodes.filter((node) => FILE_STEPS.has(node.kind));
   // The name of the file declaration (e.g. "HDTH"), like the diagram shows it.
   const names = useStepNames(stepRefsKey(fileSteps));
@@ -203,7 +205,10 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
 
   const runOnce = (day: string, dayFiles: Record<string, string[]>) =>
     draft
-      ? runWorkflowDraft(draft, day, dayFiles)
+      ? runWorkflowDraft(draft, day, dayFiles).then((run) => {
+          onTrial?.(run);
+          return run;
+        })
       : runWorkflowFromEditor(workflowKey, version, day, dayFiles, saveRun, exports ? outputDir : null);
 
   /** One run per day, one after another; a day that fails does not stop the next. */
