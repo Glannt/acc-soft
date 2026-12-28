@@ -861,7 +861,8 @@ fn group_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
         table: grouped,
         group_by: group.by,
         parts: Vec::new(),
-        ..table.clone()
+        files: table.files.clone(),
+        schema: table.schema.clone(),
     };
     let (records_in, records_out) = (table.table.records.len(), grouped.table.records.len());
     Ok(done(

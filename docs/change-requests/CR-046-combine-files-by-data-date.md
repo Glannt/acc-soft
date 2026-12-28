@@ -114,6 +114,14 @@ Một cột được dùng cho nhiều phép; mỗi phép ra một cột riêng,
 
 - `group_table` sao chép cả bảng vào rồi bỏ ngay các dòng vừa chép. Đo 28/12/2026 (bản release, 200.000 dòng, 20 cột, dữ liệu giả): cả bước 1,8–2,2 giây, riêng phần sao chép khoảng 1,0 giây. Bỏ phần này, kết quả không đổi.
 - **Lọc** cũng chép cả bảng trước khi bỏ dòng; chỉ chép dòng và cột được giữ.
+- **Đã làm (CMB-009), 28/12/2026.** Gom còn chép cả bảng lần thứ hai ở bước chạy, và màn kết quả chép cả bảng để hiện 500 dòng; cả hai đã bỏ. Thời gian giữa của 5 lần, bản release, 200.000 dòng, 20 cột, dữ liệu giả; kết quả ra giống hệt trước khi sửa. Chưa tính phần chép thứ hai và màn kết quả, vì phép đo gọi thẳng hàm Gom, Lọc.
+
+  | Bước | Trước | Sau |
+  |---|---|---|
+  | Gom, 100.000 nhóm | 3,8 giây | 0,9 giây |
+  | Gom, 200 nhóm | 3,1 giây | 0,4 giây |
+  | Lọc, giữ 1/10 dòng, 5 cột | 2,3–2,5 giây | 0,2 giây |
+
 - Gộp nối dòng bằng cách chuyển, không chép; so trùng bằng một lượt đi qua dữ liệu, chỉ so từng ô ở mã có trong hai tệp trở lên.
 - Đọc nhiều tệp song song chỉ làm khi số đo cho thấy cần, có giới hạn số luồng, và thứ tự kết quả không phụ thuộc luồng nào xong trước.
 - Số đo cũ ngày 09/12: khoảng nửa thời gian của lần chạy 200.000 + 100.000 dòng là lưu SQLite. Đổi cách lưu ảnh hưởng truy vết (ADR-012), không làm ở đây.

@@ -1323,7 +1323,7 @@ fn joined_files(table: &crate::user_steps::UserTable, used: &Used) -> Vec<TableF
 }
 
 fn filter_table(node_id: &str, table: &crate::user_steps::UserTable, used: &Used) -> FilterTable {
-    let (columns, lines) = (table.columns.clone(), table.table.clone());
+    let lines = &table.table;
     FilterTable {
         node_id: node_id.to_string(),
         file_name: crate::user_steps::file_names(&table.files),
@@ -1331,11 +1331,16 @@ fn filter_table(node_id: &str, table: &crate::user_steps::UserTable, used: &Used
         parts: table.parts.clone(),
         sources: joined_files(table, used),
         sheet: crate::user_steps::sheet_names(&table.files),
-        columns,
+        columns: table.columns.clone(),
         total: lines.records.len(),
         filtered_rows: lines.filtered_rows,
-        issues: lines.issues,
-        rows: lines.records.into_iter().take(FILTER_ROWS_SHOWN).collect(),
+        issues: lines.issues.clone(),
+        rows: lines
+            .records
+            .iter()
+            .take(FILTER_ROWS_SHOWN)
+            .cloned()
+            .collect(),
     }
 }
 

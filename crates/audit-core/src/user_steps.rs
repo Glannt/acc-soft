@@ -119,27 +119,57 @@ pub fn filter_table(input: &UserTable, filter: &TableFilter) -> Result<UserTable
     if let Some(key) = filter.columns.iter().find(|key| !known(key)) {
         return Err(unknown_column(key));
     }
-    let mut output = input.clone();
-    if let Some((column, values)) = &filter.rows {
-        if !known(column) {
-            return Err(unknown_column(column));
+    let wanted = match &filter.rows {
+        Some((column, _)) if !known(column) => return Err(unknown_column(column)),
+        Some((column, values)) => {
+            let values: Vec<String> = values.iter().map(|v| v.trim().to_lowercase()).collect();
+            Some((column, values))
         }
-        let wanted: Vec<String> = values.iter().map(|v| v.trim().to_lowercase()).collect();
-        let before = output.table.records.len();
-        output.table.records.retain(|record| {
+        None => None,
+    };
+    let kept = |record: &&TableRecord| {
+        wanted.as_ref().is_none_or(|(column, values)| {
             record
                 .cells
-                .get(column)
+                .get(*column)
                 .and_then(|cell| cell.raw.as_deref())
-                .is_some_and(|raw| wanted.contains(&raw.trim().to_lowercase()))
-        });
-        output.table.filtered_rows += before - output.table.records.len();
-    }
-    output.columns.retain(|c| filter.columns.contains(&c.key));
-    for record in &mut output.table.records {
-        record.cells.retain(|key, _| filter.columns.contains(key));
-    }
-    Ok(output)
+                .is_some_and(|raw| values.contains(&raw.trim().to_lowercase()))
+        })
+    };
+    // Only what is kept is copied: the input stays in use by other steps.
+    let records: Vec<TableRecord> = input
+        .table
+        .records
+        .iter()
+        .filter(kept)
+        .map(|record| TableRecord {
+            row: record.row,
+            cells: record
+                .cells
+                .iter()
+                .filter(|(key, _)| filter.columns.contains(key))
+                .map(|(key, cell)| (key.clone(), cell.clone()))
+                .collect(),
+            group_rows: record.group_rows.clone(),
+            parts: record.parts.clone(),
+        })
+        .collect();
+    Ok(UserTable {
+        files: input.files.clone(),
+        schema: input.schema.clone(),
+        columns: input
+            .columns
+            .iter()
+            .filter(|c| filter.columns.contains(&c.key))
+            .cloned()
+            .collect(),
+        table: SourceTable {
+            filtered_rows: input.table.filtered_rows + input.table.records.len() - records.len(),
+            ..input.table.with_records(records)
+        },
+        group_by: input.group_by.clone(),
+        parts: input.parts.clone(),
+    })
 }
 
 /// CR-027 "Gom nhóm": like SQL `GROUP BY`. Lines with the same values in
@@ -387,8 +417,7 @@ pub fn group_table(
             }
         })
         .collect();
-    let mut table = input.clone();
-    table.records = records;
+    let mut table = input.with_records(records);
     if !keyless.is_empty() {
         table.issues.push(TableIssue {
             code: "GROUP_KEY_MISSING",

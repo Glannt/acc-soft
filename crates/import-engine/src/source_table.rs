@@ -164,6 +164,20 @@ impl SourceTable {
         !self.issues.iter().any(|issue| issue.blocking)
     }
 
+    /// This table with other records; its own are not copied, they can be
+    /// hundreds of thousands.
+    #[must_use]
+    pub fn with_records(&self, records: Vec<TableRecord>) -> Self {
+        Self {
+            sheet: self.sheet.clone(),
+            header_row: self.header_row,
+            records,
+            blank_rows: self.blank_rows,
+            filtered_rows: self.filtered_rows,
+            issues: self.issues.clone(),
+        }
+    }
+
     /// Adds the lines of the same table read from another file, which is
     /// number `file` of this table's files (LNK-003). Nothing is merged or
     /// dropped; every row keeps its number in its own file.
