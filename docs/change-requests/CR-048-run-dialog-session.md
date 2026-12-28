@@ -42,3 +42,12 @@
 ## 4. Không làm
 
 Dừng giữa một lần chạy đơn; chạy nền khi đóng hộp; thông báo khi cả đợt xong; bỏ qua ngày đã xong khi chạy lại đợt.
+
+## 5. Không báo sạch khi có mã không so được
+
+Tìm ra khi thử trên app thật, 28/12/2026: 3.000/3.000 mã "Không đủ dữ liệu" mà app vẫn ghi "✓ Không phát hiện sai sót". Chủ dự án duyệt sửa cùng ngày: bỏ dấu xanh khi có mã chưa đủ dữ liệu, nêu số mã.
+
+- Bước Đối soát đếm mã **không so được**: có ở cả hai phía mà thiếu giá trị, mã lặp, hoặc chỉ thấy ở một phía khi phía kia còn tệp chưa đọc.
+- **Không** đếm mã đã biết chỉ có ở một phía. Lần chạy có phiếu trả luôn có loại này (301 mã ở mỗi lần chạy thử đã lưu), đếm vào thì không lần chạy nào còn dấu xanh. Báo hay không vẫn theo cấu hình Đối soát và Kiểm tra.
+- Số này hiện ở hộp chạy, bảng các ngày, trang lần chạy và dòng "Chưa đầy đủ" của tệp Excel, và lưu cùng lần chạy. Trạng thái lần chạy không đổi. Lần chạy cũ không có số này.
+- AC-10: mọi mã thiếu giá trị thì không có dấu xanh, có số mã. AC-11: chỉ có mã ở một phía thì vẫn có dấu xanh.

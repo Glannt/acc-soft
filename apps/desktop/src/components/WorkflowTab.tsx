@@ -146,6 +146,8 @@ interface RunSession {
   /** What is being run, in words; `null` when nothing is. */
   progress: string | null;
   start: (dialog: SessionDialog) => void;
+  /** The diagram loaded again after the dialog opened (Chạy right after Lưu). */
+  refresh: (graph: WorkflowGraph) => void;
   /** Shows the dialog again, as it was left. */
   back: () => void;
 }
@@ -160,6 +162,13 @@ export function WorkflowTab(props: WorkflowTabProps = {}) {
   const [hidden, setHidden] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const back = useCallback(() => setHidden(false), []);
+  const refresh = useCallback(
+    ({ key, version, nodes, edges }: WorkflowGraph) =>
+      setDialog((open) =>
+        open?.workflowKey === key && open.version === version.version ? { ...open, nodes, edges } : open,
+      ),
+    [],
+  );
   return (
     <>
       <WorkflowPage
@@ -172,6 +181,7 @@ export function WorkflowTab(props: WorkflowTabProps = {}) {
             setDialog(next);
           },
           back,
+          refresh,
         }}
       />
       {/* Beside the page, not in it: the run page replaces the whole page. */}
@@ -500,6 +510,12 @@ function WorkflowPage({
     !detail && (version === null || graph?.version.version === version)
       ? graph
       : null;
+  const refreshRun = session.refresh;
+  useEffect(() => {
+    if (viewed) {
+      refreshRun(viewed);
+    }
+  }, [viewed, refreshRun]);
   // CR-005: a version with a step no longer in the catalog stays viewable only (its old runs too).
   const removedStep =
     viewed && catalog

@@ -34,8 +34,11 @@ describe("groups of a check step", () => {
     const branch = (port: string, records: number) => ({ port, label: port, records });
     const check = { nodeId: "k", branches: [branch("pass", 3), branch("fail", 1), branch("insufficient", 2)] };
     const classes = { nodeId: "p", branches: [branch("k1", 3), branch("insufficient", 4)] };
-    expect(undecidedSteps([check])).toEqual([{ nodeId: "k", records: 2, groups: true }]);
+    expect(undecidedSteps([check])).toEqual([{ nodeId: "k", records: 2, unit: "nhóm" }]);
     expect(undecidedText([classes, check])).toBe("4 dòng và 2 nhóm");
+    const keys = { nodeId: "ds", branches: [branch("undecided_keys", 3000)] };
+    expect(undecidedText([keys])).toBe("3.000 mã");
+    expect(undecidedText([classes, check, keys])).toBe("4 dòng, 2 nhóm và 3.000 mã");
     expect(undecidedText([{ nodeId: "k", branches: [branch("pass", 3), branch("insufficient", 0)] }])).toBe("");
   });
 });

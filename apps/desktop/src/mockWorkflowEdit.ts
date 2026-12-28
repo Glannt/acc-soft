@@ -1191,6 +1191,28 @@ export async function runWorkflowFromEditor(
   const testMs = Number(localStorage.getItem("acc-soft.mock.run-ms"));
   await wait(testMs || 200);
   const stored = store && testMs > 0;
+  // For the UI tests only: a finished run without findings, with this many keys it could not compare.
+  const undecided = localStorage.getItem("acc-soft.mock.undecided-keys");
+  if (undecided !== null) {
+    return {
+      trial: false,
+      trialReasons: [],
+      status: "COMPLETED",
+      nodes: stepsWithoutData(find(key, version)?.definition).map((node) => ({
+        ...node,
+        status: "SUCCEEDED" as const,
+        branches:
+          node.nodeKind === "reconcile.tables" && Number(undecided) > 0
+            ? [{ port: "undecided_keys", label: "Mã chưa đủ dữ liệu", records: Number(undecided) }]
+            : [],
+      })),
+      workflowRunId: null,
+      auditRunId: null,
+      findings: [],
+      reconciles: [],
+      checks: [],
+    };
+  }
   // The browser cannot read Excel files, so it invents no findings.
   return {
     trial: true,

@@ -604,11 +604,11 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                 </ul>
               )}
               {undecided.length > 0 && (
-                <ul className="run-stopped" aria-label="Dòng chưa đủ dữ liệu">
-                  {undecided.map(({ nodeId, records, groups }) => (
+                <ul className="run-stopped" aria-label="Chưa đủ dữ liệu">
+                  {undecided.map(({ nodeId, records, unit }) => (
                     <li key={nodeId}>
                       Bước “{nodes.find((n) => n.id === nodeId)?.label ?? nodeId}”: {formatNumber(records)}{" "}
-                      {groups ? "nhóm chưa đủ dữ liệu để kết luận" : "dòng chưa đủ dữ liệu để phân loại"}. Chọn bước đó ở “Xem kết quả của”.
+                      {unit} {{ nhóm: "chưa đủ dữ liệu để kết luận", dòng: "chưa đủ dữ liệu để phân loại", mã: "chưa đủ dữ liệu để so" }[unit]}. Chọn bước đó ở “Xem kết quả của”.
                     </li>
                   ))}
                 </ul>

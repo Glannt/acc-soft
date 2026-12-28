@@ -157,6 +157,10 @@ pub struct WorkflowRun {
     pub used: Used,
 }
 
+/// The [`Branch`] of an "Đối soát" step that counts the keys it could not
+/// compare; not a port.
+const UNDECIDED_KEYS: &str = "undecided_keys";
+
 /// CR-044 §5: one output of a "Phân loại" step and how many records it got.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Branch {
@@ -560,6 +564,16 @@ impl AuditHandler<'_> {
             self.unread_before(node, "left"),
             self.unread_before(node, "right"),
         );
+        // Counted like undecided rows, so the run is not shown as clean.
+        let undecided = table.undecided_keys();
+        if undecided > 0 {
+            let keys = Branch {
+                port: UNDECIDED_KEYS.to_string(),
+                label: "Mã chưa đủ dữ liệu".to_string(),
+                records: undecided,
+            };
+            self.used.branches.insert(node.id.clone(), vec![keys]);
+        }
         let records_in = left_table.records.len() + right_table.records.len();
         let count = table.rows.len();
         let comparison_names = set
@@ -1058,15 +1072,17 @@ impl AuditHandler<'_> {
             .filter(|n| before.contains(n.id.as_str()) && PRODUCERS.contains(&n.kind.as_str()))
             .filter(|n| !self.succeeded.contains(&n.id))
             .count();
-        let undecided = self
-            .used
-            .branches
-            .iter()
-            .filter(|(step, _)| before.contains(step.as_str()))
-            .flat_map(|(_, branches)| branches)
-            .filter(|branch| branch.port == "insufficient")
-            .map(|branch| branch.records)
-            .sum();
+        let count_of = |port: &str| -> usize {
+            self.used
+                .branches
+                .iter()
+                .filter(|(step, _)| before.contains(step.as_str()))
+                .flat_map(|(_, branches)| branches)
+                .filter(|branch| branch.port == port)
+                .map(|branch| branch.records)
+                .sum()
+        };
+        let undecided = (count_of("insufficient"), count_of(UNDECIDED_KEYS));
         let unread: Vec<&str> = self
             .used
             .skipped

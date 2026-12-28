@@ -1099,6 +1099,19 @@ const fn truth_code(truth: Truth) -> &'static str {
 }
 
 impl ReconcileTable {
+    /// How many keys could not be compared: on both sides without the values
+    /// it takes, or on one side while files of the other were not read. A key
+    /// known to be on one side only is not in doubt: what to say of it is up
+    /// to the set and the checks.
+    #[must_use]
+    pub fn undecided_keys(&self) -> usize {
+        let in_doubt = |row: &&ReconcileRow| {
+            row.outcome == Outcome::InsufficientData
+                && (row.presence == Presence::Both || row.other_side_unread)
+        };
+        self.rows.iter().filter(in_doubt).count()
+    }
+
     /// Marks the keys that may be in files of the other side not read.
     pub fn mark_unread(&mut self, left: bool, right: bool) {
         for row in &mut self.rows {

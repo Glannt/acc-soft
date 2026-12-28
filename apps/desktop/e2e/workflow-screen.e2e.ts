@@ -131,8 +131,9 @@ test('the ⋯ menu (Lưu, Hủy) stays in view while editing', async ({ page }) 
 test('Hủy asks first when there are unsaved changes; Esc and Ctrl+W are Hủy', async ({ page }) => {
   await createWorkflow(page, 'Hủy sửa');
   const menu = page.getByRole('button', { name: 'Thao tác với bản đang sửa' });
-  // Nothing changed: Esc leaves at once.
+  // Nothing changed: Esc leaves at once (once the editor is there to hear it).
   await startEditing(page);
+  await expect(menu).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
 

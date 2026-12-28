@@ -175,3 +175,50 @@ test("Chạy thử in the editor locks as a real run does, and closes without a 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });
+
+test("a run that could not compare every key is not shown as clean", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("acc-soft.mock.undecided-keys", localStorage.getItem("test.keys") ?? "3000");
+  });
+  const runOnce = async () => {
+    await openWorkflowScreen(page, WORKFLOW);
+    await page.getByRole("button", { name: /^Chạy v\d+…$/ }).click();
+    const chooser = page.waitForEvent("filechooser");
+    await dialogOf(page).getByRole("button", { name: "Chọn tệp…" }).first().click();
+    await (await chooser).setFiles({ name: "mau.xlsx", mimeType: "application/octet-stream", buffer: Buffer.from("x") });
+    await dialogOf(page).getByRole("button", { name: "Chạy", exact: true }).click();
+    await expect(dialogOf(page).getByRole("group", { name: "Kết quả trên sơ đồ" })).toBeVisible();
+  };
+  await runOnce();
+  await expect(dialogOf(page).getByText("✓ Không phát hiện sai sót")).toHaveCount(0);
+  await expect(dialogOf(page).getByRole("list", { name: "Chưa đủ dữ liệu" })).toContainText("3.000 mã chưa đủ dữ liệu để so.");
+
+  await page.evaluate(() => localStorage.setItem("test.keys", "0"));
+  await runOnce();
+  await expect(dialogOf(page).getByText("✓ Không phát hiện sai sót")).toBeVisible();
+});
+
+test("Chạy pressed right after Lưu runs the steps just saved", async ({ page }) => {
+  await openWorkflowScreen(page, WORKFLOW);
+  await startEditing(page);
+  await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /^Lấy một tệp Excel/ }).first().click();
+  await page.getByRole("complementary", { name: "Thuộc tính" }).getByRole("button", { name: "Đổi sang Thư mục Excel" }).click();
+  await saveInEditor(page);
+  // In the page itself: before the diagram has been loaded again.
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const press = () => {
+          const run = document.querySelector<HTMLButtonElement>('button[aria-label^="Chạy v"]');
+          if (run && !run.disabled) {
+            run.click();
+            done();
+          } else {
+            requestAnimationFrame(press);
+          }
+        };
+        press();
+      }),
+  );
+  await expect(dialogOf(page).getByRole("button", { name: "Chọn thư mục…" })).toHaveCount(1);
+});

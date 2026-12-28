@@ -214,24 +214,31 @@ export const INSUFFICIENT_PORT = 'insufficient';
 /** The counts are of groups a "Kiểm tra" step judged (CR-044 §5.2), not of a "Phân loại" step's rows. */
 export const countsGroups = (branches: RunBranch[]) => branches.some(({ port }) => port === 'pass');
 
-/** The steps of a run with undecided rows or groups: such a run is never a clean result. */
+/** The keys an "Đối soát" step could not compare (`UNDECIDED_KEYS` in `workflow.rs`). */
+export const UNDECIDED_KEYS_PORT = 'undecided_keys';
+
+/** What a step's counts are of. */
+type Unit = 'dòng' | 'nhóm' | 'mã';
+
+export const unitOf = (branches: RunBranch[]): Unit =>
+  branches.some(({ port }) => port === UNDECIDED_KEYS_PORT) ? 'mã' : countsGroups(branches) ? 'nhóm' : 'dòng';
+
+/** The steps of a run with undecided rows, groups or keys: such a run is never a clean result. */
 export const undecidedSteps = (
   nodes: { nodeId: string; branches?: RunBranch[] }[],
-): { nodeId: string; records: number; groups: boolean }[] =>
+): { nodeId: string; records: number; unit: Unit }[] =>
   nodes.flatMap(({ nodeId, branches = [] }) =>
     branches
-      .filter(({ port, records }) => port === INSUFFICIENT_PORT && records > 0)
-      .map(({ records }) => ({ nodeId, records, groups: countsGroups(branches) })),
+      .filter(({ port, records }) => (port === INSUFFICIENT_PORT || port === UNDECIDED_KEYS_PORT) && records > 0)
+      .map(({ records }) => ({ nodeId, records, unit: unitOf(branches) })),
   );
 
-/** "3 dòng và 1 nhóm": what a run could not decide; "" when nothing. */
+/** "3 dòng, 1 nhóm và 5 mã": what a run could not decide; "" when nothing. */
 export function undecidedText(nodes: { nodeId: string; branches?: RunBranch[] }[]): string {
   const steps = undecidedSteps(nodes);
-  return [false, true]
-    .map((groups) => {
-      const count = steps.filter((s) => s.groups === groups).reduce((sum, { records }) => sum + records, 0);
-      return count > 0 ? `${formatNumber(count)} ${groups ? 'nhóm' : 'dòng'}` : '';
-    })
-    .filter(Boolean)
-    .join(' và ');
+  const parts = (['dòng', 'nhóm', 'mã'] as const).flatMap((unit) => {
+    const count = steps.filter((s) => s.unit === unit).reduce((sum, { records }) => sum + records, 0);
+    return count > 0 ? `${formatNumber(count)} ${unit}` : [];
+  });
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} và ${parts.at(-1)}` : (parts[0] ?? '');
 }
