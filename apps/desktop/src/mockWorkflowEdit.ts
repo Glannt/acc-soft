@@ -115,10 +115,15 @@ export const catalog: WorkflowCatalog = {
       tableParam("table", "Bảng"),
     ]),
     spec("table.group", "Gom dòng", "Khi muốn nhiều dòng thành một, ví dụ các dòng hàng thành một dòng mỗi đơn.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
-      { name: "group_by", label: "Nhóm theo", kind: { kind: "list", max_items: 3, max_chars: 64 }, required: true },
+      { name: "group_by", label: "Nhóm theo", kind: { kind: "list", max_items: 5, max_chars: 64 }, required: true },
       { name: "once", label: "Lấy 1 lần", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
       { name: "sum", label: "Cộng dồn", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
       { name: "join", label: "Gộp chữ", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
+      { name: "min", label: "Nhỏ nhất", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
+      { name: "max", label: "Lớn nhất", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
+      { name: "by_day", label: "Gom theo ngày", kind: { kind: "list", max_items: 5, max_chars: 64 }, required: false },
+      { name: "by_month", label: "Gom theo tháng", kind: { kind: "list", max_items: 5, max_chars: 64 }, required: false },
+      { name: "count", label: "Đếm số dòng", kind: { kind: "choice", options: ["lines"] }, required: false },
       tableParam("table", "Bảng"),
     ]),
     spec("table.totals", "Tính tổng", "Khi cần tổng của cả bảng để so sánh. Ra một dòng; có ô trống thì tổng đó chưa có giá trị.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE", false)], [fixed("table", "SOURCE_TABLE", false)], [

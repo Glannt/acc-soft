@@ -179,6 +179,7 @@ fn group_and_filter_time() {
             once: keys(1..2),
             sum: keys(10..12),
             join: keys(2..3),
+            ..TableGroup::default()
         };
         measure(&format!("group, {groups} groups"), || {
             group_table(&input.columns, &input.table, &group).unwrap().1

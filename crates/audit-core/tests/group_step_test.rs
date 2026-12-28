@@ -8,7 +8,7 @@ mod common;
 
 use std::collections::BTreeMap;
 
-use audit_core::user_steps::{TableGroup, group_table};
+use audit_core::user_steps::{CountOf, TableGroup, group_table};
 use audit_core::workflow_store::run_draft;
 use common::{save_user_definitions, user_files, user_workbooks};
 use import_engine::source_schema::{ColumnSpec, ColumnType};
@@ -171,6 +171,7 @@ fn step() -> TableGroup {
         once: vec!["total".into()],
         sum: vec!["line".into(), "qty".into()],
         join: vec!["item".into()],
+        ..TableGroup::default()
     }
 }
 
@@ -277,7 +278,7 @@ fn a_step_that_does_not_fit_the_columns_is_refused_with_stable_codes() {
     };
     assert_eq!(codes(by(&[])), ["GROUP_BY_INVALID"]);
     assert_eq!(
-        codes(by(&["invoice", "item", "note", "total"])),
+        codes(by(&["invoice", "item", "note", "total", "line", "qty"])),
         ["GROUP_BY_INVALID"]
     );
     assert_eq!(
@@ -309,6 +310,171 @@ fn a_step_that_does_not_fit_the_columns_is_refused_with_stable_codes() {
         }),
         ["FILTER_COLUMN_UNKNOWN"]
     );
+}
+
+// --- CR-046 §3.5: count, smallest, largest, day and month --------------------
+
+fn at(text: &str) -> CellValue {
+    CellValue::DateTime(chrono::NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S").unwrap())
+}
+
+fn keys(names: &[&str]) -> Vec<String> {
+    names.iter().map(|k| (*k).to_string()).collect()
+}
+
+/// AC-17: exact on amounts, quantities of different scales, negatives; one
+/// blank or invalid line gives no number.
+#[test]
+fn the_smallest_and_largest_are_exact_and_never_skip_a_blank() {
+    let mut input = lines();
+    input[2].cells.get_mut("line").unwrap().value = money(-7);
+    input[5].cells.get_mut("line").unwrap().value = CellValue::Invalid("MONEY_NOT_A_NUMBER");
+    let group = TableGroup {
+        by: keys(&["invoice"]),
+        sum: keys(&["line"]),
+        min: keys(&["line", "qty"]),
+        max: keys(&["line", "qty"]),
+        count: Some(CountOf::Lines),
+        ..TableGroup::default()
+    };
+    let (columns, grouped) = group_table(&columns(), &table(input), &group).unwrap();
+    let shape: Vec<(&str, &str, ColumnType)> = columns
+        .iter()
+        .map(|c| (c.key.as_str(), c.label.as_deref().unwrap(), c.data_type))
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            ("invoice", "invoice", ColumnType::Code),
+            ("line", "line", ColumnType::Money),
+            ("line_min", "line (nhỏ nhất)", ColumnType::Money),
+            ("line_max", "line (lớn nhất)", ColumnType::Money),
+            ("qty_min", "qty (nhỏ nhất)", ColumnType::Quantity),
+            ("qty_max", "qty (lớn nhất)", ColumnType::Quantity),
+            ("row_count", "Số dòng", ColumnType::Quantity),
+        ]
+    );
+    let hd1 = &grouped.records[0];
+    assert_eq!(value(hd1, "line_min"), &money(-7));
+    assert_eq!(value(hd1, "line_max"), &money(300_000));
+    assert_eq!(value(hd1, "qty_min"), &dec("0.25"));
+    assert_eq!(value(hd1, "qty_max"), &dec("1.5"));
+    assert_eq!(value(hd1, "row_count"), &dec("3"));
+    // The value keeps the row it was read from.
+    assert_eq!(hd1.cells["line_min"].row, Some(SourceRow::from(4)));
+    // HD2 has a blank amount, HD3 an unreadable one.
+    assert_eq!(value(&grouped.records[1], "line_min"), &CellValue::Missing);
+    assert_eq!(value(&grouped.records[1], "row_count"), &dec("1"));
+    assert_eq!(
+        value(&grouped.records[2], "line_max"),
+        &CellValue::Invalid("MONEY_NOT_A_NUMBER")
+    );
+}
+
+/// AC-18: 00:00 and 23:59 of one day together, the last day of a month not
+/// with the next month; a blank or unreadable date joins no group.
+#[test]
+fn dates_group_by_calendar_day_or_month() {
+    let columns = vec![
+        column("at", ColumnType::DateTime),
+        column("line", ColumnType::Money),
+    ];
+    let input = table(vec![
+        record(2, &[("at", at("2026-11-30 00:00:00")), ("line", money(1))]),
+        record(3, &[("at", at("2026-11-30 23:59:59")), ("line", money(2))]),
+        record(4, &[("at", at("2026-12-01 00:00:00")), ("line", money(4))]),
+        record(5, &[("at", at("2026-12-31 08:00:00")), ("line", money(8))]),
+        record(6, &[("line", money(16))]),
+        record(
+            7,
+            &[
+                ("at", CellValue::Invalid("NOT_A_DATE_TIME")),
+                ("line", money(32)),
+            ],
+        ),
+    ]);
+    let by = |by_day: &[&str], by_month: &[&str]| TableGroup {
+        by: keys(&["at"]),
+        sum: keys(&["line"]),
+        by_day: keys(by_day),
+        by_month: keys(by_month),
+        ..TableGroup::default()
+    };
+    let shape = |group: &TableGroup| {
+        let (columns, grouped) = group_table(&columns, &input, group).unwrap();
+        let rows: Vec<(String, CellValue, CellValue)> = grouped
+            .records
+            .iter()
+            .map(|r| {
+                let cell = &r.cells["at"];
+                (
+                    cell.raw.clone().unwrap(),
+                    cell.value.clone(),
+                    value(r, "line").clone(),
+                )
+            })
+            .collect();
+        let left_out: Vec<SourceRow> = grouped
+            .issues
+            .iter()
+            .filter(|i| i.code == "GROUP_KEY_MISSING")
+            .flat_map(|i| i.rows.clone())
+            .collect();
+        assert_eq!(left_out, [SourceRow::from(6), SourceRow::from(7)]);
+        (columns[0].data_type, rows)
+    };
+    assert_eq!(
+        shape(&by(&["at"], &[])),
+        (
+            ColumnType::DateTime,
+            vec![
+                ("30/11/2026".into(), at("2026-11-30 00:00:00"), money(3)),
+                ("01/12/2026".into(), at("2026-12-01 00:00:00"), money(4)),
+                ("31/12/2026".into(), at("2026-12-31 00:00:00"), money(8)),
+            ]
+        )
+    );
+    assert_eq!(
+        shape(&by(&[], &["at"])),
+        (
+            ColumnType::Text,
+            vec![
+                ("11/2026".into(), text("11/2026"), money(3)),
+                ("12/2026".into(), text("12/2026"), money(12)),
+            ]
+        )
+    );
+
+    // A second step can group by the made day again.
+    let (columns_1, days) = group_table(&columns, &input, &by(&["at"], &[])).unwrap();
+    let (_, months) = group_table(&columns_1, &days, &by(&[], &["at"])).unwrap();
+    assert_eq!(months.records.len(), 2);
+    assert_eq!(value(&months.records[1], "line"), &money(12));
+
+    let code = |group: TableGroup| group_table(&columns, &input, &group).unwrap_err()[0].code;
+    assert_eq!(code(by(&["at"], &["at"])), "GROUP_DATE_UNIT");
+    assert_eq!(code(by(&["line"], &[])), "GROUP_DATE_UNIT");
+    assert_eq!(
+        code(TableGroup {
+            min: keys(&["at"]),
+            ..by(&["at"], &[])
+        }),
+        "GROUP_EXTREME_TYPE"
+    );
+}
+
+#[test]
+fn a_made_column_never_takes_the_key_of_another() {
+    let mut columns = columns();
+    columns.push(column("line_max", ColumnType::Money));
+    let group = TableGroup {
+        by: keys(&["invoice"]),
+        once: keys(&["line_max"]),
+        max: keys(&["line"]),
+        ..TableGroup::default()
+    };
+    let errors = group_table(&columns, &table(lines()), &group).unwrap_err();
+    assert_eq!(errors[0].code, "GROUP_COLUMN_EXISTS");
 }
 
 // --- In a workflow: Tệp Excel → Gom nhóm → Kiểm tra --------------------------

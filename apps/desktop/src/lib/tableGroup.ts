@@ -7,7 +7,7 @@ import { LINK_KIND, textList } from './tableFilter';
 
 export const GROUP_KIND = 'table.group';
 /** Limits of the step's parameters (`catalog.rs`). */
-export const MAX_GROUP_BY = 3;
+export const MAX_GROUP_BY = 5;
 
 /** What the step does with one column of its input. */
 export type GroupHow = 'by' | 'once' | 'sum' | 'join' | 'drop';
@@ -18,7 +18,34 @@ export const groupOf = (params: Record<string, unknown>): TableGroupParams => ({
   once: textList(params.once),
   sum: textList(params.sum),
   join: textList(params.join),
+  min: textList(params.min),
+  max: textList(params.max),
+  by_day: textList(params.by_day),
+  by_month: textList(params.by_month),
+  ...(params.count === 'lines' ? { count: 'lines' as const } : {}),
 });
+
+/** How a date column is grouped: by the exact time in the file, by day or by month. */
+export type DateUnit = 'time' | 'day' | 'month';
+
+/** What the dialog holds of one column. */
+export interface ColumnChoice {
+  how: GroupHow;
+  min: boolean;
+  max: boolean;
+  unit: DateUnit;
+}
+
+export const choiceOf = (group: TableGroupParams, key: string): ColumnChoice => ({
+  how: howOf(group, key),
+  min: group.min?.includes(key) ?? false,
+  max: group.max?.includes(key) ?? false,
+  unit: group.by_day?.includes(key) ? 'day' : group.by_month?.includes(key) ? 'month' : 'time',
+});
+
+/** Whether a column of `type` has a smallest and a largest value (Rust refuses the others). */
+export const hasExtremes = (type: SchemaColumn['type']) =>
+  type === 'MONEY' || type === 'QUANTITY' || type === 'DATE_TIME';
 
 /**
  * The "Nhóm theo" columns of the last Gom nhóm step on the way to a step, when
@@ -51,27 +78,52 @@ export function hows(type: SchemaColumn['type']): GroupHow[] {
 
 /** Parameters from a choice per column; empty lists are left out (the validator wants 1..n items). */
 export function groupParams(
-  choice: Record<string, GroupHow>,
+  choice: Record<string, ColumnChoice>,
   order: string[],
+  count = false,
 ): Record<string, unknown> {
-  const of = (how: GroupHow) => order.filter((key) => choice[key] === how);
-  const params: Record<string, unknown> = { group_by: of('by') };
-  for (const how of ['once', 'sum', 'join'] as const) {
-    if (of(how).length > 0) params[how] = of(how);
-  }
-  return params;
+  const of = (test: (c: ColumnChoice) => boolean) =>
+    order.filter((key) => choice[key] && test(choice[key]));
+  const lists = {
+    once: of((c) => c.how === 'once'),
+    sum: of((c) => c.how === 'sum'),
+    join: of((c) => c.how === 'join'),
+    // A grouping column has one value per group.
+    min: of((c) => c.min && c.how !== 'by'),
+    max: of((c) => c.max && c.how !== 'by'),
+    by_day: of((c) => c.how === 'by' && c.unit === 'day'),
+    by_month: of((c) => c.how === 'by' && c.unit === 'month'),
+  };
+  return {
+    group_by: of((c) => c.how === 'by'),
+    ...Object.fromEntries(Object.entries(lists).filter(([, keys]) => keys.length > 0)),
+    ...(count ? { count: 'lines' } : {}),
+  };
 }
 
-/** The grouped table's columns, as Rust gives them: the chosen ones in input order; a joined column is text. */
-export const groupedColumns = (
-  columns: SchemaColumn[],
-  group: TableGroupParams,
-): SchemaColumn[] =>
-  columns
-    .filter((c) => howOf(group, c.key) !== 'drop')
-    .map((c) =>
-      group.join?.includes(c.key) ? { ...c, type: 'TEXT' as const } : c,
-    );
+/**
+ * The grouped table's columns, as Rust gives them (`TableGroup::columns`): the
+ * chosen ones in input order, a joined column or a month as text, each
+ * followed by its smallest and largest; then the number of lines.
+ */
+export function groupedColumns(columns: SchemaColumn[], group: TableGroupParams): SchemaColumn[] {
+  const made = (key: string, label: string, type: SchemaColumn['type']): SchemaColumn => ({
+    key,
+    label,
+    type,
+    required: false,
+  });
+  const out = columns.flatMap((c) => {
+    const name = c.label ?? c.letter ?? c.key;
+    const text = group.join?.includes(c.key) || group.by_month?.includes(c.key);
+    return [
+      ...(howOf(group, c.key) === 'drop' ? [] : [text ? { ...c, type: 'TEXT' as const } : c]),
+      ...(group.min?.includes(c.key) ? [made(`${c.key}_min`, `${name} (nhỏ nhất)`, c.type)] : []),
+      ...(group.max?.includes(c.key) ? [made(`${c.key}_max`, `${name} (lớn nhất)`, c.type)] : []),
+    ];
+  });
+  return group.count ? [...out, made('row_count', 'Số dòng', 'QUANTITY')] : out;
+}
 
 /** What still blocks the step, in plain words (Rust checks again when it runs). */
 export function groupProblems(group: TableGroupParams): string[] {
@@ -79,13 +131,8 @@ export function groupProblems(group: TableGroupParams): string[] {
   if (group.group_by.length === 0 || group.group_by.length > MAX_GROUP_BY) {
     problems.push(`Chọn 1–${MAX_GROUP_BY} cột “Nhóm theo”.`);
   }
-  if (
-    (group.once?.length ?? 0) +
-      (group.sum?.length ?? 0) +
-      (group.join?.length ?? 0) ===
-    0
-  ) {
-    problems.push('Chọn ít nhất một cột để lấy.');
+  if (!group.count && [group.once, group.sum, group.join, group.min, group.max].every((keys) => !keys?.length)) {
+    problems.push('Chọn ít nhất một cột để lấy, hoặc đếm số dòng.');
   }
   return problems;
 }

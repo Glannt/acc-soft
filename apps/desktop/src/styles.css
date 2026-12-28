@@ -3093,3 +3093,22 @@ tr.is-clickable:focus-visible {
 .report-tables-bar [role='tab'] {
   gap: 6px;
 }
+
+/* CR-046 §3.5: how a column is taken, its smallest / largest beside it. */
+.group-how {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.group-extreme {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.group-how > :first-child {
+  flex: 1 1 180px;
+}

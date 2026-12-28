@@ -835,25 +835,9 @@ fn group_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
     let Some(table) = table_input(inputs.one("table"), node, "table").or_else(failed)? else {
         return failed("NODE_INPUT_INVALID");
     };
-    let texts = |name: &str| -> Vec<String> {
-        node.params
-            .get(name)
-            .and_then(Value::as_array)
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let group = user_steps::TableGroup {
-        by: texts("group_by"),
-        once: texts("once"),
-        sum: texts("sum"),
-        join: texts("join"),
-    };
+    // The step's parameters are the group's fields; the validator knows them all.
+    let group: user_steps::TableGroup = serde_json::from_value(Value::Object(node.params.clone()))
+        .or_else(|_| failed("NODE_PARAM_INVALID"))?;
     let (columns, grouped) = user_steps::group_table(&table.columns, &table.table, &group)
         .or_else(|errors| failed(errors.first().map_or("NODE_PARAM_INVALID", |e| e.code)))?;
     let grouped = UserTable {

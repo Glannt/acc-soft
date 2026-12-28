@@ -207,12 +207,19 @@ export function StepSummary({
       ["Lấy 1 lần", list(node.params.once)],
       ["Cộng dồn", list(node.params.sum)],
       ["Gộp chữ", list(node.params.join)],
+      ["Nhỏ nhất", list(node.params.min)],
+      ["Lớn nhất", list(node.params.max)],
     ];
+    const by = list(node.params.group_by).map(
+      (key) =>
+        col(key) +
+        (list(node.params.by_day).includes(key) ? " (theo ngày)" : list(node.params.by_month).includes(key) ? " (theo tháng)" : ""),
+    );
     body = (
       <>
         <p>
-          Mỗi nhóm <strong>{list(node.params.group_by).map(col).join(" + ") || "(chưa chọn)"}</strong> thành một dòng;
-          mỗi dòng giữ các dòng nguồn của nó.
+          Mỗi nhóm <strong>{by.join(" + ") || "(chưa chọn)"}</strong> thành một dòng;
+          mỗi dòng giữ các dòng nguồn của nó.{node.params.count === "lines" && " Có đếm số dòng của nhóm."}
         </p>
         <div className="wf-summary-blocks">
           {parts

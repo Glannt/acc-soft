@@ -176,6 +176,7 @@ fn a_group_over_two_files_lists_the_rows_of_each_file() {
         once: Vec::new(),
         sum: vec!["amount".into()],
         join: Vec::new(),
+        ..TableGroup::default()
     };
     let (columns, table) = group_table(&input.columns, &input.table, &group).unwrap();
     (input.columns, input.table, input.group_by) = (columns, table, group.by);
@@ -205,6 +206,7 @@ fn a_value_taken_from_another_file_of_the_group_keeps_its_file() {
         once: vec!["amount".into()],
         sum: Vec::new(),
         join: Vec::new(),
+        ..TableGroup::default()
     };
     let (_, table) = group_table(&input.columns, &input.table, &group).unwrap();
     assert_eq!(

@@ -112,7 +112,7 @@ Danh mục bước:
 | Gộp các tệp (CR-046, chưa làm) | danh sách tệp | bảng đã gộp, đơn trùng | Nối các tệp thành một bảng; mỗi đơn lấy từ một tệp (§5.11) |
 | Thư mục Excel | tín hiệu | bảng | Bước cũ, chọn tệp theo ngày trong tên. Khi có hai bước trên thì chỉ mở và chạy quy trình cũ |
 | Lọc bảng | bảng | bảng | Giữ cột đã chọn và dòng có giá trị đã chọn |
-| Gom nhóm | bảng | bảng | Gom dòng theo 1–3 cột; mỗi cột còn lại: Bỏ / Lấy 1 lần / Cộng dồn / Gộp chữ |
+| Gom nhóm | bảng | bảng | Gom dòng theo 1–5 cột; mỗi cột còn lại: Bỏ / Lấy 1 lần / Cộng dồn / Gộp chữ |
 | Tính tổng | bảng trái (bắt buộc), bảng phải | bảng một dòng | Mỗi tổng cộng các cột Tiền hoặc Số lượng đã chọn |
 | Ghép bảng (chưa làm) | bảng trái, bảng phải | bảng | Nối mỗi dòng trái với các dòng phải thỏa điều kiện (§5.12) |
 | Phân loại (chưa làm) | bảng | một bảng cho mỗi loại | Gắn loại do người dùng đặt cho từng dòng (§5.13) |
@@ -148,7 +148,8 @@ Danh mục bước:
   - Cộng dồn: chỉ Tiền / Số lượng; ô trống hoặc không hợp lệ → ô của nhóm chưa đủ dữ liệu.
   - Gộp chữ: các chữ khác nhau nối bằng ", ".
   - Dòng trống ở cột nhóm: không vào nhóm nào, liệt kê `GROUP_KEY_MISSING`.
-  - CR-046 §3.5, chưa làm: Đếm số dòng, Nhỏ nhất, Lớn nhất, gom ngày theo ngày hoặc tháng, tối đa 5 cột nhóm, Tách thành cột theo các giá trị người dùng khai (giá trị lạ vào cột "Ngoài danh sách" và được nêu tên).
+  - Đếm số dòng; Nhỏ nhất, Lớn nhất cho Tiền, Số lượng, Ngày giờ, mỗi phép một cột riêng cạnh cách lấy của cột, có ô trống thì chưa đủ dữ liệu; cột Ngày giờ gom được theo ngày hoặc theo tháng (CR-046 §3.5).
+  - CR-046 §3.5, chưa làm: Tách thành cột theo các giá trị người dùng khai (giá trị lạ vào cột "Ngoài danh sách" và được nêu tên).
 - **Tính tổng**: tối đa 50 tổng, mỗi tổng tối đa 20 cột cùng kiểu (Tiền hoặc Số lượng), từ bảng trái hoặc phải; không làm tròn; ô trống / không hợp lệ → tổng đó không có giá trị (`TOTALS_VALUE_UNKNOWN`, liệt kê dòng); bảng rỗng → 0 kèm `TOTALS_NO_ROWS` (chờ Q-34.2). Chỉ cộng, không so; bước Kiểm tra phía sau so các tổng.
 
 ### 5.5 Đối soát hai tệp

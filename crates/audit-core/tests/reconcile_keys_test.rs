@@ -210,6 +210,7 @@ fn an_old_definition_reads_hashes_and_reconciles_as_before() {
         once: vec!["gross".into()],
         sum: vec!["line_total".into()],
         join: Vec::new(),
+        ..TableGroup::default()
     };
     let (columns, grouped) = group_table(&left_columns(), &lines, &step).unwrap();
     let issues: Vec<(&str, &[SourceRow])> = grouped

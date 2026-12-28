@@ -8,8 +8,10 @@
 //! are personal settings checked by the user (Q-4), labelled
 //! [`USER_DEFINED`], not accountant-approved rules.
 
+use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
+use chrono::NaiveTime;
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::{ColumnSpec, ColumnType, SourceSchema};
 use import_engine::source_table::{
@@ -22,7 +24,8 @@ use crate::criteria::{self, Classification, CriteriaSet, Outcome, Placed, Record
 use crate::definition_store::DefinitionKind;
 use crate::finding::{Finding, Severity};
 use crate::reconcile_tables::{
-    Aggregation, BlankAs, Presence, ReconcileSet, ReconcileTable, Term, add_values, side_value,
+    Aggregation, BlankAs, Presence, ReconcileSet, ReconcileTable, Term, add_values, order_values,
+    side_value,
 };
 
 /// `evidence.origin` of a finding made by a user-defined check.
@@ -187,9 +190,27 @@ pub struct TableGroup {
     pub sum: Vec<String>,
     /// Text of the lines, distinct values joined with ", " (Chữ / Mã only).
     pub join: Vec<String>,
+    /// CR-046 §3.5: smallest and largest value of the lines (Tiền, Số lượng,
+    /// Ngày giờ), each a column of its own beside what the lists above take.
+    pub min: Vec<String>,
+    pub max: Vec<String>,
+    /// Adds the number of lines of the group as [`COUNT_KEY`].
+    pub count: Option<CountOf>,
+    /// Columns of `by` grouped by calendar day or month, not by the exact time.
+    pub by_day: Vec<String>,
+    pub by_month: Vec<String>,
 }
 
-pub const MAX_GROUP_BY: usize = 3;
+/// What a "Gom dòng" step counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CountOf {
+    Lines,
+}
+
+pub const MAX_GROUP_BY: usize = 5;
+/// Key of the counted lines.
+pub const COUNT_KEY: &str = "row_count";
 /// What joined values are separated by.
 pub const JOIN_SEPARATOR: &str = ", ";
 
@@ -199,7 +220,8 @@ pub(crate) fn made(value: CellValue) -> TableCell {
     let raw = match &value {
         CellValue::Money(amount) => Some(amount.to_string()),
         CellValue::Decimal(text) | CellValue::Text(text) => Some(text.clone()),
-        _ => None,
+        CellValue::DateTime(at) => Some(at.format("%d/%m/%Y %H:%M:%S").to_string()),
+        CellValue::Missing | CellValue::Invalid(_) => None,
     };
     TableCell {
         raw,
@@ -237,6 +259,37 @@ fn once_cell(lines: &[&TableRecord], key: &str) -> TableCell {
     }
 }
 
+/// The cell with the smallest (`Less`) or largest (`Greater`) value, with its
+/// own source row. One blank or invalid line makes it unknown, as for a sum.
+fn extreme_cell(lines: &[&TableRecord], key: &str, wanted: Ordering) -> TableCell {
+    let mut best: Option<(&TableCell, SourceRow)> = None;
+    for line in lines {
+        let Some(cell) = line.cells.get(key) else {
+            return made(CellValue::Missing);
+        };
+        match (&cell.value, best) {
+            (CellValue::Missing, _) => return made(CellValue::Missing),
+            (CellValue::Invalid(code), _) => return made(CellValue::Invalid(code)),
+            (_, None) => best = Some((cell, line.row)),
+            (value, Some((so_far, _))) => match order_values(value, &so_far.value) {
+                Some(order) if order == wanted => best = Some((cell, line.row)),
+                Some(_) => {}
+                None => return made(CellValue::Invalid("NOT_COMPARABLE")),
+            },
+        }
+    }
+    best.map_or_else(
+        || made(CellValue::Missing),
+        |(cell, row)| {
+            let mut cell = cell.clone();
+            if cell.row.is_none() && row != lines[0].row {
+                cell.row = Some(row);
+            }
+            cell
+        },
+    )
+}
+
 /// Distinct texts of the lines, in order, joined; blank lines are skipped,
 /// all blank = blank; an invalid cell makes the value invalid.
 fn joined(lines: &[&TableRecord], key: &str) -> CellValue {
@@ -260,6 +313,16 @@ fn joined(lines: &[&TableRecord], key: &str) -> CellValue {
     }
 }
 
+fn made_column(key: String, label: String, data_type: ColumnType) -> ColumnSpec {
+    ColumnSpec {
+        key,
+        label: Some(label),
+        letter: None,
+        data_type,
+        required: false,
+    }
+}
+
 impl TableGroup {
     /// Checks the step against the input columns.
     ///
@@ -273,6 +336,41 @@ impl TableGroup {
                 "GROUP_BY_INVALID",
                 format!("Chọn 1–{MAX_GROUP_BY} cột để nhóm theo."),
             ));
+        }
+        for key in self.by_day.iter().chain(&self.by_month) {
+            let date = columns
+                .iter()
+                .any(|c| &c.key == key && c.data_type == ColumnType::DateTime);
+            if !date
+                || !self.by.contains(key)
+                || (self.by_day.contains(key) && self.by_month.contains(key))
+            {
+                errors.push(ProfileError::new(
+                    "GROUP_DATE_UNIT",
+                    format!(
+                        "Cột “{key}”: chỉ gom theo ngày hoặc theo tháng cho cột Ngày giờ đang “Nhóm theo”."
+                    ),
+                ));
+            }
+        }
+        for key in self.min.iter().chain(&self.max) {
+            match columns.iter().find(|c| &c.key == key) {
+                None => errors.push(unknown_column(key)),
+                Some(c)
+                    if !matches!(
+                        c.data_type,
+                        ColumnType::Money | ColumnType::Quantity | ColumnType::DateTime
+                    ) || self.by.contains(key) =>
+                {
+                    errors.push(ProfileError::new(
+                        "GROUP_EXTREME_TYPE",
+                        format!(
+                            "Cột “{key}”: chỉ lấy nhỏ nhất, lớn nhất được cột Tiền, Số lượng hoặc Ngày giờ không dùng để nhóm."
+                        ),
+                    ));
+                }
+                Some(_) => {}
+            }
         }
         let mut seen = BTreeSet::new();
         // `Some(true)`: summed, `Some(false)`: joined.
@@ -311,11 +409,68 @@ impl TableGroup {
                 }
             }
         }
+        let mut keys = BTreeSet::new();
+        for column in self.columns(columns) {
+            if !keys.insert(column.key.clone()) {
+                errors.push(ProfileError::new(
+                    "GROUP_COLUMN_EXISTS",
+                    format!("Hai cột ra cùng mã “{}”.", column.key),
+                ));
+            }
+        }
         if errors.is_empty() {
             Ok(())
         } else {
             Err(errors)
         }
+    }
+
+    /// Identity of a line's group: as `group_of`, but the calendar day or
+    /// month for the columns grouped so. `None`: a blank or unreadable key.
+    fn group_of(&self, record: &TableRecord) -> Option<Vec<String>> {
+        self.by
+            .iter()
+            .map(|key| match self.date_cell(record, key) {
+                Some(cell) => cell.raw,
+                None => group_of(record, std::slice::from_ref(key))?.pop(),
+            })
+            .collect()
+    }
+
+    /// The day or month a line's cell falls in; `None` for a column that is
+    /// grouped by its value.
+    fn date_cell(&self, record: &TableRecord, key: &str) -> Option<TableCell> {
+        let day = self.by_day.iter().any(|k| k == key);
+        if !day && !self.by_month.iter().any(|k| k == key) {
+            return None;
+        }
+        let Some(CellValue::DateTime(at)) = record.cells.get(key).map(|c| &c.value) else {
+            return Some(made(CellValue::Missing));
+        };
+        Some(if day {
+            TableCell {
+                raw: Some(at.format("%d/%m/%Y").to_string()),
+                ..made(CellValue::DateTime(at.date().and_time(NaiveTime::MIN)))
+            }
+        } else {
+            made(CellValue::Text(at.format("%m/%Y").to_string()))
+        })
+    }
+
+    /// The cell of a column the step adds: a smallest, a largest or the count.
+    fn extra_cell(&self, lines: &[&TableRecord], key: &str) -> TableCell {
+        for (list, end, wanted) in [
+            (&self.min, "_min", Ordering::Less),
+            (&self.max, "_max", Ordering::Greater),
+        ] {
+            if let Some(source) = list
+                .iter()
+                .find(|k| key.strip_prefix(k.as_str()) == Some(end))
+            {
+                return extreme_cell(lines, source, wanted);
+            }
+        }
+        made(CellValue::Decimal(lines.len().to_string()))
     }
 
     fn chosen(&self, key: &str) -> bool {
@@ -325,20 +480,41 @@ impl TableGroup {
     }
 
     /// The columns of the grouped table, in the order of the input: the
-    /// chosen ones; a joined column is text.
+    /// chosen ones, a joined column or a month as text, each followed by its
+    /// smallest and largest; then the number of lines.
     #[must_use]
     pub fn columns(&self, input: &[ColumnSpec]) -> Vec<ColumnSpec> {
-        input
-            .iter()
-            .filter(|c| self.chosen(&c.key))
-            .map(|c| {
+        let mut out = Vec::new();
+        for c in input {
+            if self.chosen(&c.key) {
                 let mut c = c.clone();
-                if self.join.contains(&c.key) {
+                if self.join.contains(&c.key) || self.by_month.contains(&c.key) {
                     c.data_type = ColumnType::Text;
                 }
-                c
-            })
-            .collect()
+                out.push(c);
+            }
+            for (list, end, words) in [
+                (&self.min, "min", "nhỏ nhất"),
+                (&self.max, "max", "lớn nhất"),
+            ] {
+                if list.contains(&c.key) {
+                    let name = c.label.as_ref().or(c.letter.as_ref()).unwrap_or(&c.key);
+                    out.push(made_column(
+                        format!("{}_{end}", c.key),
+                        format!("{name} ({words})"),
+                        c.data_type,
+                    ));
+                }
+            }
+        }
+        if self.count.is_some() {
+            out.push(made_column(
+                COUNT_KEY.to_string(),
+                "Số dòng".to_string(),
+                ColumnType::Quantity,
+            ));
+        }
+        out
     }
 }
 
@@ -362,7 +538,7 @@ pub fn group_table(
     let mut members: BTreeMap<Vec<String>, Vec<&TableRecord>> = BTreeMap::new();
     let mut keyless = Vec::new();
     for record in &input.records {
-        match group_of(record, &group.by) {
+        match group.group_of(record) {
             Some(key) => {
                 if !members.contains_key(&key) {
                     order.push(key.clone());
@@ -381,12 +557,14 @@ pub fn group_table(
             let mut cells = BTreeMap::new();
             for column in &columns {
                 let key = column.key.as_str();
-                let cell = if group.by.iter().any(|k| k == key) {
-                    first
-                        .cells
-                        .get(key)
-                        .cloned()
-                        .unwrap_or_else(|| made(CellValue::Missing))
+                let cell = if group.by.contains(&column.key) {
+                    group.date_cell(first, &column.key).unwrap_or_else(|| {
+                        first
+                            .cells
+                            .get(key)
+                            .cloned()
+                            .unwrap_or_else(|| made(CellValue::Missing))
+                    })
                 } else if group.once.iter().any(|k| k == key) {
                     once_cell(lines, key)
                 } else if group.sum.iter().any(|k| k == key) {
@@ -401,8 +579,10 @@ pub fn group_table(
                         Aggregation::SumByKey,
                         BlankAs::Unknown,
                     ))
-                } else {
+                } else if group.join.iter().any(|k| k == key) {
                     made(joined(lines, key))
+                } else {
+                    group.extra_cell(lines, key)
                 };
                 if matches!(cell.value, CellValue::Invalid(_)) {
                     unknown.entry(key).or_default().push(first.row);
@@ -424,7 +604,12 @@ pub fn group_table(
             blocking: false,
             column: None,
             rows: keyless,
-            message: "Dòng để trống ở cột nhóm theo: không xếp được vào nhóm nào.".to_string(),
+            message: if group.by_day.is_empty() && group.by_month.is_empty() {
+                "Dòng để trống ở cột nhóm theo: không xếp được vào nhóm nào.".to_string()
+            } else {
+                "Dòng để trống hoặc sai ngày ở cột nhóm theo: không xếp được vào nhóm nào."
+                    .to_string()
+            },
         });
     }
     for (key, rows) in unknown {

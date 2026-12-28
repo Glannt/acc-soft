@@ -602,6 +602,22 @@ impl Num {
     }
 }
 
+/// Which of two values of one column is larger; `None` when they are not two
+/// amounts, two quantities or two dates, or cannot be compared exactly.
+pub(crate) fn order_values(a: &CellValue, b: &CellValue) -> Option<std::cmp::Ordering> {
+    if let (CellValue::DateTime(a), CellValue::DateTime(b)) = (a, b) {
+        return Some(a.cmp(b));
+    }
+    match (Num::of(a)?, Num::of(b)?) {
+        (Num::Money(a), Num::Money(b)) => Some(a.cmp(&b)),
+        (Num::Dec(a, sa), Num::Dec(b, sb)) => {
+            let scale = sa.max(sb);
+            Some(rescale(a, sa, scale)?.cmp(&rescale(b, sb, scale)?))
+        }
+        _ => None,
+    }
+}
+
 /// Sum of ±terms over the records of one key on one side (also a summed
 /// column of a "Gom nhóm" step, CR-027).
 pub(crate) fn side_value(

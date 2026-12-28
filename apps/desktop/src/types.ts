@@ -540,6 +540,14 @@ export interface TableGroupParams {
   sum?: string[];
   /** Distinct texts of the group, joined with ", ". */
   join?: string[];
+  /** CR-046 §3.5: smallest / largest value of the lines, each a column of its own. */
+  min?: string[];
+  max?: string[];
+  /** Adds the number of lines of the group. */
+  count?: "lines";
+  /** Columns of `group_by` grouped by calendar day or month. */
+  by_day?: string[];
+  by_month?: string[];
 }
 
 /** A source schema as stored in the definition store. */

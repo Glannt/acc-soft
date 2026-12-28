@@ -472,7 +472,7 @@ pub const CATALOG: &[NodeSpec] = &[
                 name: "group_by",
                 label: "Nhóm theo",
                 kind: ParamKind::List {
-                    max_items: 3,
+                    max_items: 5,
                     max_chars: 64,
                 },
                 required: true,
@@ -501,6 +501,50 @@ pub const CATALOG: &[NodeSpec] = &[
                 kind: ParamKind::List {
                     max_items: 200,
                     max_chars: 64,
+                },
+                required: false,
+            },
+            ParamSpec {
+                name: "min",
+                label: "Nhỏ nhất",
+                kind: ParamKind::List {
+                    max_items: 200,
+                    max_chars: 64,
+                },
+                required: false,
+            },
+            ParamSpec {
+                name: "max",
+                label: "Lớn nhất",
+                kind: ParamKind::List {
+                    max_items: 200,
+                    max_chars: 64,
+                },
+                required: false,
+            },
+            ParamSpec {
+                name: "by_day",
+                label: "Gom theo ngày",
+                kind: ParamKind::List {
+                    max_items: 5,
+                    max_chars: 64,
+                },
+                required: false,
+            },
+            ParamSpec {
+                name: "by_month",
+                label: "Gom theo tháng",
+                kind: ParamKind::List {
+                    max_items: 5,
+                    max_chars: 64,
+                },
+                required: false,
+            },
+            ParamSpec {
+                name: "count",
+                label: "Đếm số dòng",
+                kind: ParamKind::Choice {
+                    options: &["lines"],
                 },
                 required: false,
             },
