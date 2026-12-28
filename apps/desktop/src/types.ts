@@ -1069,7 +1069,7 @@ export interface FileSummary {
 }
 
 /** Why a run left a file out (CR-046 §3.1). */
-export type SkipReason = "UNTICKED" | "OTHER_PICKED" | "NAME_FILTER" | "NO_DAY_IN_NAME" | "BROKEN";
+export type SkipReason = "UNTICKED" | "OTHER_PICKED" | "NAME_FILTER" | "NO_DAY_IN_NAME" | "OTHER_DAY" | "BROKEN";
 
 /** The files of one step's folder a run over `from`–`to` leaves out. */
 export interface LeftOutFiles {

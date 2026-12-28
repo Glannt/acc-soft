@@ -13,6 +13,8 @@ use audit_core::user_steps::UserReconciled;
 use audit_core::workflow_store::{
     EditorRun, RunOptions, create_workflow, rerun, run_detail, run_with, save_editor_run,
 };
+use calamine::{Data, Reader, open_workbook_auto};
+use import_engine::source_table::CellValue;
 use rusqlite::Connection;
 use rust_xlsxwriter::Workbook;
 use serde_json::{Value, json};
@@ -314,4 +316,139 @@ fn stored_and_repeated_runs_keep_the_files_left_out() {
     let mut bad: Value = inputs;
     bad["skipped"] = json!({ "hd": [{ "file_name": "x" }] });
     assert!(save_editor_run(&mut case.conn, &case.key, 1, DAY, &bad).is_err());
+}
+
+/// A file named for another day is told only when its lines are of this day,
+/// and not of the day of its name; one that cannot be opened always is.
+#[test]
+fn a_file_named_for_another_day_is_judged_by_its_lines() {
+    let (mut case, dir) = case();
+    let lines = |name: &str, day: &str| workbook(&dir, name, &HEADER, &[("HD3", day, 7)]);
+    let honest = lines("HD 3.12.2026.xlsx", "03/12/2026 10:00");
+    let run = case.run("hd", &honest, SkipReason::OtherDay, false);
+    assert_eq!(run.skipped["hd"].len(), 0);
+    assert_eq!(run.status, RunStatus::Completed);
+
+    let wrong = lines("HD 4.12.2026.xlsx", "02/12/2026 10:00");
+    let run = case.run("hd", &wrong, SkipReason::OtherDay, false);
+    let file = &run.skipped["hd"][0];
+    assert_eq!(file.days.as_deref().unwrap(), ["2026-12-02".to_string()]);
+    assert_eq!(run.status, RunStatus::Partial);
+    assert_eq!(unread(&run.reconciles[0]), ["HD3"]);
+
+    let broken = dir.join("HD 5.12.2026.xlsx");
+    std::fs::write(&broken, "không phải Excel").unwrap();
+    let run = case.run("hd", &broken, SkipReason::OtherDay, false);
+    assert_eq!(run.skipped["hd"][0].reason, SkipReason::Broken);
+    assert_eq!(run.status, RunStatus::Partial);
+}
+
+/// Ordered on the 2nd, sold on the 3rd, in the file of the 3rd: no gap in the
+/// run of the 2nd.
+#[test]
+fn an_earlier_date_on_a_line_of_the_named_day_is_no_gap() {
+    use audit_core::skipped::resolve;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("HD 3.12.2026.xlsx");
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    for (col, (label, value)) in (0..).zip([
+        ("Mã", "HD1"),
+        ("Đặt", "02/12/2026 09:00"),
+        ("Bán", "03/12/2026 09:00"),
+    ]) {
+        sheet.write_string(0, col, label).unwrap();
+        sheet.write_string(1, col, value).unwrap();
+    }
+    book.save(&path).unwrap();
+    let schema = serde_json::from_value(json!({
+        "name": "S", "code": "S", "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [
+            { "key": "a", "label": "Đặt", "type": "DATE_TIME" },
+            { "key": "b", "label": "Bán", "type": "DATE_TIME" }
+        ]
+    }))
+    .unwrap();
+    let left = |reason| {
+        let rest = FolderRest::Look {
+            from: DAY.into(),
+            to: DAY.into(),
+            files: vec![LeftOut {
+                path: path.clone(),
+                reason,
+            }],
+        };
+        resolve(&rest, (&schema, "v1"), None)
+    };
+    assert_eq!(left(SkipReason::OtherDay), []);
+    assert!(left(SkipReason::Unticked)[0].affects);
+}
+
+/// "Dò và ghép" behind the folder does not say "not found", and "Xuất Excel"
+/// names the file.
+#[test]
+fn the_link_and_export_steps_know_of_the_file() {
+    let (mut case, dir) = case();
+    let left = workbook(
+        &dir,
+        "HD-B.xlsx",
+        &HEADER,
+        &[("HD3", "02/12/2026 10:00", 7)],
+    );
+    let edge = |from: &str, port: &str, to: &str, input: &str| json!({ "from": { "node": from, "port": port }, "to": { "node": to, "port": input } });
+    let definition = json!({
+        "schema_version": 1, "name": "Ghép",
+        "nodes": [
+            { "id": "start", "type": "trigger.manual", "params": {} },
+            { "id": "hd", "type": "source.folder", "params": { "schema": "hd" } },
+            { "id": "bc", "type": "source.folder", "params": { "schema": "bc" } },
+            { "id": "link", "type": "table.link", "params": { "link": {
+                "id": "k", "name": "Hóa đơn", "keys": [{ "left": "code", "right": "code" }],
+                "columns": [{ "side": "left", "column": "code", "key": "code", "name": "Mã" }]
+            } } },
+            { "id": "pair", "type": "reconcile.tables", "params": { "set": "pair" } },
+            { "id": "out", "type": "output.excel", "params": { "mode": "report", "name": "Kết quả" } }
+        ],
+        "edges": [
+            edge("start", "start", "hd", "start"), edge("start", "start", "bc", "start"),
+            edge("bc", "table", "link", "left"), edge("hd", "table", "link", "right"),
+            edge("hd", "table", "pair", "left"), edge("bc", "table", "pair", "right"),
+            edge("pair", "findings", "out", "findings")
+        ]
+    });
+    case.key = create_workflow(&case.conn, "LOCAL_USER", "Ghép", &definition.to_string()).unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let rest = FolderRest::Look {
+        from: DAY.into(),
+        to: DAY.into(),
+        files: vec![LeftOut {
+            path: left,
+            reason: SkipReason::Unticked,
+        }],
+    };
+    let options = RunOptions {
+        rest: [("hd".to_string(), rest)].into(),
+        output_dir: Some(out.path().to_path_buf()),
+        ..RunOptions::default()
+    };
+    let run = run_with(&mut case.conn, &case.key, 1, DAY, &case.files, options).unwrap();
+    let linked = run.filters.iter().find(|t| t.node_id == "link").unwrap();
+    let results: Vec<_> = linked
+        .rows
+        .iter()
+        .map(|row| match &row.cells["k_result"].value {
+            CellValue::Text(text) => text.as_str(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(results, ["Có khớp", "Không ghép được"]);
+
+    let mut book = open_workbook_auto(&run.exported[0]).unwrap();
+    let list = book.worksheet_range_at(0).unwrap().unwrap();
+    let says = |(_, _, cell): (usize, usize, &Data)| {
+        cell.to_string()
+            .starts_with("Chưa đầy đủ: không đọc tệp HD-B.xlsx")
+    };
+    assert!(list.used_cells().any(says));
 }

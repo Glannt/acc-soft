@@ -10,7 +10,7 @@ import { formatDate, formatNumber } from "./format";
 
 const left = (files: ScannedFile[], reason: SkipReason) => files.map(({ path }) => ({ path, reason }));
 
-/** Files of a folder read as one table that are not read; one whose name is of days outside the range is no gap. */
+/** Files of a folder read as one table that are not read; the core drops one named for other days unless its lines say otherwise. */
 export function leftOutOfRange(files: ScannedFile[], choice: RangeChoice = {}): LeftOutFiles | null {
   const { from, to, listed, read, undated } = filesInRange(files, choice);
   if (!from || !to) {
@@ -18,6 +18,7 @@ export function leftOutOfRange(files: ScannedFile[], choice: RangeChoice = {}): 
   }
   const byName = filesInRange(files, { ...choice, name: "", from, to });
   const others = [...byName.listed, ...byName.undated].filter((file) => !listed.includes(file) && !undated.includes(file));
+  const known = new Set([...listed, ...undated, ...others]);
   return {
     from,
     to,
@@ -25,6 +26,7 @@ export function leftOutOfRange(files: ScannedFile[], choice: RangeChoice = {}): 
       ...left(listed.filter((file) => !read.includes(file)), "UNTICKED"),
       ...left(others, "NAME_FILTER"),
       ...left(undated, "NO_DAY_IN_NAME"),
+      ...left(files.filter((file) => !known.has(file)), "OTHER_DAY"),
     ],
   };
 }
@@ -38,6 +40,7 @@ export function leftOutOfDay(files: ScannedFile[], day: FolderDay, step: string,
     files: [
       ...left((day.files[step] ?? []).filter((file) => file.path !== picked), "OTHER_PICKED"),
       ...left(files.filter((file) => !file.date), "NO_DAY_IN_NAME"),
+      ...left(files.filter((file) => file.date && file.date !== day.date), "OTHER_DAY"),
     ],
   };
 }
@@ -47,6 +50,7 @@ const reasonText: Record<SkipReason, string> = {
   OTHER_PICKED: "đã chọn tệp khác cho ngày này",
   NAME_FILTER: "tên không chứa chữ đã nhập",
   NO_DAY_IN_NAME: "tên không rõ một ngày",
+  OTHER_DAY: "tên tệp ghi ngày khác",
   BROKEN: "không mở được",
 };
 

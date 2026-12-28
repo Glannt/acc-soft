@@ -201,10 +201,12 @@ pub fn open_in_memory() -> rusqlite::Result<Connection> {
 /// Returns an error when SQLite cannot open the file or apply its pragmas.
 pub fn open_at(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
+    // A run stores with a connection of its own, several seconds for a large
+    // one: another write waits for it, as it did behind one connection.
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
          PRAGMA journal_mode = WAL;
-         PRAGMA busy_timeout = 5000;
+         PRAGMA busy_timeout = 60000;
          PRAGMA temp_store = MEMORY;",
     )?;
     Ok(conn)

@@ -1201,7 +1201,7 @@ export async function runWorkflowFromEditor(
     checks: [],
     // No file is opened here: as if each held the days asked for, one without a day in its name being of another kind.
     skipped: Object.values(leftOut).flatMap(({ from, files }) =>
-      files.map(({ path, reason }) => ({
+      files.filter(({ reason }) => reason !== "OTHER_DAY").map(({ path, reason }) => ({
         fileName: path.split("/").pop()!,
         reason,
         days: reason === "NO_DAY_IN_NAME" ? null : [from],

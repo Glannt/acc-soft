@@ -36,7 +36,7 @@ test("Tổng quan: what the workflow is, and its runs as the core counts them", 
   await expect(fact(page, "Số phiên bản")).toHaveText("1");
   await expect(fact(page, "Số lần chạy")).toHaveText("1");
   await expect(fact(page, "Hoàn tất")).toHaveText("1 (100%)");
-  await expect(fact(page, "Một phần")).toHaveText("0 (0%)");
+  await expect(fact(page, "Chưa đầy đủ")).toHaveText("0 (0%)");
   await expect(fact(page, "Không lưu được")).toHaveText("0 (0%)");
   await expect(fact(page, "Thời gian chạy trung bình")).toHaveText("0 ms");
   await expect(fact(page, "Lần chạy gần nhất")).toContainText("Hoàn tất");
@@ -71,7 +71,7 @@ test("Lịch sử opens a run; coming back lands on Lịch sử again", async ({
   await page.getByRole("button", { name: "Bộ lọc", exact: true }).click();
   const filter = page.getByRole("combobox", { name: "Lọc theo kết quả" });
   await filter.click();
-  await page.getByRole("listbox").getByRole("option", { name: "Một phần (0)" }).click();
+  await page.getByRole("listbox").getByRole("option", { name: "Chưa đầy đủ (0)" }).click();
   await expect(page.getByRole("row")).toHaveCount(1); // header only
   await filter.click();
   await page.getByRole("listbox").getByRole("option", { name: "Tất cả (1)" }).click();

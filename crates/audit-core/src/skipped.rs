@@ -2,13 +2,15 @@
 //! named with the reason and the days it holds, so a day it touches is never
 //! shown as complete.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use import_engine::folder_scan::days_in_name;
 use import_engine::persist::{file_name_of, file_sha256};
 use import_engine::source_schema::SourceSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::read_files::{ReadCache, days_of, read_file};
+use crate::read_files::{ReadCache, read_days};
 
 /// Why a file was not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +24,9 @@ pub enum SkipReason {
     NameFilter,
     /// Its name gives no clear day ("Thư mục Excel" reads days from names).
     NoDayInName,
+    /// Its name gives a day the run is not of. Kept only when its lines, or
+    /// not being able to open it, say otherwise.
+    OtherDay,
     /// It cannot be opened: which days it holds is not known.
     Broken,
 }
@@ -32,7 +37,7 @@ impl SkipReason {
     fn by_name(self) -> bool {
         matches!(
             self,
-            Self::OtherPicked | Self::NameFilter | Self::NoDayInName
+            Self::OtherPicked | Self::NameFilter | Self::NoDayInName | Self::OtherDay
         )
     }
 }
@@ -87,6 +92,7 @@ pub fn resolve(
         FolderRest::Look { from, to, files } => files
             .iter()
             .map(|file| look(file, days_in(file, schema, cache), from, to))
+            .filter(|file| file.affects || file.reason != SkipReason::OtherDay)
             .collect(),
     }
 }
@@ -122,16 +128,30 @@ enum Unusable {
     NotThisKind,
 }
 
-/// The days the file has lines of; `None` when some line does not say.
+/// The days the file has lines of; `None` when some line does not say. For a
+/// file named for another day, only the lines that are not of that day: a line
+/// may carry an earlier date as well (ordered one day, sold the next).
 fn days_in(
     file: &LeftOut,
     (schema, sha256): (&SourceSchema, &str),
     cache: Option<&ReadCache>,
 ) -> Result<Option<Vec<String>>, Unusable> {
-    match read_file(&file.path, schema, sha256, None, cache) {
-        Ok(read) => {
-            let found = days_of(&read.tables, schema);
-            Ok((found.undated == 0).then_some(found.days))
+    match read_days(&file.path, schema, sha256, cache) {
+        Ok(found) if file.reason == SkipReason::OtherDay => {
+            let named = days_in_name(&file_name_of(&file.path));
+            let named = named.map(|(from, to)| (from.to_string(), to.to_string()));
+            let of_name = |days: &Vec<String>| {
+                let inside =
+                    |(from, to): &(String, String)| days.iter().any(|day| from <= day && day <= to);
+                named.as_ref().is_some_and(inside)
+            };
+            let others = found.sets.iter().filter(|days| !of_name(days));
+            let days: BTreeSet<String> = others.flatten().cloned().collect();
+            Ok(Some(days.into_iter().collect()))
+        }
+        Ok(found) => {
+            let days = found.all().into_iter().cloned().collect();
+            Ok((found.undated == 0).then_some(days))
         }
         Err("SHEET_EMPTY") => Ok(Some(Vec::new())),
         // It opens, but has no such sheet, header row or column.

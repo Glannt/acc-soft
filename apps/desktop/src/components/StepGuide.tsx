@@ -66,7 +66,11 @@ export function StepGuide({ kind, children }: { kind: string; children?: ReactNo
           className='step-guide'
           aria-label={`Hướng dẫn: ${spec.label}`}
           aria-expanded={hovered || pinned}
-          onPointerEnter={(event) => event.pointerType === 'mouse' && enter()}
+          // Only a pointer that moves: a dialog opening under one at rest must
+          // not show the guide, which would then take the first Esc.
+          onPointerMove={(event) =>
+            event.pointerType === 'mouse' && (event.movementX !== 0 || event.movementY !== 0) && enter()
+          }
           onPointerLeave={leave}
           onClick={() => setPinned((on) => !on)}
         >

@@ -31,8 +31,12 @@ struct Kept {
     open: bool,
     /// By the SHA-256 of the file and that of the declaration.
     files: HashMap<(String, String), Arc<ReadFile>>,
+    /// The days of every file read, those not kept too: they are small.
+    days: HashMap<(String, String), FoundDays>,
     cells: usize,
 }
+
+type FoundDays = Result<Arc<LineDays>, &'static str>;
 
 /// The files read since the run dialog opened.
 #[derive(Debug, Default)]
@@ -64,6 +68,13 @@ impl ReadCache {
     fn get(&self, key: &(String, String)) -> Option<Arc<ReadFile>> {
         let kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         kept.files.get(key).cloned()
+    }
+
+    fn keep_days(&self, key: (String, String), days: &FoundDays) {
+        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if kept.open {
+            kept.days.insert(key, days.clone());
+        }
     }
 
     fn keep(&self, key: (String, String), file: &Arc<ReadFile>) {
@@ -122,11 +133,19 @@ pub fn read_file(
 
 /// The days the lines of a file are of.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Days {
-    /// `YYYY-MM-DD`, in order.
-    pub days: Vec<String>,
+pub struct LineDays {
+    /// The days (`YYYY-MM-DD`) one line is of, each different set once.
+    pub sets: BTreeSet<Vec<String>>,
     /// Lines that do not say their day.
     pub undated: usize,
+}
+
+impl LineDays {
+    /// Every day some line is of, in order.
+    #[must_use]
+    pub fn all(&self) -> BTreeSet<&String> {
+        self.sets.iter().flatten().collect()
+    }
 }
 
 /// The days of `tables`, read from the data, never from a file name. An
@@ -134,9 +153,9 @@ pub struct Days {
 /// does not say which date is the transaction's, so a line counts for the day
 /// in each of its date columns.
 #[must_use]
-pub fn days_of(tables: &[NamedTable], schema: &SourceSchema) -> Days {
-    let mut days = BTreeSet::new();
-    let mut undated = 0;
+pub fn days_of(tables: &[NamedTable], schema: &SourceSchema) -> LineDays {
+    let mut found = LineDays::default();
+    let mut sets = BTreeSet::new();
     for table in tables {
         let columns: Vec<&str> = if matches!(schema.layout, Layout::KiotvietDailyReport) {
             vec![SALE_DATE]
@@ -148,20 +167,55 @@ pub fn days_of(tables: &[NamedTable], schema: &SourceSchema) -> Days {
                 .collect()
         };
         for record in &table.table.records {
-            let mut dated = false;
-            for key in &columns {
-                if let Some(CellValue::DateTime(at)) = record.cells.get(*key).map(|c| &c.value) {
-                    days.insert(at.date());
-                    dated = true;
-                }
+            let of_line =
+                columns
+                    .iter()
+                    .filter_map(|key| match record.cells.get(*key).map(|c| &c.value) {
+                        Some(CellValue::DateTime(at)) => Some(at.date()),
+                        _ => None,
+                    });
+            let mut days: Vec<_> = of_line.collect();
+            days.sort_unstable();
+            days.dedup();
+            if days.is_empty() {
+                found.undated += 1;
+            } else {
+                sets.insert(days);
             }
-            undated += usize::from(!dated);
         }
     }
-    Days {
-        days: days.into_iter().map(|day| day.to_string()).collect(),
-        undated,
+    let text = |days: Vec<chrono::NaiveDate>| days.iter().map(ToString::to_string).collect();
+    found.sets = sets.into_iter().map(text).collect();
+    found
+}
+
+/// The days of every line of a file; a file read before is not opened again,
+/// even when its lines were too many to keep.
+///
+/// # Errors
+///
+/// As [`read_file`].
+pub fn read_days(
+    path: &Path,
+    schema: &SourceSchema,
+    schema_sha256: &str,
+    cache: Option<&ReadCache>,
+) -> Result<Arc<LineDays>, &'static str> {
+    let sha256 = file_sha256(path).map_err(|e| e.code())?;
+    let key = (sha256, schema_sha256.to_string());
+    let known = cache.and_then(|cache| {
+        let kept = cache.0.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.days.get(&key).cloned()
+    });
+    if let Some(days) = known {
+        return days;
     }
+    let days = read_file(path, schema, schema_sha256, None, cache)
+        .map(|file| Arc::new(days_of(&file.tables, schema)));
+    if let Some(cache) = cache {
+        cache.keep_days(key, &days);
+    }
+    days
 }
 
 /// What the run dialog shows of a file before the run. No cell value.
@@ -194,17 +248,24 @@ pub fn summarize(
         undated: 0,
         error_code: None,
     };
-    match read_file(path, schema, schema_sha256, None, Some(cache)) {
+    let read = read_file(path, schema, schema_sha256, None, Some(cache));
+    // For the runs that leave the file out: they need its days only.
+    if let Ok(file) = &read {
+        let key = (file.sha256.clone(), schema_sha256.to_string());
+        cache.keep_days(key, &Ok(Arc::new(days_of(&file.tables, schema))));
+    }
+    match read {
         Err(code) => summary.error_code = Some(code),
         Ok(file) => {
             // The first table is the file's own lines; the totals of a report
             // are not lines more.
             let lines = &file.tables[..file.tables.len().min(1)];
             let found = days_of(lines, schema);
+            let days = found.all();
             summary.rows = lines.iter().map(|t| t.table.records.len()).sum();
             summary.undated = found.undated;
-            summary.first_day = found.days.first().cloned();
-            summary.last_day = found.days.last().cloned();
+            summary.first_day = days.first().map(ToString::to_string);
+            summary.last_day = days.last().map(ToString::to_string);
         }
     }
     summary

@@ -128,7 +128,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   const turns = useRef<Record<string, number>>({});
   const readFolder = async (node: WorkflowNode, files: ScannedFile[]) => {
     const { schema, schema_version: version } = node.params;
-    if (typeof schema !== "string" || files.length === 0) {
+    if (typeof schema !== "string") {
       return;
     }
     // A later folder of the same step replaces this one: its result is not shown.
