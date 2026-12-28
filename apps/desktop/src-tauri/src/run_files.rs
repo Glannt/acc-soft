@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 
 use audit_core::definition_store::{self, DefinitionKind, RunMode};
-use audit_core::read_files::{FileSummary, summarize};
+use audit_core::read_files::{Columns, FileSummary, summarize};
 use import_engine::folder_scan::MAX_FILES;
 use import_engine::source_schema::SourceSchema;
 use serde::Serialize;
@@ -60,13 +60,15 @@ struct Progress {
 }
 
 /// Reads `paths` through the declaration of `step`, one after another, telling
-/// the dialog after each. Names, paths and cell values are not logged.
+/// the dialog after each. With `combine` ("Lấy cả thư mục") also the columns not
+/// declared, as the run will read them. Names, paths and cell values are not logged.
 #[tauri::command]
 pub async fn read_run_files<R: tauri::Runtime>(
     step: String,
     schema: String,
     schema_version: Option<i64>,
     paths: Vec<PathBuf>,
+    combine: Option<bool>,
     app: AppHandle<R>,
 ) -> Result<Vec<FileSummary>, CommandError> {
     let turn = {
@@ -96,6 +98,11 @@ pub async fn read_run_files<R: tauri::Runtime>(
                 code: "DEFINITION_CORRUPT",
                 message: "Khai báo cột của bước này không đọc được.".to_string(),
             })?;
+        let columns = if combine == Some(true) {
+            Columns::All
+        } else {
+            Columns::Declared
+        };
         let mut read = Vec::with_capacity(paths.len());
         for path in &paths {
             if !state.readings.goes_on(&step, turn) {
@@ -108,6 +115,7 @@ pub async fn read_run_files<R: tauri::Runtime>(
                 path,
                 &declared,
                 &stored.sha256,
+                columns,
                 &state.read_cache,
             ));
             let progress = Progress {

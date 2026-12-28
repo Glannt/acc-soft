@@ -27,6 +27,8 @@ pub enum SkipReason {
     /// Its name gives a day the run is not of. Kept only when its lines, or
     /// not being able to open it, say otherwise.
     OtherDay,
+    /// The same content as a file that is read.
+    Identical,
     /// It cannot be opened: which days it holds is not known.
     Broken,
 }

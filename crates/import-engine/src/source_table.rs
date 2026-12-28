@@ -756,3 +756,37 @@ pub fn group_of(record: &TableRecord, group_key: &[String]) -> Option<Vec<String
         })
         .collect()
 }
+
+/// CR-046 §3.2: the labelled columns of the sheet that `schema` does not
+/// declare, as text columns. Only a layout with a header row can name them.
+/// Their keys start with "+", which no declared key can.
+#[must_use]
+pub fn undeclared_columns(range: &Range<Data>, schema: &SourceSchema) -> Vec<ColumnSpec> {
+    let Layout::Header { header_row } = &schema.layout else {
+        return Vec::new();
+    };
+    let Ok((row, _)) = header_places(range, schema, *header_row) else {
+        return Vec::new();
+    };
+    let (Some((_, start)), Some((_, end))) = (range.start(), range.end()) else {
+        return Vec::new();
+    };
+    let mut known: HashSet<String> = schema
+        .columns
+        .iter()
+        .filter_map(|c| c.label.as_deref().map(normalized))
+        .collect();
+    (start..=end)
+        .filter_map(|col| {
+            let label = label_at(range, row, col)?;
+            let shown = cell::string(range.get_value((row, col))?)?;
+            known.insert(label.clone()).then(|| ColumnSpec {
+                key: format!("+{label}"),
+                label: Some(shown),
+                letter: None,
+                data_type: ColumnType::Text,
+                required: false,
+            })
+        })
+        .collect()
+}

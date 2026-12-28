@@ -70,10 +70,12 @@ fn of_totals(finding: &Finding) -> bool {
 /// read as "nothing to check". `missing`: steps without a result;
 /// `undecided`: rows and groups that could not be judged (CR-044 §5), and keys
 /// that could not be compared.
+/// `keyless`, `undated`: combined lines without an order code or a date.
 /// `unread`: files not read that hold data of this run (CR-046 §3.1).
 pub(crate) fn notice(
     missing: usize,
     (undecided, keys): (usize, usize),
+    (keyless, undated): (usize, usize),
     unread: &[&str],
 ) -> Option<String> {
     let mut parts = Vec::new();
@@ -92,6 +94,12 @@ pub(crate) fn notice(
     }
     if keys > 0 {
         parts.push(format!("{keys} mã chưa đủ dữ liệu để đối soát"));
+    }
+    if keyless > 0 {
+        parts.push(format!("{keyless} dòng trống mã đơn"));
+    }
+    if undated > 0 {
+        parts.push(format!("{undated} dòng trống hoặc sai ngày"));
     }
     (!parts.is_empty()).then(|| format!("Chưa đầy đủ: {}.", parts.join("; ")))
 }

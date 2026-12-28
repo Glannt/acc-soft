@@ -6,6 +6,7 @@
 //!
 //! The old fixed rules of CR-001 were replaced by user-built workflows: `docs/history.md` §12.
 
+pub mod combine;
 pub mod compare;
 pub mod criteria;
 pub mod definition_store;

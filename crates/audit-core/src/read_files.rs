@@ -6,9 +6,12 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use import_engine::daily_preset::report_of;
 use import_engine::persist::file_sha256;
-use import_engine::source_schema::{ColumnType, Layout, SALE_DATE, SourceSchema};
-use import_engine::source_table::{CellValue, NamedTable, TableRecord, read_tables};
+use import_engine::source_schema::{ColumnSpec, ColumnType, Layout, SALE_DATE, SourceSchema};
+use import_engine::source_table::{
+    CellValue, NamedTable, TableRecord, read_tables, undeclared_columns,
+};
 use import_engine::workbook::read_sheet;
 use serde::Serialize;
 
@@ -22,6 +25,19 @@ pub struct ReadFile {
     pub sha256: String,
     pub sheet: String,
     pub tables: Vec<NamedTable>,
+    /// CMB-003: the columns of the file the declaration does not have, read
+    /// with [`Columns::All`].
+    pub extra: Vec<ColumnSpec>,
+    /// CMB-003: the branch and day of an end-of-day report.
+    pub report: Option<Vec<String>>,
+}
+
+/// Which columns of a file are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Columns {
+    Declared,
+    /// Also those not declared, as text ("Lấy cả thư mục").
+    All,
 }
 
 #[derive(Debug, Default)]
@@ -100,6 +116,7 @@ pub fn read_file(
     path: &Path,
     schema: &SourceSchema,
     schema_sha256: &str,
+    columns: Columns,
     expected: Option<&str>,
     cache: Option<&ReadCache>,
 ) -> Result<Arc<ReadFile>, &'static str> {
@@ -107,12 +124,29 @@ pub fn read_file(
     if expected.is_some_and(|expected| expected != sha256) {
         return Err("SOURCE_FILE_CHANGED");
     }
-    let key = (sha256, schema_sha256.to_string());
+    let how = match columns {
+        Columns::Declared => "",
+        Columns::All => "+",
+    };
+    let key = (sha256, format!("{schema_sha256}{how}"));
     if let Some(file) = cache.and_then(|cache| cache.get(&key)) {
         return Ok(file);
     }
     let (sheet, range) = read_sheet(path, &schema.sheet).map_err(|e| e.code())?;
-    let tables = read_tables(&range, &sheet, schema);
+    let extra = match columns {
+        Columns::Declared => Vec::new(),
+        Columns::All => undeclared_columns(&range, schema),
+    };
+    let mut wide = schema.clone();
+    wide.columns.extend(extra.iter().cloned());
+    let mut tables = read_tables(&range, &sheet, &wide);
+    for table in tables.iter_mut().filter(|_| !extra.is_empty()) {
+        // The files differ in them: the step that combines names them.
+        table.columns.truncate(table.columns.len() - extra.len());
+    }
+    let report = matches!(schema.layout, Layout::KiotvietDailyReport)
+        .then(|| report_of(&range))
+        .flatten();
     let blocking = tables
         .iter()
         .flat_map(|t| &t.table.issues)
@@ -124,6 +158,8 @@ pub fn read_file(
         sha256: key.0.clone(),
         sheet,
         tables,
+        extra,
+        report,
     });
     if let Some(cache) = cache {
         cache.keep(key, &file);
@@ -210,7 +246,7 @@ pub fn read_days(
     if let Some(days) = known {
         return days;
     }
-    let days = read_file(path, schema, schema_sha256, None, cache)
+    let days = read_file(path, schema, schema_sha256, Columns::Declared, None, cache)
         .map(|file| Arc::new(days_of(&file.tables, schema)));
     if let Some(cache) = cache {
         cache.keep_days(key, &days);
@@ -238,6 +274,7 @@ pub fn summarize(
     path: &Path,
     schema: &SourceSchema,
     schema_sha256: &str,
+    columns: Columns,
     cache: &ReadCache,
 ) -> FileSummary {
     let mut summary = FileSummary {
@@ -248,7 +285,7 @@ pub fn summarize(
         undated: 0,
         error_code: None,
     };
-    let read = read_file(path, schema, schema_sha256, None, Some(cache));
+    let read = read_file(path, schema, schema_sha256, columns, None, Some(cache));
     // For the runs that leave the file out: they need its days only.
     if let Ok(file) = &read {
         let key = (file.sha256.clone(), schema_sha256.to_string());

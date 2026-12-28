@@ -133,6 +133,7 @@ fn inputs_view(inputs: RunInputs) -> WorkflowInputsView {
             })
             .collect(),
         skipped: inputs.skipped.into_iter().map(Into::into).collect(),
+        combined: inputs.combined,
     }
 }
 
@@ -588,6 +589,10 @@ pub struct EditorRunView {
     pub exported: Vec<String>,
     /// CR-046 §3.1: the files of the folders this run did not read.
     pub skipped: Vec<SkippedFileView>,
+    /// CMB-003: "Gộp các tệp" step → what it did.
+    pub combined: std::collections::BTreeMap<String, audit_core::combine::Summary>,
+    /// CMB-003: when not empty, nothing ran: the user picks a file for each.
+    pub conflicts: std::collections::BTreeMap<String, Vec<audit_core::combine::Conflict>>,
 }
 
 /// A "Kiểm tra" step after a run: the lines it read and each record's result.
@@ -625,6 +630,7 @@ pub struct CheckLineView {
 fn filter_view(t: audit_core::workflow_store::FilterTable) -> FilterTableView {
     FilterTableView {
         node_id: t.node_id,
+        port: t.port,
         file_name: t.file_name,
         files: t.files,
         parts: t.parts,
@@ -699,7 +705,11 @@ pub struct RunChoices {
     /// CR-042 §5: where "Xuất Excel" steps write.
     output_dir: Option<String>,
     left_out: LeftOut,
+    /// CMB-003: "Gộp các tệp" step → the files picked for orders that differ.
+    choices: Choices,
 }
+
+type Choices = std::collections::BTreeMap<String, Vec<audit_core::combine::Choice>>;
 
 fn rest_of(
     left_out: LeftOut,
@@ -741,6 +751,7 @@ pub async fn run_workflow_from_editor<R: tauri::Runtime>(
         store,
         output_dir,
         left_out,
+        choices,
     } = options.unwrap_or_default();
     let rest = rest_of(left_out)?;
     in_background(app, move |state, conn| {
@@ -754,6 +765,7 @@ pub async fn run_workflow_from_editor<R: tauri::Runtime>(
             output_dir: output_dir.map(Into::into),
             rest,
             cache: Some(std::sync::Arc::clone(&state.read_cache)),
+            choices,
         };
         workflow_store::run_with(conn, &key, version, &date, &paths_of(files), options)
             .map(editor_run_view)
@@ -790,15 +802,20 @@ pub async fn run_workflow_draft<R: tauri::Runtime>(
     definition: serde_json::Value,
     date: String,
     files: PickedFiles,
-    left_out: Option<LeftOut>,
+    options: Option<RunChoices>,
     app: AppHandle<R>,
 ) -> Result<EditorRunView, CommandError> {
     let date = run_date(&date)?;
-    let rest = rest_of(left_out.unwrap_or_default())?;
+    // A trial neither stores nor exports.
+    let RunChoices {
+        left_out, choices, ..
+    } = options.unwrap_or_default();
+    let rest = rest_of(left_out)?;
     in_background(app, move |state, conn| {
         crate::license_gate::require(state, licensing::Perm::WorkflowRun)?;
         let options = workflow_store::RunOptions {
             rest,
+            choices,
             cache: Some(std::sync::Arc::clone(&state.read_cache)),
             ..workflow_store::RunOptions::default()
         };
@@ -882,6 +899,8 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
             .flatten()
             .map(Into::into)
             .collect(),
+        combined: run.combined,
+        conflicts: run.conflicts,
         workflow_run_id: run.workflow_run_id,
         audit_run_id: run.audit_run_id,
         inputs: run.inputs,
@@ -1090,6 +1109,8 @@ pub fn load_run_results(
 #[serde(rename_all = "camelCase")]
 pub struct FilterTableView {
     pub node_id: String,
+    /// CMB-003: "table", or another list of "Gộp các tệp".
+    pub port: &'static str,
     pub file_name: String,
     /// Every file by its number in the rows (LNK-003).
     pub files: Vec<String>,
