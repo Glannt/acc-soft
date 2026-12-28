@@ -2,6 +2,7 @@
 // desktop app uses the Rust catalog and validator; the checks here are a
 // small subset so the preview can be clicked through.
 
+import { SEEDED_RUN_ID } from "./mockRunResults";
 import type {
   SourceRows,
   CatalogNode,
@@ -1184,8 +1185,12 @@ export async function runWorkflowFromEditor(
   _date: string,
   _files: Record<string, string[]>,
   leftOut: Record<string, LeftOutFiles> = {},
+  store = false,
 ): Promise<EditorRun> {
-  await wait(200);
+  // For the UI tests only: how long a run takes, and a stored run (the sample one) to open.
+  const testMs = Number(localStorage.getItem("acc-soft.mock.run-ms"));
+  await wait(testMs || 200);
+  const stored = store && testMs > 0;
   // The browser cannot read Excel files, so it invents no findings.
   return {
     trial: true,
@@ -1194,8 +1199,8 @@ export async function runWorkflowFromEditor(
     ],
     status: "FAILED",
     nodes: stepsWithoutData(find(key, version)?.definition),
-    workflowRunId: null,
-    auditRunId: null,
+    workflowRunId: stored ? "mock-workflow-run-order-grain" : null,
+    auditRunId: stored ? SEEDED_RUN_ID : null,
     findings: [],
     reconciles: [],
     checks: [],

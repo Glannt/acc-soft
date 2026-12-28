@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowLeft, Maximize2, Minimize2, Play, X } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import type { ComponentProps } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
@@ -139,12 +140,67 @@ const nameSchema = z.object({
 });
 type NameValues = z.infer<typeof nameSchema>;
 
-export function WorkflowTab({
+/** CR-048: the run dialog of the page, kept while one of its stored runs is looked at. */
+interface RunSession {
+  open: boolean;
+  /** What is being run, in words; `null` when nothing is. */
+  progress: string | null;
+  start: (dialog: SessionDialog) => void;
+  /** Shows the dialog again, as it was left. */
+  back: () => void;
+}
+
+type SessionDialog = Omit<
+  ComponentProps<typeof RunWorkflowModal>,
+  'hidden' | 'onProgress' | 'draft' | 'onTrial'
+>;
+
+export function WorkflowTab(props: WorkflowTabProps = {}) {
+  const [dialog, setDialog] = useState<SessionDialog | null>(null);
+  const [hidden, setHidden] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const back = useCallback(() => setHidden(false), []);
+  return (
+    <>
+      <WorkflowPage
+        {...props}
+        session={{
+          open: dialog !== null,
+          progress,
+          start: (next) => {
+            setHidden(false);
+            setDialog(next);
+          },
+          back,
+        }}
+      />
+      {/* Beside the page, not in it: the run page replaces the whole page. */}
+      {dialog && (
+        <RunWorkflowModal
+          {...dialog}
+          hidden={hidden}
+          onProgress={setProgress}
+          onClose={() => {
+            setDialog(null);
+            dialog.onClose();
+          }}
+          onOpenRun={(id) => {
+            setHidden(true);
+            dialog.onOpenRun(id);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function WorkflowPage({
   onBack,
   initialKey = '',
   initialRunId = null,
   startCreating = false,
-}: WorkflowTabProps = {}) {
+  session,
+}: WorkflowTabProps & { session: RunSession }) {
   const { can: canAny, view: license } = useLicense();
   const [workflows, setWorkflows] = useState<WorkflowSummary[]>([]);
   // Empty until the list says which workflow opens first (WF-096: there may be none).
@@ -182,8 +238,6 @@ export function WorkflowTab({
   /** View mode: the step whose settings are open read-only. */
   const [viewStep, setViewStep] = useState<string | null>(null);
   const [viewedDraft, setViewedDraft] = useState(false);
-  // WF-078: the run dialog of the viewed version.
-  const [runOpen, setRunOpen] = useState(false);
   const [acting, setActing] = useState(false);
   const [compareWith, setCompareWith] = useState<number | null>(null);
   const [compareGraph, setCompareGraph] = useState<WorkflowGraph | null>(null);
@@ -411,6 +465,11 @@ export function WorkflowTab({
     setNotice(null);
   };
 
+  const leaveRun = () => {
+    chooseRun(null);
+    session.back();
+  };
+
   const rerun = async () => {
     if (!selectedRun || rerunning) {
       return;
@@ -568,6 +627,7 @@ export function WorkflowTab({
     };
   }, [key, version, editing, reloadToken]);
 
+  const backToRun = session.back;
   // WF-107: Esc leaves the run view; an open run list, step drawer or dialog closes first.
   useEffect(() => {
     if (runId === null) {
@@ -577,6 +637,7 @@ export function WorkflowTab({
       if (
         event.key !== 'Escape' ||
         event.defaultPrevented ||
+        rerunning ||
         document.querySelector('[aria-modal="true"]')
       ) {
         return;
@@ -591,10 +652,11 @@ export function WorkflowTab({
       }
       setRunId(null);
       setNotice(null);
+      backToRun();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [runId, nodeId, runFull]);
+  }, [runId, nodeId, runFull, rerunning, backToRun]);
 
   useEffect(() => {
     if (naming) {
@@ -1127,9 +1189,11 @@ export function WorkflowTab({
         <div className='wf-run-head'>
           <Button
             variant='outline'
-            onClick={() => chooseRun(null)}
+            onClick={leaveRun}
+            // "Chạy lại" opens its new run when done: not over another screen.
+            disabled={rerunning}
           >
-            ← Sơ đồ
+            {session.open ? '← Kết quả chạy' : '← Sơ đồ'}
           </Button>
           <div className='wf-run-head-title'>
             <h2 id='wf-title'>
@@ -1170,6 +1234,14 @@ export function WorkflowTab({
                 </span>
               ))}
             </p>
+            {session.progress && (
+              <p
+                className='wf-run-head-meta'
+                role='status'
+              >
+                {session.progress}
+              </p>
+            )}
             {detail?.inputs?.skipped && <SkippedFiles files={detail.inputs.skipped} />}
             {detail && !detail.snapshotExact && (
               <p className='muted'>
@@ -1189,7 +1261,10 @@ export function WorkflowTab({
               variant='outline'
               onClick={() => void rerun()}
               disabled={
-                !selectedRun.rerunnable || rerunning || !can('workflow.run')
+                !selectedRun.rerunnable ||
+                rerunning ||
+                session.progress !== null ||
+                !can('workflow.run')
               }
               title={
                 selectedRun.rerunnable
@@ -1461,7 +1536,22 @@ export function WorkflowTab({
                   variant='default'
                   size='icon'
                   aria-label={`Chạy v${viewed.version.version}…`}
-                  onClick={() => setRunOpen(true)}
+                  onClick={() =>
+                    // WF-078: the run dialog of the viewed version.
+                    session.start({
+                      workflowKey: key,
+                      version: viewed.version.version,
+                      nodes: viewed.nodes,
+                      edges: viewed.edges,
+                      // CR-042: a run stored in the dialog is in Lịch sử right away.
+                      onClose: reload,
+                      // At once: the diagram must not be usable while the dialog is out of sight.
+                      onOpenRun: (id) => {
+                        chooseRun(id);
+                        loadRuns(key).catch((cause) => setError(errorMessage(cause)));
+                      },
+                    })
+                  }
                   disabled={removedStep || !can('workflow.run')}
                 >
                   <Play aria-hidden />
@@ -1565,24 +1655,6 @@ export function WorkflowTab({
             name={workflowName}
             version={viewed.version.version}
             onClose={() => setSending(false)}
-          />
-        )}
-
-        {viewed && runOpen && (
-          <RunWorkflowModal
-            workflowKey={key}
-            version={viewed.version.version}
-            nodes={viewed.nodes}
-            edges={viewed.edges}
-            onClose={() => {
-              setRunOpen(false);
-              // CR-042: a run stored in the dialog is in Lịch sử right away.
-              reload();
-            }}
-            onOpenRun={(id) => {
-              setRunOpen(false);
-              void loadRuns(key).then(() => chooseRun(id));
-            }}
           />
         )}
 

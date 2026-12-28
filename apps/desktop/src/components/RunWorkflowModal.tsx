@@ -29,6 +29,7 @@ import { GroupVerdicts } from "./GroupVerdicts";
 import { groupCounts, groupVerdicts } from "../lib/rowGroups";
 import { undecidedSteps } from "../lib/classify";
 import { leftOutOfDay, leftOutOfRange } from "../lib/skippedFiles";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { CopyCode } from "./CopyCode";
 import { DatePicker } from "./DatePicker";
 import { FolderFiles } from "./FolderFiles";
@@ -83,6 +84,10 @@ interface RunWorkflowModalProps {
   onClose: () => void;
   /** Shows a stored run with its findings in the Workflow tab (WF-098). */
   onOpenRun: (workflowRunId: string) => void;
+  /** CR-048: out of sight while a stored run is looked at; the runs go on and nothing is lost. */
+  hidden?: boolean;
+  /** CR-048: what is being run, in words; `null` when nothing is. */
+  onProgress?: (progress: string | null) => void;
   /** A finished "Chạy thử", for the editor behind. */
   onTrial?: (run: EditorRun) => void;
   /** CR-019: "Chạy thử" of the editor's unsaved definition; nothing is stored. */
@@ -92,9 +97,10 @@ interface RunWorkflowModalProps {
 /**
  * Runs a saved version with one file per file step (WF-078). CR-023: the
  * result stays in memory only (closing the dialog drops it) unless "Luôn lưu
- * khi chạy" (the "…" menu) or "Lưu khi chạy" (this dialog) is on. A draft's run is never stored: its version is not saved yet.
+ * khi chạy" (the "…" menu) or "Lưu khi chạy" (this dialog) is on. CR-048: a run
+ * locks the choices and the dialog itself until it is done. A draft's run is never stored: its version is not saved yet.
  */
-export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, onOpenRun, onTrial, draft }: RunWorkflowModalProps) {
+export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, onOpenRun, hidden = false, onProgress, onTrial, draft }: RunWorkflowModalProps) {
   const fileSteps = nodes.filter((node) => FILE_STEPS.has(node.kind));
   // The name of the file declaration (e.g. "HDTH"), like the diagram shows it.
   const names = useStepNames(stepRefsKey(fileSteps));
@@ -115,6 +121,19 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   const [dayResults, setDayResults] = useState<Record<string, DayResult>>({});
   const [openDay, setOpenDay] = useState<string | null>(null);
   const stop = useRef(false);
+  const [stopping, setStopping] = useState(false);
+  // CR-048: Windows' own file or folder window is open, or the folder is being listed.
+  const [picking, setPicking] = useState(false);
+  const locked = running || picking;
+  const picked = (choose: () => Promise<void>) => async () => {
+    setPicking(true);
+    try {
+      await choose();
+    } finally {
+      setPicking(false);
+    }
+  };
+  const [askClose, setAskClose] = useState(false);
   // Closing the dialog stops after the day being run.
   useEffect(() => {
     stop.current = false;
@@ -254,9 +273,14 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
         })
       : runWorkflowFromEditor(workflowKey, version, day, dayFiles, saveRun, exports ? outputDir : null, leftOut);
 
+  // The button pressed is disabled at once: keys must stay in the dialog.
+  const dialogRef = useRef<HTMLDivElement>(null);
+
   /** One run per day, one after another; a day that fails does not stop the next. */
   const runDays = async () => {
+    dialogRef.current?.focus();
     stop.current = false;
+    setStopping(false);
     setRunning(true);
     setError(null);
     setDayResults({});
@@ -278,6 +302,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   };
 
   const run = async () => {
+    dialogRef.current?.focus();
     setRunning(true);
     setError(null);
     setOneResult(null);
@@ -290,7 +315,29 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     }
   };
 
+  const at = toRun.findIndex((day) => dayResults[day.date]?.state === "running");
+  const progress = !running
+    ? null
+    : at < 0
+      ? "Đang chạy"
+      : `Đang chạy ngày ${formatDate(toRun[at]!.date)} (${formatNumber(at + 1)}/${formatNumber(toRun.length)})`;
+  useEffect(() => onProgress?.(progress), [onProgress, progress]);
+
+  // CR-048: days done and not stored are minutes of work; one run is not asked about.
+  const unsaved = draft ? 0 : Object.values(dayResults).filter((day) => day.state === "done" && !day.run.auditRunId).length;
+  const close = () => {
+    if (running) {
+      return;
+    }
+    if (unsaved > 0) {
+      setAskClose(true);
+    } else {
+      onClose();
+    }
+  };
+
   // The setup above is long: bring a new result into view.
+  const openRunRef = useRef<HTMLButtonElement>(null);
   const resultRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (result) {
@@ -341,8 +388,21 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   );
 
   return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <ModalContent className="sm:max-w-[1180px]">
+    <Dialog open={!hidden} onOpenChange={(open) => !open && close()}>
+      <ModalContent
+        ref={dialogRef}
+        className="sm:max-w-[1180px]"
+        // Esc held down on the run page brings the dialog back, not closed again.
+        onEscapeKeyDown={(event) => event.repeat && event.preventDefault()}
+        onOpenAutoFocus={(event) => {
+          // Back from a stored run: to the result it was opened from.
+          if (openRunRef.current) {
+            event.preventDefault();
+            resultRef.current?.scrollIntoView({ block: "start" });
+            openRunRef.current.focus({ preventScroll: true });
+          }
+        }}
+      >
         <ModalHeader>
           <div>
             <p className="eyebrow">{draft ? "Chạy thử" : "Chạy quy trình"}</p>
@@ -357,7 +417,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                 <Switch id={`${id}-save-run`} checked={saveRun} disabled={running} onCheckedChange={setSaveRun} />
               </Field>
             )}
-            <ModalCloseButton label="Đóng" />
+            <ModalCloseButton label="Đóng hộp chạy" disabled={running} />
           </div>
         </ModalHeader>
 
@@ -373,7 +433,13 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                 value={oneDate}
                 today={vietnamToday()}
                 disabled={running}
-                onChange={setOneDate}
+                onChange={(day) => {
+                  // A result belongs to the day it ran for.
+                  if (day !== oneDate) {
+                    setOneDate(day);
+                    setOneResult(null);
+                  }
+                }}
               />
             </Field>
           )}
@@ -404,11 +470,11 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                   </span>
                   <span className="run-file-actions">
                     {node.kind === FOLDER_KIND ? (
-                      <Button variant="outline" disabled={running} onClick={() => void pickFolder(node)}>
+                      <Button variant="outline" disabled={locked} onClick={picked(() => pickFolder(node))}>
                         Chọn thư mục…
                       </Button>
                     ) : (
-                      <Button variant="outline" disabled={running} onClick={() => void pick(node.id)}>
+                      <Button variant="outline" disabled={locked} onClick={picked(() => pick(node.id))}>
                         Chọn tệp…
                       </Button>
                     )}
@@ -436,7 +502,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
               <span className="run-file-name">
                 {outputDir ?? <span className="muted">Chưa chọn thư mục lưu</span>}
               </span>
-              <Button variant="outline" disabled={running} onClick={() => void pickOutput()}>
+              <Button variant="outline" disabled={locked} onClick={picked(pickOutput)}>
                 Chọn thư mục lưu…
               </Button>
             </div>
@@ -507,6 +573,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                   </AlertDescription>
                   {result.workflowRunId && (
                     <Button
+                      ref={openRunRef}
                       variant="outline"
                       className="col-start-2 mt-2 justify-self-start"
                       onClick={() => result.workflowRunId && onOpenRun(result.workflowRunId)}
@@ -580,20 +647,29 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
         )}
 
         <ModalFooter>
-          <Button variant="outline" onClick={onClose}>
-            Hủy
+          <Button variant="outline" disabled={running} onClick={close}>
+            Đóng
           </Button>
-          <span className="finding-sub dialog-foot-note">
-            {draft
+          <span className="finding-sub dialog-foot-note" role="status">
+            {progress
+              ? `${progress}. Chạy xong mới đổi hoặc đóng được.`
+              : draft
               ? "Tệp chỉ được đọc, không bị sửa. Chạy thử không lưu kết quả và không ghi vào Lịch sử."
               : "Tệp chỉ được đọc, không bị sửa. Lần chạy được lưu ghi lại mã SHA-256 của từng tệp; lưu khi tệp đã đổi thì bị từ chối."}
           </span>
           {byDay && running && (
-            <Button variant="outline" onClick={() => (stop.current = true)}>
-              Dừng sau ngày này
+            <Button
+              variant="outline"
+              disabled={stopping}
+              onClick={() => {
+                stop.current = true;
+                setStopping(true);
+              }}
+            >
+              {stopping ? "Sẽ dừng sau ngày này" : "Dừng sau ngày này"}
             </Button>
           )}
-          <Button variant="default" disabled={!ready || running || !!reading} onClick={() => void (byDay ? runDays() : run())}>
+          <Button variant="default" disabled={!ready || locked || !!reading} onClick={() => void (byDay ? runDays() : run())}>
             {running
               ? "Đang chạy…"
               : reading
@@ -601,6 +677,16 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
               : `${draft ? "Chạy thử" : "Chạy"}${byDay ? ` ${formatNumber(toRun.length)} ngày` : ""}`}
           </Button>
         </ModalFooter>
+        <ConfirmDialog
+          open={askClose}
+          onOpenChange={setAskClose}
+          title="Đóng và bỏ kết quả?"
+          confirmLabel="Bỏ kết quả"
+          closeLabel="Ở lại"
+          onConfirm={onClose}
+        >
+          Kết quả của {formatNumber(unsaved)} ngày chưa lưu sẽ mất.
+        </ConfirmDialog>
       </ModalContent>
     </Dialog>
   );

@@ -632,6 +632,6 @@ export function runWorkflowFromEditor(
 ): Promise<EditorRun> {
   return isDesktop
     ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, options: { store, outputDir, leftOut } })
-    : mock.runWorkflowFromEditor(key, version, date, files, leftOut);
+    : mock.runWorkflowFromEditor(key, version, date, files, leftOut, store);
 }
 

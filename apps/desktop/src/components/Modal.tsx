@@ -46,7 +46,17 @@ export function ModalHeader({ className, ...props }: ComponentProps<typeof Dialo
 export const ReadOnlyModal = createContext<{ onEdit: () => void } | null>(null);
 
 /** The × button; `label` is its accessible name (e.g. "Đóng cài đặt"). */
-export function ModalCloseButton({ label, guide }: { label: string; /** The step's "?" (CR-046 §7). */ guide?: ReactNode }) {
+export function ModalCloseButton({
+  label,
+  guide,
+  disabled,
+}: {
+  label: string;
+  /** The step's "?" (CR-046 §7). */
+  guide?: ReactNode;
+  /** CR-048: a run goes on. */
+  disabled?: boolean;
+}) {
   const readOnly = useContext(ReadOnlyModal);
   return (
     <div className="flex items-center gap-1">
@@ -56,15 +66,15 @@ export function ModalCloseButton({ label, guide }: { label: string; /** The step
           <PencilIcon />
         </Button>
       )}
-      <ModalClose label={label} />
+      <ModalClose label={label} disabled={disabled} />
     </div>
   );
 }
 
-function ModalClose({ label }: { label: string }) {
+function ModalClose({ label, disabled }: { label: string; disabled?: boolean }) {
   return (
     <DialogClose asChild>
-      <Button variant="ghost" size="icon-sm" aria-label={label}>
+      <Button variant="ghost" size="icon-sm" aria-label={label} disabled={disabled}>
         <XIcon />
       </Button>
     </DialogClose>

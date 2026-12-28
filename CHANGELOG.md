@@ -10,6 +10,8 @@ Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, s
 - Bước **Gom dòng** và **Lọc dòng** nhanh hơn nhiều trên tệp lớn, kết quả không đổi (CR-046).
 - **Tệp không đọc** trong thư mục (hỏng, bỏ chọn, tên không khớp) luôn được nêu tên và lý do ở kết quả và Lịch sử (CR-046). Ngày có dòng trong tệp đó ghi **Chưa đầy đủ**; mã không thấy vì chưa đọc hết tệp là chưa đủ dữ liệu, không còn báo "chỉ có ở một tệp".
 - Cửa sổ không đứng khi chạy quy trình; lần chạy dùng ít bộ nhớ hơn (CR-046).
+- **Hộp chạy** khóa mọi lựa chọn và không đóng được khi đang chạy; chạy xong mới đổi thư mục để chạy đợt mới (CR-048).
+- **Xem và xác minh kết quả** không làm mất hộp chạy: **← Kết quả chạy** đưa về đúng ngày đang xem, các ngày còn lại vẫn chạy (CR-048). Đóng hộp mà còn kết quả nhiều ngày chưa lưu thì app hỏi lại.
 - Báo cáo cuối ngày có thêm cột **Ngày bán** (CR-046).
 - Chọn thư mục xong là thấy ngay **ngày đầu, ngày cuối, số dòng** của từng tệp, lấy từ dữ liệu, và tệp nào không đọc được (CR-046). Đóng hộp thì dừng đọc.
 - Bản này đổi cấu trúc dữ liệu (migration `0022`); không quay lại 0.4.0 trên dữ liệu đã nâng cấp.
