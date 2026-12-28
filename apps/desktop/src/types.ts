@@ -402,6 +402,8 @@ export interface WorkflowInputs {
   skipped?: SkippedFile[];
   /** CMB-003: "Gộp các tệp" step → what it did. */
   combined?: Record<string, CombineSummary>;
+  /** CR-046 §3.3: "Lọc dòng" step → what its range of days left out. */
+  ranged?: Record<string, RangedDays>;
 }
 
 /** A run with each step and the version it ran (WF-031). */
@@ -1059,6 +1061,8 @@ export interface EditorRun {
   skipped?: SkippedFile[];
   /** CMB-003: "Gộp các tệp" step → what it did. */
   combined?: Record<string, CombineSummary>;
+  /** CR-046 §3.3: "Lọc dòng" step → what its range of days left out. */
+  ranged?: Record<string, RangedDays>;
   /** CMB-003: when not empty nothing ran: the user picks a file for each. */
   conflicts?: Record<string, CombineConflict[]>;
 }
@@ -1084,6 +1088,21 @@ export interface CombineConflict {
 }
 
 /** What a "Gộp các tệp" step did, kept with the run. */
+/** The days picked for a step in one run, both ends in them. */
+export interface RunDays {
+  from: string;
+  to: string;
+}
+
+/** What a range of days left out; `first`, `last`: the days the table has. */
+export interface RangedDays extends RunDays {
+  kept: number;
+  outside: number;
+  undated: number;
+  first: string | null;
+  last: string | null;
+}
+
 export interface CombineSummary {
   files: number;
   /** Files of the folder not read. */

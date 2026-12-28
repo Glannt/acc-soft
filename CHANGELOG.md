@@ -16,6 +16,7 @@ Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, s
 - Báo cáo cuối ngày có thêm cột **Ngày bán** (CR-046).
 - Chọn thư mục xong là thấy ngay **ngày đầu, ngày cuối, số dòng** của từng tệp, lấy từ dữ liệu, và tệp nào không đọc được (CR-046). Đóng hộp thì dừng đọc.
 - Bước mới **Lấy cả thư mục** và **Gộp các tệp** (CR-046): đọc mọi tệp, tên đặt thế nào cũng được, nối thành một bảng có Tên tệp và Ngày giao dịch. Đơn giống hệt ở nhiều tệp chỉ tính một lần, bản kia nằm ở **Đơn trùng**; đơn khác nội dung thì app dừng để bạn chọn tệp. Hiện chạy một lần cho cả kỳ.
+- **Lọc dòng, chọn cột** lọc được theo khoảng ngày (CR-046): chọn Từ ngày, Đến ngày mỗi lần chạy, mỗi bước Lọc một khoảng. App báo số dòng ngoài khoảng và dòng trống hoặc sai ngày.
 - Bản này đổi cấu trúc dữ liệu (migration `0022`); không quay lại 0.4.0 trên dữ liệu đã nâng cấp.
 
 ## 0.4.0 — 25/12/2026

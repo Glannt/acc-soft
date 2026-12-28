@@ -78,12 +78,14 @@ Quy trình 2:  Lấy cả thư mục (HĐ) → Gộp các tệp → Lọc khoả
 - So nội dung bỏ qua cột "Dòng nhóm thanh toán (Excel)", vì đó là vị trí trong tệp. Cột ngày trong khóa so theo giá trị, không theo cách ghi.
 - Cột ngoài khai báo thứ hai trùng tên thì ghi "… (2)". Dòng chỉ có dữ liệu ở cột ngoài khai báo được coi là dòng trống, như bước Lấy một tệp Excel.
 - Số tổng của báo cáo không dùng tới không nằm ở Đơn trùng; tệp đã chọn được nêu ở kết quả.
-- Còn lại: thêm cột ngoài khai báo vào mẫu cột khi bước sau dùng (Q-47.2, AC-22), giới hạn số dòng, và ngày ghi Lịch sử đang lấy ngày muộn nhất của mọi cột Ngày giờ.
+- Còn lại: thêm cột ngoài khai báo vào mẫu cột khi bước sau dùng (Q-47.2, AC-22), giới hạn số dòng.
 
 ### 3.3 Lọc dòng, chọn cột (`table.filter`, mở rộng)
 
 - Thêm điều kiện khoảng ngày trên một cột Ngày giờ, tính cả hai đầu. Từ ngày – Đến ngày chọn ở hộp chạy, không nằm trong quy trình. Mỗi bước Lọc có khoảng riêng (spec §5.11), để hóa đơn lùi về trước phiếu trả đủ hạn đổi trả.
 - Số dòng ngoài khoảng được báo. Dòng trống hoặc sai ngày không vào khoảng nào, được liệt kê vị trí, và lần chạy ghi là chưa đầy đủ.
+
+**Đã làm (phần đầu CMB-005), 28/12/2026:** khoảng ngày xét sau điều kiện giá trị của cùng bước, theo ngày lịch ghi trong tệp. Hai khoảng gọi tên theo nguồn của bước ("Lọc dòng · Hóa đơn"), vì bước không có tên riêng. Lần chạy ghi vào Đến ngày muộn nhất. Không có khoảng nào thì ngày của tệp lấy theo cột ngày của bước Gộp, không còn lấy ngày giao hàng. Dòng sai ngày bị bỏ khỏi bảng; mã của nó thành chưa đủ dữ liệu ở bước sau là phần của CMB-004.
 
 ### 3.4 Chạy từng ngày hay cả kỳ
 

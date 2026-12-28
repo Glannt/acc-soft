@@ -137,3 +137,54 @@ test("an order that differs: nothing runs until a file is picked for each", asyn
   await dialog.getByRole("checkbox", { name: "Đọc mau 1.12.2026.xlsx" }).click();
   await expect(dialog.getByText(/đơn trùng khác nội dung đã chọn tệp/)).toHaveCount(0);
 });
+
+test("two Lọc dòng steps: each its own days, the run is filed under the latest", async ({ page }) => {
+  await page.clock.setFixedTime("2026-12-28T03:00:00Z");
+  await openCombine(page);
+  await page.evaluate(async (name) => {
+    const mock = await import(/* @vite-ignore */ "/src/mockWorkflowEdit.ts" as string);
+    const edge = (from: string, port: string, to: string, input: string) => ({ from: { node: from, port }, to: { node: to, port: input } });
+    const filter = (id: string, y: number) => ({
+      id, type: "table.filter", params: { columns: ["code", "ngay_giao_dich"], range_column: "ngay_giao_dich" }, position: { x: 660, y },
+    });
+    await mock.createWorkflow(name, {
+      schema_version: 1,
+      name,
+      nodes: [
+        { id: "start", type: "trigger.manual", params: {}, position: { x: 0, y: 0 } },
+        { id: "tep", type: "source.files", params: { schema: "hd_thu" }, position: { x: 220, y: 0 } },
+        { id: "gop", type: "table.combine", params: { date_column: "time", duplicate_key: ["code"] }, position: { x: 440, y: 0 } },
+        filter("hd", 0),
+        filter("th", 160),
+      ],
+      edges: [edge("start", "start", "tep", "start"), edge("tep", "files", "gop", "files"), edge("gop", "table", "hd", "table"), edge("gop", "table", "th", "table")],
+    });
+  }, "Hai khoảng ngày");
+  await page.getByRole("button", { name: "Về danh sách quy trình" }).click();
+  await page.getByRole("listitem", { name: "Hai khoảng ngày", exact: true }).getByRole("button").first().click();
+  await pickFolder(page);
+  const dialog = run(page);
+  await dialog.getByRole("checkbox", { name: "Đọc EndOfDayDocument.xlsx" }).click();
+  const go = dialog.getByRole("button", { name: "Chạy", exact: true });
+  await expect(go).toBeDisabled();
+  const pick = async (step: string, label: string, day: string) => {
+    await dialog.getByRole("region", { name: `Khoảng ngày của ${step}` }).getByRole("button", { name: label }).click();
+    await page.getByRole("grid").locator(`td[data-day="${day}"] button`).click();
+    // It fades out: the next one must be alone.
+    await expect(page.getByRole("grid")).toHaveCount(0);
+  };
+  await pick("Lọc dòng · Hóa đơn thử (1)", "Từ ngày", "2026-12-10");
+  await pick("Lọc dòng · Hóa đơn thử (1)", "Đến ngày", "2026-12-05");
+  await expect(dialog.getByText("Từ ngày đang sau Đến ngày.")).toBeVisible();
+  await pick("Lọc dòng · Hóa đơn thử (1)", "Đến ngày", "2026-12-31");
+  await pick("Lọc dòng · Hóa đơn thử (2)", "Từ ngày", "2026-12-01");
+  await expect(go).toBeDisabled();
+  await pick("Lọc dòng · Hóa đơn thử (2)", "Đến ngày", "2026-12-20");
+  await expect(dialog.getByRole("region", { name: "Khoảng ngày của Lọc dòng · Hóa đơn thử (1)" })).toContainText("31/12/2026");
+  await expect(dialog.getByText("Lần chạy được ghi vào ngày 31/12/2026.")).toBeVisible();
+  await expect(dialog.getByText("Ngày bán", { exact: true })).toHaveCount(0);
+  await shot(page, "loc-1-khoang-ngay");
+  await go.click();
+  await expect(dialog.getByText(/^Lọc dòng · Hóa đơn thử \(1\): 10\/12\/2026 – 31\/12\/2026 · 3 dòng ngoài khoảng ngày\. · .*tới 30\/12\/2026/)).toBeVisible();
+  await expect(dialog.getByText(/^Lọc dòng · Hóa đơn thử \(2\): 01\/12\/2026 – 20\/12\/2026 · 3 dòng ngoài khoảng ngày\.$/)).toBeVisible();
+});

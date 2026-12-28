@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 use audit_core::combine::{Choice, Subject};
 use audit_core::definition_store::{DefinitionKind, save_draft};
 use audit_core::skipped::{FolderRest, LeftOut, SkipReason};
+use audit_core::workflow::Days;
 use audit_core::workflow_store::{
-    EditorRun, FilterTable, RunOptions, create_workflow, list_runs, rerun, run_detail, run_with,
-    save_editor_run,
+    EditorRun, FilterTable, RunOptions, create_workflow, list_runs, preview_link, rerun,
+    run_detail, run_with, save_editor_run,
 };
 use calamine::{Reader, open_workbook_auto};
 use import_engine::source_table::{CellValue, TableRecord};
@@ -730,4 +731,139 @@ fn later_steps_and_a_repeated_run_know_what_is_missing() {
         assert_eq!(inputs.combined["all"], *did);
         assert_eq!(inputs.skipped[0].file_name, "d.xlsx");
     }
+}
+
+/// files → combine → "Lọc dòng" by a range of days → total per order.
+fn ranged_case() -> Case {
+    let mut case = case();
+    let edge = |from: &str, port: &str, to: &str, input: &str| json!({ "from": { "node": from, "port": port }, "to": { "node": to, "port": input } });
+    let definition = json!({
+        "schema_version": 1, "name": "Khoảng ngày",
+        "nodes": [
+            { "id": "start", "type": "trigger.manual", "params": {} },
+            { "id": "files", "type": "source.files", "params": { "schema": "hd" } },
+            { "id": "all", "type": "table.combine", "params": { "date_column": "time", "duplicate_key": ["code"] } },
+            { "id": "days", "type": "table.filter", "params": { "columns": ["code", "amount"], "range_column": "ngay_giao_dich" } },
+            { "id": "by", "type": "table.group", "params": { "group_by": ["code"], "sum": ["amount"] } }
+        ],
+        "edges": [
+            edge("start", "start", "files", "start"), edge("files", "files", "all", "files"),
+            edge("all", "table", "days", "table"), edge("days", "table", "by", "table")
+        ]
+    });
+    case.key = create_workflow(&case.conn, "LOCAL_USER", "K", &definition.to_string()).unwrap();
+    case
+}
+
+fn run_days(case: &mut Case, file: &Path, days: Option<(&str, &str)>, store: bool) -> EditorRun {
+    let files = [("files".to_string(), vec![file.to_path_buf()])].into();
+    let ranges = days.map(|(from, to)| {
+        let (from, to) = (from.to_string(), to.to_string());
+        ("days".to_string(), Days { from, to })
+    });
+    let options = RunOptions {
+        store,
+        ranges: ranges.into_iter().collect(),
+        ..RunOptions::default()
+    };
+    run_with(&mut case.conn, &case.key, 1, DAY, &files, options).unwrap()
+}
+
+/// CR-046 §3.3, AC-10: both ends are in the range by the calendar day; what is
+/// outside is counted and listed, and a line without a day is in no range.
+#[test]
+fn a_range_of_days_keeps_both_ends_and_tells_the_rest() {
+    let mut case = ranged_case();
+    let clean = case.file("a.xlsx", &[ONE.into(), TWO.into(), THREE.into()]);
+    let run = run_days(&mut case, &clean, Some(("2026-12-01", "2026-12-02")), false);
+    assert_eq!(run.status, RunStatus::Completed, "outside is not a gap");
+    // 23:59 of the first day, 00:00 of the last.
+    assert_eq!(column(shown(&run, "by", "table"), "code"), ["HD1", "HD2"]);
+    assert_eq!(column(shown(&run, "days", "outside"), "code"), ["HD3"]);
+    let told = &run.ranged["days"];
+    assert_eq!((told.kept, told.outside, told.undated), (2, 1, 0));
+    assert_eq!(told.first.as_deref(), Some("2026-12-01"));
+    assert_eq!(told.last.as_deref(), Some("2026-12-03"));
+
+    let gaps = [
+        ONE.into(),
+        line("HD8", "", "Áo", "1"),
+        line("HD9", "32/12/2026", "Áo", "1"),
+    ];
+    let gaps = case.file("b.xlsx", &gaps);
+    let run = run_days(&mut case, &gaps, Some(("2026-12-01", "2026-12-31")), false);
+    assert_eq!(run.status, RunStatus::Partial);
+    assert_eq!(
+        column(shown(&run, "days", "undated"), "code"),
+        ["HD8", "HD9"]
+    );
+}
+
+/// The days are of the run: without them the step stops, and a stored run is
+/// saved and repeated with its own.
+#[test]
+fn a_run_keeps_the_days_it_was_asked_for() {
+    let mut case = ranged_case();
+    let file = case.file("a.xlsx", &[ONE.into(), TWO.into(), THREE.into()]);
+    let code = |run: &EditorRun| {
+        let step = run.nodes.iter().find(|n| n.node_id == "days").unwrap();
+        step.error_code.clone().unwrap_or_default()
+    };
+    assert_eq!(
+        code(&run_days(&mut case, &file, None, false)),
+        "FILTER_RANGE_MISSING"
+    );
+    for days in [("2026-12-03", "2026-12-01"), ("2026-12-01", "31/12/2026")] {
+        assert_eq!(
+            code(&run_days(&mut case, &file, Some(days), false)),
+            "FILTER_RANGE_INVALID"
+        );
+    }
+    let run = run_days(&mut case, &file, Some(("2026-12-02", "2026-12-03")), false);
+    let inputs = run.inputs.clone().unwrap();
+    let saved = save_editor_run(&mut case.conn, &case.key, 1, DAY, &inputs).unwrap();
+    assert_eq!(column(shown(&saved, "by", "table"), "code"), ["HD2", "HD3"]);
+    // It has no check to store, but its log keeps the days.
+    let kept = run_detail(&case.conn, &saved.workflow_run_id.unwrap()).unwrap();
+    assert_eq!(kept.inputs.unwrap().ranged, run.ranged);
+    // "Chạy lại" says it has nothing to store, after logging what it did.
+    assert!(rerun(&mut case.conn, &kept.run.id).is_err());
+    let again = list_runs(&case.conn, &case.key, 10).unwrap();
+    let again = again.iter().find(|r| r.id != kept.run.id).unwrap();
+    let again = run_detail(&case.conn, &again.id).unwrap();
+    assert_eq!(again.inputs.unwrap().ranged, run.ranged);
+}
+
+/// The preview of "Dò và ghép bảng" has no days to ask for: it looks at all.
+#[test]
+fn the_link_preview_works_behind_a_range_of_days() {
+    let mut case = ranged_case();
+    let edge = |from: &str, port: &str, to: &str, input: &str| json!({ "from": { "node": from, "port": port }, "to": { "node": to, "port": input } });
+    let column = |side: &str| json!({ "side": side, "column": "code", "key": side, "name": side });
+    let definition = json!({
+        "schema_version": 1, "name": "Xem trước",
+        "nodes": [
+            { "id": "start", "type": "trigger.manual", "params": {} },
+            { "id": "one", "type": "source.excel", "params": { "schema": "hd" } },
+            { "id": "days", "type": "table.filter", "params": { "columns": ["code"], "range_column": "time" } },
+            { "id": "link", "type": "table.link", "params": { "link": {
+                "id": "don", "name": "Đơn", "keys": [{ "left": "code", "right": "code" }], "conditions": [],
+                "columns": [column("left"), column("right")]
+            } } }
+        ],
+        "edges": [
+            edge("start", "start", "one", "start"), edge("one", "table", "days", "table"),
+            edge("days", "table", "link", "left"), edge("one", "table", "link", "right")
+        ]
+    });
+    let file = case.file("a.xlsx", &[ONE.into(), THREE.into()]);
+    let files = [("one".to_string(), vec![file])].into();
+    let shown = preview_link(
+        &mut case.conn,
+        &definition.to_string(),
+        "link",
+        &files,
+        "HD3",
+    );
+    assert!(shown.is_ok(), "{shown:?}");
 }

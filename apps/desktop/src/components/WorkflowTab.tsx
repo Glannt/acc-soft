@@ -76,6 +76,7 @@ import {
   hasSettings,
 } from './WorkflowEditor';
 import { undecidedText } from '../lib/classify';
+import { rangeText, rangeTitles } from '../lib/dayRange';
 import { combineText } from '../lib/combine';
 import { BranchCounts } from './BranchCounts';
 import { ZoomControls } from './ZoomControls';
@@ -1197,6 +1198,13 @@ function WorkflowPage({
 
   if (runView) {
     // WF-134 (CR-015 §3.2): the run's own page. Every number comes from the core's run log.
+    const rangeNames = detail
+      ? rangeTitles(
+          detail.graph.nodes,
+          detail.graph.edges,
+          (node) => detail.definitions.schemas.find((schema) => schema.key === node.params.schema)?.definition.name ?? '',
+        )
+      : {};
     return (
       <RunDefinitions.Provider value={detail?.definitions ?? null}>
       <section
@@ -1265,6 +1273,14 @@ function WorkflowPage({
                 className='wf-run-head-meta'
               >
                 {combineText(summary).join(' · ')}
+              </p>
+            ))}
+            {Object.entries(detail?.inputs?.ranged ?? {}).map(([step, ranged]) => (
+              <p
+                key={step}
+                className='wf-run-head-meta'
+              >
+                {rangeNames[step] ?? step}: {rangeText(ranged).join(' · ')}
               </p>
             ))}
             {detail?.inputs?.skipped && <SkippedFiles files={detail.inputs.skipped} />}

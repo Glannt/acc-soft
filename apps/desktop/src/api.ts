@@ -12,6 +12,7 @@ import type {
   EditorRun,
   FileSummary,
   CombineChoice,
+  RunDays,
   LeftOutFiles,
   ScannedFile,
   SourceSchemaDefinition,
@@ -192,6 +193,8 @@ export async function readRunFiles(
   paths: string[],
   /** "Lấy cả thư mục": also the columns not declared, as the run reads them. */
   combine: boolean,
+  /** The column "Gộp các tệp" takes the day from. */
+  dateColumn: string | null,
   onProgress: (done: number) => void,
 ): Promise<FileSummary[]> {
   if (!isDesktop) {
@@ -203,7 +206,7 @@ export async function readRunFiles(
     }
   });
   try {
-    return await invoke<FileSummary[]>("read_run_files", { step, schema, schemaVersion, paths, combine });
+    return await invoke<FileSummary[]>("read_run_files", { step, schema, schemaVersion, paths, combine, dateColumn });
   } finally {
     stop();
   }
@@ -615,10 +618,11 @@ export function runWorkflowDraft(
   files: Record<string, string[]>,
   leftOut: Record<string, LeftOutFiles> = {},
   choices: Record<string, CombineChoice[]> = {},
+  ranges: Record<string, RunDays> = {},
 ): Promise<EditorRun> {
   return isDesktop
-    ? invoke<EditorRun>("run_workflow_draft", { definition, date, files, options: { leftOut, choices } })
-    : mock.runWorkflowDraft(definition, date, files, leftOut, choices);
+    ? invoke<EditorRun>("run_workflow_draft", { definition, date, files, options: { leftOut, choices, ranges } })
+    : mock.runWorkflowDraft(definition, date, files, leftOut, choices, ranges);
 }
 
 /**
@@ -634,9 +638,10 @@ export function runWorkflowFromEditor(
   outputDir: string | null = null,
   leftOut: Record<string, LeftOutFiles> = {},
   choices: Record<string, CombineChoice[]> = {},
+  ranges: Record<string, RunDays> = {},
 ): Promise<EditorRun> {
   return isDesktop
-    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, options: { store, outputDir, leftOut, choices } })
-    : mock.runWorkflowFromEditor(key, version, date, files, leftOut, store, choices);
+    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, options: { store, outputDir, leftOut, choices, ranges } })
+    : mock.runWorkflowFromEditor(key, version, date, files, leftOut, store, choices, ranges);
 }
 

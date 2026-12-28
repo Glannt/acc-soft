@@ -61,7 +61,7 @@ struct Progress {
 
 /// Reads `paths` through the declaration of `step`, one after another, telling
 /// the dialog after each. With `combine` ("Lấy cả thư mục") also the columns not
-/// declared, as the run will read them. Names, paths and cell values are not logged.
+/// declared, as the run will read them; their days are those of `date_column`. Names, paths and cell values are not logged.
 #[tauri::command]
 pub async fn read_run_files<R: tauri::Runtime>(
     step: String,
@@ -69,6 +69,7 @@ pub async fn read_run_files<R: tauri::Runtime>(
     schema_version: Option<i64>,
     paths: Vec<PathBuf>,
     combine: Option<bool>,
+    date_column: Option<String>,
     app: AppHandle<R>,
 ) -> Result<Vec<FileSummary>, CommandError> {
     let turn = {
@@ -116,6 +117,7 @@ pub async fn read_run_files<R: tauri::Runtime>(
                 &declared,
                 &stored.sha256,
                 columns,
+                date_column.as_deref(),
                 &state.read_cache,
             ));
             let progress = Progress {

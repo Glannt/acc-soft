@@ -8,7 +8,7 @@ import type {
   CatalogNode,
   CatalogPort,
   DefinitionVersion,
-  CombineChoice,
+  CombineChoice, RunDays,
   EditorRun,
   FileSummary,
   LeftOutFiles,
@@ -126,6 +126,7 @@ export const catalog: WorkflowCatalog = {
       { name: "columns", label: "Cột giữ lại", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: true },
       { name: "row_column", label: "Lọc dòng theo cột", kind: { kind: "text", max: 64 }, required: false },
       { name: "row_values", label: "Giữ dòng có giá trị", kind: { kind: "list", max_items: 50, max_chars: 200 }, required: false },
+      { name: "range_column", label: "Lọc theo khoảng ngày", kind: { kind: "text", max: 64 }, required: false },
       tableParam("table", "Bảng"),
     ]),
     spec("table.group", "Gom dòng", "Khi muốn nhiều dòng thành một, ví dụ các dòng hàng thành một dòng mỗi đơn.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
@@ -1158,8 +1159,9 @@ export async function runWorkflowDraft(
   files: Record<string, string[]>,
   leftOut: Record<string, LeftOutFiles> = {},
   choices: Record<string, CombineChoice[]> = {},
+  ranges: Record<string, RunDays> = {},
 ): Promise<EditorRun> {
-  const run = await runWorkflowFromEditor("", 0, date, files, leftOut, false, choices);
+  const run = await runWorkflowFromEditor("", 0, date, files, leftOut, false, choices, ranges);
   return { ...run, nodes: stepsWithoutData(definition) };
 }
 
@@ -1200,6 +1202,7 @@ export async function runWorkflowFromEditor(
   leftOut: Record<string, LeftOutFiles> = {},
   store = false,
   choices: Record<string, CombineChoice[]> = {},
+  ranges: Record<string, RunDays> = {},
 ): Promise<EditorRun> {
   // For the UI tests only: how long a run takes, and a stored run (the sample one) to open.
   const testMs = Number(localStorage.getItem("acc-soft.mock.run-ms"));
@@ -1249,8 +1252,13 @@ export async function runWorkflowFromEditor(
       checks: [],
     };
   }
+  // For the UI tests only: every range left out 3 lines, and its data ends on 30/12.
+  const ranged = Object.fromEntries(
+    Object.entries(ranges).map(([step, days]) => [step, { ...days, kept: 9, outside: 3, undated: 0, first: days.from, last: "2026-12-30" }]),
+  );
   // The browser cannot read Excel files, so it invents no findings.
   return {
+    ranged,
     trial: true,
     trialReasons: [
       "Trình duyệt không đọc được tệp Excel nên không có kết quả. Mở app desktop để chạy trên tệp thật.",

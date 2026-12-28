@@ -1796,7 +1796,7 @@ export function WorkflowEditor({
             onTrial={(run) =>
               setUnlisted(
                 Object.fromEntries(
-                  (run.filters ?? []).map((t) => [t.nodeId, (t.issues ?? []).flatMap((i) => i.values ?? [])]),
+                  (run.filters ?? []).filter((t) => (t.port ?? 'table') === 'table').map((t) => [t.nodeId, (t.issues ?? []).flatMap((i) => i.values ?? [])]),
                 ),
               )
             }

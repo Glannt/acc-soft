@@ -53,7 +53,7 @@ fn the_name_of_a_file_says_nothing_about_its_days() {
     let read = |name: &str| {
         let path = dir.path().join(name);
         workbook(&path, "Mã đơn", &LINES);
-        summarize(&path, &schema(), "v1", Columns::Declared, &opened())
+        summarize(&path, &schema(), "v1", Columns::Declared, None, &opened())
     };
     let first = read("HD 9.9.2026.xlsx");
     assert_eq!(
@@ -80,8 +80,9 @@ fn the_name_of_a_file_says_nothing_about_its_days() {
 #[test]
 fn a_file_that_cannot_be_used_says_why() {
     let dir = tempfile::tempdir().unwrap();
-    let code =
-        |path: PathBuf| summarize(&path, &schema(), "v1", Columns::Declared, &opened()).error_code;
+    let code = |path: PathBuf| {
+        summarize(&path, &schema(), "v1", Columns::Declared, None, &opened()).error_code
+    };
     let other = dir.path().join("TH.xlsx");
     workbook(&other, "Phiếu", &LINES);
     assert_eq!(code(other), Some("HEADER_NOT_FOUND"));

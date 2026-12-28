@@ -24,7 +24,9 @@ use crate::link::LinkPreview;
 use crate::read_files::ReadCache;
 use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
 use crate::skipped::{FolderRest, Skipped};
-use crate::workflow::{Branch, Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
+use crate::workflow::{
+    Branch, Data, DayRequest, Days, ExcelInput, Ranged, Used, WorkflowRun, run_workflow,
+};
 use import_engine::source_schema::DOCUMENTS_TABLE;
 use import_engine::time::now_vietnam_iso;
 
@@ -1192,6 +1194,7 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
         replay: replayed_definitions(&inputs),
         rest: known_rest(&inputs).ok_or_else(not_possible)?,
         choices: choices_in(&inputs).ok_or_else(not_possible)?,
+        ranges: ranges_in(&inputs).ok_or_else(not_possible)?,
         ..DayRequest::default()
     };
     let started_at = now_vietnam_iso();
@@ -1202,6 +1205,7 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
         inputs.remove("branches");
         inputs.remove("skipped");
         inputs.remove("combined");
+        inputs.remove("ranged");
     }
     add_happened(&mut inputs, &run.used);
     let origin = RunOrigin {
@@ -1255,6 +1259,8 @@ pub struct EditorRun {
     pub skipped: BTreeMap<String, Vec<Skipped>>,
     /// CMB-003: "Gộp các tệp" step → what it did.
     pub combined: BTreeMap<String, Summary>,
+    /// CR-046 §3.3: "Lọc dòng" step → what its range of days left out.
+    pub ranged: BTreeMap<String, Ranged>,
     /// CMB-003: what the user has to pick a file for before anything runs.
     pub conflicts: BTreeMap<String, Vec<Conflict>>,
 }
@@ -1423,6 +1429,26 @@ fn combined_tables(run: &WorkflowRun, node: &str) -> Vec<FilterTable> {
     shown
 }
 
+/// CR-046 §3.3: the lines a range of days left out, when there are any.
+fn left_out_tables(run: &WorkflowRun) -> impl Iterator<Item = FilterTable> {
+    run.used.left_out.iter().flat_map(move |(node, lists)| {
+        let shown = lists.iter().map(move |(port, table)| {
+            let kept = filter_table(node, table, &run.used);
+            let total = match (*port, run.used.ranged.get(node)) {
+                // Only the first of these lines are kept.
+                ("outside", Some(ranged)) => ranged.outside,
+                _ => kept.total,
+            };
+            FilterTable {
+                port,
+                total,
+                ..kept
+            }
+        });
+        shown.filter(|table| table.total > 0)
+    })
+}
+
 fn filters_of(run: &WorkflowRun) -> Vec<FilterTable> {
     let combined = run
         .report
@@ -1453,6 +1479,7 @@ fn filters_of(run: &WorkflowRun) -> Vec<FilterTable> {
             _ => None,
         })
         .chain(combined)
+        .chain(left_out_tables(run))
         .collect()
 }
 
@@ -1594,6 +1621,9 @@ fn add_happened(inputs: &mut Value, used: &Used) {
     if !used.combined.is_empty() {
         inputs["combined"] = json!(used.combined);
     }
+    if !used.ranged.is_empty() {
+        inputs["ranged"] = json!(used.ranged);
+    }
 }
 
 /// The files the user picked in a logged run. `None` when they cannot be read:
@@ -1602,6 +1632,14 @@ fn choices_in(inputs: &Value) -> Option<BTreeMap<String, Vec<Choice>>> {
     match inputs.get("choices") {
         None => Some(BTreeMap::new()),
         Some(choices) => serde_json::from_value(choices.clone()).ok(),
+    }
+}
+
+/// The days picked in a logged run, likewise.
+fn ranges_in(inputs: &Value) -> Option<BTreeMap<String, Days>> {
+    match inputs.get("ranges") {
+        None => Some(BTreeMap::new()),
+        Some(ranges) => serde_json::from_value(ranges.clone()).ok(),
     }
 }
 
@@ -1718,6 +1756,8 @@ pub struct RunOptions {
     pub cache: Option<Arc<ReadCache>>,
     /// CMB-003: "Gộp các tệp" step → the files the user picked.
     pub choices: BTreeMap<String, Vec<Choice>>,
+    /// CR-046 §3.3: "Lọc dòng" step → the days picked for this run.
+    pub ranges: BTreeMap<String, Days>,
 }
 
 /// [`run_from_editor`] with every option. While an order differs between
@@ -1746,6 +1786,7 @@ pub fn run_with(
         rest: options.rest,
         cache: options.cache,
         choices: options.choices,
+        ranges: options.ranges,
         ..DayRequest::default()
     };
     if let Some(waiting) = waiting_run(conn, key, version, &request)? {
@@ -1803,6 +1844,7 @@ pub fn save_editor_run(
         replay: replayed_definitions(inputs),
         rest: known_rest(inputs).ok_or_else(|| refuse("RERUN_NOT_POSSIBLE"))?,
         choices: choices_in(inputs).ok_or_else(|| refuse("RERUN_NOT_POSSIBLE"))?,
+        ranges: ranges_in(inputs).ok_or_else(|| refuse("RERUN_NOT_POSSIBLE"))?,
         ..DayRequest::default()
     };
     run_version(conn, key, version, request, true)
@@ -1881,6 +1923,7 @@ fn conflicts_of(
         branches: BTreeMap::new(),
         skipped: run.used.skipped,
         combined: BTreeMap::new(),
+        ranged: BTreeMap::new(),
         conflicts: run.used.conflicts,
     }))
 }
@@ -1937,6 +1980,9 @@ fn run_version(
     if !request.choices.is_empty() {
         inputs["choices"] = json!(request.choices);
     }
+    if !request.ranges.is_empty() {
+        inputs["ranges"] = json!(request.ranges);
+    }
     let workflow_run_id = if store {
         let origin = RunOrigin {
             trigger: "manual",
@@ -1969,6 +2015,7 @@ fn run_version(
         branches: run.used.branches,
         skipped: run.used.skipped,
         combined: run.used.combined,
+        ranged: run.used.ranged,
         conflicts: BTreeMap::new(),
     })
 }
@@ -2030,6 +2077,7 @@ pub fn run_draft_with(
     request.rest = options.rest;
     request.cache = options.cache;
     request.choices = options.choices;
+    request.ranges = options.ranges;
     if let Some(waiting) = conflicts_of(conn, &validated, &request)? {
         return Ok(waiting);
     }
@@ -2055,6 +2103,7 @@ pub fn run_draft_with(
         branches: run.used.branches,
         skipped: run.used.skipped,
         combined: run.used.combined,
+        ranged: run.used.ranged,
         conflicts: BTreeMap::new(),
     })
 }
@@ -2078,7 +2127,15 @@ pub fn preview_link(
         code: code.to_string(),
     };
     let invalid = |_| refuse("WORKFLOW_INVALID");
-    let workflow = validate_partial(definition).map_err(invalid)?.workflow;
+    let mut workflow = validate_partial(definition).map_err(invalid)?.workflow;
+    // The days are picked when it runs: the preview looks at all of them.
+    for filter in workflow
+        .nodes
+        .iter_mut()
+        .filter(|n| n.kind == "table.filter")
+    {
+        filter.params.remove("range_column");
+    }
     let node = workflow
         .nodes
         .iter()
@@ -2454,6 +2511,8 @@ pub struct RunInputs {
     pub skipped: Vec<Skipped>,
     /// CMB-003: "Gộp các tệp" step → what it did.
     pub combined: BTreeMap<String, Summary>,
+    /// CR-046 §3.3: "Lọc dòng" step → what its range of days left out.
+    pub ranged: BTreeMap<String, Ranged>,
 }
 
 /// A logged run with its steps and its own copy of what it ran (CR-041).
@@ -2519,6 +2578,7 @@ fn inputs_from(json: &Value) -> RunInputs {
             .flatten()
             .collect(),
         combined: serde_json::from_value(json["combined"].clone()).unwrap_or_default(),
+        ranged: serde_json::from_value(json["ranged"].clone()).unwrap_or_default(),
     }
 }
 

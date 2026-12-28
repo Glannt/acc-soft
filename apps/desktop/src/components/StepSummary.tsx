@@ -8,6 +8,7 @@ import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
 import { paramValueText } from "../lib/plainWorkflow";
 import { classifyDraft } from "../lib/classify";
 import { GROUP_PASS, rowGroupsOf } from "../lib/rowGroups";
+import { rangeColumn } from "../lib/dayRange";
 import { whenSummary } from "../lib/conditionalDraft";
 import { CLASSIFY_KIND, LINK_KIND, EXCEL_KIND, COMBINE_KIND, FILES_KIND, FOLDER_KIND, mergesDays, readsWorkbook, textList } from "../lib/tableFilter";
 import { COLUMN_TYPES } from "../lib/sourceSchema";
@@ -197,6 +198,11 @@ export function StepSummary({
           ) : (
             "Giữ mọi dòng."
           )}{" "}
+          {rangeColumn(node.kind, node.params) && (
+            <>
+              Lọc <strong>{col(rangeColumn(node.kind, node.params))}</strong> theo khoảng ngày chọn khi chạy.{" "}
+            </>
+          )}
           Không đổi giá trị nào.
         </p>
         <h4>Cột giữ lại ({columns.length})</h4>
