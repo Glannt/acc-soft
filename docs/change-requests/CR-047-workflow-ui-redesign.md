@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Trạng thái | `PROPOSED`, 28/12/2026. Bắt đầu sau khi CR-046 được duyệt |
+| Trạng thái | `PROPOSED`, 28/12/2026. Bản vẽ đã qua BA, designer, reviewer, Dev; chờ chủ dự án duyệt. Chưa có code giao diện |
 | Yêu cầu | Chủ dự án, 28/12/2026: UI/UX designer, BA, Dev và UI/UX reviewer (đóng vai khách hàng sử dụng) thảo luận và vẽ lại giao diện cho phù hợp |
 | Pháp lý / kế toán | Không đổi công thức, quy tắc, dữ liệu |
 | Người duyệt | Chủ dự án duyệt bản vẽ trước khi viết code |
@@ -40,3 +40,44 @@ Bất đồng giữa các vai được ghi lại: hai ý kiến và lý do chọ
 | AC-2 | Nhìn bước Gộp biết ngay đọc bao nhiêu tệp, bỏ bao nhiêu đơn trùng, còn bao nhiêu đơn cần kiểm tra |
 | AC-3 | Không có mã kỹ thuật hay từ tiếng Anh trên màn người dùng thường, trừ tên lệnh và tên hàm Excel ở dòng "Giống trong Excel" |
 | AC-4 | Dùng được bằng bàn phím; trạng thái không chỉ thể hiện bằng màu |
+
+## 4. Kết quả, 28/12/2026
+
+| Tài liệu | Nội dung |
+|---|---|
+| `docs/design/cr-047/01-luong-man-hinh.md` | Luồng hai quy trình, 14 tiêu chí UX, câu chữ |
+| `docs/design/cr-047/02-ban-ve.html` | Bản vẽ bấm thử được, dữ liệu giả |
+| `docs/design/cr-047/03-thao-luan.md` | Ý kiến từng vai, bất đồng và lý do |
+
+| Vòng | Phát hiện | Kết quả |
+|---|---|---|
+| 1 | 2 P0, 8 P1, 7 P2, 1 P3 | 17 đã sửa, reviewer xem lại đạt; R-18 (P3) sửa một phần |
+| 2 | 1 P1, 1 P3; thêm trường hợp tệp hỏng | Đã sửa, kiểm bằng kịch bản tự động; reviewer chưa bấm lại vòng này |
+
+Chưa kiểm: trình đọc màn hình, dựng quy trình 2 từ sơ đồ trống. Reviewer là agent đóng vai; chưa có kế toán thật dùng thử.
+
+## 5. Chờ chủ dự án quyết
+
+Duyệt xong thì sửa CR-046 và spec theo cột "Đề xuất".
+
+| ID | Câu hỏi | Đề xuất |
+|---|---|---|
+| Q-47.1 | Đơn trùng khác nội dung mà chưa biết bản nào đúng? | Thêm "Chưa biết, tách đơn này ra kiểm tra sau" cho từng đơn |
+| Q-47.2 | Dùng ở bước sau một cột có trong tệp nhưng chưa khai báo? | App thêm cột đó vào mẫu cột, không bắt buộc. Mẫu cột dùng chung giữa các quy trình |
+| Q-47.3 | Tên cột gom các giá trị lạ khi Tách thành cột? | "Ngoài danh sách", vì "Khác" đã là một phương thức thanh toán |
+| Q-47.4 | Tệp không đọc (hỏng, bỏ chọn, loại theo tên)? | Luôn nêu tên ở kết quả và Lịch sử. Ngày nằm trong tệp đó, hoặc mọi ngày nếu tệp hỏng, là "Chưa đầy đủ"; mã một phía ra chưa đủ dữ liệu |
+| Q-47.5 | Đơn đang tách ở Kiểm tra điều kiện, Xuất Excel (CR-046 §4 chưa nói)? | Kiểm tra ra một dòng chưa đủ dữ liệu cho mỗi đơn; Xuất Excel ghi số đơn đang tách |
+
+## 6. Thứ tự làm (Dev đề xuất)
+
+Mỗi lát có giao diện của nó, kiểm và phát hành riêng được, không cần migration. CMB-008 chia vào các lát.
+
+1. CMB-006 tên bước, mô tả, nút Hướng dẫn (CMB-007 lên trước khi phát hành)
+2. CMB-010 Đếm, Nhỏ nhất, Lớn nhất, gom theo ngày, tháng, 5 cột nhóm
+3. CMB-011 Tách thành cột
+4. Nền: chạy nền, không chép bảng qua mỗi đường nối, "Chưa đầy đủ" kèm lý do, tệp không đọc
+5. CMB-002 đọc thư mục trước khi chạy, "Ngày bán"
+6. CMB-003 Lấy cả thư mục, Gộp các tệp, cách Dừng
+7. Lọc khoảng ngày (phần đầu CMB-005): **xong quy trình 2**
+8. CMB-004 đơn đang tách, cách Tách, `NO_COMMON_KEYS`
+9. Chạy từng ngày (phần sau CMB-005): **xong quy trình 1**
