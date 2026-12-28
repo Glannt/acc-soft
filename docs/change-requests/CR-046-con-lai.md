@@ -8,7 +8,7 @@
 |---|---|---|---|
 | #61 | `feature/cr-046-combine-files` | CR-045, CR-046 lát 1–5, CR-048 | `main` |
 | #62 | `feature/cmb-003-combine-files` | Lấy cả thư mục, Gộp các tệp | nhánh của #61 |
-| PR lọc khoảng ngày | `feature/cmb-005-date-range` | Lọc dòng theo khoảng ngày (lát 7) | nhánh của #62 |
+| #63 | `feature/cmb-005-date-range` | Lọc dòng theo khoảng ngày (lát 7) | nhánh của #62 |
 
 Merge đúng thứ tự trên. Mỗi lần merge xong, đổi nhánh đích của PR kế tiếp sang `main` để CI chạy.
 
