@@ -85,6 +85,8 @@ pub struct Spec<'a> {
 pub struct Conflict {
     pub subject: Subject,
     pub key: Vec<String>,
+    /// The day of its first line, `YYYY-MM-DD`.
+    pub day: Option<String>,
     /// Labels of the columns, and whether the files differ in each; empty when
     /// only the code is told.
     pub columns: Vec<ConflictColumn>,
@@ -109,9 +111,9 @@ pub struct ConflictFile {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ConflictRow {
     pub row: u32,
-    /// Every other file has the same line.
+    /// Every other file has the same line, as many times.
     pub same: bool,
-    /// By column; `null` = blank, or the file does not have the column.
+    /// By column; `null` = blank.
     pub cells: Vec<Option<String>>,
 }
 
@@ -119,6 +121,9 @@ pub struct ConflictRow {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Summary {
     pub files: usize,
+    /// Files of the folder not read, but for those the same as one read.
+    #[serde(default)]
+    pub left_out: usize,
     /// Orders with a copy left out because it was the same.
     pub identical: usize,
     /// Orders and reports the user picked a file for.
@@ -328,7 +333,11 @@ impl<'a> Work<'a> {
         for (file, name) in self.set.read.iter().zip(&self.set.files) {
             for spec in &file.extra {
                 let found = extra.entry(spec.key.clone()).or_insert_with(|| {
-                    columns.push(spec.clone());
+                    // Its letter is of one file only.
+                    columns.push(ColumnSpec {
+                        letter: None,
+                        ..spec.clone()
+                    });
                     ExtraColumn {
                         label: spec.label.clone().unwrap_or_default(),
                         files: Vec::new(),
@@ -415,8 +424,7 @@ impl<'a> Work<'a> {
         let mut orders: HashMap<Vec<String>, BTreeMap<usize, Vec<usize>>> = HashMap::new();
         let mut keyless = Vec::new();
         for (at, record) in joined.table.records.iter().enumerate() {
-            let code = group_of(record, keys).filter(|code| !code.iter().any(String::is_empty));
-            match code {
+            match code_of(record, keys) {
                 Some(code) => orders
                     .entry(code)
                     .or_default()
@@ -568,19 +576,40 @@ impl<'a> Work<'a> {
             .filter(|&c| joined.columns[c].key != FILE_NAME)
             .filter(|_| detailed)
             .collect();
-        let line = |at: usize| {
-            let differs: Vec<usize> = differing.iter().copied().collect();
-            content(&joined.table.records[at], &joined.columns, &differs)
-        };
-        let elsewhere = |file: usize, at: usize| {
-            by_file
+        let differs: Vec<usize> = differing.iter().copied().collect();
+        let line = |at: usize| content(&joined.table.records[at], &joined.columns, &differs);
+        let mut repeats: BTreeMap<usize, HashMap<Vec<String>, usize>> = BTreeMap::new();
+        for (&file, rows) in by_file {
+            let lines = repeats.entry(file).or_default();
+            for &at in rows {
+                *lines.entry(line(at)).or_default() += 1;
+            }
+        }
+        // The lines that differ first, so a long order shows them too.
+        let ordered = |rows: &[usize]| {
+            let mut seen: HashMap<Vec<String>, usize> = HashMap::new();
+            let mut lines: Vec<(bool, usize)> = rows
                 .iter()
-                .filter(|(other, _)| **other != file)
-                .all(|(_, rows)| rows.iter().any(|&other| line(other) == line(at)))
+                .map(|&at| {
+                    let content = line(at);
+                    let nth = seen.entry(content.clone()).or_default();
+                    *nth += 1;
+                    let has = |lines: &HashMap<_, usize>| lines.get(&content) >= Some(&*nth);
+                    (repeats.values().all(has), at)
+                })
+                .collect();
+            lines.sort_by_key(|(same, _)| *same);
+            lines
         };
+        let first = by_file.values().flatten().min();
+        let day = first.and_then(|&at| {
+            let cell = joined.table.records[at].cells.get(TRANSACTION_DATE)?;
+            matches!(cell.value, CellValue::DateTime(_)).then(|| cell.raw.clone())?
+        });
         Conflict {
             subject,
             key,
+            day,
             columns: shown
                 .iter()
                 .map(|&c| ConflictColumn {
@@ -594,15 +623,15 @@ impl<'a> Work<'a> {
                     file_name: self.set.files[file].file_name.clone(),
                     sha256: self.set.files[file].sha256.clone(),
                     total: rows.len(),
-                    rows: rows
-                        .iter()
+                    rows: ordered(rows)
+                        .into_iter()
                         .take(if detailed { MAX_DETAIL_ROWS } else { 0 })
-                        .map(|&at| {
+                        .map(|(same, at)| {
                             let record = &joined.table.records[at];
                             let cell = |c: &usize| shown_text(record, &joined.columns[*c].key);
                             ConflictRow {
                                 row: record.row.row,
-                                same: elsewhere(file, at),
+                                same,
                                 cells: shown.iter().map(cell).collect(),
                             }
                         })
@@ -655,6 +684,21 @@ fn differing_in(joined: &Joined, by_file: &BTreeMap<usize, Vec<usize>>) -> BTree
     differing
 }
 
+/// What tells the line's order: as read, but a date by its value, which one
+/// file may hold as text and another as a date. `None` when a part is blank.
+fn code_of(record: &TableRecord, keys: &[String]) -> Option<Vec<String>> {
+    let of = |key: &String| match &record.cells.get(key)?.value {
+        CellValue::DateTime(at) if at.time() == chrono::NaiveTime::MIN => {
+            Some(at.date().to_string())
+        }
+        CellValue::DateTime(at) => Some(at.to_string()),
+        _ => group_of(record, std::slice::from_ref(key))?
+            .pop()
+            .filter(|code| !code.is_empty()),
+    };
+    keys.iter().map(of).collect()
+}
+
 fn label_of(column: &ColumnSpec) -> String {
     column.label.clone().unwrap_or_else(|| column.key.clone())
 }
@@ -680,6 +724,7 @@ fn shown_text(record: &TableRecord, key: &str) -> Option<String> {
     let cell = record.cells.get(key)?;
     match &cell.value {
         CellValue::DateTime(at) => Some(at.format("%d/%m/%Y %H:%M:%S").to_string()),
+        CellValue::Invalid(COLUMN_ABSENT) => Some("tệp không có cột này".to_string()),
         _ => cell.raw.clone(),
     }
 }

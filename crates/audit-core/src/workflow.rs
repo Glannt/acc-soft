@@ -663,7 +663,18 @@ impl AuditHandler<'_> {
                 return failed("COMBINE_CONFLICTS");
             }
         };
-        self.used.combined.insert(node.id.clone(), made.summary);
+        let before = excel_export::steps_before(&self.workflow.edges, &node.id);
+        let left_out = before
+            .into_iter()
+            .filter_map(|step| self.used.skipped.get(step))
+            .flatten()
+            .filter(|file| file.reason != SkipReason::Identical && !file.other_kind)
+            .count();
+        let summary = Summary {
+            left_out,
+            ..made.summary
+        };
+        self.used.combined.insert(node.id.clone(), summary);
         let count = |table: &UserTable| table.table.records.len();
         let records_out = made.tables.first().map_or(0, |t| count(&t.table));
         let records_in = records_out + count(&made.duplicates);

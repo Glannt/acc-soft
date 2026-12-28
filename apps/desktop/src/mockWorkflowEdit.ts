@@ -180,6 +180,7 @@ export const catalog: WorkflowCatalog = {
     { type: "INVOICE_DETAIL", label: "Chi tiết hóa đơn" },
     { type: "RETURN_DETAIL", label: "Trả hàng" },
     { type: "SOURCE_TABLE", label: "Bảng từ tệp Excel" },
+    { type: "SOURCE_FILES", label: "Danh sách tệp" },
     { type: "RECONCILE_TABLE", label: "Bảng đối soát" },
     { type: "FINDINGS", label: "Kết quả đối soát" },
     { type: "SIGNAL", label: "Tín hiệu" },
@@ -1211,6 +1212,7 @@ export async function runWorkflowFromEditor(
     const conflicts = ["HD900012", "HD900013"].map((code) => ({
       subject: "ORDER" as const,
       key: [code],
+      day: "2026-12-01",
       columns: [{ label: "Thời gian", differs: false }, { label: "Thành tiền", differs: true }],
       files: [
         { fileName: "HD-A.xlsx", sha256: "a", total: 1, rows: [row(2, "100000")] },
@@ -1223,7 +1225,7 @@ export async function runWorkflowFromEditor(
       return { ...base, status: "FAILED", conflicts: { [step]: conflicts } };
     }
     const chosen = picked.map(({ subject, key: code, sha256 }) => ({ subject, key: code, file_name: sha256 === "a" ? "HD-A.xlsx" : "HD-C.xlsx" }));
-    return { ...base, status: "COMPLETED", combined: { [step]: { files: 2, identical: 17, chosen, keyless: 0, undated: 0, extra: [] } } };
+    return { ...base, status: "COMPLETED", combined: { [step]: { files: 2, left_out: 0, identical: 17, chosen, keyless: 0, undated: 0, extra: [] } } };
   }
   // For the UI tests only: a finished run without findings, with this many keys it could not compare.
   const undecided = localStorage.getItem("acc-soft.mock.undecided-keys");

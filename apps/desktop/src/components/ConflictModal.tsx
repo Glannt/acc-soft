@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import type { Picks, StepConflict } from "../lib/combine";
 import { idOf, pickForRest, subjectName } from "../lib/combine";
-import { formatNumber } from "../lib/format";
+import { formatDate, formatNumber } from "../lib/format";
 import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
 import { TablePager } from "./TablePager";
 import { Button } from "./ui/button";
@@ -88,6 +88,7 @@ function Order({
     <fieldset className="combine-order" aria-label={name}>
       <legend>
         <strong>{name}</strong>
+        {conflict.subject === "ORDER" && conflict.day && <span className="muted"> · {formatDate(conflict.day)}</span>}
       </legend>
       <div className="combine-files">
         {conflict.files.map((file) => {
@@ -96,7 +97,7 @@ function Order({
             <div key={file.sha256} className={picked === file.sha256 ? "is-picked" : undefined}>
               <label>
                 <input type="radio" name={idOf(conflict)} checked={picked === file.sha256} onChange={() => onPick(file.sha256)} />{" "}
-                <strong>{file.fileName}</strong> <span className="muted">· {formatNumber(file.total)} dòng</span>
+                <strong>{file.fileName}</strong> <span className="muted">· {formatNumber(file.total)} dòng{file.rows.length > 0 && file.rows.length < file.total && `, hiện ${formatNumber(file.rows.length)}`}</span>
               </label>
               {conflict.columns.length > 0 && (
                 <div className="table-frame">

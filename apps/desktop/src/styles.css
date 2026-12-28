@@ -2094,6 +2094,11 @@ tr.is-clickable:focus-visible {
   min-width: 0;
 }
 
+/* Two files side by side: the general table is wider than half a dialog. */
+.combine-files .table-frame table {
+  min-width: 0;
+}
+
 .combine-files .is-picked .table-frame {
   outline: 2px solid var(--navy);
 }

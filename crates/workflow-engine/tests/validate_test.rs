@@ -410,6 +410,8 @@ fn the_catalog_lists_exactly_the_dynamic_kinds() {
         [
             "trigger.manual",
             "source.excel",
+            "source.files",
+            "table.combine",
             "source.folder",
             "reconcile.tables",
             "check.criteria",

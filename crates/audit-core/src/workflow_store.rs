@@ -1853,7 +1853,14 @@ fn conflicts_of(
         ..request.clone()
     };
     let run = run_workflow(conn, &part, &request);
-    if run.used.conflicts.is_empty() {
+    // Files changed since the choices were made: chosen again, before anything
+    // is stored or written.
+    let stale = run
+        .report
+        .nodes
+        .iter()
+        .any(|n| n.error_code.as_deref() == Some("COMBINE_CHOICE_INVALID"));
+    if run.used.conflicts.is_empty() && !stale {
         return Ok(None);
     }
     Ok(Some(EditorRun {

@@ -1076,6 +1076,8 @@ export interface CombineChoice {
 export interface CombineConflict {
   subject: CombineSubject;
   key: string[];
+  /** The day of its first line. */
+  day: string | null;
   /** Empty when only the code is told (after the first 50). */
   columns: { label: string; differs: boolean }[];
   files: { fileName: string; sha256: string; total: number; rows: { row: number; same: boolean; cells: (string | null)[] }[] }[];
@@ -1084,6 +1086,8 @@ export interface CombineConflict {
 /** What a "Gộp các tệp" step did, kept with the run. */
 export interface CombineSummary {
   files: number;
+  /** Files of the folder not read. */
+  left_out: number;
   identical: number;
   chosen: { subject: CombineSubject; key: string[]; file_name: string }[];
   keyless: number;

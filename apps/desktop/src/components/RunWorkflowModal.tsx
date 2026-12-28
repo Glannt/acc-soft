@@ -28,7 +28,7 @@ import { CheckGroups } from "./CheckGroups";
 import { GroupVerdicts } from "./GroupVerdicts";
 import { groupCounts, groupVerdicts } from "../lib/rowGroups";
 import { undecidedSteps } from "../lib/classify";
-import { choicesOf, combineText, stepConflicts } from "../lib/combine";
+import { choicesOf, combineText, stepConflicts, withEarlier } from "../lib/combine";
 import type { Picks, StepConflict } from "../lib/combine";
 import { leftOutOfDay, leftOutOfRange, pickedFiles } from "../lib/skippedFiles";
 import type { FolderPick } from "../lib/skippedFiles";
@@ -310,7 +310,9 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
       ? await runWorkflowDraft(draft, day, dayFiles, leftOut, choices)
       : await runWorkflowFromEditor(workflowKey, version, day, dayFiles, saveRun, exports ? outputDir : null, leftOut, choices);
     if (Object.keys(run.conflicts ?? {}).length > 0) {
-      setWaiting({ conflicts: stepConflicts(run.conflicts!), open: true });
+      const all = withEarlier(waiting?.conflicts ?? [], stepConflicts(run.conflicts!), picks);
+      setOrderPicks(all.picks);
+      setWaiting({ conflicts: all.conflicts, open: true });
       return null;
     }
     if (run.nodes.some((node) => node.errorCode === "COMBINE_CHOICE_INVALID")) {

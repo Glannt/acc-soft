@@ -9,11 +9,12 @@ use std::path::{Path, PathBuf};
 
 use audit_core::combine::{Choice, Subject};
 use audit_core::definition_store::{DefinitionKind, save_draft};
-use audit_core::skipped::SkipReason;
+use audit_core::skipped::{FolderRest, LeftOut, SkipReason};
 use audit_core::workflow_store::{
     EditorRun, FilterTable, RunOptions, create_workflow, list_runs, rerun, run_detail, run_with,
     save_editor_run,
 };
+use calamine::{Reader, open_workbook_auto};
 use import_engine::source_table::{CellValue, TableRecord};
 use rusqlite::Connection;
 use rust_xlsxwriter::Workbook;
@@ -503,4 +504,230 @@ fn the_files_of_a_folder_go_only_to_the_combine_step() {
         errors[0].message,
         "Lấy cả thư mục chỉ nối được vào Gộp các tệp."
     );
+}
+
+/// A code made of a day: one file has the day as text, the other as an Excel
+/// date. It is one order, not two (its money would count twice).
+#[test]
+fn a_date_in_the_key_is_compared_by_its_value() {
+    let mut case = case();
+    let kind = DefinitionKind::SourceSchema;
+    let schema = json!({
+        "name": "Phiếu", "code": "P", "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [
+            { "key": "code", "label": "Mã đơn", "type": "CODE" },
+            { "key": "time", "label": "Thời gian", "type": "DATE_TIME" }
+        ]
+    });
+    save_draft(&mut case.conn, "LOCAL_USER", kind, "p", &schema, None).unwrap();
+    let edge = |from: &str, port: &str, to: &str, input: &str| json!({ "from": { "node": from, "port": port }, "to": { "node": to, "port": input } });
+    let definition = json!({
+        "schema_version": 1, "name": "Phiếu",
+        "nodes": [
+            { "id": "start", "type": "trigger.manual", "params": {} },
+            { "id": "files", "type": "source.files", "params": { "schema": "p" } },
+            { "id": "all", "type": "table.combine", "params": { "date_column": "time", "duplicate_key": ["code", "time"] } }
+        ],
+        "edges": [edge("start", "start", "files", "start"), edge("files", "files", "all", "files")]
+    });
+    case.key = create_workflow(&case.conn, "LOCAL_USER", "P", &definition.to_string()).unwrap();
+    let text = case.file("a.xlsx", &[ONE.into()]);
+    let real = case.dir.path().join("b.xlsx");
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    for (col, label) in (0..).zip(HEAD) {
+        sheet.write_string(0, col, label).unwrap();
+    }
+    let at = rust_xlsxwriter::ExcelDateTime::parse_from_str("2026-12-01T23:59:00").unwrap();
+    let format = rust_xlsxwriter::Format::new().set_num_format("dd/mm/yyyy hh:mm");
+    sheet.write_string(1, 0, "HD1").unwrap();
+    sheet
+        .write_datetime_with_format(1, 1, &at, &format)
+        .unwrap();
+    sheet.write_string(1, 2, "Áo").unwrap();
+    sheet.write_number(1, 3, 10).unwrap();
+    book.save(&real).unwrap();
+    let run = case.run(&[&text, &real], vec![], false);
+    assert_eq!(shown(&run, "all", "table").total, 1, "{:?}", run.conflicts);
+    assert_eq!(shown(&run, "all", "duplicates").total, 1);
+}
+
+/// The screen shows where the files differ, also when only the number of
+/// times a line repeats does; and the order's day.
+#[test]
+fn a_conflict_shows_the_line_too_many() {
+    let mut case = case();
+    let twice = case.file("a.xlsx", &[ONE.into(), ONE.into()]);
+    let once = case.file("b.xlsx", &[ONE.into()]);
+    let run = case.run(&[&twice, &once], vec![], false);
+    let conflict = &run.conflicts["all"][0];
+    let same = |file: usize| {
+        let rows = conflict.files[file].rows.iter();
+        rows.map(|r| (r.row, r.same)).collect::<Vec<_>>()
+    };
+    assert_eq!(same(0), [(3, false), (2, true)], "what differs comes first");
+    assert_eq!(same(1), [(2, true)]);
+    assert_eq!(conflict.day.as_deref(), Some("2026-12-01"));
+}
+
+/// A row with nothing but a note or a line number is blank, as "Lấy một tệp
+/// Excel" reads it; a second column of the same header is seen.
+#[test]
+fn undeclared_columns_make_no_lines_and_none_is_missed() {
+    let mut case = case();
+    let head = [
+        "Mã đơn",
+        "Thời gian",
+        "Tên hàng",
+        "Tiền",
+        "Ghi chú",
+        "Ghi chú",
+    ];
+    let wide = |name: &str, second: &str| {
+        let order = [&ONE[..], &["x", second]].concat();
+        let footer = vec!["", "", "", "", "Tổng cộng", ""];
+        workbook(case.dir.path(), name, &head, &[order, footer])
+    };
+    let (a, b) = (wide("a.xlsx", "một"), wide("b.xlsx", "hai"));
+    let run = case.run(&[&a], vec![], false);
+    assert_eq!(run.status, RunStatus::Completed);
+    assert_eq!(shown(&run, "all", "table").total, 1);
+    let labels: Vec<_> = run.combined["all"]
+        .extra
+        .iter()
+        .map(|c| c.label.as_str())
+        .collect();
+    assert_eq!(labels, ["Ghi chú", "Ghi chú (2)"]);
+    let run = case.run(&[&a, &b], vec![], false);
+    let differs = run.conflicts["all"][0].columns.iter().filter(|c| c.differs);
+    assert_eq!(
+        differs.map(|c| c.label.as_str()).collect::<Vec<_>>(),
+        ["Ghi chú (2)"]
+    );
+}
+
+/// The combined files reconciled with one file, blanks as zero, and exported.
+fn reconciled_and_exported(conn: &mut Connection) -> String {
+    let set = json!({
+        "name": "So", "keys": [{ "left": "code", "right": "code", "trim": true, "ignore_case": false }],
+        "left_aggregation": "SUM_BY_KEY", "right_aggregation": "SUM_BY_KEY",
+        "comparisons": [{ "id": "t", "blank_as": "ZERO", "left": [{ "column": "amount" }], "right": [{ "column": "amount" }] }],
+        "missing": { "left_only": "WARNING", "right_only": "WARNING" }
+    });
+    let kind = DefinitionKind::ReconcileSet;
+    save_draft(conn, "LOCAL_USER", kind, "so", &set, None).unwrap();
+    let edge = |from: &str, port: &str, to: &str, input: &str| json!({ "from": { "node": from, "port": port }, "to": { "node": to, "port": input } });
+    let definition = json!({
+        "schema_version": 1, "name": "So",
+        "nodes": [
+            { "id": "start", "type": "trigger.manual", "params": {} },
+            { "id": "files", "type": "source.files", "params": { "schema": "hd" } },
+            { "id": "other", "type": "source.excel", "params": { "schema": "hd" } },
+            { "id": "all", "type": "table.combine", "params": { "date_column": "time", "duplicate_key": ["code"] } },
+            { "id": "pair", "type": "reconcile.tables", "params": { "set": "so" } },
+            { "id": "out", "type": "output.excel", "params": { "name": "KQ" } }
+        ],
+        "edges": [
+            edge("start", "start", "files", "start"), edge("start", "start", "other", "start"),
+            edge("files", "files", "all", "files"), edge("all", "table", "pair", "left"),
+            edge("other", "table", "pair", "right"), edge("pair", "findings", "out", "findings")
+        ]
+    });
+    create_workflow(conn, "LOCAL_USER", "So", &definition.to_string()).unwrap()
+}
+
+/// AC-9, AC-12, AC-20 and "Chạy lại", through a reconcile step and "Xuất
+/// Excel": what is not known is told, never counted as zero or as one-sided.
+#[test]
+fn later_steps_and_a_repeated_run_know_what_is_missing() {
+    let mut case = case();
+    case.key = reconciled_and_exported(&mut case.conn);
+    // HD1 without an amount column, HD2 to choose, a line without a code.
+    let a = workbook(
+        case.dir.path(),
+        "a.xlsx",
+        &HEAD[..3],
+        &[ONE[..3].to_vec(), vec!["", "01/12/2026 08:00", "Áo"]],
+    );
+    let b = case.file("b.xlsx", &[TWO.into()]);
+    let c = case.file("c.xlsx", &[line("HD2", "02/12/2026 00:00", "Quần", "99")]);
+    // HD3 is in the file the user unticks.
+    let unticked = case.file("d.xlsx", &[THREE.into()]);
+    let right = case.file(
+        "bc.xlsx",
+        &[
+            line("HD1", "x", "x", "0"),
+            line("HD2", "x", "x", "99"),
+            THREE.into(),
+        ],
+    );
+    let out = tempfile::tempdir().unwrap();
+    let options = |choices: Vec<Choice>| RunOptions {
+        store: true,
+        output_dir: Some(out.path().to_path_buf()),
+        rest: [(
+            "files".to_string(),
+            FolderRest::Look {
+                from: "0001-01-01".into(),
+                to: "9999-12-31".into(),
+                files: vec![LeftOut {
+                    path: unticked.clone(),
+                    reason: SkipReason::Unticked,
+                }],
+            },
+        )]
+        .into(),
+        choices: [("all".to_string(), choices)].into(),
+        ..RunOptions::default()
+    };
+    let files: BTreeMap<String, Vec<PathBuf>> = [
+        ("files".to_string(), vec![a, b, c]),
+        ("other".to_string(), vec![right]),
+    ]
+    .into();
+    let mut run = |choices: Vec<Choice>| {
+        run_with(&mut case.conn, &case.key, 1, DAY, &files, options(choices)).unwrap()
+    };
+    let choice = |sha256: &str| Choice {
+        subject: Subject::Order,
+        key: vec!["HD2".into()],
+        sha256: sha256.into(),
+    };
+    let waiting = run(vec![]);
+    let picked = waiting.conflicts["all"][0].files[1].sha256.clone();
+    // A choice of a file that changed: nothing is stored or written either.
+    let stale = run(vec![choice("cũ")]);
+    assert!(stale.workflow_run_id.is_none() && stale.exported.is_empty());
+    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
+
+    let done = run(vec![choice(&picked)]);
+    assert_eq!(done.status, RunStatus::Partial);
+    let did = &done.combined["all"];
+    assert_eq!((did.files, did.left_out, did.keyless), (3, 1, 1));
+    let rows = &done.reconciles[0].table.rows;
+    let row = |code: &str| rows.iter().find(|r| r.key[0] == code).unwrap();
+    let left = |code: &str| row(code).comparisons[0].left.clone();
+    assert_eq!(left("HD1"), CellValue::Invalid("COLUMN_ABSENT"), "not zero");
+    assert_eq!(left("HD2"), CellValue::Money(99));
+    assert!(row("HD3").other_side_unread);
+    assert!(done.findings.is_empty(), "{:?}", done.findings);
+    let mut book = open_workbook_auto(&done.exported[0]).unwrap();
+    let list = book.worksheet_range_at(0).unwrap().unwrap();
+    let mut cells = list.used_cells().map(|(_, _, cell)| cell.to_string());
+    let notice = cells.find(|c| c.starts_with("Chưa đầy đủ")).unwrap();
+    assert!(
+        notice.contains("không đọc tệp d.xlsx") && notice.contains("1 dòng trống mã đơn"),
+        "{notice}"
+    );
+
+    let id = done.workflow_run_id.unwrap();
+    let again = rerun(&mut case.conn, &id).unwrap();
+    for id in [id, again.workflow_run_id] {
+        let kept = run_detail(&case.conn, &id).unwrap();
+        assert_eq!(kept.run.status, "PARTIAL");
+        let inputs = kept.inputs.unwrap();
+        assert_eq!(inputs.combined["all"], *did);
+        assert_eq!(inputs.skipped[0].file_name, "d.xlsx");
+    }
 }

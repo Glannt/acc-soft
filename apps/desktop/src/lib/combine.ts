@@ -24,6 +24,17 @@ export const idOf = ({ step, subject, key }: Pick<StepConflict, "step" | "subjec
 /** Every choice by the order it is for. */
 export type Picks = Record<string, string>;
 
+/**
+ * The core names only what still has no file: the orders picked before stay
+ * listed with their choice, unless the choice is not one of the files any more.
+ */
+export function withEarlier(before: StepConflict[], now: StepConflict[], picks: Picks): { conflicts: StepConflict[]; picks: Picks } {
+  const ids = new Set(now.map(idOf));
+  const conflicts = [...before.filter((c) => picks[idOf(c)] && !ids.has(idOf(c))), ...now];
+  const kept = conflicts.filter((c) => c.files.some((file) => file.sha256 === picks[idOf(c)]));
+  return { conflicts, picks: Object.fromEntries(kept.map((c) => [idOf(c), picks[idOf(c)]!])) };
+}
+
 /** "Dùng tệp này cho các đơn còn lại": orders the file has and with no choice yet. */
 export function pickForRest(conflicts: StepConflict[], picks: Picks, sha256: string): Picks {
   const rest = conflicts.filter((c) => !picks[idOf(c)] && c.files.some((file) => file.sha256 === sha256));
@@ -44,10 +55,10 @@ export function choicesOf(conflicts: StepConflict[], picks: Picks): Record<strin
 
 /** The lines under a "Gộp các tệp" step: always the three numbers, then what needs saying. */
 export function combineText(summary: CombineSummary): string[] {
-  const { files, identical, chosen, keyless, undated, extra } = summary;
+  const { files, left_out: leftOut, identical, chosen, keyless, undated, extra } = summary;
   return [
     // No order is ever left waiting: the run stops for it.
-    `Đọc ${formatNumber(files)} tệp · Bỏ ${formatNumber(identical)} đơn trùng · 0 đơn trùng chưa xử lý`,
+    `Đọc ${formatNumber(files)}${leftOut > 0 ? `/${formatNumber(files + leftOut)}` : ""} tệp · Bỏ ${formatNumber(identical)} đơn trùng · 0 đơn trùng chưa xử lý`,
     ...chosen.map((c) => `${subjectName(c.subject, c.key)}: bạn chọn ${c.file_name}`),
     ...(keyless > 0 ? [`${formatNumber(keyless)} dòng trống mã đơn, chưa xét trùng được.`] : []),
     ...(undated > 0 ? [`${formatNumber(undated)} dòng trống hoặc sai ngày.`] : []),
