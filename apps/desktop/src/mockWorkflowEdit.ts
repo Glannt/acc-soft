@@ -8,6 +8,7 @@ import type {
   CatalogNode,
   CatalogPort,
   DefinitionVersion,
+  CombineChoice,
   EditorRun,
   FileSummary,
   LeftOutFiles,
@@ -62,6 +63,8 @@ const findingsOut = [fixed("findings", "FINDINGS", false)];
 /** As `excel` in the Rust catalog. */
 const EXCEL_WORDS: Record<string, string> = {
   "source.excel": "Get Data › From Workbook",
+  "source.files": "Get Data › From Folder",
+  "table.combine": "Combine Files",
   "source.folder": "Get Data › From Folder",
   "reconcile.tables": "so hai sheet theo mã",
   "check.criteria": "IF, tô màu có điều kiện",
@@ -91,6 +94,14 @@ export const catalog: WorkflowCatalog = {
     spec("source.excel", "Lấy một tệp Excel", "Khi dữ liệu nằm trong một tệp. Bạn khai báo cột một lần, mỗi lần chạy chọn tệp.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false)], [
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
+    ]),
+    spec("source.files", "Lấy cả thư mục", "Khi dữ liệu nằm trong nhiều tệp cùng mẫu cột. Tên tệp đặt thế nào cũng được, ngày lấy từ dữ liệu.", [fixed("start", "SIGNAL")], [fixed("files", "SOURCE_FILES", false)], [
+      { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
+      version("schema_version", "Phiên bản khai báo cột"),
+    ]),
+    spec("table.combine", "Gộp các tệp", "Nối các tệp của Lấy cả thư mục thành một bảng. Đơn có ở nhiều tệp chỉ giữ một.", [fixed("files", "SOURCE_FILES")], [{ ...fixed("table", "SOURCE_TABLE", false), label: "Bảng đã gộp" }, { ...fixed("duplicates", "SOURCE_TABLE", false), label: "Đơn trùng" }], [
+      { name: "date_column", label: "Cột ngày", kind: { kind: "text", max: 64 }, required: false },
+      { name: "duplicate_key", label: "Nhận ra đơn trùng theo", kind: { kind: "list", max_items: 3, max_chars: 64 }, required: false },
     ]),
     spec("source.folder", "Thư mục Excel", "Khi có nhiều tệp cùng mẫu cột và tên tệp có ngày. Chạy riêng từng ngày hoặc gộp thành một bảng.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false), fixed("findings", "FINDINGS", false)], [
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
@@ -1145,8 +1156,9 @@ export async function runWorkflowDraft(
   date: string,
   files: Record<string, string[]>,
   leftOut: Record<string, LeftOutFiles> = {},
+  choices: Record<string, CombineChoice[]> = {},
 ): Promise<EditorRun> {
-  const run = await runWorkflowFromEditor("", 0, date, files, leftOut);
+  const run = await runWorkflowFromEditor("", 0, date, files, leftOut, false, choices);
   return { ...run, nodes: stepsWithoutData(definition) };
 }
 
@@ -1186,11 +1198,33 @@ export async function runWorkflowFromEditor(
   _files: Record<string, string[]>,
   leftOut: Record<string, LeftOutFiles> = {},
   store = false,
+  choices: Record<string, CombineChoice[]> = {},
 ): Promise<EditorRun> {
   // For the UI tests only: how long a run takes, and a stored run (the sample one) to open.
   const testMs = Number(localStorage.getItem("acc-soft.mock.run-ms"));
   await wait(testMs || 200);
   const stored = store && testMs > 0;
+  // For the UI tests only: two orders that differ between two files, until a file is picked for each.
+  if (localStorage.getItem("acc-soft.mock.conflicts")) {
+    const step = find(key, version)?.definition.nodes.find((node) => node.type === "table.combine")?.id ?? "gop";
+    const row = (at: number, amount: string) => ({ row: at, same: false, cells: ["01/12/2026 08:00:00", amount] });
+    const conflicts = ["HD900012", "HD900013"].map((code) => ({
+      subject: "ORDER" as const,
+      key: [code],
+      columns: [{ label: "Thời gian", differs: false }, { label: "Thành tiền", differs: true }],
+      files: [
+        { fileName: "HD-A.xlsx", sha256: "a", total: 1, rows: [row(2, "100000")] },
+        { fileName: "HD-C.xlsx", sha256: "c", total: 1, rows: [row(5, "120000")] },
+      ],
+    }));
+    const base = { trial: false, trialReasons: [], nodes: [], workflowRunId: null, auditRunId: null, findings: [], reconciles: [], checks: [] };
+    const picked = choices[step] ?? [];
+    if (picked.length < conflicts.length) {
+      return { ...base, status: "FAILED", conflicts: { [step]: conflicts } };
+    }
+    const chosen = picked.map(({ subject, key: code, sha256 }) => ({ subject, key: code, file_name: sha256 === "a" ? "HD-A.xlsx" : "HD-C.xlsx" }));
+    return { ...base, status: "COMPLETED", combined: { [step]: { files: 2, identical: 17, chosen, keyless: 0, undated: 0, extra: [] } } };
+  }
   // For the UI tests only: a finished run without findings, with this many keys it could not compare.
   const undecided = localStorage.getItem("acc-soft.mock.undecided-keys");
   if (undecided !== null) {

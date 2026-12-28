@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { listClassifications, listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
 import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
-import { CLASSIFY_KIND, EXCEL_KIND, FOLDER_KIND } from "../lib/tableFilter";
+import { CLASSIFY_KIND, EXCEL_KIND, readsWorkbook } from "../lib/tableFilter";
 import { NODE_WIDTH } from "../lib/workflow";
 
 /** Height a badge adds below a step's title. */
@@ -23,8 +23,8 @@ export interface StepRef {
 
 /** The saved definition a step uses ("" when not chosen yet), or null when the step has no badge. */
 export function stepRefOf(node: { params: Record<string, unknown> }, kind: string): StepRef | null {
-  // "Thư mục Excel" uses the same column declarations as "Tệp Excel".
-  const of = kind === FOLDER_KIND ? EXCEL_KIND : kind;
+  // The folder steps use the same column declarations as "Tệp Excel".
+  const of = readsWorkbook(kind) ? EXCEL_KIND : kind;
   const badge = BADGED[of];
   if (!badge) return null;
   const key = node.params[badge.param];

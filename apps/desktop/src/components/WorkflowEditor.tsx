@@ -71,6 +71,7 @@ import { linkDraft } from '../lib/tableLink';
 import { withClasses } from '../lib/classify';
 import { rowGroupsOf, withRowGroups } from '../lib/rowGroups';
 import { StepGuide } from './StepGuide';
+import { CombinePanel } from './CombinePanel';
 import { TableFilterPanel } from './TableFilterPanel';
 import { TableGroupPanel } from './TableGroupPanel';
 import { GROUP_KIND } from '../lib/tableGroup';
@@ -81,6 +82,8 @@ import {
   LINK_KIND,
   EXCEL_KIND,
   FILTER_KIND,
+  COMBINE_KIND,
+  FILES_KIND,
   FOLDER_KIND,
   TABLE_PARAMS,
   readsWorkbook,
@@ -1314,7 +1317,7 @@ export function WorkflowEditor({
                           : 'Chưa khai báo cột cho tệp này.'}
                       </p>
                       {/* CR-042 §4: keeps the declaration and every connection. */}
-                      <Button
+                      {selectedNode.type !== FILES_KIND && <Button
                         variant='outline'
                         className='mb-2.5'
                         onClick={() =>
@@ -1349,7 +1352,7 @@ export function WorkflowEditor({
                         {selectedNode.type === EXCEL_KIND
                           ? 'Đổi sang Thư mục Excel'
                           : 'Đổi sang Tệp Excel'}
-                      </Button>
+                      </Button>}
                       {selectedNode.type === FOLDER_KIND && !technical.on && (
                         <FolderModeFields
                           key={selectedNode.id}
@@ -1384,6 +1387,20 @@ export function WorkflowEditor({
                             : 'Chưa có cấu hình đối soát.'}
                       </p>
                     </>
+                  )}
+                  {selectedNode.type === COMBINE_KIND && !technical.on && (
+                    <CombinePanel
+                      definition={definition}
+                      nodeId={selectedNode.id}
+                      onChange={(params) =>
+                        apply({
+                          ...definition,
+                          nodes: definition.nodes.map((n) =>
+                            n.id === selectedNode.id ? { ...n, params } : n,
+                          ),
+                        })
+                      }
+                    />
                   )}
                   {selectedNode.type === FILTER_KIND && !technical.on && (
                     <TableFilterPanel
@@ -1515,6 +1532,7 @@ export function WorkflowEditor({
                           (selectedNode.type === CHECK_KIND &&
                             CRITERIA_PARAMS.includes(param.name)) ||
                           selectedNode.type === FOLDER_KIND ||
+                          selectedNode.type === COMBINE_KIND ||
                           selectedNode.type === FILTER_KIND ||
                           selectedNode.type === GROUP_KIND ||
                           selectedNode.type === CLASSIFY_KIND ||

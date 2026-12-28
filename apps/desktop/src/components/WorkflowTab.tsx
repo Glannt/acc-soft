@@ -76,6 +76,7 @@ import {
   hasSettings,
 } from './WorkflowEditor';
 import { undecidedText } from '../lib/classify';
+import { combineText } from '../lib/combine';
 import { BranchCounts } from './BranchCounts';
 import { ZoomControls } from './ZoomControls';
 import { useSplit } from './ui/split';
@@ -1258,6 +1259,14 @@ function WorkflowPage({
                 {session.progress}
               </p>
             )}
+            {Object.entries(detail?.inputs?.combined ?? {}).map(([step, summary]) => (
+              <p
+                key={step}
+                className='wf-run-head-meta'
+              >
+                {combineText(summary).join(' · ')}
+              </p>
+            ))}
             {detail?.inputs?.skipped && <SkippedFiles files={detail.inputs.skipped} />}
             {detail && !detail.snapshotExact && (
               <p className='muted'>
