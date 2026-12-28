@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Trạng thái | `PROPOSED`, 28/12/2026. Bản vẽ đã qua BA, designer, reviewer, Dev; chờ chủ dự án duyệt. Chưa có code giao diện |
+| Trạng thái | `APPROVED`, chủ dự án duyệt 28/12/2026, gồm bản vẽ và năm đề xuất ở §5. Chưa có code giao diện |
 | Yêu cầu | Chủ dự án, 28/12/2026: UI/UX designer, BA, Dev và UI/UX reviewer (đóng vai khách hàng sử dụng) thảo luận và vẽ lại giao diện cho phù hợp |
 | Pháp lý / kế toán | Không đổi công thức, quy tắc, dữ liệu |
 | Người duyệt | Chủ dự án duyệt bản vẽ trước khi viết code |
@@ -56,11 +56,11 @@ Bất đồng giữa các vai được ghi lại: hai ý kiến và lý do chọ
 
 Chưa kiểm: trình đọc màn hình, dựng quy trình 2 từ sơ đồ trống. Reviewer là agent đóng vai; chưa có kế toán thật dùng thử.
 
-## 5. Chờ chủ dự án quyết
+## 5. Quyết định của chủ dự án, 28/12/2026
 
-Duyệt xong thì sửa CR-046 và spec theo cột "Đề xuất".
+Duyệt cả năm đề xuất. CR-046 và spec (1.2.1) đã sửa theo.
 
-| ID | Câu hỏi | Đề xuất |
+| ID | Câu hỏi | Đã duyệt |
 |---|---|---|
 | Q-47.1 | Đơn trùng khác nội dung mà chưa biết bản nào đúng? | Thêm "Chưa biết, tách đơn này ra kiểm tra sau" cho từng đơn |
 | Q-47.2 | Dùng ở bước sau một cột có trong tệp nhưng chưa khai báo? | App thêm cột đó vào mẫu cột, không bắt buộc. Mẫu cột dùng chung giữa các quy trình |

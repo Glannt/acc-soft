@@ -2,7 +2,7 @@
 
 | Thuộc tính | Giá trị |
 |---|---|
-| Phiên bản | 1.2.0 — gộp tệp thành bước riêng, ngày lấy từ dữ liệu, đơn trùng, tên bước, Gom dòng mở rộng (CR-046, 28/12/2026). 1.1.0 — thêm mục tiêu, nghiệp vụ trả hàng và mua lại, các bước chung để dựng nghiệp vụ (CR-044) |
+| Phiên bản | 1.2.1 — tệp không đọc, đơn chưa biết bản đúng, cột thêm (CR-047, 28/12/2026). 1.2.0 — gộp tệp thành bước riêng, ngày lấy từ dữ liệu, đơn trùng, tên bước, Gom dòng mở rộng (CR-046, 28/12/2026). 1.1.0 — thêm mục tiêu, nghiệp vụ trả hàng và mua lại, các bước chung để dựng nghiệp vụ (CR-044) |
 | Ngày | 24/12/2026 (1.0.0: 15/12/2026) |
 | Thay thế | `spec.md` 0.1.0 (04/12/2026). Lịch sử quyết định: `docs/history.md` |
 | Liên quan | `business-rules.md` (ngữ nghĩa kế toán), `plan.md` (kiến trúc), `tasks.md` (việc còn lại), `AGENTS.md` (quy tắc làm việc) |
@@ -148,7 +148,7 @@ Danh mục bước:
   - Cộng dồn: chỉ Tiền / Số lượng; ô trống hoặc không hợp lệ → ô của nhóm chưa đủ dữ liệu.
   - Gộp chữ: các chữ khác nhau nối bằng ", ".
   - Dòng trống ở cột nhóm: không vào nhóm nào, liệt kê `GROUP_KEY_MISSING`.
-  - CR-046 §3.5, chưa làm: Đếm số dòng, Nhỏ nhất, Lớn nhất, gom ngày theo ngày hoặc tháng, tối đa 5 cột nhóm, Tách thành cột theo các giá trị người dùng khai (giá trị lạ vào cột Khác và được nêu tên).
+  - CR-046 §3.5, chưa làm: Đếm số dòng, Nhỏ nhất, Lớn nhất, gom ngày theo ngày hoặc tháng, tối đa 5 cột nhóm, Tách thành cột theo các giá trị người dùng khai (giá trị lạ vào cột "Ngoài danh sách" và được nêu tên).
 - **Tính tổng**: tối đa 50 tổng, mỗi tổng tối đa 20 cột cùng kiểu (Tiền hoặc Số lượng), từ bảng trái hoặc phải; không làm tròn; ô trống / không hợp lệ → tổng đó không có giá trị (`TOTALS_VALUE_UNKNOWN`, liệt kê dòng); bảng rỗng → 0 kèm `TOTALS_NO_ROWS` (chờ Q-34.2). Chỉ cộng, không so; bước Kiểm tra phía sau so các tổng.
 
 ### 5.5 Đối soát hai tệp
@@ -210,13 +210,14 @@ Danh mục bước:
 Bản 0.4.0 còn chọn tệp theo ngày trong tên (CR-044). Dưới đây là hành vi theo CR-046, chưa làm.
 
 - Đọc được một tệp nhiều ngày, hoặc một thư mục nhiều tệp. Ngày lấy từ cột ngày trong dữ liệu, với báo cáo cuối ngày là "Ngày bán". Tên tệp không quyết định ngày.
-- **Gộp các tệp** là một bước riêng. Thêm cột Tên tệp và Ngày giao dịch. Tệp dư cột thì tạo thêm cột; ô của tệp không có cột đó là "tệp không có cột này", khác ô trống và khác 0.
+- **Gộp các tệp** là một bước riêng. Thêm cột Tên tệp và Ngày giao dịch. Tệp dư cột thì tạo thêm cột; ô của tệp không có cột đó là "tệp không có cột này", khác ô trống và khác 0. Dùng một cột thêm ở bước sau thì app thêm cột đó vào khai báo cột, không bắt buộc.
+- **Tệp không đọc** (hỏng, bỏ chọn, bị loại theo tên) luôn được nêu tên ở kết quả và Lịch sử. Ngày nằm trong tệp đó là "Chưa đầy đủ" (tệp hỏng: mọi ngày), và mã một phía của ngày đó là chưa đủ dữ liệu. Tệp loại khác trong cùng thư mục, bị loại theo tên, chỉ được nêu tên.
 - Hộp chạy có **Từ ngày – Đến ngày** cho từng bước Lọc. Khoảng của hóa đơn và của phiếu trả đặt riêng được.
 - Chạy **từng ngày** hoặc **cả kỳ**, chọn ở bước bắt đầu. Đơn trống hoặc sai ngày được nêu ở mọi lần chạy, và lần chạy ghi là chưa đầy đủ.
 - **Đơn có ở nhiều tệp**, xét theo cả đơn:
   - Nội dung giống hệt: giữ một, bản kia vào cổng Đơn trùng.
-  - Khác nội dung: dừng để người dùng chọn tệp (mặc định), hoặc tách mọi bản ra cổng Đơn trùng.
-  - Tổng, nhóm, phép ghép và đối soát bị đơn đang tách chạm tới thì chưa đủ dữ liệu (`DUPLICATE_HELD`), không ra số thiếu hay "chỉ có ở một tệp".
+  - Khác nội dung: dừng để người dùng chọn tệp (mặc định), hoặc tách mọi bản ra cổng Đơn trùng. Khi dừng, từng đơn chọn được "Chưa biết, tách đơn này ra kiểm tra sau".
+  - Tổng, nhóm, phép ghép, đối soát và kiểm tra bị đơn đang tách chạm tới thì chưa đủ dữ liệu (`DUPLICATE_HELD`), không ra số thiếu hay "chỉ có ở một tệp". Xuất Excel ghi số đơn đang tách.
 - Mỗi dòng giữ tệp, sheet, số dòng gốc.
 
 ### 5.12 Ghép bảng (WF-FR-018, CR-044, chưa làm)

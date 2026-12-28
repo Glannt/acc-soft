@@ -7,7 +7,7 @@
 | Sửa đổi | CR-042 §4 (ngày trong tên tệp), CR-044 §3 (gộp các ngày); CR-018 Q-4 / WF-172 (mã lặp chỉ báo cần kiểm tra); `spec.md` §5.2, §5.4, §5.11 (đề xuất ở §9) |
 | Pháp lý / kế toán | Không đổi công thức. **Có chính sách khử trùng mới (§4)**: `business-rules.md` §8 yêu cầu chính sách này phải được duyệt. Chủ dự án duyệt cùng CR này, 28/12/2026. Kế toán chưa duyệt golden fixture |
 | Người duyệt | Chủ dự án |
-| Tiếp theo | CR-047: vẽ lại giao diện cho các bước này |
+| Tiếp theo | CR-047 (`APPROVED` 28/12/2026): giao diện của các bước này. Q-47.1…5 đã đưa vào §3.1, §3.2, §3.4, §3.5, §4, §12 |
 
 ## 1. Yêu cầu của chủ dự án
 
@@ -40,7 +40,13 @@ Quy trình 2:  Lấy cả thư mục (HĐ) → Gộp các tệp → Lọc khoả
 - Đọc mọi tệp Excel nằm ngay trong thư mục, theo một khai báo cột. Không đọc ngày từ tên. Còn ô "Chỉ tệp có tên chứa" và ô chọn từng tệp.
 - Trước khi chạy, mỗi tệp hiện ngày đầu, ngày cuối và số dòng, lấy từ dữ liệu.
 - Ra một danh sách tệp, chỉ nối được vào **Gộp các tệp**.
-- Một tệp lỗi thì bước dừng và nêu tên tệp. Hai tệp giống hệt nhau (cùng SHA-256) chỉ đọc một, có ghi lại; bước cũ dừng ở trường hợp này.
+- Một tệp lỗi thì chưa chạy được và nêu tên tệp; bỏ chọn tệp đó thì chạy được.
+- **Tệp không đọc** (hỏng, bỏ chọn, bị loại theo tên) luôn được nêu tên và lý do ở kết quả và Lịch sử (Q-47.4):
+  - Ngày mà tệp đó có dòng là "Chưa đầy đủ". Tệp hỏng thì không biết có ngày nào, nên mọi ngày là "Chưa đầy đủ".
+  - Ở các ngày đó, mã chỉ thấy ở một phía là chưa đủ dữ liệu, không ra "chỉ có ở một tệp" và không tính là chỗ cần kiểm tra.
+  - Ngày mà tệp không chạm tới thì không bị ảnh hưởng. Lần chạy vì vậy phải lưu danh sách ngày của từng tệp không đọc.
+  - Thư mục chứa hai loại tệp: tệp bị loại theo tên mà không khớp khai báo cột là tệp loại khác, chỉ nêu tên, không làm ngày nào "Chưa đầy đủ".
+- Hai tệp giống hệt nhau (cùng SHA-256) chỉ đọc một, có ghi lại; bước cũ dừng ở trường hợp này.
 - Tối đa 1.000 tệp như hiện nay.
 
 ### 3.2 Gộp các tệp (`table.combine`, mới)
@@ -54,6 +60,7 @@ Quy trình 2:  Lấy cả thư mục (HĐ) → Gộp các tệp → Lọc khoả
 - Thêm hai cột: **Tên tệp**, **Ngày giao dịch** (ngày lịch, giờ Việt Nam).
 - Cột chỉ có ở một số tệp: tạo thêm cột đó. Ô của tệp không có cột mang trạng thái riêng "tệp không có cột này", khác ô trống và khác 0. Lõi dùng ô không hợp lệ với mã `COLUMN_ABSENT`, nên lựa chọn "ô trống tính là 0" của Đối soát không áp dụng cho nó: Gom, Tính tổng, Đối soát, Kiểm tra đều ra chưa đủ dữ liệu, Xuất Excel ghi "tệp không có cột này".
 - Cột ngoài khai báo được thêm với kiểu Chữ và được nêu tên. Các cột này chỉ ở trong bộ nhớ, không lưu vào lịch sử khi không bước nào dùng (AGENTS §6.3).
+- Bước sau dùng một cột thêm thì app thêm cột đó vào khai báo cột, không bắt buộc, và nói rõ trước khi thêm (Q-47.2). Nhờ vậy kỳ sau tệp thiếu cột chỉ ra `COLUMN_ABSENT`, bước không lỗi. Khai báo cột dùng chung giữa các quy trình. Khai báo theo chữ cột (A, B, C) không có tên cột đáng tin: chỉ báo có cột ngoài khai báo.
 - Gộp không bỏ dòng nào vì ngày. Dòng trống hoặc sai ngày vẫn ở trong bảng và được đếm; cách chạy xử lý chúng ở §3.4.
 - Dòng trống ở cột nhận ra đơn trùng: không khử trùng được, vẫn ở trong bảng, được liệt kê, và lần chạy ghi là chưa đầy đủ.
 - Mỗi dòng giữ tệp, sheet, số dòng gốc.
@@ -74,7 +81,7 @@ Quy trình 2:  Lấy cả thư mục (HĐ) → Gộp các tệp → Lọc khoả
 - Lựa chọn này chuyển từ bước Thư mục sang bước **Bắt đầu**, vì mọi nguồn trong một lần chạy phải theo cùng một cách.
 - **Từng ngày:** app gộp và xử lý trùng trên toàn bộ tệp trước, rồi chạy sơ đồ mỗi ngày một lần, mỗi lần chỉ gồm dòng có Ngày giao dịch là ngày đó. Kết quả và lịch sử vẫn theo từng ngày.
 - **Cả kỳ:** chạy một lần, như quy trình 2. Lịch sử ghi vào ngày muộn nhất của các khoảng, như hiện nay.
-- Đơn trống ngày, sai ngày, hoặc có dòng ở nhiều ngày: không thuộc ngày nào. **Mọi** lần chạy trong đợt đều liệt kê các đơn này và ghi là chưa đầy đủ, để số tiền không mất âm thầm.
+- Đơn trống ngày, sai ngày, hoặc có dòng ở nhiều ngày: không thuộc ngày nào. **Mọi** lần chạy trong đợt đều liệt kê các đơn này và ghi là chưa đầy đủ, để số tiền không mất âm thầm. Chúng đi theo bảng như đơn đang tách (§4), nên Đối soát ra chưa đủ dữ liệu, không ra "chỉ có ở Báo cáo".
 - Mỗi tệp chỉ đọc một lần cho cả đợt, không đọc lại cho từng ngày. Hiện mỗi ngày là một lần gọi riêng nên bộ chạy phải sửa.
 - Lần chạy lưu cách chạy, các khoảng ngày, tệp đã đọc và lựa chọn khi trùng. **Lưu lần đối soát** và **Chạy lại** dùng đúng các giá trị đó.
 - Ngày chỉ có ở một nguồn (có hóa đơn, không có báo cáo) mặc định không chạy và được nêu rõ, như CR-042 §4.
@@ -93,7 +100,7 @@ Quy trình 2:  Lấy cả thư mục (HĐ) → Gộp các tệp → Lọc khoả
 **Tách thành cột:** người dùng chọn cột cần tách, khai 1–12 giá trị, chọn cột số và phép Cộng dồn hoặc Đếm.
 
 - Tên cột ra cố định theo khai báo, nên bước sau nối được trước khi chạy. Không có giá trị nào nằm trong code.
-- Giá trị ngoài khai báo vào cột **Khác** và được nêu tên. Ô trống ở cột cần tách: nhóm đó chưa đủ dữ liệu.
+- Giá trị ngoài khai báo vào cột **Ngoài danh sách** và được nêu tên. Không dùng tên "Khác" vì đó đã là một phương thức thanh toán (Q-47.3). Ô trống ở cột cần tách: nhóm đó chưa đủ dữ liệu.
 - Nhóm không có dòng nào của một giá trị: ô trống, không phải 0 (AGENTS §4.9). Bước Đối soát có sẵn lựa chọn tính ô trống là 0.
 
 Một cột được dùng cho nhiều phép; mỗi phép ra một cột riêng, tên dạng "Thành tiền (lớn nhất)".
@@ -132,7 +139,9 @@ Một cột được dùng cho nhiều phép; mỗi phép ra một cột riêng,
 - **Giống hệt:** cùng tập dòng, cùng số lần mỗi dòng, cùng giá trị ở mọi cột cả hai tệp đều có; không tính thứ tự dòng. App giữ trọn đơn từ một tệp: tệp có nhiều cột hơn, bằng nhau thì tệp đứng trước theo tên.
 - **Khác nội dung:** theo lựa chọn ở §3.2.
   - *Dừng để chọn tệp:* bước báo lỗi, nêu mã, cột khác nhau và tên các tệp; người dùng chọn rồi chạy lại. Lựa chọn của người dùng chỉ dùng cho lần chạy đó và được ghi vào lần chạy.
+  - Khi dừng, mỗi đơn có thêm lựa chọn **"Chưa biết, tách đơn này ra kiểm tra sau"** (Q-47.1): riêng đơn đó được xử lý như cách Tách dưới đây.
   - *Tách ra bảng riêng:* không bản nào vào bảng chính. Các đơn khác vẫn chạy.
+  - Đơn đang tách làm "Chưa đầy đủ" mọi ngày có trong các bản của nó; có bản trống ngày thì mọi ngày.
 - Không tự chọn "tệp xuất sau": tên và giờ của tệp có thể đã bị đổi.
 
 | Cổng ra | Nội dung |
@@ -148,9 +157,11 @@ Một cột được dùng cho nhiều phép; mỗi phép ra một cột riêng,
 | Tính tổng | Mọi tổng của bảng đó |
 | Đối soát | Mã của đơn; không ra "chỉ có ở một tệp" |
 | Dò và ghép | Dòng trái có thể khớp với đơn bị tách; không ra "không tìm thấy", nên không bị hiểu là "không mua mới" |
+| Kiểm tra điều kiện | Mỗi đơn một dòng chưa đủ dữ liệu; kiểm theo nhóm thì nhóm bị chạm chưa đủ dữ liệu (Q-47.5) |
+| Xuất Excel | Ghi số đơn đang tách và "Chưa đầy đủ" (Q-47.5) |
 | Lọc, Phân loại | Dòng bị tách đi tiếp theo cùng điều kiện; điều kiện khác nhau giữa các bản thì đi theo mọi nhánh |
 
-Lần chạy nêu "Còn N đơn trùng cần kiểm tra" và không hiện là sạch.
+Lần chạy nêu "Còn N đơn trùng chưa xử lý" và không hiện là sạch.
 
 AGENTS §4.12 cấm bỏ âm thầm dòng giống trùng. Cách trên phát hiện, phân loại và giữ bằng chứng: số đơn, mã, tệp giữ và tệp bỏ đều lưu cùng lần chạy.
 
@@ -251,6 +262,9 @@ Chỉ đổi chữ hiển thị; mã bước và quy trình đã lưu không đ�
 | AC-16 | Bỏ sao chép thừa: kết quả Gom và Lọc giống hệt trước; Gom 200.000 dòng, 20 cột nhanh hơn ít nhất 40% trên cùng máy |
 | AC-17 | Nhỏ nhất, Lớn nhất, Đếm đúng với ô trống, ô sai kiểu, số âm; có ô trống thì không ra số |
 | AC-18 | Gom theo ngày: 00:00 và 23:59 cùng ngày vào một nhóm; ngày cuối tháng không lẫn sang tháng sau |
-| AC-19 | Tách thành cột: tổng các cột, kể cả Khác, bằng Cộng dồn của nhóm; giá trị lạ được nêu tên |
+| AC-19 | Tách thành cột: tổng các cột, kể cả Ngoài danh sách, bằng Cộng dồn của nhóm; giá trị lạ được nêu tên |
+| AC-20 | Tệp hỏng hoặc bỏ chọn: tên tệp có ở kết quả và Lịch sử; ngày bị ảnh hưởng không hiện là sạch; mã một phía của ngày đó là chưa đủ dữ liệu; ngày khác không đổi |
+| AC-21 | Dừng, chọn "Chưa biết" cho một đơn: kết quả giống hệt khi đơn đó được tách, các đơn khác theo tệp đã chọn |
+| AC-22 | Cột thêm đã dùng ở bước sau: kỳ sau không tệp nào có cột đó thì quy trình vẫn chạy, chỗ dùng cột ra chưa đủ dữ liệu |
 
 Chưa có golden fixture được kế toán duyệt cho phần đơn trùng; theo AGENTS §9.3 chưa được tuyên bố sẵn sàng production.

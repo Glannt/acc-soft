@@ -1,6 +1,6 @@
 # CR-047 · Thảo luận giữa các vai
 
-Mỗi mục: ý trong tài liệu của vai trước, ý của vai này, lý do. Chưa mục nào được chủ dự án duyệt.
+Mỗi mục: ý trong tài liệu của vai trước, ý của vai này, lý do. Chủ dự án duyệt bản vẽ và Q-47.1…5 ngày 28/12/2026 (CR-047 §5). Chữ "chờ" bên dưới là tình trạng lúc thảo luận.
 
 ## Designer (bước 2, bản vẽ `02-ban-ve.html`)
 

@@ -1,5 +1,5 @@
 # CR-047 · Bước 1 (BA): luồng màn hình
-Theo CR-046 (`APPROVED`) và CR-047 §1. Người dùng: kế toán biết Excel, không lập trình. Dữ liệu trong tài liệu là giả. Tài liệu này nói **thấy gì, bấm gì**. Bố cục do designer quyết định. Chỗ ghi "đề xuất" là ý của BA, chưa được chủ dự án duyệt. Đã sửa vòng 1 theo Reviewer và Dev (`03-thao-luan.md`); chỗ ghi **[chờ chủ dự án]** chưa được quyết.
+Theo CR-046 (`APPROVED`) và CR-047 §1. Người dùng: kế toán biết Excel, không lập trình. Dữ liệu trong tài liệu là giả. Tài liệu này nói **thấy gì, bấm gì**. Bố cục do designer quyết định. Chỗ ghi "đề xuất" là ý của BA, chưa được chủ dự án duyệt. Đã sửa vòng 1 theo Reviewer và Dev (`03-thao-luan.md`); chỗ ghi chưa được quyết.
 
 **Quy ước chung**
 - Mỗi màn một câu dẫn, tối đa. Giải thích dài nằm ở **Hướng dẫn**.
@@ -146,7 +146,7 @@ Mở khi cấu hình là Dừng và có đơn phải chọn. Báo cáo cuối ng
 - Hiện nội dung của 50 đơn đầu, mỗi lần 10 đơn. Các đơn sau chỉ có mã, ngày và ô chọn.
 - Không gợi ý tệp nào đúng, không chọn sẵn, không ghi "tệp mới hơn".
 
-**Làm được:** chọn một tệp cho mỗi đơn; **Dùng tệp này cho các đơn còn lại** (câu hỏi UXQ-1); **Quay lại** hộp chạy, giữ nguyên thư mục và ngày; **Dùng tệp đã chọn và chạy**; mỗi đơn có thêm **Chưa biết, tách đơn này ra kiểm tra sau [chờ chủ dự án]**, coi như đơn đang tách. Số tổng của báo cáo không có lựa chọn này.
+**Làm được:** chọn một tệp cho mỗi đơn; **Dùng tệp này cho các đơn còn lại** (câu hỏi UXQ-1); **Quay lại** hộp chạy, giữ nguyên thư mục và ngày; **Dùng tệp đã chọn và chạy**; mỗi đơn có thêm **Chưa biết, tách đơn này ra kiểm tra sau**, coi như đơn đang tách. Số tổng của báo cáo không có lựa chọn này.
 
 Lựa chọn giữ tới khi đóng hộp chạy. Hộp chạy hiện "HD900012: dùng HD-C.xlsx" kèm nút **Đổi**.
 
@@ -214,7 +214,7 @@ Lựa chọn giữ tới khi đóng hộp chạy. Hộp chạy hiện "HD900012:
 - "Nhóm theo 2/5 cột".
 - **Tách thành cột** (tắt sẵn): cột cần tách; 1–12 giá trị; cột số; Cộng dồn hoặc Đếm. Cột phần còn lại tên **Ngoài danh sách**. Đã Chạy thử thì bấm để thêm giá trị có trong tệp; Enter là Thêm; còn chữ chưa thêm thì không lưu được.
 - Khung bên phải luôn liệt kê các cột của bảng sau bước này.
-- Cột thêm (UXQ-2) hiện sau Chạy thử; chọn thì ghi "Sẽ thêm vào mẫu cột" **[chờ chủ dự án, Q-D1]**.
+- Cột thêm (UXQ-2) hiện sau Chạy thử; chọn thì ghi "Sẽ thêm vào mẫu cột".
 - Đoạn giải thích dài hiện nay chuyển sang Hướng dẫn; mỗi cách lấy còn một câu ngắn khi mở danh sách.
 
 **Làm được:** tìm cột, chọn cách lấy, đánh dấu Nhỏ nhất, Lớn nhất, thêm và bỏ giá trị tách, lưu.
@@ -260,10 +260,13 @@ Lựa chọn giữ tới khi đóng hộp chạy. Hộp chạy hiện "HD900012:
 - Câu "N dòng ngoài khoảng ngày" của M-16 chỉ là thông tin, không làm lần chạy thành chưa đầy đủ.
 - "✓ Không phát hiện sai sót" hiện nay đổi thành "✓ Không có chênh lệch theo quy tắc đã cấu hình" (AGENTS §8).
 
-## 4. Câu hỏi còn mở
-| ID | Câu hỏi | Đề xuất tạm |
+## 4. Câu hỏi đã chốt
+
+Chủ dự án duyệt cùng bản vẽ, 28/12/2026 (CR-047 §5).
+
+| ID | Câu hỏi | Đã chốt |
 |---|---|---|
 | UXQ-1 | Nhiều đơn khác nội dung giữa cùng các tệp: có cho chọn một lần cho mọi đơn không? | Có, bằng nút **Dùng tệp này cho các đơn còn lại**. Chỉ áp dụng cho đơn có trong tệp đó và chưa chọn; từng đơn vẫn đổi được |
-| UXQ-2 | Cột thêm chỉ biết sau khi đọc tệp. Chọn nó ở bước sau bằng cách nào? | Sau **Chạy thử**, cột thêm có ở bước sau, ghi "Cột thêm". Chọn nó thì app thêm vào mẫu cột, không bắt buộc. Mẫu cột dùng chung giữa các quy trình nên **chờ chủ dự án** (Q-D1) |
+| UXQ-2 | Cột thêm chỉ biết sau khi đọc tệp. Chọn nó ở bước sau bằng cách nào? | Sau **Chạy thử**, cột thêm có ở bước sau, ghi "Cột thêm". Chọn nó thì app thêm vào mẫu cột, không bắt buộc. Mẫu cột dùng chung giữa các quy trình (Q-47.2) |
 | UXQ-3 | Chạy từng ngày mà quy trình có bước **Lấy một tệp Excel**, vốn không có Ngày giao dịch: tệp đó dùng thế nào? | Giữ như hiện nay: đọc cả tệp cho mỗi ngày, hộp chạy ghi "dùng cho mọi ngày". Tệp nhiều ngày thì hướng dẫn dùng Lấy cả thư mục |
-| UXQ-4 | Đơn khác nội dung mà chưa biết bản nào đúng? | Cho chọn "Chưa biết, tách đơn này ra kiểm tra sau" ở từng đơn. CR-046 mới duyệt cách xử lý cho cả bước nên **chờ chủ dự án** (R-5, Q-D6) |
+| UXQ-4 | Đơn khác nội dung mà chưa biết bản nào đúng? | Cho chọn "Chưa biết, tách đơn này ra kiểm tra sau" ở từng đơn. (Q-47.1) |
