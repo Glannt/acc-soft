@@ -34,6 +34,8 @@ pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("load_run_results", Some(RunView)),
     ("rerun_workflow_run", Some(WorkflowRun)),
     ("scan_run_folder", Some(WorkflowRun)),
+    ("read_run_files", Some(WorkflowRun)),
+    ("close_run_files", Some(WorkflowRun)),
     ("run_workflow_from_editor", Some(WorkflowRun)),
     ("run_workflow_draft", Some(WorkflowRun)),
     ("save_workflow_run", Some(WorkflowRun)),
@@ -42,6 +44,7 @@ pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("get_workflow_graph", Some(WorkflowView)),
     ("list_workflow_versions", Some(WorkflowView)),
     ("get_workflow_catalog", Some(WorkflowView)),
+    ("open_step_guide", Some(WorkflowView)),
     ("check_workflow", Some(WorkflowView)),
     ("get_version_draft", Some(WorkflowView)),
     ("list_source_schemas", Some(WorkflowView)),
@@ -75,7 +78,8 @@ pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("prepare_workflow_copy", Some(WorkflowEdit)),
     ("find_recipient", Some(WorkflowEdit)),
     ("send_workflow_copy", Some(WorkflowEdit)),
-    // CR-040 §4.2: receiving only adds a workflow, so running is enough.
+    // CR-040 §4.2: receiving only adds a workflow, so running is enough. CR-045:
+    // writing over one also needs `workflow.edit`, or to have made it.
     ("list_received_workflows", Some(WorkflowRun)),
     ("receive_workflow", Some(WorkflowRun)),
     ("dismiss_received_workflow", Some(WorkflowRun)),
@@ -352,6 +356,7 @@ mod tests {
             include_str!("workflows.rs"),
             include_str!("definitions.rs"),
             include_str!("transfers.rs"),
+            include_str!("run_files.rs"),
         ];
         let marker = concat!("#[tauri::", "command]");
         let mut seen = BTreeSet::new();
@@ -365,6 +370,7 @@ mod tests {
                     .find(|(n, _)| *n == name)
                     .unwrap_or_else(|| panic!("command {name} has no COMMAND_PERMS row"));
                 // The chunk may run on into plain helper fns, which hold no gate calls.
+                let owner = chunk.contains("license_gate::require_or_owner(");
                 let calls = chunk.matches("license_gate::require(").count()
                     + chunk.matches("license_gate::require_or_owner(").count();
                 // CR-042 §5: writing workbooks needs the export permission as well.
@@ -374,7 +380,14 @@ mod tests {
                     export + usize::from(*expected == Some(Perm::RunExport)),
                     "{name}: export permission"
                 );
-                let calls = calls - export;
+                // CR-045: writing over another's workflow needs the edit permission as well.
+                let replace = usize::from(name == "receive_workflow");
+                assert_eq!(
+                    chunk.matches("licensing::Perm::WorkflowEdit)").count(),
+                    replace + usize::from(*expected == Some(Perm::WorkflowEdit) && !owner),
+                    "{name}: edit permission"
+                );
+                let calls = calls - export - replace;
                 match expected {
                     Some(perm) => {
                         assert_eq!(calls, 1, "{name} must call the gate exactly once");

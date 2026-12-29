@@ -52,6 +52,16 @@ impl Database {
         Ok(Self { path, conn })
     }
 
+    /// Another connection to the same file. WAL lets it read and write beside
+    /// the shared one, so a long run does not hold up the other commands.
+    ///
+    /// # Errors
+    ///
+    /// SQLite cannot open the file.
+    pub fn connect(&self) -> rusqlite::Result<Connection> {
+        open_at(&self.path)
+    }
+
     /// Where the database file lives (CR-011: the old import counts are gone).
     #[must_use]
     pub fn status(&self) -> AppStatus {

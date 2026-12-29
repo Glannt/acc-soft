@@ -222,6 +222,22 @@ fn read_metadata(
     })
 }
 
+/// The report's "Ngày bán": its 0-based row, the text after the label and the
+/// day, as [`read_metadata`] takes it.
+pub(crate) fn sale_day(
+    range: &Range<Data>,
+    code_col: u32,
+) -> Option<(u32, String, chrono::NaiveDateTime)> {
+    let (start_row, _) = range.start()?;
+    let (end_row, _) = range.end()?;
+    let (row, text) = (start_row..=end_row).rev().find_map(|row| {
+        let text = text_at(range, row, code_col)?;
+        after_label(&text, "Ngày bán:").map(|value| (row, value.to_string()))
+    })?;
+    let day = parse_dmy_datetime(&text)?.date().and_hms_opt(0, 0, 0)?;
+    Some((row, text, day))
+}
+
 fn after_label<'a>(value: &'a str, label: &str) -> Option<&'a str> {
     value
         .strip_prefix(label)

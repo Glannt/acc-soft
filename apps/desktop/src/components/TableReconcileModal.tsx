@@ -46,6 +46,7 @@ import { Badge } from './Badge';
 import { Select } from './Select';
 import { CheckState } from './CheckState';
 import { useLicense } from '../lib/useLicense';
+import { StepGuide } from './StepGuide';
 import { Button } from './ui/button';
 import { Dialog, DialogTitle } from './ui/dialog';
 import {
@@ -253,7 +254,7 @@ export function TableReconcileModal({
                 })
                 .join(' + ')}
             </strong>{' '}
-            ở bước Gom nhóm trước: mỗi mã một dòng, cột nào lấy 1 lần hay cộng
+            ở bước Gom dòng trước: mỗi mã một dòng, cột nào lấy 1 lần hay cộng
             dồn đã chọn ở bước đó. Ở đây không cần chọn gì.
           </p>
         </fieldset>
@@ -305,7 +306,7 @@ export function TableReconcileModal({
             `aggregation-${side}`,
             'SUM_BY_KEY',
             'Cộng các dòng cùng mã',
-            'Cộng cột tiền / số lượng của các dòng cùng mã rồi mới so. Số của cả đơn lặp lại trên mọi dòng (tổng tiền hàng…) sẽ bị cộng nhiều lần: lấy nó một lần bằng bước Gom nhóm trước bước này, rồi chọn “Báo mã lặp, không cộng”.',
+            'Cộng cột tiền / số lượng của các dòng cùng mã rồi mới so. Số của cả đơn lặp lại trên mọi dòng (tổng tiền hàng…) sẽ bị cộng nhiều lần: lấy nó một lần bằng bước Gom dòng trước bước này, rồi chọn “Báo mã lặp, không cộng”.',
           )}
         </FieldSet>
       </fieldset>
@@ -481,6 +482,7 @@ export function TableReconcileModal({
       nav={nav}
       embedded={embedded}
       eyebrow='Cấu hình đối soát'
+      guide={<StepGuide kind='reconcile.tables' />}
       title={stepTitle}
       closeLabel='Đóng cấu hình đối soát'
       onClose={onClose}

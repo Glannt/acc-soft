@@ -4,10 +4,11 @@ mod common;
 
 use audit_core::Finding;
 use audit_core::definition_store::{self, DefinitionKind};
-use audit_core::workflow_copy::{CopyError, MAX_PACKAGE_BYTES, pack, receive, texts};
+use audit_core::workflow_copy::{self, CopyError, MAX_PACKAGE_BYTES, SameName, pack, texts};
 use audit_core::workflow_store::{
-    archive_workflow, create_workflow, is_owner, list_runs, list_workflows, overwrite_version,
-    rename_workflow, run_from_editor, save_version_draft, versions,
+    WorkflowEventKind, archive_workflow, create_workflow, is_owner, list_runs, list_workflows,
+    overwrite_version, rename_workflow, run_detail, run_from_editor, save_version_draft,
+    version_draft, versions, workflow_events,
 };
 use common::{database, user_files, user_workbooks, user_workflow, user_workflow_definition};
 use rusqlite::Connection;
@@ -21,6 +22,16 @@ fn sent() -> (Connection, String, Value) {
     let key = user_workflow(&mut conn);
     let package = pack(&conn, &key, 1).unwrap();
     (conn, key, package)
+}
+
+/// Receives as a new workflow, whatever names are taken.
+fn receive(
+    conn: &mut Connection,
+    actor: &str,
+    transfer: &str,
+    package: &Value,
+) -> Result<String, CopyError> {
+    workflow_copy::receive(conn, actor, transfer, package, SameName::New)
 }
 
 /// Every row of every table a copy may touch.
@@ -528,4 +539,110 @@ fn the_receiver_owns_the_copy_and_sees_their_own_runs() {
     assert!(names.contains(&"Tên của tôi".to_string()), "{names:?}");
     // The run made before the edit is still there.
     assert_eq!(list_runs(&conn, &copy, 10).unwrap().len(), 1);
+}
+
+// CR-045: the receiver chooses what happens to a workflow of the same name.
+
+const REPLACE: SameName = SameName::Replace { may_edit: true };
+
+/// The package under the same name, but recognisably another workflow.
+fn newer(package: &Value) -> Value {
+    let mut next = package.clone();
+    next["workflow"]["nodes"][0]["position"] = json!({ "x": 77.0, "y": 7.0 });
+    next
+}
+
+fn position(conn: &Connection, key: &str) -> Value {
+    pack(conn, key, 1).unwrap()["workflow"]["nodes"][0]["position"].clone()
+}
+
+#[test]
+fn a_taken_name_stores_nothing_until_the_user_chooses() {
+    let (mut conn, key, package) = sent();
+    rename_workflow(&conn, "a", &key, &NAME.to_uppercase()).unwrap();
+    let before = (rows(&conn), hashes(&conn));
+    let error = workflow_copy::receive(&mut conn, "b", "t1", &package, SameName::Ask).unwrap_err();
+    assert_eq!(error.code(), "WORKFLOW_NAME_TAKEN");
+    assert_eq!((rows(&conn), hashes(&conn)), before);
+
+    // An archived workflow does not hold its name.
+    archive_workflow(&conn, "a", &key).unwrap();
+    let copy = workflow_copy::receive(&mut conn, "b", "t1", &package, SameName::Ask).unwrap();
+    assert_ne!(copy, key);
+    assert_eq!(name_of(&conn, &copy), NAME);
+}
+
+#[test]
+fn writing_over_keeps_the_workflow_its_runs_and_every_old_configuration() {
+    let dir = tempfile::tempdir().unwrap();
+    let (left, right) = user_workbooks(dir.path());
+    let files = user_files(&left, &right);
+    let (mut conn, key, package) = sent();
+    let run = run_from_editor(&mut conn, &key, 1, DAY, &files, true).unwrap();
+    let run_id = run.workflow_run_id.unwrap();
+    let detail = |conn: &Connection| format!("{:?}", run_detail(conn, &run_id).unwrap());
+    let old_run = detail(&conn);
+    save_version_draft(&conn, &key, 1, r#"{"name":"nháp"}"#).unwrap();
+    let configurations = hashes(&conn);
+    let workflows = list_workflows(&conn).unwrap();
+
+    let next = newer(&package);
+    let got = workflow_copy::receive(&mut conn, "b", "t1", &next, REPLACE).unwrap();
+    assert_eq!(got, key);
+    assert_eq!(list_workflows(&conn).unwrap(), workflows);
+    assert_eq!(versions(&conn, &key).unwrap().len(), 1);
+    assert_eq!(position(&conn, &key), json!({ "x": 77.0, "y": 7.0 }));
+    assert!(version_draft(&conn, &key, 1).unwrap().is_none());
+    let after = hashes(&conn);
+    assert!(configurations.iter().all(|h| after.contains(h)));
+    assert_eq!(detail(&conn), old_run);
+
+    let event = workflow_events(&conn, &key).unwrap().pop().unwrap();
+    assert_eq!(event.kind, WorkflowEventKind::Replaced);
+    assert_eq!(
+        (event.actor.as_str(), event.source_key.as_deref()),
+        ("b", Some("t1"))
+    );
+
+    // It runs, with the same findings as the workflow that was sent.
+    let again = run_from_editor(&mut conn, &key, 1, DAY, &files, false).unwrap();
+    assert_eq!(said(&again.findings), said(&run.findings));
+
+    // The same transfer again changes nothing, whatever is chosen.
+    let before = (rows(&conn), hashes(&conn));
+    for choice in [SameName::Ask, SameName::New, REPLACE] {
+        let same = workflow_copy::receive(&mut conn, "b", "t1", &next, choice).unwrap();
+        assert_eq!(same, key);
+    }
+    assert_eq!((rows(&conn), hashes(&conn)), before);
+}
+
+#[test]
+fn only_the_maker_or_an_editor_may_write_over_a_workflow() {
+    let (mut conn, key, package) = sent();
+    let next = newer(&package);
+    let own = SameName::Replace { may_edit: false };
+    let before = (rows(&conn), hashes(&conn), position(&conn, &key));
+    let error = workflow_copy::receive(&mut conn, "b", "t1", &next, own).unwrap_err();
+    assert_eq!(error.code(), "PERMISSION_DENIED");
+    assert_eq!((rows(&conn), hashes(&conn), position(&conn, &key)), before);
+
+    rename_workflow(&conn, "a", &key, "Khác").unwrap();
+    let mine = receive(&mut conn, "b", "t1", &package).unwrap();
+    let got = workflow_copy::receive(&mut conn, "b", "t2", &next, own).unwrap();
+    assert_eq!(got, mine);
+    assert_eq!(position(&conn, &mine), json!({ "x": 77.0, "y": 7.0 }));
+}
+
+#[test]
+fn a_failure_while_writing_over_leaves_the_workflow_as_it_was() {
+    let (mut conn, key, package) = sent();
+    conn.execute_batch(
+        "CREATE TRIGGER stop BEFORE INSERT ON workflow_event
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+    )
+    .unwrap();
+    let before = (rows(&conn), hashes(&conn), position(&conn, &key));
+    workflow_copy::receive(&mut conn, "b", "t1", &newer(&package), REPLACE).unwrap_err();
+    assert_eq!((rows(&conn), hashes(&conn), position(&conn, &key)), before);
 }

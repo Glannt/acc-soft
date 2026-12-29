@@ -108,10 +108,10 @@ for (const [w, h] of SIZES) {
     await probe(page, "editor");
     const diagram = page.getByRole("group", { name: "Sơ đồ đang sửa" });
     for (const [step, button] of [
-      [/^Tệp Excel/, "Khai báo cột…"],
+      [/^Lấy một tệp Excel/, "Khai báo cột…"],
       [/^Đối soát/, "Cấu hình đối soát…"],
       [/^Kiểm tra/, "Bộ tiêu chí…"],
-      [/^Gom nhóm/, null],
+      [/^Gom dòng/, null],
     ] as [RegExp, string | null][]) {
       await diagram.getByRole("button", { name: step }).first().click();
       await probe(page, `editor + ${step.source} picked`);

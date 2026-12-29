@@ -10,6 +10,8 @@ import type {
   AuditRun,
   DefinitionVersion,
   EditorRun,
+  FileSummary,
+  LeftOutFiles,
   ScannedFile,
   SourceSchemaDefinition,
   CheckInput,
@@ -50,6 +52,7 @@ import type {
   Recipient,
   CopyPreview,
   ReceivedWorkflow,
+  SameNameChoice,
 } from "./types";
 
 export const isDesktop =
@@ -174,6 +177,40 @@ export async function chooseFolder(title: string): Promise<string | null> {
   return Array.isArray(selected) ? (selected[0] ?? null) : selected;
 }
 
+/** Same name as `RUN_FILES_READ_EVENT` in `run_files.rs`. */
+const RUN_FILES_READ = "run-files-read";
+
+/**
+ * CMB-002: reads the files a step's folder has, before the run, and keeps them
+ * for it. A new call for the same step, or [`closeRunFiles`], stops this one.
+ */
+export async function readRunFiles(
+  step: string,
+  schema: string,
+  schemaVersion: number | null,
+  paths: string[],
+  onProgress: (done: number) => void,
+): Promise<FileSummary[]> {
+  if (!isDesktop) {
+    return mock.readRunFiles(paths);
+  }
+  const stop = await listen<{ step: string; done: number }>(RUN_FILES_READ, ({ payload }) => {
+    if (payload.step === step) {
+      onProgress(payload.done);
+    }
+  });
+  try {
+    return await invoke<FileSummary[]>("read_run_files", { step, schema, schemaVersion, paths });
+  } finally {
+    stop();
+  }
+}
+
+/** Stops reading and forgets the files read; called when the run dialog closes. */
+export function closeRunFiles(): Promise<void> {
+  return isDesktop ? invoke<void>("close_run_files") : Promise.resolve();
+}
+
 export function scanRunFolder(folder: string): Promise<ScannedFile[]> {
   return isDesktop ? invoke<ScannedFile[]>("scan_run_folder", { folder }) : mock.scanRunFolder(folder);
 }
@@ -251,6 +288,11 @@ export function getWorkflowRun(workflowRunId: string): Promise<WorkflowRunDetail
   return isDesktop
     ? invoke<WorkflowRunDetail>("get_workflow_run", { workflowRunId })
     : mock.getWorkflowRun(workflowRunId);
+}
+
+/** CR-046 §7: opens the guide of a step in the default browser; the browser preview has none. */
+export function openStepGuide(kind: string): Promise<void> {
+  return isDesktop ? invoke<void>("open_step_guide", { kind }) : Promise.resolve();
 }
 
 function rawCatalog(): Promise<WorkflowCatalog> {
@@ -366,9 +408,11 @@ export function listReceivedWorkflows(): Promise<ReceivedWorkflow[]> {
   return isDesktop ? invoke<ReceivedWorkflow[]>("list_received_workflows") : mock.listReceivedWorkflows();
 }
 
-/** "Nhận": the key of the new workflow. */
-export function receiveWorkflow(id: string): Promise<string> {
-  return isDesktop ? invoke<string>("receive_workflow", { id }) : mock.receiveWorkflow(id);
+/** "Nhận": the key of the workflow made or written over. `ask` fails with WORKFLOW_NAME_TAKEN on a taken name. */
+export function receiveWorkflow(id: string, onSameName: SameNameChoice): Promise<string> {
+  return isDesktop
+    ? invoke<string>("receive_workflow", { id, onSameName })
+    : mock.receiveWorkflow(id, onSameName);
 }
 
 /** "Bỏ qua". */
@@ -566,10 +610,11 @@ export function runWorkflowDraft(
   definition: WorkflowDefinition,
   date: string,
   files: Record<string, string[]>,
+  leftOut: Record<string, LeftOutFiles> = {},
 ): Promise<EditorRun> {
   return isDesktop
-    ? invoke<EditorRun>("run_workflow_draft", { definition, date, files })
-    : mock.runWorkflowDraft(definition, date, files);
+    ? invoke<EditorRun>("run_workflow_draft", { definition, date, files, leftOut })
+    : mock.runWorkflowDraft(definition, date, files, leftOut);
 }
 
 /**
@@ -583,9 +628,10 @@ export function runWorkflowFromEditor(
   files: Record<string, string[]>,
   store = false,
   outputDir: string | null = null,
+  leftOut: Record<string, LeftOutFiles> = {},
 ): Promise<EditorRun> {
   return isDesktop
-    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, store, outputDir })
-    : mock.runWorkflowFromEditor(key, version, date, files);
+    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, options: { store, outputDir, leftOut } })
+    : mock.runWorkflowFromEditor(key, version, date, files, leftOut, store);
 }
 

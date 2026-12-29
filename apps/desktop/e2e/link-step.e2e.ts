@@ -6,7 +6,7 @@ import { openWorkflowScreen, startEditing } from "./open";
 
 const canvas = (page: Page) => page.getByRole("group", { name: "Sơ đồ đang sửa" });
 const inspector = (page: Page) => page.getByRole("complementary", { name: "Thuộc tính" });
-const link = (page: Page) => page.getByRole("dialog", { name: "Ghép bảng", exact: true });
+const link = (page: Page) => page.getByRole("dialog", { name: "Dò và ghép bảng", exact: true });
 
 async function pick(page: Page, select: Locator, option: string | RegExp) {
   await select.scrollIntoViewIfNeeded();
@@ -30,10 +30,10 @@ test.use({ actionTimeout: 5_000 });
 test("a link is set up as a sentence, tried on sample files, and its columns reach the next step", async ({ page }) => {
   await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
   await startEditing(page);
-  await page.getByRole("button", { name: "Thêm bước Ghép bảng" }).click();
-  await wire(page, /^Tệp Excel/, /^Ghép bảng.*[Tt]rái/);
+  await page.getByRole("button", { name: "Thêm bước Dò và ghép bảng" }).click();
+  await wire(page, /^Lấy một tệp Excel/, /^Dò và ghép bảng.*[Tt]rái/);
   await expect(link(page)).toHaveCount(0);
-  await wire(page, /^Tệp Excel/, /^Ghép bảng.*[Pp]hải/);
+  await wire(page, /^Lấy một tệp Excel/, /^Dò và ghép bảng.*[Pp]hải/);
 
   // With both tables there and no setup yet, the dialog opens by itself.
   const s = link(page);
@@ -73,16 +73,16 @@ test("a link is set up as a sentence, tried on sample files, and its columns rea
   await expect(inspector(page).getByText("Ghép vào “Đơn khác”.")).toBeVisible();
 
   // The next step reads the joined columns under their new names.
-  await page.getByRole("button", { name: "Thêm bước Lọc bảng" }).click();
-  await canvas(page).getByRole("button", { name: /^Ghép bảng/ }).focus();
+  await page.getByRole("button", { name: "Thêm bước Lọc dòng, chọn cột" }).click();
+  await canvas(page).getByRole("button", { name: /^Dò và ghép bảng/ }).focus();
   const row = inspector(page).locator(".wf-port-row").filter({ has: page.getByRole("combobox", { name: /^Nối .* tới$/ }) }).last();
   await row.getByRole("combobox").click();
-  await page.getByRole("listbox").getByRole("option", { name: /^Lọc bảng/ }).last().click();
+  await page.getByRole("listbox").getByRole("option", { name: /^Lọc dòng/ }).last().click();
   await row.getByRole("button", { name: "Nối", exact: true }).click();
-  await canvas(page).getByRole("button", { name: /^Lọc bảng/ }).last().focus();
+  await canvas(page).getByRole("button", { name: /^Lọc dòng/ }).last().focus();
   await inspector(page).getByRole("button", { name: /Chọn cột/ }).click();
   const filter = page.getByRole("dialog", { name: /Chọn cột/ });
   await expect(filter.getByRole("checkbox", { name: "Giữ cột Mã của tôi" })).toBeVisible();
   await expect(filter.getByRole("checkbox", { name: "Giữ cột Đơn khác · Kết quả ghép" })).toBeVisible();
-  await expect(filter.getByText(/đi qua bước Ghép bảng/)).toBeVisible();
+  await expect(filter.getByText(/đi qua bước Dò và ghép bảng/)).toBeVisible();
 });

@@ -11,6 +11,7 @@ import { GROUP_KIND } from "../lib/tableGroup";
 import type { Definition } from "../lib/workflowEditor";
 import type { DefinitionVersion, SchemaColumn, SourceRows, SourceSchemaDefinition } from "../types";
 import { Select } from "./Select";
+import { StepGuide } from "./StepGuide";
 import { Button } from "./ui/button";
 import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
@@ -46,7 +47,7 @@ export function TableFilterPanel({
   const values = textList(node?.params.row_values);
   const upstream = tableSource(definition, nodeId, "table");
   if (!upstream) {
-    return <p className="finding-sub">Nối một Tệp Excel (hoặc một bước Lọc bảng / Gom nhóm) vào bước này.</p>;
+    return <p className="finding-sub">Nối một Tệp Excel (hoặc một bước Lọc dòng / Gom dòng) vào bước này.</p>;
   }
   return (
     <div className="mb-2.5">
@@ -150,12 +151,12 @@ function TableFilterModal({
       <ModalContent className="sm:max-w-[1180px]">
         <ModalHeader>
           <div>
-            <p className="eyebrow">Lọc bảng</p>
+            <p className="eyebrow">Lọc dòng</p>
             <DialogTitle asChild>
               <h3 className="mt-0.5 mb-0">Chọn cột và dòng giữ lại</h3>
             </DialogTitle>
           </div>
-          <ModalCloseButton label="Đóng" />
+          <ModalCloseButton label="Đóng" guide={<StepGuide kind="table.filter" />} />
         </ModalHeader>
         <ModalBody>
           {!schemas && !error && <p className="muted">Đang đọc khai báo cột…</p>}
@@ -261,7 +262,7 @@ function TableFilterModal({
                     />
                     <FieldDescription>
                       So đúng chữ như trong tệp, không phân biệt hoa thường và khoảng trắng hai đầu. Để tách một bảng thành
-                      nhiều bảng (ví dụ Hóa đơn và Trả hàng), dùng nhiều bước Lọc bảng nối từ cùng một bảng.
+                      nhiều bảng (ví dụ Hóa đơn và Trả hàng), dùng nhiều bước Lọc dòng nối từ cùng một bảng.
                     </FieldDescription>
                   </Field>
                 )}

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { columnsAfter, fileTableColumns, filterParams, parseValues, previewGroup, tableSource, textList } from "./tableFilter";
-import { groupParams, groupProblems, groupedColumns, groupedOnKeys, hows } from "./tableGroup";
+import { choiceOf, groupOf, groupParams, groupProblems, groupedColumns, groupedOnKeys, hows, splitDraft, splitParam, splitProblems } from "./tableGroup";
+import type { ColumnChoice, GroupHow } from "./tableGroup";
 import type { SchemaColumn } from "../types";
 import type { Definition } from "./workflowEditor";
 
@@ -70,7 +71,8 @@ describe("groupedOnKeys", () => {
   });
 });
 
-describe("Gom nhóm (CR-027)", () => {
+describe("Gom dòng (CR-027)", () => {
+  const pick = (how: GroupHow, part: Partial<ColumnChoice> = {}): ColumnChoice => ({ how, min: false, max: false, unit: "time", ...part });
   const cols: SchemaColumn[] = [
     { key: "ma", type: "CODE", required: false },
     { key: "ten", type: "TEXT", required: false },
@@ -78,16 +80,59 @@ describe("Gom nhóm (CR-027)", () => {
     { key: "tong", type: "MONEY", required: false },
     { key: "pct", type: "PERCENT", required: false },
   ];
-  const params = groupParams({ ma: "by", ten: "join", tien: "sum", tong: "once", pct: "drop" }, cols.map((c) => c.key));
+  const params = groupParams({ ma: pick("by"), ten: pick("join"), tien: pick("sum"), tong: pick("once"), pct: pick("drop") }, cols.map((c) => c.key));
 
   it("writes only the lists in use, in column order", () => {
     expect(params).toEqual({ group_by: ["ma"], once: ["tong"], sum: ["tien"], join: ["ten"] });
-    expect(groupParams({ ma: "by" }, ["ma"])).toEqual({ group_by: ["ma"] });
+    expect(groupParams({ ma: pick("by") }, ["ma"])).toEqual({ group_by: ["ma"] });
   });
 
   it("gives the grouped columns like the core: chosen ones, a joined one as text", () => {
     const grouped = groupedColumns(cols, params as never);
     expect(grouped.map((c) => `${c.key}:${c.type}`)).toEqual(["ma:CODE", "ten:TEXT", "tien:MONEY", "tong:MONEY"]);
+  });
+
+  it("CR-046: names what it adds as the core does, and reads its own parameters back", () => {
+    const dated: SchemaColumn[] = [...cols, { key: "gio", label: "Thời gian", type: "DATE_TIME", required: false }];
+    const choice = { ma: pick("drop"), tien: pick("sum", { max: true }), tong: pick("drop", { min: true }), gio: pick("by", { unit: "month", min: true }) };
+    const made = groupParams(choice, dated.map((c) => c.key), true);
+    expect(made).toEqual({ group_by: ["gio"], sum: ["tien"], min: ["tong"], max: ["tien"], by_month: ["gio"], count: "lines" });
+    expect(groupedColumns(dated, groupOf(made)).map((c) => `${c.key}:${c.type}:${c.label ?? ""}`)).toEqual([
+      "tien:MONEY:",
+      "tien_max:MONEY:tien (lớn nhất)",
+      "tong_min:MONEY:tong (nhỏ nhất)",
+      "gio:TEXT:Thời gian",
+      "row_count:QUANTITY:Số dòng",
+    ]);
+    expect(choiceOf(groupOf(made), "gio")).toEqual(pick("by", { unit: "month" }));
+    expect(groupProblems({ group_by: ["ma"], count: "lines" })).toEqual([]);
+  });
+
+  it("CR-046 \"Tách thành cột\": columns known before a run; saved ones keep their id", () => {
+    const draft = { column: "ten", values: "TM\n ck \n\nTM\nChuyển khoản, QR", how: "sum" as const, measure: "tien" };
+    const split = splitParam(draft, undefined);
+    expect(split).toEqual({
+      column: "ten",
+      values: [{ id: "tm", value: "TM" }, { id: "ck", value: "ck" }, { id: "chuyen_khoan_qr", value: "Chuyển khoản, QR" }],
+      how: "sum",
+      measure: "tien",
+    });
+    expect(groupedColumns(cols, groupOf({ group_by: ["ma"], split })).map((c) => `${c.key}:${c.type}:${c.label ?? ""}`)).toEqual([
+      "ma:CODE:",
+      "split_tm:MONEY:TM",
+      "split_ck:MONEY:ck",
+      "split_chuyen_khoan_qr:MONEY:Chuyển khoản, QR",
+      "split_other:MONEY:Ngoài danh sách",
+    ]);
+    // Moved, added and rewritten in place: the steps after still find their column.
+    const ids = (values: string) => splitParam({ ...draft, values }, split).values.map((v) => v.id);
+    expect(ids("CK\nVí\nTM\nQR")).toEqual(["ck", "vi", "tm", "qr"]);
+    expect(ids("Tiền mặt\nck\nChuyển khoản, QR")).toEqual(["tm", "ck", "chuyen_khoan_qr"]);
+    // "Other" is the id of the column for the rest.
+    expect(ids("Other")).toEqual(["other_2"]);
+    expect(splitDraft(split).values).toBe("TM\nck\nChuyển khoản, QR");
+    expect(splitProblems({ ...draft, column: "", measure: "", values: "Ngoài danh sách" })).toHaveLength(3);
+    expect(splitProblems(draft)).toEqual([]);
   });
 
   it("offers a sum only for money and quantities, joining only for text", () => {
@@ -97,13 +142,13 @@ describe("Gom nhóm (CR-027)", () => {
   });
 
   it("says what blocks the step", () => {
-    expect(groupProblems({ group_by: [] })).toEqual(["Chọn 1–3 cột “Nhóm theo”.", "Chọn ít nhất một cột để lấy."]);
+    expect(groupProblems({ group_by: [] })).toEqual(["Chọn 1–5 cột “Nhóm theo”.", "Chọn ít nhất một cột để lấy, hoặc đếm số dòng."]);
     expect(groupProblems(params as never)).toEqual([]);
   });
 
   it("a preview applies the one grouping between the file and the step", () => {
     const g = { id: "g", type: "table.group", params };
-    expect(previewGroup([g])).toEqual({ ...params });
+    expect(previewGroup([g])).toEqual(groupOf(params));
     expect(previewGroup([g, { ...g, id: "g2" }])).toBeUndefined();
   });
 });

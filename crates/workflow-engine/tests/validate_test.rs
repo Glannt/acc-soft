@@ -646,7 +646,7 @@ fn a_totals_step_needs_well_formed_totals() {
 #[test]
 fn a_merged_folder_needs_its_code_column() {
     let folder = |params: serde_json::Value| {
-        let workflow = serde_json::json!({
+        let workflow = json!({
             "schema_version": 1, "name": "n",
             "nodes": [
                 { "id": "start", "type": "trigger.manual", "params": {}, "position": { "x": 0, "y": 0 } },
@@ -790,5 +790,63 @@ fn classes_have_unique_ids_and_names_and_at_most_twelve() {
         json!([{ "id": "k1", "name": "A", "script": "x" }]),
     ] {
         assert_eq!(split_codes(&wrong, &[]), ["PARAM_INVALID"], "{wrong}");
+    }
+}
+
+/// CR-046 §3.5: only a complete "Tách thành cột" passes, before any run.
+#[test]
+fn a_split_parameter_needs_its_column_values_and_measure() {
+    let problems = |split: serde_json::Value| {
+        let definition = json!({
+            "schema_version": 1,
+            "name": "Tách",
+            "nodes": [
+                { "id": "start", "type": "trigger.manual", "params": {} },
+                { "id": "file", "type": "source.excel", "params": { "schema": "s" } },
+                { "id": "group", "type": "table.group", "params": { "group_by": ["ma"], "split": split } }
+            ],
+            "edges": [
+                { "from": { "node": "start", "port": "start" }, "to": { "node": "file", "port": "start" } },
+                { "from": { "node": "file", "port": "table" }, "to": { "node": "group", "port": "table" } }
+            ]
+        });
+        validate_json(&definition.to_string())
+            .err()
+            .map(|errors| errors.iter().map(|e| e.code).collect::<Vec<_>>())
+            .unwrap_or_default()
+    };
+    let values = json!([{ "id": "tm", "value": "TM" }, { "id": "ck", "value": "CK" }]);
+    let ok = json!({ "column": "pt", "values": values, "how": "sum", "measure": "tien" });
+    assert_eq!(problems(ok.clone()), Vec::<&str>::new());
+    let count = json!({ "column": "pt", "values": values, "how": "count" });
+    assert_eq!(problems(count), Vec::<&str>::new());
+
+    let changed = |key: &str, value: serde_json::Value| {
+        let mut split = ok.clone();
+        split[key] = value;
+        split
+    };
+    let many: Vec<_> = (0..13)
+        .map(|i| json!({ "id": format!("v{i}"), "value": format!("V{i}") }))
+        .collect();
+    for wrong in [
+        changed("how", "count".into()),
+        changed("how", "avg".into()),
+        changed("column", " ".into()),
+        changed("extra", 1.into()),
+        changed("values", json!([])),
+        changed("values", many.into()),
+        // The same value whatever the case, a repeated id, the id of the rest.
+        changed(
+            "values",
+            json!([{ "id": "a", "value": "TM" }, { "id": "b", "value": " tm" }]),
+        ),
+        changed(
+            "values",
+            json!([{ "id": "a", "value": "TM" }, { "id": "a", "value": "CK" }]),
+        ),
+        changed("values", json!([{ "id": "other", "value": "TM" }])),
+    ] {
+        assert_eq!(problems(wrong.clone()), ["PARAM_INVALID"], "{wrong}");
     }
 }

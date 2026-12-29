@@ -3,7 +3,7 @@
 //! is never called while the database is locked.
 
 use audit_core::definition_store::DefinitionError;
-use audit_core::workflow_copy::{self, CopyError, TextGroup};
+use audit_core::workflow_copy::{self, CopyError, SameName, TextGroup};
 use audit_core::workflow_store::WorkflowStoreError;
 use audit_infrastructure::license_store;
 use serde::{Deserialize, Serialize};
@@ -202,6 +202,15 @@ fn send_with(
     Ok(())
 }
 
+/// What the user chose for a workflow of the same name (CR-045).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SameNameChoice {
+    Ask,
+    New,
+    Replace,
+}
+
 /// Stores the copy first, then tells the server. If that last call fails the
 /// item stays in the inbox, and receiving it again makes no second copy.
 fn receive_with(
@@ -209,12 +218,13 @@ fn receive_with(
     state: &AppState,
     account: &str,
     id: &str,
+    on_same_name: SameName,
 ) -> Result<String, CommandError> {
     let ticket = ticket(state, account)?;
     let received: Received = call(http, &ticket, "get", json!({ "id": id }))?;
     let key = {
         let mut db = state.database.lock().map_err(|_| CommandError::busy())?;
-        workflow_copy::receive(&mut db.conn, account, id, &received.package)
+        workflow_copy::receive(&mut db.conn, account, id, &received.package, on_same_name)
             .map_err(|error| copy_error(&error))?
     };
     if let Err(error) = call::<Value>(http, &ticket, "done", json!({ "id": id })) {
@@ -304,15 +314,26 @@ pub async fn list_received_workflows<R: tauri::Runtime>(
     .await
 }
 
-/// "Nhận": returns the key of the new workflow.
+/// "Nhận": returns the key of the new workflow, or of the one written over.
+/// `ask` answers `WORKFLOW_NAME_TAKEN` when the name is in use.
 #[tauri::command]
 pub async fn receive_workflow<R: tauri::Runtime>(
     app: AppHandle<R>,
     id: String,
+    on_same_name: SameNameChoice,
 ) -> Result<String, CommandError> {
     blocking(app, move |state| {
         let account = crate::license_gate::require(state, licensing::Perm::WorkflowRun)?;
-        receive_with(&ReqwestHttp, state, &account, &id)
+        let on_same_name = match on_same_name {
+            SameNameChoice::Ask => SameName::Ask,
+            SameNameChoice::New => SameName::New,
+            // Without this right only a workflow the account made is written over.
+            SameNameChoice::Replace => SameName::Replace {
+                may_edit: crate::license_gate::require(state, licensing::Perm::WorkflowEdit)
+                    .is_ok(),
+            },
+        };
+        receive_with(&ReqwestHttp, state, &account, &id, on_same_name)
     })
     .await
 }
@@ -445,6 +466,10 @@ mod tests {
         send_with(server, state, "a", &sending)
     }
 
+    fn receive(server: &Server, state: &AppState) -> Result<String, CommandError> {
+        receive_with(server, state, "b", "t1", SameName::Ask)
+    }
+
     fn names(state: &AppState) -> Vec<String> {
         let db = state.database.lock().unwrap();
         list_workflows(&db.conn)
@@ -460,7 +485,7 @@ mod tests {
         let (_a, a, key) = sender();
         let (_b, b) = state("b");
         send(&server, &a, &key).unwrap();
-        receive_with(&server, &b, "b", "t1").unwrap();
+        receive(&server, &b).unwrap();
         assert_eq!(names(&b), ["Đối soát ngày"]);
         assert!(server.held.lock().unwrap().is_empty());
         let calls = server.calls.lock().unwrap();
@@ -476,15 +501,35 @@ mod tests {
     }
 
     #[test]
+    fn a_taken_name_waits_on_the_server_until_the_user_chooses() {
+        let server = Server::default();
+        let (_a, a, key) = sender();
+        let (_b, b) = state("b");
+        send(&server, &a, &key).unwrap();
+        let package = server.held.lock().unwrap()["t1"].clone();
+        let mine = receive(&server, &b).unwrap();
+
+        server.held.lock().unwrap().insert("t2".into(), package);
+        let error = receive_with(&server, &b, "b", "t2", SameName::Ask).unwrap_err();
+        assert_eq!(error.code, "WORKFLOW_NAME_TAKEN");
+        assert_eq!(server.held.lock().unwrap().len(), 1);
+        let replace = SameName::Replace { may_edit: false };
+        let got = receive_with(&server, &b, "b", "t2", replace).unwrap();
+        assert_eq!(got, mine);
+        assert_eq!(names(&b), ["Đối soát ngày"]);
+        assert!(server.held.lock().unwrap().is_empty());
+    }
+
+    #[test]
     fn a_lost_removal_makes_no_second_copy() {
         let mut server = Server::default();
         let (_a, a, key) = sender();
         let (_b, b) = state("b");
         send(&server, &a, &key).unwrap();
         server.fail = Some(("done", None));
-        let first = receive_with(&server, &b, "b", "t1").unwrap();
+        let first = receive(&server, &b).unwrap();
         server.fail = None;
-        assert_eq!(receive_with(&server, &b, "b", "t1").unwrap(), first);
+        assert_eq!(receive(&server, &b).unwrap(), first);
         assert_eq!(names(&b).len(), 1);
         assert!(server.held.lock().unwrap().is_empty());
     }
@@ -504,7 +549,7 @@ mod tests {
                  BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
             )
             .unwrap();
-        let error = receive_with(&server, &b, "b", "t1").unwrap_err();
+        let error = receive(&server, &b).unwrap_err();
         assert_eq!(error.code, "DATABASE_ERROR");
         assert!(names(&b).is_empty());
         assert_eq!(server.held.lock().unwrap().len(), 1);
@@ -516,7 +561,7 @@ mod tests {
         let (_b, b) = state("b");
         let package = json!({ "format": "acc-soft.workflow-copy/2" });
         server.held.lock().unwrap().insert("t1".into(), package);
-        let error = receive_with(&server, &b, "b", "t1").unwrap_err();
+        let error = receive(&server, &b).unwrap_err();
         assert_eq!(error.code, "COPY_FORMAT_UNSUPPORTED");
         assert_eq!(server.held.lock().unwrap().len(), 1);
         assert!(names(&b).is_empty());
@@ -542,7 +587,7 @@ mod tests {
     fn a_ticket_of_another_account_is_not_used() {
         let server = Server::default();
         let (_a, a, _) = sender();
-        let error = receive_with(&server, &a, "someone-else", "t1").unwrap_err();
+        let error = receive_with(&server, &a, "someone-else", "t1", SameName::Ask).unwrap_err();
         assert_eq!(error.code, "LICENSE_REQUIRED");
         assert!(server.calls.lock().unwrap().is_empty());
     }

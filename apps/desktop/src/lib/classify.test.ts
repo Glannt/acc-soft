@@ -173,6 +173,10 @@ it('a run with undecided rows names the steps and their counts', () => {
       { nodeId: 'file' },
       { nodeId: 'a', branches: [branch('unclassified', 3), branch('insufficient', 0)] },
       { nodeId: 'b', branches: [branch('class:l1', 1), branch('insufficient', 4)] },
+      { nodeId: 'c', branches: [branch('undecided_keys', 3000)] },
     ]),
-  ).toEqual([{ nodeId: 'b', records: 4, groups: false }]);
+  ).toEqual([
+    { nodeId: 'b', records: 4, unit: 'dòng' },
+    { nodeId: 'c', records: 3000, unit: 'mã' },
+  ]);
 });

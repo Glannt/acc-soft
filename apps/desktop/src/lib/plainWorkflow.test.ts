@@ -13,8 +13,8 @@ const nodes: DefNode[] = [
 
 describe("names instead of codes", () => {
   it("names a step by its label", () => {
-    expect(stepName(nodes[0]!, catalog)).toBe("Tệp Excel");
-    expect(stepName({ type: "source.excel", params: { file: "invoice_detail" } }, catalog)).toBe("Tệp Excel · Chi tiết hóa đơn");
+    expect(stepName(nodes[0]!, catalog)).toBe("Lấy một tệp Excel");
+    expect(stepName({ type: "source.excel", params: { file: "invoice_detail" } }, catalog)).toBe("Lấy một tệp Excel · Chi tiết hóa đơn");
     expect(stepName(nodes[2]!, catalog)).not.toContain("store_run");
   });
 
@@ -88,7 +88,7 @@ describe("problemText", () => {
       nodes,
       catalog,
     );
-    expect(text).toBe("Bước “Đối soát” chưa được nối vào cổng “Bảng từ tệp Excel (bên trái)”.");
+    expect(text).toBe("Bước “Đối soát hai bảng” chưa được nối vào cổng “Bảng từ tệp Excel (bên trái)”.");
   });
 
   it("names a port from the step the message ties it to, not another step with that port", () => {
@@ -102,7 +102,7 @@ describe("problemText", () => {
       nodes,
       catalog,
     );
-    expect(text).toContain("cổng “Bảng đối soát” của “Đối soát”");
+    expect(text).toContain("cổng “Bảng đối soát” của “Đối soát hai bảng”");
   });
 
   it("reads a port at the start of a sentence too", () => {
@@ -116,7 +116,7 @@ describe("problemText", () => {
       nodes,
       catalog,
     );
-    expect(text).toBe("Cổng “Bảng từ tệp Excel (bên trái)” của bước “Đối soát” chỉ nhận một đường nối.");
+    expect(text).toBe("Cổng “Bảng từ tệp Excel (bên trái)” của bước “Đối soát hai bảng” chỉ nhận một đường nối.");
   });
 
   it("calls an edge a connection and leaves unknown words alone", () => {

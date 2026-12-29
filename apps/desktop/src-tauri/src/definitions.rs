@@ -117,7 +117,7 @@ pub(crate) fn run_definitions(stored: Vec<StoredDefinition>) -> RunDefinitionsVi
     views
 }
 
-fn store_error(error: &DefinitionError) -> CommandError {
+pub(crate) fn store_error(error: &DefinitionError) -> CommandError {
     if let DefinitionError::Sqlite(inner) = error {
         return CommandError::database("Không đọc được định nghĩa", inner);
     }

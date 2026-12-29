@@ -5,8 +5,8 @@
 
 use calamine::{Cell, Data, Range};
 use import_engine::source_schema::{
-    Layout, RowFilter, RowGroup, Section, SheetSelector, SourceSchema, TableSpec, TotalKind,
-    default_daily_tables,
+    Layout, RowFilter, RowGroup, SALE_DATE, Section, SheetSelector, SourceSchema, TableSpec,
+    TotalKind, default_daily_tables,
 };
 use import_engine::source_table::{
     CellValue, NamedTable, SourceRow, SourceTable, TableRecord, read_table, read_tables,
@@ -101,7 +101,26 @@ fn the_preset_schema_validates_with_its_fixed_keys() {
         .map(|p| p.code)
         .collect();
     assert_eq!(codes, vec!["SCHEMA_FILTER_COLUMN_UNKNOWN"]);
-    assert_eq!(preset(None).effective_columns().len(), 19);
+    assert_eq!(preset(None).effective_columns().len(), 20);
+}
+
+/// CR-046 §3.2: every document and total row says the report's day, and where
+/// it is written.
+#[test]
+fn every_row_carries_the_sale_date_of_the_report() {
+    for table in read_tables(&fixture(), "S", &preset(None)) {
+        assert!(table.columns.iter().any(|c| c.key == SALE_DATE));
+        assert_ne!(table.table.records.len(), 0);
+        for record in &table.table.records {
+            let cell = &record.cells[SALE_DATE];
+            let CellValue::DateTime(day) = cell.value else {
+                panic!("{:?}", cell.value);
+            };
+            assert_eq!(day.to_string(), "2026-12-03 00:00:00");
+            assert_eq!(cell.raw.as_deref(), Some("03/12/2026"));
+            assert_eq!((cell.column.as_str(), cell.row), ("B", Some(5.into())));
+        }
+    }
 }
 
 #[test]

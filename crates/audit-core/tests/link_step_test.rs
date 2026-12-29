@@ -106,11 +106,11 @@ fn shown(table: &UserTable) -> Vec<String> {
 }
 
 fn linked(left: &UserTable, right: &UserTable, extra: &Value) -> UserTable {
-    link::link_table(left, right, &link(extra)).unwrap()
+    link::link_table(left, right, &link(extra), false).unwrap()
 }
 
 fn error(left: &UserTable, right: &UserTable, link: &TableLink) -> &'static str {
-    link::link_table(left, right, link).unwrap_err()[0].code
+    link::link_table(left, right, link, false).unwrap_err()[0].code
 }
 
 #[test]
@@ -147,6 +147,24 @@ fn every_match_is_a_line_and_no_left_line_is_lost() {
     assert_eq!(issue.code, "LINK_KEY_MISSING");
     assert_eq!(issue.rows, [SourceRow::from(4)]);
     assert!(!issue.blocking);
+}
+
+/// CR-046 §3.1: with files of the right table not read, no match found is not
+/// "not found"; the matches found stay.
+#[test]
+fn a_match_that_may_be_in_a_file_not_read_is_not_ruled_out() {
+    let out = link::link_table(&left(), &right(), &link(&json!({})), true).unwrap();
+    assert_eq!(
+        shown(&out),
+        [
+            "P1 > D1: Có khớp, 2, 1",
+            "P1 > D2: Có khớp, 2, 1",
+            "P2 > -: Không ghép được, -, -",
+            "P3 > -: Không ghép được, -, -",
+        ]
+    );
+    let issue = |code: &str| out.table.issues.iter().find(|i| i.code == code).unwrap();
+    assert_eq!(issue("SOURCE_NOT_READ").rows, [SourceRow::from(3)]);
 }
 
 #[test]
@@ -362,7 +380,7 @@ fn a_linked_line_knows_the_rows_of_each_table() {
         "columns": [{ "side": "left", "column": "code", "key": "code", "name": "Mã phiếu" }]
     }))
     .unwrap();
-    let twice = link::link_table(&out, &right(), &again).unwrap();
+    let twice = link::link_table(&out, &right(), &again, false).unwrap();
     assert_eq!(twice.files.len(), 2, "the same file is listed once");
     assert_eq!(twice.parts, ["phieu", "Đơn mua", "Lần hai"]);
     assert_eq!(

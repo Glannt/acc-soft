@@ -895,3 +895,50 @@ fn migration_0021_adds_the_classification_kind_and_keeps_every_definition() {
             .is_err()
     );
 }
+
+#[test]
+fn migration_0022_adds_the_replaced_event_and_keeps_every_event() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = older_database(&dir.path().join("audit.sqlite"), 21);
+    conn.execute(
+        "INSERT INTO workflow (id, key, name, created_at) VALUES ('w', 'k', 'x', ?1)",
+        [TS],
+    )
+    .unwrap();
+    let add = |conn: &Connection, kind: &str| {
+        conn.execute(
+            "INSERT INTO workflow_event
+                 (workflow_id, kind, old_name, new_name, source_key, source_version, actor, at)
+             VALUES ('w', ?1, 'cũ', 'mới', 't', 1, 'me', ?2)",
+            params![kind, TS],
+        )
+    };
+    for kind in ["CREATED", "CLONED_FROM", "RENAMED", "ARCHIVED", "RESTORED"] {
+        add(&conn, kind).unwrap();
+    }
+    assert!(add(&conn, "REPLACED").is_err(), "refused before 0022");
+    let rows = |conn: &Connection| -> Vec<String> {
+        conn.prepare(
+            "SELECT id || workflow_id || kind || old_name || new_name || source_key
+                    || source_version || actor || at
+             FROM workflow_event ORDER BY id",
+        )
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    };
+    let before = rows(&conn);
+
+    apply_migrations(&mut conn).unwrap();
+
+    assert_eq!(rows(&conn), before);
+    add(&conn, "REPLACED").unwrap();
+    assert!(add(&conn, "OTHER").is_err());
+    assert!(conn.execute("DELETE FROM workflow_event", []).is_err());
+    assert!(
+        conn.execute("UPDATE workflow_event SET actor = 'you'", [])
+            .is_err()
+    );
+}

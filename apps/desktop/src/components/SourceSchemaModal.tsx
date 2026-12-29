@@ -50,6 +50,7 @@ import { CheckState } from './CheckState';
 import { TableIssues } from './TableIssues';
 import { ReportTablesEditor } from './ReportTablesEditor';
 import { Badge } from './Badge';
+import { StepGuide } from './StepGuide';
 import { Button } from './ui/button';
 import { Dialog, DialogTitle } from './ui/dialog';
 import {
@@ -288,7 +289,7 @@ export function SourceSchemaModal({
               {schemas && <CheckState problems={problems.length} />}
             </div>
           </div>
-          <ModalCloseButton label='Đóng khai báo cột' />
+          <ModalCloseButton label='Đóng khai báo cột' guide={<StepGuide kind='source.excel' />} />
         </ModalHeader>
 
         <ModalBody>
@@ -803,7 +804,7 @@ export function SourceSchemaModal({
                           </table>
                           <p className='finding-sub'>
                             Gom các dòng cùng mã (ví dụ cùng mã hóa đơn) không
-                            làm ở đây: thêm bước <strong>Gom nhóm</strong> sau
+                            làm ở đây: thêm bước <strong>Gom dòng</strong> sau
                             tệp này trên sơ đồ.
                           </p>
                         </div>

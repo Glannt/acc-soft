@@ -68,7 +68,8 @@ fn one_day((from, to): (NaiveDate, NaiveDate)) -> Option<NaiveDate> {
 /// range (`1-5.12.26`, `1.12-5.12.26`, `1.12.26-5.12.26`), whose first day
 /// takes the month and year it leaves out from the last. `None` when the
 /// name gives none, more than one, or a range that runs backwards.
-fn days_in_name(name: &str) -> Option<(NaiveDate, NaiveDate)> {
+#[must_use]
+pub fn days_in_name(name: &str) -> Option<(NaiveDate, NaiveDate)> {
     let tokens = number_tokens(name);
     let date = |token: &str| file_name_dates(token).pop();
     let mut range = None;

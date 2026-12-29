@@ -3,18 +3,19 @@
 //! Running again is `commands::rerun_workflow_run`.
 
 use audit_core::repository;
+use audit_core::skipped::FolderRest;
 use audit_core::workflow_store::{
     self, GraphEdge, GraphNode, NodeLog, RunInputs, RunLog, VersionInfo, WorkflowGraph,
     WorkflowStoreError,
 };
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::AppState;
-use crate::commands::{CommandError, lock_database};
+use crate::commands::{CommandError, in_background, lock_database};
 use crate::views::{
-    VersionDraftView, WorkflowEdgeView, WorkflowGraphView, WorkflowInputsView, WorkflowNodeRunView,
-    WorkflowNodeView, WorkflowRunDetailView, WorkflowRunView, WorkflowSourceView,
-    WorkflowStatsView, WorkflowSummaryView, WorkflowVersionView,
+    SkippedFileView, VersionDraftView, WorkflowEdgeView, WorkflowGraphView, WorkflowInputsView,
+    WorkflowNodeRunView, WorkflowNodeView, WorkflowRunDetailView, WorkflowRunView,
+    WorkflowSourceView, WorkflowStatsView, WorkflowSummaryView, WorkflowVersionView,
 };
 
 /// Runs shown at most in the run list.
@@ -131,6 +132,7 @@ fn inputs_view(inputs: RunInputs) -> WorkflowInputsView {
                 profile_version: source.profile_version,
             })
             .collect(),
+        skipped: inputs.skipped.into_iter().map(Into::into).collect(),
     }
 }
 
@@ -276,6 +278,35 @@ pub struct WorkflowProblemView {
     pub node: Option<String>,
     /// Index in `edges`.
     pub edge: Option<usize>,
+}
+
+/// CR-046 §7: the page that explains the steps; each has a section on it.
+const GUIDE_PAGE: &str =
+    "https://glannt-docs.tongnguyenthanhdo.workers.dev/acc-soft/huong-dan/thanh-phan/loai-buoc/";
+
+/// The guide address of a step kind; `None` for a kind not in the catalog.
+fn guide_url(kind: &str) -> Option<String> {
+    workflow_engine::catalog::spec(kind).map(|spec| format!("{GUIDE_PAGE}#{}", spec.guide))
+}
+
+/// Opens a step's guide in the default browser (CR-046 §7). The UI names the
+/// step, never an address, and nothing about the user goes with it.
+#[tauri::command]
+pub fn open_step_guide(state: State<'_, AppState>, kind: String) -> Result<(), CommandError> {
+    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
+    let Some(url) = guide_url(&kind) else {
+        return Err(CommandError {
+            code: "STEP_UNKNOWN",
+            message: "Bước này không có trong danh mục.".to_string(),
+        });
+    };
+    tauri_plugin_opener::open_url(&url, None::<&str>).map_err(|error| {
+        log::warn!("guide not opened: {error}");
+        CommandError {
+            code: "GUIDE_NOT_OPENED",
+            message: format!("Không mở được trình duyệt. Sao chép địa chỉ này: {url}"),
+        }
+    })
 }
 
 /// The node catalog with port types, parameters and the source codes.
@@ -555,6 +586,8 @@ pub struct EditorRunView {
     pub check_tables: Vec<CheckTableView>,
     /// CR-042 §5: the workbooks written, as full paths.
     pub exported: Vec<String>,
+    /// CR-046 §3.1: the files of the folders this run did not read.
+    pub skipped: Vec<SkippedFileView>,
 }
 
 /// A "Kiểm tra" step after a run: the lines it read and each record's result.
@@ -637,127 +670,182 @@ fn editor_finding(finding: audit_core::Finding) -> EditorFindingView {
     }
 }
 
+/// The files picked for each step, by step id.
+type PickedFiles = std::collections::BTreeMap<String, Vec<String>>;
+
+fn paths_of(files: PickedFiles) -> std::collections::BTreeMap<String, Vec<std::path::PathBuf>> {
+    files
+        .into_iter()
+        .map(|(node, paths)| (node, paths.into_iter().map(Into::into).collect()))
+        .collect()
+}
+
+/// CR-046 §3.1: the files of a step's folder left out of a run over the days
+/// `from`..=`to`.
+#[derive(Debug, serde::Deserialize)]
+pub struct LeftOutFiles {
+    from: String,
+    to: String,
+    files: Vec<audit_core::skipped::LeftOut>,
+}
+
+type LeftOut = std::collections::BTreeMap<String, LeftOutFiles>;
+
+/// What the user chose in the run dialog besides the files.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RunChoices {
+    store: bool,
+    /// CR-042 §5: where "Xuất Excel" steps write.
+    output_dir: Option<String>,
+    left_out: LeftOut,
+}
+
+fn rest_of(
+    left_out: LeftOut,
+) -> Result<std::collections::BTreeMap<String, FolderRest>, CommandError> {
+    left_out
+        .into_iter()
+        .map(|(step, LeftOutFiles { from, to, files })| {
+            let (from, to) = (run_date(&from)?, run_date(&to)?);
+            Ok((step, FolderRest::Look { from, to, files }))
+        })
+        .collect()
+}
+
+fn run_date(date: &str) -> Result<String, CommandError> {
+    let date = date.trim();
+    if crate::commands::is_iso_date(date) {
+        Ok(date.to_string())
+    } else {
+        Err(crate::commands::invalid_date(date))
+    }
+}
+
 /// Runs a saved version of a workflow for `date` with the files of
 /// each file step, keyed by step id. CR-023: kept in memory only, unless `store`
 /// ("Luôn lưu khi chạy"); the result's `inputs` let "Lưu lần đối soát"
 /// ([`save_workflow_run`]) store it later. Logs carry step ids, codes and
 /// counts only, never paths or cell values.
 #[tauri::command]
-pub fn run_workflow_from_editor(
+pub async fn run_workflow_from_editor<R: tauri::Runtime>(
     key: String,
     version: i64,
     date: String,
-    files: std::collections::BTreeMap<String, Vec<String>>,
-    store: Option<bool>,
-    output_dir: Option<String>,
-    state: State<'_, AppState>,
+    files: PickedFiles,
+    options: Option<RunChoices>,
+    app: AppHandle<R>,
 ) -> Result<EditorRunView, CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
-    // CR-042 §5: "Xuất Excel" takes data out of the app.
-    if output_dir.is_some() {
-        crate::license_gate::require(&state, licensing::Perm::RunExport)?;
-    }
-    let date = date.trim().to_string();
-    if !crate::commands::is_iso_date(&date) {
-        return Err(crate::commands::invalid_date(&date));
-    }
-    let files = files
-        .into_iter()
-        .map(|(node, paths)| (node, paths.into_iter().map(Into::into).collect()))
-        .collect();
-    let mut database = lock_database(&state)?;
-    let run = workflow_store::run_and_export(
-        &mut database.conn,
-        &key,
-        version,
-        &date,
-        &files,
-        store.unwrap_or(false),
-        output_dir.as_deref().map(std::path::Path::new),
-    )
-    .map_err(|error| crate::commands::audit_error(&error))?;
-    Ok(editor_run_view(run))
+    let date = run_date(&date)?;
+    let RunChoices {
+        store,
+        output_dir,
+        left_out,
+    } = options.unwrap_or_default();
+    let rest = rest_of(left_out)?;
+    in_background(app, move |state, conn| {
+        crate::license_gate::require(state, licensing::Perm::WorkflowRun)?;
+        // CR-042 §5: "Xuất Excel" takes data out of the app.
+        if output_dir.is_some() {
+            crate::license_gate::require(state, licensing::Perm::RunExport)?;
+        }
+        let options = workflow_store::RunOptions {
+            store,
+            output_dir: output_dir.map(Into::into),
+            rest,
+            cache: Some(std::sync::Arc::clone(&state.read_cache)),
+        };
+        workflow_store::run_with(conn, &key, version, &date, &paths_of(files), options)
+            .map(editor_run_view)
+            .map_err(|error| crate::commands::audit_error(&error))
+    })
+    .await
 }
 
 /// CR-023 "Lưu lần đối soát": stores the run `run_workflow_from_editor`
 /// showed, run again with the same files (refused if changed) and the same
 /// definition versions, given back as its `inputs`.
 #[tauri::command]
-pub fn save_workflow_run(
+pub async fn save_workflow_run<R: tauri::Runtime>(
     key: String,
     version: i64,
     date: String,
     inputs: serde_json::Value,
-    state: State<'_, AppState>,
+    app: AppHandle<R>,
 ) -> Result<EditorRunView, CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
-    let date = date.trim().to_string();
-    if !crate::commands::is_iso_date(&date) {
-        return Err(crate::commands::invalid_date(&date));
-    }
-    let mut database = lock_database(&state)?;
-    let run = workflow_store::save_editor_run(&mut database.conn, &key, version, &date, &inputs)
-        .map_err(|error| crate::commands::audit_error(&error))?;
-    Ok(editor_run_view(run))
+    let date = run_date(&date)?;
+    in_background(app, move |state, conn| {
+        crate::license_gate::require(state, licensing::Perm::WorkflowRun)?;
+        workflow_store::save_editor_run(conn, &key, version, &date, &inputs)
+            .map(editor_run_view)
+            .map_err(|error| crate::commands::audit_error(&error))
+    })
+    .await
 }
 
 /// CR-019: "Chạy thử" in the editor runs its unsaved definition once and
 /// stores nothing, not even the run log.
 #[tauri::command]
-pub fn run_workflow_draft(
+pub async fn run_workflow_draft<R: tauri::Runtime>(
     definition: serde_json::Value,
     date: String,
-    files: std::collections::BTreeMap<String, Vec<String>>,
-    state: State<'_, AppState>,
+    files: PickedFiles,
+    left_out: Option<LeftOut>,
+    app: AppHandle<R>,
 ) -> Result<EditorRunView, CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
-    let date = date.trim().to_string();
-    if !crate::commands::is_iso_date(&date) {
-        return Err(crate::commands::invalid_date(&date));
-    }
-    let files = files
-        .into_iter()
-        .map(|(node, paths)| (node, paths.into_iter().map(Into::into).collect()))
-        .collect();
-    let mut database = lock_database(&state)?;
-    let run = workflow_store::run_draft(&mut database.conn, &definition.to_string(), &date, &files)
-        .map_err(|error| crate::commands::audit_error(&error))?;
-    Ok(editor_run_view(run))
+    let date = run_date(&date)?;
+    let rest = rest_of(left_out.unwrap_or_default())?;
+    in_background(app, move |state, conn| {
+        crate::license_gate::require(state, licensing::Perm::WorkflowRun)?;
+        let options = workflow_store::RunOptions {
+            rest,
+            cache: Some(std::sync::Arc::clone(&state.read_cache)),
+            ..workflow_store::RunOptions::default()
+        };
+        workflow_store::run_draft_with(
+            conn,
+            &definition.to_string(),
+            &date,
+            &paths_of(files),
+            options,
+        )
+        .map(editor_run_view)
+        .map_err(|error| crate::commands::audit_error(&error))
+    })
+    .await
 }
 
 /// CR-044 §6: what a "Ghép bảng" step of the editor's definition does with
 /// sample files, and why each candidate is left out. Nothing is stored; the
 /// message of an error is the code of what stopped it, put in words by the UI.
 #[tauri::command]
-pub fn preview_link(
+pub async fn preview_link<R: tauri::Runtime>(
     definition: serde_json::Value,
     step: String,
-    files: std::collections::BTreeMap<String, Vec<String>>,
+    files: PickedFiles,
     query: String,
-    state: State<'_, AppState>,
+    app: AppHandle<R>,
 ) -> Result<audit_core::link::LinkPreview, CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowView)?;
-    let files = files
-        .into_iter()
-        .map(|(node, paths)| (node, paths.into_iter().map(Into::into).collect()))
-        .collect();
-    let mut database = lock_database(&state)?;
-    let seen = workflow_store::preview_link(
-        &mut database.conn,
-        &definition.to_string(),
-        &step,
-        &files,
-        &query,
-    )
-    .map_err(|error| match error {
-        audit_core::repository::AuditError::Workflow { code } => CommandError {
-            code: "WORKFLOW_FAILED",
-            message: code,
-        },
-        error => crate::commands::audit_error(&error),
-    })?;
-    log::info!("link preview: records={}", seen.total);
-    Ok(seen)
+    in_background(app, move |state, conn| {
+        crate::license_gate::require(state, licensing::Perm::WorkflowView)?;
+        let seen = workflow_store::preview_link(
+            conn,
+            &definition.to_string(),
+            &step,
+            &paths_of(files),
+            &query,
+        )
+        .map_err(|error| match error {
+            audit_core::repository::AuditError::Workflow { code } => CommandError {
+                code: "WORKFLOW_FAILED",
+                message: code,
+            },
+            error => crate::commands::audit_error(&error),
+        })?;
+        log::info!("link preview: records={}", seen.total);
+        Ok(seen)
+    })
+    .await
 }
 
 fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
@@ -788,6 +876,12 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
             .iter()
             .map(|path| path.to_string_lossy().into_owned())
             .collect(),
+        skipped: run
+            .skipped
+            .into_values()
+            .flatten()
+            .map(Into::into)
+            .collect(),
         workflow_run_id: run.workflow_run_id,
         audit_run_id: run.audit_run_id,
         inputs: run.inputs,
@@ -801,6 +895,7 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
         reconciles: run
             .reconciles
             .into_iter()
+            .map(std::sync::Arc::unwrap_or_clone)
             .map(|table| RunReconcileView {
                 left: RunTableSideView {
                     file_name: audit_core::user_steps::file_names(&table.left),
@@ -1008,4 +1103,30 @@ pub struct FilterTableView {
     pub filtered_rows: usize,
     pub rows: Vec<import_engine::source_table::TableRecord>,
     pub issues: Vec<import_engine::source_table::TableIssue>,
+}
+
+#[cfg(test)]
+mod tests {
+    use workflow_engine::catalog::CATALOG;
+
+    use super::guide_url;
+
+    /// CR-046 AC-15: every step has a section, an address made only from the
+    /// catalog, and nothing else gets one.
+    #[test]
+    fn every_step_has_a_guide_and_an_unknown_kind_has_none() {
+        for spec in CATALOG {
+            let url = guide_url(spec.kind).unwrap();
+            let section = url.split_once("/loai-buoc/#").unwrap().1;
+            assert!(!section.is_empty(), "{}", spec.kind);
+            assert!(
+                section
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                "{section}"
+            );
+        }
+        assert_eq!(guide_url("https://example.com"), None);
+        assert_eq!(guide_url("table.filter#x"), None);
+    }
 }

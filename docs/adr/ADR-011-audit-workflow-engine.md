@@ -28,6 +28,16 @@ CR-044 (approved by the project owner 24/12/2026) needs a step whose outputs dep
 - All class outputs carry `SOURCE_TABLE`, so edge types are still checked before a run.
 - No step kind is special in the engine: the outputs follow from the parameter kind `classes`.
 
+## Amendment 28/12/2026 — reading files and combining them are two steps (CR-046)
+
+CR-046 (approved by the project owner 28/12/2026). The catalog stays closed and declarative:
+
+- `source.files` outputs a new data type, the set of files read, which only `table.combine` accepts. `SOURCE_FILE` is one workbook and is not reused.
+- `table.combine` outputs the combined table and the duplicate orders, both `SOURCE_TABLE`. Orders held out travel with the combined table, so later steps report insufficient data instead of a partial number.
+- "One run per day" moves to the trigger. The files are read and combined once for a batch; the graph then runs once per day on that day's rows. The graph itself has no loop.
+- `source.folder` becomes legacy: it opens and runs as before and cannot be added.
+- Power Query (M) is not embedded as a step: it can read any file or network address and loses source rows.
+
 ## Consequences
 
 - Stays offline and deterministic; fits the production boundary without the ADR-008 sandbox.

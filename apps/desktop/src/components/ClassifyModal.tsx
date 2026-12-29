@@ -57,6 +57,7 @@ import type { OpenCriterion } from './CriterionEditor';
 import { DialogFrame, ReadOnlyModal } from './Modal';
 import { SortableCards } from './SortableCards';
 import { TableIssues } from './TableIssues';
+import { StepGuide } from './StepGuide';
 import { Button } from './ui/button';
 import { Field, FieldLabel } from './ui/field';
 import { Input } from './ui/input';
@@ -241,7 +242,7 @@ export function ClassifyModal({
   const noPreview = past
     ? `Bảng vào đã qua một bước ${past} nên không đếm thử được ở đây. Dùng “Chạy thử” để xem số dòng.`
     : steps.filter((s) => s.type === GROUP_KIND).length > 1
-      ? 'Bảng vào đã qua nhiều bước Gom nhóm nên không đếm thử được ở đây. Dùng “Chạy thử” để xem số dòng.'
+      ? 'Bảng vào đã qua nhiều bước Gom dòng nên không đếm thử được ở đây. Dùng “Chạy thử” để xem số dòng.'
       : null;
   const skipsFilter = steps.some(
     (s) => typeof s.params.row_column === 'string',
@@ -301,6 +302,7 @@ export function ClassifyModal({
   return (
     <DialogFrame
       eyebrow='Phân loại'
+      guide={<StepGuide kind='table.classify' />}
       title={stepTitle}
       closeLabel='Đóng phân loại'
       onClose={onClose}
@@ -329,7 +331,7 @@ export function ClassifyModal({
       {!loaded && !errors && <p className='muted'>Đang tải…</p>}
       {loaded && !ready && (
         <p className='finding-sub'>
-          Nối bước này với một Tệp Excel đã khai báo cột (hoặc Lọc bảng, Gom
+          Nối bước này với một Tệp Excel đã khai báo cột (hoặc Lọc dòng, Gom
           nhóm, Phân loại) trước.
         </p>
       )}
@@ -389,7 +391,7 @@ export function ClassifyModal({
               )}
               {skipsFilter && (
                 <span className='finding-sub'>
-                  Đếm trên cả tệp mẫu, chưa bỏ dòng ở bước Lọc bảng phía trước.
+                  Đếm trên cả tệp mẫu, chưa bỏ dòng ở bước Lọc dòng phía trước.
                 </span>
               )}
             </div>

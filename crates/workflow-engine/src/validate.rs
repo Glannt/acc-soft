@@ -156,6 +156,10 @@ fn check_params(
                 max_items,
                 max_chars,
             } => classes_valid(value, spec, max_items, max_chars),
+            ParamKind::Split {
+                max_items,
+                max_chars,
+            } => split_valid(value, max_items, max_chars),
             ParamKind::Link { .. } => link_valid(value, param.kind),
         };
         if !valid {
@@ -197,6 +201,12 @@ fn expected(kind: ParamKind) -> String {
             max_chars,
         } => format!(
             "1–{max_items} loại, mỗi loại có mã (chữ thường, số, _ hoặc -) và tên không trùng nhau hay trùng tên nhánh có sẵn, tên tối đa {max_chars} ký tự"
+        ),
+        ParamKind::Split {
+            max_items,
+            max_chars,
+        } => format!(
+            "cột cần tách, 1–{max_items} giá trị không trùng nhau, mỗi giá trị tối đa {max_chars} ký tự, và cột cần cộng khi cộng dồn"
         ),
         ParamKind::Link {
             max_keys,
@@ -268,6 +278,43 @@ fn classes_valid(value: &Value, spec: &NodeSpec, max_items: usize, max_chars: us
                     && names.insert(name.trim().to_lowercase())
             })
     })
+}
+
+/// CR-046 §3.5: the shape of a "Tách thành cột" parameter. Values are compared
+/// as the step compares them; `other` is the id of the column for the rest.
+/// Whether the columns exist is checked when the step runs.
+fn split_valid(value: &Value, max_items: usize, max_chars: usize) -> bool {
+    let text = |item: &Value, key: &str| {
+        item.get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty() && t.chars().count() <= max_chars)
+            .map(str::to_lowercase)
+    };
+    let sum = match value.get("how").and_then(Value::as_str) {
+        Some("sum") => true,
+        Some("count") => false,
+        _ => return false,
+    };
+    let mut ids = HashSet::from(["other".to_string()]);
+    let mut values = HashSet::new();
+    value
+        .as_object()
+        .is_some_and(|fields| fields.len() == if sum { 4 } else { 3 })
+        && text(value, "column").is_some()
+        && text(value, "measure").is_some() == sum
+        && value
+            .get("values")
+            .and_then(Value::as_array)
+            .is_some_and(|items| {
+                (1..=max_items).contains(&items.len())
+                    && items.iter().all(|item| {
+                        let id = item.get("id").and_then(Value::as_str);
+                        item.as_object().is_some_and(|fields| fields.len() == 2)
+                            && id.is_some_and(|id| valid_id(id) && ids.insert(id.to_string()))
+                            && text(item, "value").is_some_and(|v| values.insert(v))
+                    })
+            })
 }
 
 /// CR-044 §4: the shape of a "Ghép bảng" parameter. Whether the columns exist
@@ -635,7 +682,7 @@ fn check_graph(workflow: &Workflow, graph: &Graph<'_>, errors: &mut Vec<Workflow
     match triggers.as_slice() {
         [] => errors.push(WorkflowError::new(
             "TRIGGER_MISSING",
-            "Workflow cần đúng một bước kích hoạt (Bấm chạy hoặc Theo thư mục).".to_string(),
+            "Workflow cần đúng một bước kích hoạt (Bắt đầu hoặc Theo thư mục).".to_string(),
         )),
         [_] => {}
         [_, extra @ ..] => {

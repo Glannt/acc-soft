@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 use audit_core::criteria::Classification;
 use audit_core::definition_store::{self, DefinitionKind, LOCAL_USER};
-use audit_core::workflow_copy::{pack, receive, texts};
+use audit_core::workflow_copy::{SameName, pack, receive, texts};
 use audit_core::workflow_store::{
     EditorRun, create_workflow, criterion_usage, rerun, run_detail, run_draft, run_from_editor,
 };
@@ -638,7 +638,7 @@ fn a_sent_workflow_carries_its_classification() {
     assert!(shown.iter().any(|g| g.texts.contains(&"sơ mi".to_string())));
 
     let mut other = common::database();
-    let copy = receive(&mut other, "receiver", "t1", &package).unwrap();
+    let copy = receive(&mut other, "receiver", "t1", &package, SameName::Ask).unwrap();
     let files = [(
         "lines".to_string(),
         vec![workbook(dir.path(), "a.xlsx", &LINES)],

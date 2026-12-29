@@ -5,7 +5,7 @@ import { openWorkflowScreen, startNewWorkflow } from "./open";
 // browser preview. Which rows are left out is the Rust core's; the preview
 // lists sample positions only.
 
-const excel = (page: Page) => page.getByRole("dialog", { name: /Tệp Excel/ });
+const excel = (page: Page) => page.getByRole("dialog", { name: /Lấy một tệp Excel/ });
 // CR-032: the funnel is a stock shadcn Popover, portalled outside the dialog.
 const section = (page: Page) => page.getByRole("region", { name: "Bộ lọc dòng" });
 // Owner 11/12/2026: the row filter sits in the funnel of the column table, a switch turns it on.
@@ -53,9 +53,9 @@ async function newFileStep(page: Page, name: string, code: string) {
   await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill("Chỉ giữ dòng");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
-  await page.getByRole("button", { name: "Thêm bước Tệp Excel" }).click();
+  await page.getByRole("button", { name: "Thêm bước Lấy một tệp Excel" }).click();
   // CR-019: a new step waits on the canvas; picking it opens its dialog.
-  await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /^Tệp Excel/ }).click();
+  await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /^Lấy một tệp Excel/ }).click();
   await page.getByRole("button", { name: "Khai báo cột…" }).click();
   await expect(excel(page)).toBeVisible();
   await excel(page).getByLabel("Tên tệp").fill(name);

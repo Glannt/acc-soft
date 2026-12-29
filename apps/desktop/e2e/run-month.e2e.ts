@@ -13,7 +13,7 @@ test("a Thư mục Excel step gives one run per day; unclear files wait for the 
   const diagram = page.getByRole("group", { name: "Sơ đồ đang sửa" });
   const inspector = page.getByRole("complementary", { name: "Thuộc tính" });
   for (let i = 0; i < 2; i += 1) {
-    await diagram.getByRole("button", { name: /^Tệp Excel/ }).first().click();
+    await diagram.getByRole("button", { name: /^Lấy một tệp Excel/ }).first().click();
     await inspector.getByRole("button", { name: "Đổi sang Thư mục Excel" }).click();
     await expect(inspector.getByRole("button", { name: "Đổi sang Tệp Excel" })).toBeVisible();
   }
@@ -51,7 +51,7 @@ test("a folder read as one table: pick the column, the range and the files, then
   await startEditing(page);
   const diagram = page.getByRole("group", { name: "Sơ đồ đang sửa" });
   const inspector = page.getByRole("complementary", { name: "Thuộc tính" });
-  await diagram.getByRole("button", { name: /^Tệp Excel/ }).first().click();
+  await diagram.getByRole("button", { name: /^Lấy một tệp Excel/ }).first().click();
   await inspector.getByRole("button", { name: "Đổi sang Thư mục Excel" }).click();
   await inspector.getByRole("tab", { name: "Gộp các ngày" }).click();
   await inspector.getByLabel("Cột mã đơn *").click();
@@ -60,6 +60,11 @@ test("a folder read as one table: pick the column, the range and the files, then
   await page.getByRole("button", { name: /^Chạy v\d+…$/ }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Chọn thư mục…" }).click();
+  // CMB-002: the days and lines of each file, read from the data.
+  await dialog.getByText("4/5 tệp đọc được · 01/12/2026 – 03/12/2026 · 160 dòng").click();
+  const read = dialog.getByRole("table", { name: /^Các tệp của/ });
+  await expect(read.getByRole("row", { name: "mau 1.12.2026.xlsx 01/12/2026 01/12/2026 40" })).toBeVisible();
+  await expect(read.getByRole("row", { name: /EndOfDayDocument\.xlsx Không đọc được: Tệp không có dòng tiêu đề/ })).toBeVisible();
   const range = dialog.getByRole("region", { name: /^Khoảng ngày của/ });
   await expect(range.getByText(/gộp 4 tệp thành một bảng/)).toBeVisible();
   await expect(range.getByText(/Tệp trùng ngày nhau: mau 3\.12\.2026 \(1\)\.xlsx và mau 3\.12\.2026\.xlsx/)).toBeVisible();
@@ -73,6 +78,11 @@ test("a folder read as one table: pick the column, the range and the files, then
   await expect(dialog.getByText("Lần chạy được ghi vào ngày 03/12/2026.")).toBeVisible();
   await dialog.getByRole("button", { name: "Chạy", exact: true }).click();
   await expect(dialog.getByRole("group", { name: "Kết quả trên sơ đồ" })).toBeVisible();
+  // CR-046 §3.1: the files not read are named with the result, the gaps first.
+  const gaps = dialog.getByRole("list", { name: "Tệp chưa đọc có dữ liệu của lần chạy" });
+  await expect(gaps.getByRole("listitem")).toHaveText("mau 2.12.2026.xlsx có dòng của ngày 01/12/2026 nhưng không đọc (bỏ chọn).");
+  await dialog.getByText("Tệp không đọc (1)").click();
+  await expect(dialog.getByText("EndOfDayDocument.xlsx (tên không rõ một ngày)")).toBeVisible();
 });
 
 test("a Tệp Excel step still takes one file", async ({ page }) => {

@@ -1573,6 +1573,55 @@ tr.is-clickable:focus-visible {
   cursor: move;
 }
 
+.wf-palette-item > .wf-palette-name {
+  flex: 1;
+  font-weight: 600;
+}
+
+.step-guide {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  color: var(--navy-soft);
+  cursor: help;
+}
+
+.step-guide:hover,
+.step-guide[aria-expanded='true'] {
+  color: var(--blue);
+}
+
+.step-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.step-guide-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 300px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.step-guide-text p,
+.step-guide-text ul {
+  margin: 0;
+}
+
+.step-guide-text .link-button {
+  align-self: flex-start;
+}
+
+.step-guide-failed {
+  overflow-wrap: anywhere;
+  user-select: text;
+  color: var(--out-text);
+}
+
 .wf-palette-item.is-reserved {
   opacity: 0.55;
   cursor: not-allowed;
@@ -2026,6 +2075,11 @@ tr.is-clickable:focus-visible {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 12px;
   align-items: center;
+}
+
+.run-folder-files {
+  grid-column: 1 / -1;
+  margin: 0;
 }
 
 .run-output {
@@ -3061,4 +3115,46 @@ tr.is-clickable:focus-visible {
 
 .report-tables-bar [role='tab'] {
   gap: 6px;
+}
+
+/* CR-046 §3.5: how a column is taken, its smallest / largest beside it. */
+.group-how {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.group-extreme {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.group-how > :first-child {
+  flex: 1 1 180px;
+}
+
+/* CR-046 §3.5 "Tách thành cột". */
+.group-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.group-split > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+
+.group-split-found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
 }

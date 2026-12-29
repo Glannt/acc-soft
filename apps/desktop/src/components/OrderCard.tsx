@@ -106,7 +106,7 @@ export function OrderCard({
         </ModalHeader>
         <ModalBody>
           {table.filteredRows > 0 && (
-            <p className='finding-sub'>Có dòng đã bị lọc khi đọc tệp hoặc ở bước Lọc bảng; đơn chỉ khớp ở dòng bị lọc không hiện trên thẻ.</p>
+            <p className='finding-sub'>Có dòng đã bị lọc khi đọc tệp hoặc ở bước Lọc dòng; đơn chỉ khớp ở dòng bị lọc không hiện trên thẻ.</p>
           )}
           {table.total > table.rows.length && (
             <p className='finding-sub'>

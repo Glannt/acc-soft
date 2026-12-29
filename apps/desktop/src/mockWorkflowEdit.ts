@@ -2,12 +2,15 @@
 // desktop app uses the Rust catalog and validator; the checks here are a
 // small subset so the preview can be clicked through.
 
+import { SEEDED_RUN_ID } from "./mockRunResults";
 import type {
   SourceRows,
   CatalogNode,
   CatalogPort,
   DefinitionVersion,
   EditorRun,
+  FileSummary,
+  LeftOutFiles,
   ScannedFile,
   CheckInput,
   CheckPreview,
@@ -56,6 +59,20 @@ const tableParam = (name: string, label: string) => ({ name, label, kind: { kind
 const start = [fixed("start", "SIGNAL", false)];
 const findingsOut = [fixed("findings", "FINDINGS", false)];
 
+/** As `excel` in the Rust catalog. */
+const EXCEL_WORDS: Record<string, string> = {
+  "source.excel": "Get Data › From Workbook",
+  "source.folder": "Get Data › From Folder",
+  "reconcile.tables": "so hai sheet theo mã",
+  "check.criteria": "IF, tô màu có điều kiện",
+  "table.filter": "Filter (Lọc), ẩn cột",
+  "table.group": "Group By, PivotTable",
+  "table.totals": "SUM",
+  "table.link": "VLOOKUP, nhưng lấy mọi dòng khớp",
+  "table.classify": "IF nhiều nhánh",
+  "output.excel": "Save As",
+};
+
 const spec = (
   kind: string,
   label: string,
@@ -64,60 +81,66 @@ const spec = (
   outputs: CatalogPort[],
   params: CatalogNode["params"] = [],
   status: CatalogNode["status"] = "AVAILABLE",
-): CatalogNode => ({ kind, label, description, status, inputs, outputs, params });
+): CatalogNode => ({ kind, label, description, excel: EXCEL_WORDS[kind] ?? null, guide: "", status, inputs, outputs, params });
 
 export const catalog: WorkflowCatalog = {
   schemaVersion: 1,
   sourceCodes: { DAILY_SUMMARY: "BC", INVOICE_DETAIL: "HDCT", RETURN_DETAIL: "HDTH" },
   nodes: [
-    spec("trigger.manual", "Bấm chạy", "Người dùng bấm “Chạy đối soát”.", [], start),
-    spec("source.excel", "Tệp Excel", "Tệp Excel bạn tự khai báo cột. Đọc theo khai báo đã lưu; nối vào bước Đối soát.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false)], [
+    spec("trigger.manual", "Bắt đầu", "Quy trình chạy từ đây khi bạn bấm Chạy.", [], start),
+    spec("source.excel", "Lấy một tệp Excel", "Khi dữ liệu nằm trong một tệp. Bạn khai báo cột một lần, mỗi lần chạy chọn tệp.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false)], [
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
     ]),
-    spec("source.folder", "Thư mục Excel", "Nhiều tệp Excel cùng một khai báo cột, ví dụ hóa đơn cả tháng. Khi chạy bạn chọn thư mục; app nhận ngày trong tên tệp, rồi chạy riêng từng ngày hoặc gộp các ngày thành một bảng. Cổng Kết quả (tùy chọn, khi gộp): các mã có ở nhiều tệp.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false), fixed("findings", "FINDINGS", false)], [
+    spec("source.folder", "Thư mục Excel", "Khi có nhiều tệp cùng mẫu cột và tên tệp có ngày. Chạy riêng từng ngày hoặc gộp thành một bảng.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false), fixed("findings", "FINDINGS", false)], [
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
       { name: "mode", label: "Cách chạy", kind: { kind: "choice", options: ["each_day", "merged"] }, required: false },
       { name: "code_column", label: "Cột mã đơn", kind: { kind: "text", max: 64 }, required: false },
     ]),
-    spec("reconcile.tables", "Đối soát", "Ghép hai Tệp Excel theo cột khóa, so các cột tiền theo cấu hình bạn tạo; ra bảng đối soát mỗi mã một dòng. Cổng Kết quả (tùy chọn): các đơn chỉ có ở một tệp, khi cấu hình bật báo.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false), fixed("findings", "FINDINGS", false)], [
+    spec("reconcile.tables", "Đối soát hai bảng", "Khi cần so hai bảng theo mã, ví dụ hóa đơn với báo cáo. Ra mỗi mã một dòng, kèm chênh lệch.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "RECONCILE_TABLE", false), fixed("findings", "FINDINGS", false)], [
       { name: "set", label: "Cấu hình đối soát", kind: { kind: "text", max: 64 }, required: true },
       version("set_version", "Phiên bản cấu hình đối soát"),
       tableParam("left_table", "Bảng trái"),
       tableParam("right_table", "Bảng phải"),
     ]),
-    spec("check.criteria", "Kiểm tra", "Kiểm tra từng dòng của một bảng (Tệp Excel, Lọc bảng hoặc Gom nhóm), hoặc đọc bảng đối soát (chỉ đọc), theo tiêu chí bạn tạo. Nối đúng một cổng vào.", [fixed("table", "SOURCE_TABLE", false), fixed("reconcile", "RECONCILE_TABLE", false)], findingsOut, [
+    spec("check.criteria", "Kiểm tra điều kiện", "Khi cần tìm dòng không đúng quy tắc bạn đặt. Đọc một bảng hoặc một bảng đối soát.", [fixed("table", "SOURCE_TABLE", false), fixed("reconcile", "RECONCILE_TABLE", false)], findingsOut, [
       { name: "criteria", label: "Bộ tiêu chí", kind: { kind: "text", max: 64 }, required: true },
       version("criteria_version", "Phiên bản bộ tiêu chí"),
       { name: "group_column", label: "Cột nhóm", kind: { kind: "text", max: 64 }, required: false },
       { name: "group_pass", label: "Nhóm đạt khi", kind: { kind: "choice", options: ["all", "any"] }, required: false },
       tableParam("table", "Bảng"),
     ]),
-    spec("table.filter", "Lọc bảng", "Giữ các cột bạn chọn và, nếu muốn, chỉ các dòng có giá trị bạn chọn ở một cột. Không đổi giá trị; mỗi dòng giữ nguồn gốc của nó. Nối tiếp vào Kiểm tra, Đối soát hoặc một bước Lọc bảng khác.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
+    spec("table.filter", "Lọc dòng, chọn cột", "Khi chỉ cần một số dòng hoặc một số cột. Không đổi giá trị.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
       { name: "columns", label: "Cột giữ lại", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: true },
       { name: "row_column", label: "Lọc dòng theo cột", kind: { kind: "text", max: 64 }, required: false },
       { name: "row_values", label: "Giữ dòng có giá trị", kind: { kind: "list", max_items: 50, max_chars: 200 }, required: false },
       tableParam("table", "Bảng"),
     ]),
-    spec("table.group", "Gom nhóm", "Gom các dòng cùng giá trị ở cột “Nhóm theo” (ví dụ cùng mã hóa đơn) thành một dòng. Mỗi cột còn lại: lấy 1 lần, cộng dồn hoặc gộp chữ. Mỗi dòng giữ các dòng nguồn của nó.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
-      { name: "group_by", label: "Nhóm theo", kind: { kind: "list", max_items: 3, max_chars: 64 }, required: true },
+    spec("table.group", "Gom dòng", "Khi muốn nhiều dòng thành một, ví dụ các dòng hàng thành một dòng mỗi đơn.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
+      { name: "group_by", label: "Nhóm theo", kind: { kind: "list", max_items: 5, max_chars: 64 }, required: true },
       { name: "once", label: "Lấy 1 lần", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
       { name: "sum", label: "Cộng dồn", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
       { name: "join", label: "Gộp chữ", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
+      { name: "min", label: "Nhỏ nhất", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
+      { name: "max", label: "Lớn nhất", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: false },
+      { name: "by_day", label: "Gom theo ngày", kind: { kind: "list", max_items: 5, max_chars: 64 }, required: false },
+      { name: "by_month", label: "Gom theo tháng", kind: { kind: "list", max_items: 5, max_chars: 64 }, required: false },
+      { name: "count", label: "Đếm số dòng", kind: { kind: "choice", options: ["lines"] }, required: false },
+      { name: "split", label: "Tách thành cột", kind: { kind: "split", max_items: 12, max_chars: 80 }, required: false },
       tableParam("table", "Bảng"),
     ]),
-    spec("table.totals", "Tính tổng", "Cộng các cột Tiền hoặc Số lượng của một hoặc hai bảng. Mỗi tổng có tên và các cột cần cộng, lấy từ bảng trái hoặc phải. Ra một dòng, mỗi tổng một cột, để bước Kiểm tra so sánh. Ô trống hoặc không hợp lệ làm tổng đó chưa có giá trị, không tính là 0.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE", false)], [fixed("table", "SOURCE_TABLE", false)], [
+    spec("table.totals", "Tính tổng", "Khi cần tổng của cả bảng để so sánh. Ra một dòng; có ô trống thì tổng đó chưa có giá trị.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE", false)], [fixed("table", "SOURCE_TABLE", false)], [
       { name: "totals", label: "Các tổng", kind: { kind: "totals", max_items: 50, max_columns: 20, max_chars: 80 }, required: true },
       tableParam("left_table", "Bảng trái"),
       tableParam("right_table", "Bảng phải"),
     ]),
-    spec("table.link", "Ghép bảng", "Ghép mỗi dòng của bảng trái với mọi dòng của bảng phải thỏa điều kiện bạn đặt. Dòng trái không ghép được vẫn được giữ và ghi rõ lý do.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
+    spec("table.link", "Dò và ghép bảng", "Khi cần tìm dòng tương ứng ở bảng khác. Lấy mọi dòng khớp; dòng không khớp vẫn giữ.", [fixed("left", "SOURCE_TABLE"), fixed("right", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
       { name: "link", label: "Cách ghép", kind: { kind: "link", max_keys: 5, max_conditions: 5, max_columns: 100, max_minutes: 527040, max_chars: 80 }, required: true },
       tableParam("left_table", "Bảng trái"),
       tableParam("right_table", "Bảng phải"),
     ]),
-    spec("table.classify", "Phân loại", "Chia các dòng của một bảng vào các loại bạn đặt, mỗi loại một nhánh ra; dòng không thuộc loại nào và dòng chưa đủ dữ liệu đi hai nhánh riêng.", [fixed("table", "SOURCE_TABLE")], [
+    spec("table.classify", "Phân loại", "Khi cần chia dòng thành từng loại bạn đặt. Mỗi loại một nhánh ra.", [fixed("table", "SOURCE_TABLE")], [
       { ...fixed("unclassified", "SOURCE_TABLE", false), label: "Chưa phân loại" },
       { ...fixed("insufficient", "SOURCE_TABLE", false), label: "Chưa đủ dữ liệu" },
       { ...fixed("all", "SOURCE_TABLE", false), label: "Tất cả" },
@@ -129,7 +152,7 @@ export const catalog: WorkflowCatalog = {
       { name: "column_name", label: "Tên cột kết quả", kind: { kind: "text", max: 80 }, required: true },
       tableParam("table", "Bảng"),
     ]),
-    spec("output.excel", "Xuất Excel", "Ghi kết quả của các bước Kiểm tra, Đối soát ra tệp Excel mới, tô màu dòng theo mức độ. Thư mục lưu chọn khi chạy. Không sửa tệp đã nạp, không ghi đè tệp có sẵn.", [fixed("findings", "FINDINGS", true, true)], [], [
+    spec("output.excel", "Xuất Excel", "Khi cần gửi hoặc lưu kết quả. Ghi tệp mới, tô màu dòng; không sửa tệp đã nạp.", [fixed("findings", "FINDINGS", true, true)], [], [
       { name: "mode", label: "Kiểu tệp", kind: { kind: "choice", options: ["report", "copy"] }, required: false },
       { name: "name", label: "Tên tệp", kind: { kind: "text", max: 80 }, required: false },
       { name: "error_color", label: "Màu dòng Lỗi", kind: { kind: "color", default: "#FFC7CE" }, required: false },
@@ -367,7 +390,7 @@ export async function saveSourceSchema(
   return withColumns(saved);
 }
 
-// shortcut: a few of the 18 preset columns, enough to click through the preview;
+// shortcut: a few of the 20 preset columns, enough to click through the preview;
 // the desktop app gets the full list from Rust.
 const PRESET_COLUMNS: SchemaColumn[] = [
   { key: "document_code", label: "Mã chứng từ", type: "CODE", required: false },
@@ -379,6 +402,7 @@ const PRESET_COLUMNS: SchemaColumn[] = [
   { key: "staff_name", label: "Nhân viên", type: "TEXT", required: false },
   { key: "payment_group", label: "Nhóm thanh toán", type: "TEXT", required: false },
   { key: "payment_group_row", label: "Dòng nhóm thanh toán (Excel)", type: "CODE", required: false },
+  { key: "sale_date", label: "Ngày bán", type: "DATE_TIME", required: false },
 ];
 
 // shortcut: the total tables' columns as Rust gives them (CR-038), kept by hand.
@@ -1120,8 +1144,9 @@ export async function runWorkflowDraft(
   definition: WorkflowDefinition,
   date: string,
   files: Record<string, string[]>,
+  leftOut: Record<string, LeftOutFiles> = {},
 ): Promise<EditorRun> {
-  const run = await runWorkflowFromEditor("", 0, date, files);
+  const run = await runWorkflowFromEditor("", 0, date, files, leftOut);
   return { ...run, nodes: stepsWithoutData(definition) };
 }
 
@@ -1143,13 +1168,51 @@ export async function scanRunFolder(folder: string): Promise<ScannedFile[]> {
   ];
 }
 
+/** CMB-002: the browser opens no file; the day in the sample's name stands for its lines. */
+export async function readRunFiles(paths: string[]): Promise<FileSummary[]> {
+  await wait(80);
+  return paths.map((path) => {
+    const fileName = path.split("/").pop()!;
+    const day = /(\d+)\.(\d+)\.(\d{4})/.exec(fileName);
+    const date = day && `${day[3]}-${day[2]!.padStart(2, "0")}-${day[1]!.padStart(2, "0")}`;
+    return { fileName, firstDay: date, lastDay: date, rows: date ? 40 : 0, undated: 0, errorCode: date ? null : "HEADER_NOT_FOUND" };
+  });
+}
+
 export async function runWorkflowFromEditor(
   key: string,
   version: number,
   _date: string,
   _files: Record<string, string[]>,
+  leftOut: Record<string, LeftOutFiles> = {},
+  store = false,
 ): Promise<EditorRun> {
-  await wait(200);
+  // For the UI tests only: how long a run takes, and a stored run (the sample one) to open.
+  const testMs = Number(localStorage.getItem("acc-soft.mock.run-ms"));
+  await wait(testMs || 200);
+  const stored = store && testMs > 0;
+  // For the UI tests only: a finished run without findings, with this many keys it could not compare.
+  const undecided = localStorage.getItem("acc-soft.mock.undecided-keys");
+  if (undecided !== null) {
+    return {
+      trial: false,
+      trialReasons: [],
+      status: "COMPLETED",
+      nodes: stepsWithoutData(find(key, version)?.definition).map((node) => ({
+        ...node,
+        status: "SUCCEEDED" as const,
+        branches:
+          node.nodeKind === "reconcile.tables" && Number(undecided) > 0
+            ? [{ port: "undecided_keys", label: "Mã chưa đủ dữ liệu", records: Number(undecided) }]
+            : [],
+      })),
+      workflowRunId: null,
+      auditRunId: null,
+      findings: [],
+      reconciles: [],
+      checks: [],
+    };
+  }
   // The browser cannot read Excel files, so it invents no findings.
   return {
     trial: true,
@@ -1158,11 +1221,20 @@ export async function runWorkflowFromEditor(
     ],
     status: "FAILED",
     nodes: stepsWithoutData(find(key, version)?.definition),
-    workflowRunId: null,
-    auditRunId: null,
+    workflowRunId: stored ? "mock-workflow-run-order-grain" : null,
+    auditRunId: stored ? SEEDED_RUN_ID : null,
     findings: [],
     reconciles: [],
     checks: [],
+    // No file is opened here: as if each held the days asked for, one without a day in its name being of another kind.
+    skipped: Object.values(leftOut).flatMap(({ from, files }) =>
+      files.filter(({ reason }) => reason !== "OTHER_DAY").map(({ path, reason }) => ({
+        fileName: path.split("/").pop()!,
+        reason,
+        days: reason === "NO_DAY_IN_NAME" ? null : [from],
+        affects: reason !== "NO_DAY_IN_NAME",
+      })),
+    ),
   };
 }
 

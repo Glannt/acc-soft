@@ -1,13 +1,14 @@
 //! Tauri commands exposed to the React shell.
 
-use std::sync::MutexGuard;
+use std::sync::{MutexGuard, PoisonError};
 
 use audit_core::repository::{
     self, AuditRun, ReviewError, ReviewStatus, RunSummary, StoredFinding,
 };
 use audit_core::rules::POLICY_VERSION;
+use rusqlite::Connection;
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 use crate::AppState;
 use crate::db::Database;
@@ -42,10 +43,37 @@ impl CommandError {
     }
 }
 
-pub(crate) fn lock_database<'a>(
-    state: &'a State<'_, AppState>,
-) -> Result<MutexGuard<'a, Database>, CommandError> {
+pub(crate) fn lock_database(state: &AppState) -> Result<MutexGuard<'_, Database>, CommandError> {
     state.database.lock().map_err(|_| CommandError::busy())
+}
+
+/// CR-047 §6: runs `work` off the main thread on a database connection of its
+/// own, so the window and the other commands go on during a long run. Runs
+/// wait for one another.
+pub(crate) async fn in_background<R, T, F>(app: AppHandle<R>, work: F) -> Result<T, CommandError>
+where
+    R: tauri::Runtime,
+    T: Send + 'static,
+    F: FnOnce(&AppState, &mut Connection) -> Result<T, CommandError> + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        // The lock guards no data: a run that panicked leaves nothing half done.
+        let _one = state.running.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut conn = lock_database(&state)?
+            .connect()
+            .map_err(|error| CommandError::database("Không mở được cơ sở dữ liệu", &error))?;
+        work(&state, &mut conn)
+    })
+    .await
+    .map_err(|_| {
+        // The panic text may carry cell values: only the code is logged.
+        log::error!("command failed: code=RUN_STOPPED");
+        CommandError {
+            code: "RUN_STOPPED",
+            message: "Lần chạy dừng vì lỗi của phần mềm. Vui lòng chạy lại.".to_string(),
+        }
+    })?
 }
 
 /// `true` for a real calendar date written as `YYYY-MM-DD`.
@@ -231,15 +259,17 @@ pub fn scan_run_folder(
 /// Runs a logged run again with exactly what it used (WF-021): same
 /// workflow version, definition versions and files.
 #[tauri::command]
-pub fn rerun_workflow_run(
+pub async fn rerun_workflow_run<R: tauri::Runtime>(
     workflow_run_id: String,
-    state: State<'_, AppState>,
+    app: AppHandle<R>,
 ) -> Result<AuditRunView, CommandError> {
-    crate::license_gate::require(&state, licensing::Perm::WorkflowRun)?;
-    let mut database = lock_database(&state)?;
-    audit_core::workflow_store::rerun(&mut database.conn, &workflow_run_id)
-        .map(day_view)
-        .map_err(|error| audit_error(&error))
+    in_background(app, move |state, conn| {
+        crate::license_gate::require(state, licensing::Perm::WorkflowRun)?;
+        audit_core::workflow_store::rerun(conn, &workflow_run_id)
+            .map(day_view)
+            .map_err(|error| audit_error(&error))
+    })
+    .await
 }
 
 /// Versions of a workflow with their status (WF-020).

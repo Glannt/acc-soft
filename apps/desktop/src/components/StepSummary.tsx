@@ -1,3 +1,4 @@
+import { SPLIT_OTHER, groupOf } from "../lib/tableGroup";
 import { LINK_OPS, linkDraft, linkedColumns } from "../lib/tableLink";
 import { useEffect, useState } from "react";
 
@@ -207,12 +208,21 @@ export function StepSummary({
       ["Lấy 1 lần", list(node.params.once)],
       ["Cộng dồn", list(node.params.sum)],
       ["Gộp chữ", list(node.params.join)],
+      ["Nhỏ nhất", list(node.params.min)],
+      ["Lớn nhất", list(node.params.max)],
     ];
+    const { split } = groupOf(node.params);
+    const by = list(node.params.group_by).map(
+      (key) =>
+        col(key) +
+        (list(node.params.by_day).includes(key) ? " (theo ngày)" : list(node.params.by_month).includes(key) ? " (theo tháng)" : ""),
+    );
     body = (
       <>
         <p>
-          Mỗi nhóm <strong>{list(node.params.group_by).map(col).join(" + ") || "(chưa chọn)"}</strong> thành một dòng;
-          mỗi dòng giữ các dòng nguồn của nó.
+          Mỗi nhóm <strong>{by.join(" + ") || "(chưa chọn)"}</strong> thành một dòng;
+          mỗi dòng giữ các dòng nguồn của nó.{node.params.count === "lines" && " Có đếm số dòng của nhóm."}
+          {split && ` Tách ${col(split.column)} thành cột: ${split.values.map((v) => v.value).join(", ")}, ${SPLIT_OTHER}.`}
         </p>
         <div className="wf-summary-blocks">
           {parts

@@ -134,7 +134,7 @@ impl TableRecord {
     }
 }
 
-/// A problem found while reading; never carries cell values.
+/// A problem found while reading. Its message never carries cell values.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TableIssue {
     pub code: &'static str,
@@ -143,6 +143,10 @@ pub struct TableIssue {
     pub column: Option<String>,
     pub rows: Vec<SourceRow>,
     pub message: String,
+    /// CR-046 §3.5: the values the user has to be told by name, for the screen
+    /// only: never logged or stored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<String>,
 }
 
 /// A sheet read through a schema.
@@ -162,6 +166,20 @@ impl SourceTable {
     #[must_use]
     pub fn is_usable(&self) -> bool {
         !self.issues.iter().any(|issue| issue.blocking)
+    }
+
+    /// This table with other records; its own are not copied, they can be
+    /// hundreds of thousands.
+    #[must_use]
+    pub fn with_records(&self, records: Vec<TableRecord>) -> Self {
+        Self {
+            sheet: self.sheet.clone(),
+            header_row: self.header_row,
+            records,
+            blank_rows: self.blank_rows,
+            filtered_rows: self.filtered_rows,
+            issues: self.issues.clone(),
+        }
     }
 
     /// Adds the lines of the same table read from another file, which is
@@ -357,6 +375,7 @@ fn issue(
         column,
         rows: Vec::new(),
         message,
+        values: Vec::new(),
     }
 }
 

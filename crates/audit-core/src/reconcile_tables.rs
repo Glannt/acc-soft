@@ -255,6 +255,10 @@ pub struct ReconcileRow {
     pub right_duplicate: bool,
     pub comparisons: Vec<ComparisonResult>,
     pub outcome: Outcome,
+    /// CR-046 §3.1: the key is on one side only, and files of the other side
+    /// were not read: it may be in them. Never "only on one side" then.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub other_side_unread: bool,
     /// CR-029: each group's result, in the set's group order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<GroupResult>,
@@ -602,6 +606,22 @@ impl Num {
     }
 }
 
+/// Which of two values of one column is larger; `None` when they are not two
+/// amounts, two quantities or two dates, or cannot be compared exactly.
+pub(crate) fn order_values(a: &CellValue, b: &CellValue) -> Option<std::cmp::Ordering> {
+    if let (CellValue::DateTime(a), CellValue::DateTime(b)) = (a, b) {
+        return Some(a.cmp(b));
+    }
+    match (Num::of(a)?, Num::of(b)?) {
+        (Num::Money(a), Num::Money(b)) => Some(a.cmp(&b)),
+        (Num::Dec(a, sa), Num::Dec(b, sb)) => {
+            let scale = sa.max(sb);
+            Some(rescale(a, sa, scale)?.cmp(&rescale(b, sb, scale)?))
+        }
+        _ => None,
+    }
+}
+
 /// Sum of ±terms over the records of one key on one side (also a summed
 /// column of a "Gom nhóm" step, CR-027).
 pub(crate) fn side_value(
@@ -905,6 +925,7 @@ pub fn reconcile(
                 right_duplicate,
                 comparisons,
                 outcome,
+                other_side_unread: false,
             }
         })
         .collect();
@@ -1078,6 +1099,30 @@ const fn truth_code(truth: Truth) -> &'static str {
 }
 
 impl ReconcileTable {
+    /// How many keys could not be compared: on both sides without the values
+    /// it takes, or on one side while files of the other were not read. A key
+    /// known to be on one side only is not in doubt: what to say of it is up
+    /// to the set and the checks.
+    #[must_use]
+    pub fn undecided_keys(&self) -> usize {
+        let in_doubt = |row: &&ReconcileRow| {
+            row.outcome == Outcome::InsufficientData
+                && (row.presence == Presence::Both || row.other_side_unread)
+        };
+        self.rows.iter().filter(in_doubt).count()
+    }
+
+    /// Marks the keys that may be in files of the other side not read.
+    pub fn mark_unread(&mut self, left: bool, right: bool) {
+        for row in &mut self.rows {
+            row.other_side_unread = match row.presence {
+                Presence::Both => false,
+                Presence::LeftOnly => right,
+                Presence::RightOnly => left,
+            };
+        }
+    }
+
     /// The table's rows as records of [`ReconcileSet::table_columns`]. A
     /// record's `row` is its 1-based position in the reconciliation table;
     /// the source rows stay in [`ReconcileRow::left_rows`] / `right_rows`.
@@ -1097,16 +1142,37 @@ impl ReconcileTable {
                     Presence::RightOnly => "RIGHT_ONLY",
                 };
                 cells.insert("presence".into(), code_cell(presence));
+                // What the files not read hold is unknown, not blank.
+                let unread = |value: &CellValue, side: Presence| {
+                    if row.other_side_unread && row.presence != side {
+                        CellValue::Invalid("SOURCE_NOT_READ")
+                    } else {
+                        value.clone()
+                    }
+                };
+                if row.other_side_unread {
+                    let unknown = CellValue::Invalid("SOURCE_NOT_READ");
+                    cells.insert("presence".into(), value_cell(unknown));
+                }
                 cells.insert("outcome".into(), code_cell(outcome_code(row.outcome)));
                 for (result, group) in row.groups.iter().zip(&set.groups) {
                     cells.insert(group_column(group), code_cell(outcome_code(result.outcome)));
                 }
                 for (c, definition) in row.comparisons.iter().zip(&set.comparisons) {
                     let id = &c.id;
-                    cells.insert(format!("{id}_left"), value_cell(c.left.clone()));
-                    cells.insert(format!("{id}_right"), value_cell(c.right.clone()));
+                    cells.insert(
+                        format!("{id}_left"),
+                        value_cell(unread(&c.left, Presence::LeftOnly)),
+                    );
+                    cells.insert(
+                        format!("{id}_right"),
+                        value_cell(unread(&c.right, Presence::RightOnly)),
+                    );
                     if definition.text.is_none() {
-                        let difference = c.difference.clone().unwrap_or(CellValue::Missing);
+                        let difference = match &c.difference {
+                            Some(value) => value.clone(),
+                            None => unread(&CellValue::Missing, Presence::Both),
+                        };
                         cells.insert(format!("{id}_diff"), value_cell(difference));
                     }
                     cells.insert(format!("{id}_result"), code_cell(truth_code(c.truth)));

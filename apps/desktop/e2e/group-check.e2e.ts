@@ -8,7 +8,7 @@ test("a check step is set to judge groups, and back to lines", async ({ page }) 
   await startEditing(page);
   const canvas = page.getByRole("group", { name: "Sơ đồ đang sửa" });
   await page.getByRole("button", { name: "Thêm bước Kiểm tra" }).click();
-  await canvas.getByRole("button", { name: /^Tệp Excel/ }).first().focus();
+  await canvas.getByRole("button", { name: /^Lấy một tệp Excel/ }).first().focus();
   const inspector = page.getByRole("complementary", { name: "Thuộc tính" });
   const row = inspector
     .locator(".wf-port-row")

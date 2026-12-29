@@ -21,6 +21,8 @@ describe("source codes", () => {
           kind: "rule.bc_reconcile",
           label: "{HDCT} ↔ {BC}",
           description: "So {HDCT} với {BC}.",
+          excel: null,
+          guide: "",
           status: "AVAILABLE",
           inputs: [],
           outputs: [],

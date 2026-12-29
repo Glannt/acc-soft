@@ -70,6 +70,7 @@ import { LinkModal } from './LinkModal';
 import { linkDraft } from '../lib/tableLink';
 import { withClasses } from '../lib/classify';
 import { rowGroupsOf, withRowGroups } from '../lib/rowGroups';
+import { StepGuide } from './StepGuide';
 import { TableFilterPanel } from './TableFilterPanel';
 import { TableGroupPanel } from './TableGroupPanel';
 import { GROUP_KIND } from '../lib/tableGroup';
@@ -314,6 +315,8 @@ export function WorkflowEditor({
   const [naming, setNaming] = useState(false);
   const [problemsOpen, setProblemsOpen] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
+  // CR-046 §3.5: values the last trial found outside each "Tách thành cột" list.
+  const [unlisted, setUnlisted] = useState<Record<string, string[]>>({});
   const centerRef = useRef<(() => { x: number; y: number }) | null>(null);
   const dropRef = useRef<
     ((clientX: number, clientY: number, kind: string) => boolean) | null
@@ -1164,15 +1167,15 @@ export function WorkflowEditor({
                           moved: false,
                         });
                       }}
-                      title={spec.description}
                     >
-                      <span>
+                      <span className='wf-palette-name'>
                         {spec.label}
                         {!available && <small> · chưa dùng được</small>}
                         {technical.on && (
                           <code className='wf-palette-kind'>{spec.kind}</code>
                         )}
                       </span>
+                      <StepGuide kind={spec.kind} />
                       <button
                         type='button'
                         className='link-button'
@@ -1270,14 +1273,14 @@ export function WorkflowEditor({
               </button>
               {selectedNode ? (
                 <>
-                  <h3>{stepName(selectedNode, catalog)}</h3>
+                  <h3 className='step-title'>
+                    {stepName(selectedNode, catalog)}
+                    <StepGuide kind={selectedNode.type} />
+                  </h3>
                   {technical.on && (
                     <p className='wf-node-kind'>
                       <code>{selectedNode.type}</code>
                     </p>
-                  )}
-                  {selectedSpec?.description && (
-                    <p>{selectedSpec.description}</p>
                   )}
                   {problemNodes.has(selectedNode.id) && (
                     <Alert
@@ -1402,6 +1405,7 @@ export function WorkflowEditor({
                       definition={definition}
                       nodeId={selectedNode.id}
                       technical={technical.on}
+                      unlisted={unlisted[selectedNode.id] ?? []}
                       onChange={(params) =>
                         apply({
                           ...definition,
@@ -1455,7 +1459,7 @@ export function WorkflowEditor({
                       </Button>
                       <p className='finding-sub'>
                         {!inputSchema(definition, selectedNode.id, 'table')
-                          ? 'Nối một Tệp Excel đã khai báo cột (hoặc Lọc bảng, Gom nhóm, Phân loại) vào bước này.'
+                          ? 'Nối một Tệp Excel đã khai báo cột (hoặc Lọc dòng, Gom dòng, Phân loại) vào bước này.'
                           : textParam(selectedNode.params.classification)
                             ? `Ghi loại vào cột “${usedName(selectedNode)}”.`
                             : 'Chưa có loại nào.'}
@@ -1771,6 +1775,13 @@ export function WorkflowEditor({
             }))}
             onClose={() => setTrialOpen(false)}
             onOpenRun={() => undefined}
+            onTrial={(run) =>
+              setUnlisted(
+                Object.fromEntries(
+                  (run.filters ?? []).map((t) => [t.nodeId, (t.issues ?? []).flatMap((i) => i.values ?? [])]),
+                ),
+              )
+            }
           />
         )}
 

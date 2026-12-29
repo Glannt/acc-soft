@@ -398,6 +398,8 @@ export interface WorkflowInputs {
   keywordVersion: number | null;
   reconcileProfileVersion: number | null;
   sources: WorkflowSource[];
+  /** CR-046 §3.1: the files of the folders the run did not read. */
+  skipped?: SkippedFile[];
 }
 
 /** A run with each step and the version it ran (WF-031). */
@@ -459,6 +461,8 @@ export interface CatalogParam {
     | { kind: "totals"; max_items: number; max_columns: number; max_chars: number }
     /** CR-044 §5.1: the classes of a "Phân loại" step, each an output (`outputsOf`). */
     | { kind: "classes"; max_items: number; max_chars: number }
+    /** CR-046 §3.5: the values a "Gom dòng" step makes columns of (set in its dialog). */
+    | { kind: "split"; max_items: number; max_chars: number }
     /** CR-044 §4: how a "Ghép bảng" step joins (set in its dialog). */
     | {
         kind: "link";
@@ -475,6 +479,10 @@ export interface CatalogNode {
   kind: string;
   label: string;
   description: string;
+  /** CR-046 §6: what an Excel user knows the step as. */
+  excel: string | null;
+  /** CR-046 §7: the step's section on the guide page; opened by the Rust core. */
+  guide: string;
   /** CR-023: LEGACY steps still open and run in old versions; they are not offered for new steps. */
   status: "AVAILABLE" | "RESERVED" | "LEGACY";
   inputs: CatalogPort[];
@@ -536,6 +544,24 @@ export interface TableGroupParams {
   sum?: string[];
   /** Distinct texts of the group, joined with ", ". */
   join?: string[];
+  /** CR-046 §3.5: smallest / largest value of the lines, each a column of its own. */
+  min?: string[];
+  max?: string[];
+  /** Adds the number of lines of the group. */
+  count?: "lines";
+  /** Columns of `group_by` grouped by calendar day or month. */
+  by_day?: string[];
+  by_month?: string[];
+  split?: TableSplitParam;
+}
+
+/** CR-046 §3.5 "Tách thành cột" (`user_steps::Split`): one column per listed value, one for the rest. */
+export interface TableSplitParam {
+  column: string;
+  values: { id: string; value: string }[];
+  how: "sum" | "count";
+  /** The column summed; absent for a count. */
+  measure?: string;
 }
 
 /** A source schema as stored in the definition store. */
@@ -692,6 +718,8 @@ export interface ReconcileRow {
     truth: Truth;
   }[];
   outcome: MatchOutcome;
+  /** CR-046 §3.1: on one side only, but files of the other side were not read. */
+  other_side_unread?: boolean;
   /** CR-029: each group's result; absent when the set has no group. */
   groups?: { id: string; outcome: MatchOutcome }[];
 }
@@ -716,6 +744,8 @@ export interface TableIssue {
   column: string | null;
   rows: SourceRow[];
   message: string;
+  /** Values named to the user, e.g. those outside a "Tách thành cột" list. */
+  values?: string[];
 }
 
 export interface ReconcilePreviewSide {
@@ -1022,6 +1052,39 @@ export interface EditorRun {
   checkTables?: CheckTable[];
   /** CR-023: what "Lưu lần đối soát" sends back; `null` for a draft run. */
   inputs?: unknown;
+  /** CR-046 §3.1: the files of the folders this run did not read. */
+  skipped?: SkippedFile[];
+}
+
+/** CMB-002: a file of a picked folder as read before the run; days come from its lines, never its name. */
+export interface FileSummary {
+  fileName: string;
+  firstDay: string | null;
+  lastDay: string | null;
+  rows: number;
+  /** Lines that do not say their day. */
+  undated: number;
+  /** Why the file cannot be used. */
+  errorCode: string | null;
+}
+
+/** Why a run left a file out (CR-046 §3.1). */
+export type SkipReason = "UNTICKED" | "OTHER_PICKED" | "NAME_FILTER" | "NO_DAY_IN_NAME" | "OTHER_DAY" | "BROKEN";
+
+/** The files of one step's folder a run over `from`–`to` leaves out. */
+export interface LeftOutFiles {
+  from: string;
+  to: string;
+  files: { path: string; reason: SkipReason }[];
+}
+
+/** A file a run did not read; `days` is `null` when not known. */
+export interface SkippedFile {
+  fileName: string;
+  reason: SkipReason;
+  days: string[] | null;
+  /** The run lacks data because of it. */
+  affects: boolean;
 }
 
 // --- Definition approval (WF-079) -------------------------------------------
@@ -1212,6 +1275,9 @@ export interface CopyPreview {
 }
 
 /** One workflow waiting in the inbox. */
+/** CR-045: what "Nhận" does when a workflow already has that name. */
+export type SameNameChoice = "ask" | "new" | "replace";
+
 export interface ReceivedWorkflow {
   id: string;
   name: string;

@@ -50,6 +50,7 @@ import type {
   SourceSchemaDefinition,
 } from '../types';
 import { Badge } from './Badge';
+import { StepGuide } from './StepGuide';
 import { Button } from './ui/button';
 import {
   DialogFrame,
@@ -549,6 +550,7 @@ export function CriteriaModal({
   return (
     <DialogFrame
       eyebrow='Bộ tiêu chí kiểm tra'
+      guide={<StepGuide kind='check.criteria' />}
       eyebrowClassName='text-xl'
       title={stepTitle}
       closeLabel='Đóng bộ tiêu chí'

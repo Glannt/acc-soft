@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use audit_core::finding::{Finding, Severity};
 use audit_core::workflow_store::{
-    EditorRun, create_workflow, rerun, run_and_export, run_detail, run_draft, run_from_editor,
-    save_editor_run,
+    EditorRun, RunOptions, create_workflow, rerun, run_detail, run_draft, run_from_editor,
+    run_with, save_editor_run,
 };
 use rust_xlsxwriter::Workbook;
 use serde_json::{Value, json};
@@ -234,7 +234,11 @@ fn the_export_marks_each_file_of_the_folder() {
     common::save_user_definitions(&mut conn);
     let key = create_workflow(&conn, "LOCAL_USER", "Xuất", &with_export.to_string()).unwrap();
     let picked = files(&[&one, &two]);
-    let run = run_and_export(&mut conn, &key, 1, DAY, &picked, false, Some(out.path())).unwrap();
+    let options = RunOptions {
+        output_dir: Some(out.path().to_path_buf()),
+        ..RunOptions::default()
+    };
+    let run = run_with(&mut conn, &key, 1, DAY, &picked, options).unwrap();
     let book = open_workbook_auto(&run.exported[0]).unwrap();
     // The list, then one sheet per day.
     assert_eq!(book.sheet_names().len(), 3);

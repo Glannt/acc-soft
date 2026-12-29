@@ -52,7 +52,7 @@ const graph: WorkflowGraph = {
     createdAt: "2026-12-04T09:00:00.000+07:00",
   },
   nodes: [
-    node("start", "trigger.manual", "Bấm chạy", "Người dùng bấm chạy.", 0, 200),
+    node("start", "trigger.manual", "Bắt đầu", "Người dùng bấm chạy.", 0, 200),
     node("daily", "source.ledger", "Dữ liệu đã nhập", "Lô đã nhập của ngày bán.", 220, 80, { file: "daily_report" }),
     node("invoices", "source.ledger", "Dữ liệu đã nhập", "Lô đã nhập của ngày bán.", 220, 320, { file: "invoice_detail" }),
     node("step1_sale", "rule.dg06_sale_line_discount", "Bước 1 · SALE không giảm giá", "Sản phẩm có từ khóa SALE thì không được giảm giá thêm trên dòng.", 480, 400),

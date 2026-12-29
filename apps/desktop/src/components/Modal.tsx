@@ -46,24 +46,35 @@ export function ModalHeader({ className, ...props }: ComponentProps<typeof Dialo
 export const ReadOnlyModal = createContext<{ onEdit: () => void } | null>(null);
 
 /** The × button; `label` is its accessible name (e.g. "Đóng cài đặt"). */
-export function ModalCloseButton({ label }: { label: string }) {
+export function ModalCloseButton({
+  label,
+  guide,
+  disabled,
+}: {
+  label: string;
+  /** The step's "?" (CR-046 §7). */
+  guide?: ReactNode;
+  /** CR-048: a run goes on. */
+  disabled?: boolean;
+}) {
   const readOnly = useContext(ReadOnlyModal);
   return (
     <div className="flex items-center gap-1">
+      {guide}
       {readOnly && (
         <Button variant="ghost" size="icon-sm" aria-label="Sửa" title="Sửa (mở trang sửa)" onClick={readOnly.onEdit}>
           <PencilIcon />
         </Button>
       )}
-      <ModalClose label={label} />
+      <ModalClose label={label} disabled={disabled} />
     </div>
   );
 }
 
-function ModalClose({ label }: { label: string }) {
+function ModalClose({ label, disabled }: { label: string; disabled?: boolean }) {
   return (
     <DialogClose asChild>
-      <Button variant="ghost" size="icon-sm" aria-label={label}>
+      <Button variant="ghost" size="icon-sm" aria-label={label} disabled={disabled}>
         <XIcon />
       </Button>
     </DialogClose>
@@ -122,6 +133,7 @@ export function DialogFrame({
   status,
   preview,
   nav,
+  guide,
   children,
 }: {
   embedded?: boolean;
@@ -138,6 +150,8 @@ export function DialogFrame({
   preview?: ReactNode;
   /** CR-036: step navigation above the body, outside the read-only lock so it stays usable. */
   nav?: ReactNode;
+  /** The step's "?" in the header (CR-046 §7). */
+  guide?: ReactNode;
   children: ReactNode;
 }) {
   if (embedded) {
@@ -163,7 +177,7 @@ export function DialogFrame({
               {status}
             </div>
           </div>
-          <ModalCloseButton label={closeLabel} />
+          <ModalCloseButton label={closeLabel} guide={guide} />
         </ModalHeader>
         {nav}
         {preview ? <SplitPanes preview={preview}>{children}</SplitPanes> : <ModalBody>{children}</ModalBody>}

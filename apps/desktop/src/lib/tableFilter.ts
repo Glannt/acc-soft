@@ -140,7 +140,7 @@ export function upstreamColumns(upstream: TableUpstream, schemas: Schemas): Sche
 /** The step that keeps a dialog from trying a sample file: it reads the file itself, without that step's columns. */
 export const noSampleAfter = (steps: { type: string }[]): string | null => {
   const step = steps.find((s) => s.type === LINK_KIND || s.type === CLASSIFY_KIND);
-  return step ? (step.type === LINK_KIND ? "Ghép bảng" : "Phân loại") : null;
+  return step ? (step.type === LINK_KIND ? "Dò và ghép bảng" : "Phân loại") : null;
 };
 
 /** The file steps and the steps in between of every table that comes this way. */
@@ -172,6 +172,15 @@ export function textList(value: unknown): string[] {
 /** Values typed one per line (or separated by commas), trimmed, without blanks or repeats. */
 export function parseValues(text: string): string[] {
   return [...new Set(text.split(/[\n,]/).map((v) => v.trim()).filter(Boolean))];
+}
+
+/** Values typed one per line, trimmed, without blanks or repeats (whatever the case); a comma is part of a value. */
+export function parseLines(text: string): string[] {
+  const seen = new Set<string>();
+  return text
+    .split("\n")
+    .map((v) => v.trim())
+    .filter((v) => v && !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()));
 }
 
 /**

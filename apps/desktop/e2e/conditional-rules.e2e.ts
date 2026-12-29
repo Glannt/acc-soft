@@ -6,7 +6,7 @@ import { openWorkflowScreen, startEditing, startNewWorkflow } from "./open";
 // scenario table is checked, the preview runs, the set is saved; an old set
 // opens read-only. Results and validation are the Rust core's.
 
-const excel = (page: Page) => page.getByRole("dialog", { name: /Tệp Excel/ });
+const excel = (page: Page) => page.getByRole("dialog", { name: /Lấy một tệp Excel/ });
 const criteria = (page: Page) => page.getByRole("dialog", { name: /^Kiểm tra/ });
 const columnRow = (page: Page, label: string) =>
   excel(page)
@@ -64,9 +64,9 @@ test("builds SALE rules from library criteria, nests one, shows the diagram, pre
   await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill("SALE");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
-  await page.getByRole("button", { name: "Thêm bước Tệp Excel" }).click();
+  await page.getByRole("button", { name: "Thêm bước Lấy một tệp Excel" }).click();
   // CR-019: a new step waits on the canvas; picking it opens its dialog.
-  await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /^Tệp Excel/ }).click();
+  await page.getByRole("group", { name: "Sơ đồ đang sửa" }).getByRole("button", { name: /^Lấy một tệp Excel/ }).click();
   await page.getByRole("button", { name: "Khai báo cột…" }).click();
   await excel(page).getByLabel("Tên tệp").fill("Hóa đơn SALE");
   await excel(page).getByLabel("Mã ngắn").fill("HDS");
@@ -93,7 +93,7 @@ test("builds SALE rules from library criteria, nests one, shows the diagram, pre
     page.getByText(/Đã lưu khai báo cột “Hóa đơn SALE” v1/),
   ).toBeVisible();
 
-  await addCheck(page, step(page, /^Tệp Excel/).first());
+  await addCheck(page, step(page, /^Lấy một tệp Excel/).first());
   const s = criteria(page);
   await s.getByLabel("Tên bộ tiêu chí").fill("SALE theo nhóm cột");
 

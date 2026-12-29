@@ -59,6 +59,7 @@ Câu hỏi còn mở khác: `docs/history.md` §11.1.
 | PK-20 | Worker: migration `0003`, sáu endpoint `/v1/transfers/*`, test trên `MemStore` và D1 local | P1 | `DONE` (portal-kit#3; migration `0003` và deploy Cloudflare 22/12/2026) | CR-040 §7 |
 | CPY-001…003 | Gửi và nhận bản sao quy trình: lõi `workflow_copy.rs`, lệnh `transfers.rs`, hộp gửi, màn Được gửi, công tắc | P1 | `DONE` (#45) | CR-040 §7 |
 | CPY-004 | Chạy thử đủ quy trình với Worker và D1 local, hai cơ sở dữ liệu app | P1 | `DONE` 22/12/2026: hai app bản demo, Worker và D1 local, ra cùng phát hiện | CR-040 §7 |
+| CPY-005 | Nhận quy trình trùng tên: hỏi Ghi đè hoặc Tạo quy trình mới; migration `0022` | P1 | `IN_REVIEW` | CR-045 |
 | SHF-001 | Người tạo sửa quy trình của mình; chạy tới đâu hay tới đó; bước Thư mục Excel, Xuất Excel; ẩn Kỹ thuật với tài khoản thường | P1 | `IN_REVIEW` (nhánh `feature/cr-042-share-folder-output`) | CR-042 |
 | SHF-002 | Sao lưu và nâng cấp database an toàn (máy, D1); hộp chạy: lịch, lọc bảng, sao chép mã | P1 | `IN_REVIEW` (nhánh `feature/cr-042-share-folder-output`) | CR-043 |
 | HIS-001 | Lịch sử tự giữ sơ đồ và cấu hình, bỏ khóa ngoại tới quy trình; Lưu không tạo phiên bản; kết quả từng bước khi chạy bản đã lưu | P1 | `IN_REVIEW` (nhánh `chore/release-0.3.1`) | CR-041 |
@@ -73,6 +74,9 @@ Câu hỏi còn mở khác: `docs/history.md` §11.1.
 | WF-060 / WF-062 | Tệp trả hàng trong quy trình mẫu | P1 | CR-018 Q-8 |
 | WF-170…174 | Tệp nhiều ngày: mã lặp ở hai ngày báo "Cần kiểm tra" (Q-4 CR-018) | P1 | trạng thái chưa xác nhận |
 | LNK-001…008 | Nhiều ngày trong một lần chạy, Ghép bảng, Phân loại có nhánh ra, Kiểm tra theo nhóm dòng | P1 | CR-044 `APPROVED` 24/12/2026, spec §5.11–5.14, §6.2; code LNK-002…008 đưa vào bản 0.4.0; LNK-005, 006, 007, 008 vẫn `IN_REVIEW`; LNK-007 còn chờ tệp thật của hai ngày khác nhau |
+| CMB-001…011 | Gộp các tệp, ngày từ dữ liệu, đơn trùng, Gom dòng học từ Pivot, tốc độ, tên bước, link hướng dẫn | P1 | CR-046 `APPROVED` 28/12/2026; spec 1.2.0 đã sửa. CMB-001 xong trừ cách lưu đơn trùng; CMB-002, 006, 009, 010, 011 và lát nền (chạy nền, tệp không đọc) `IN_REVIEW`; tiếp theo CMB-003, thứ tự ở CR-047 §6. Thay WF-170…174 |
+| UX-047 | Vẽ lại giao diện quy trình với BA, designer, reviewer vai kế toán, Dev | P1 | CR-047: `APPROVED` 28/12/2026, bản vẽ ở `docs/design/cr-047/`; giao diện làm theo từng lát ở CR-047 §6 |
+| UX-048 | Khóa hộp chạy khi đang chạy, giữ hộp chạy khi xem kết quả | P1 | CR-048 `IN_REVIEW` 28/12/2026; bàn giữa BA, designer, dev ở `docs/design/cr-048/` |
 | WF-200 | Bảng đối soát vào được Lọc bảng | P2 | CR-023 §5 |
 | WF-196 | Trang hướng dẫn sử dụng | P1 | cần cho phát hành |
 | LIC-Q | Trả lời Q-20.19…Q-20.24 (quyền chỉ xem, `set_finding_status`, actor trong sự kiện, `settings.edit`, hạn chuỗi làm mới, `expires_at` của Grant) | P1 | CR-020 |

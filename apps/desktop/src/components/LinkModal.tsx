@@ -37,6 +37,7 @@ import { FilterMenu, FilterSwitch } from './FilterMenu';
 import { DialogFrame, ReadOnlyModal } from './Modal';
 import { SearchBox } from './SearchBox';
 import { Select } from './Select';
+import { StepGuide } from './StepGuide';
 import { Button } from './ui/button';
 import { Checkbox } from './ui/checkbox';
 import { Field, FieldLabel } from './ui/field';
@@ -209,7 +210,8 @@ export function LinkModal({
 
   return (
     <DialogFrame
-      eyebrow='Ghép bảng'
+      eyebrow='Dò và ghép bảng'
+      guide={<StepGuide kind='table.link' />}
       title={stepTitle}
       closeLabel='Đóng ghép bảng'
       onClose={onClose}
@@ -393,7 +395,7 @@ export function LinkModal({
           </div>
           <p className='finding-sub m-0'>
             Dòng trái không ghép được vẫn được giữ. Dòng trái có nhiều dòng khớp thì lặp lại, mỗi dòng khớp một lần: cộng
-            cột của bảng trái sau bước này sẽ bị nhân lên. Nếu tệp ghi một đơn trên nhiều dòng, hãy Gom nhóm theo mã đơn
+            cột của bảng trái sau bước này sẽ bị nhân lên. Nếu tệp ghi một đơn trên nhiều dòng, hãy Gom dòng theo mã đơn
             trước khi ghép, nếu không tiền cũng bị nhân lên.
           </p>
 

@@ -4,7 +4,8 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::Serialize;
@@ -19,7 +20,9 @@ use workflow_engine::{Node, ValidatedWorkflow, WorkflowError, validate_json, val
 use crate::definition_store::{self, DefinitionKind, DefinitionStatus, RunMode, StoredDefinition};
 use crate::finding::Finding;
 use crate::link::LinkPreview;
+use crate::read_files::ReadCache;
 use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
+use crate::skipped::{FolderRest, Skipped};
 use crate::workflow::{Branch, Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
 use import_engine::time::now_vietnam_iso;
 
@@ -427,13 +430,28 @@ pub fn overwrite_version(
     version: i64,
     definition: &str,
 ) -> Result<(), WorkflowStoreError> {
+    let tx = conn.unchecked_transaction()?;
+    let changed = write_over(&tx, key, version, definition, "Ghi đè khi Lưu")?;
+    tx.commit()?;
+    log::info!("workflow version overwritten: key={key} version={version} changed={changed}");
+    Ok(())
+}
+
+/// [`overwrite_version`] inside the caller's transaction; `note` says why.
+/// Returns how many versions changed (0 = same content).
+fn write_over(
+    tx: &Transaction<'_>,
+    key: &str,
+    version: i64,
+    definition: &str,
+    note: &str,
+) -> Result<usize, WorkflowStoreError> {
     let validated = validate_json(definition).map_err(WorkflowStoreError::Invalid)?;
-    let id = existing_version(conn, key, version)?;
-    let status = versions_of(conn, &id)?
+    let id = existing_version(tx, key, version)?;
+    let status = versions_of(tx, &id)?
         .into_iter()
         .find(|v| v.version == version)
         .map_or(VersionStatus::Draft, |v| v.status);
-    let tx = conn.unchecked_transaction()?;
     let changed = tx.execute(
         "UPDATE workflow_version SET definition_json = ?3, sha256 = ?4, schema_version = ?5
          WHERE workflow_id = ?1 AND version = ?2 AND sha256 <> ?4",
@@ -448,16 +466,38 @@ pub fn overwrite_version(
     if changed > 0 {
         tx.execute(
             "INSERT INTO workflow_version_event (workflow_id, version, status, note, created_at)
-             VALUES (?1, ?2, ?3, 'Ghi đè khi Lưu', ?4)",
-            params![id, version, status.as_str(), now_vietnam_iso()],
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, version, status.as_str(), note, now_vietnam_iso()],
         )?;
     }
     tx.execute(
         "DELETE FROM workflow_draft WHERE workflow_id = ?1 AND base_version = ?2",
         params![id, version],
     )?;
-    tx.commit()?;
-    log::info!("workflow version overwritten: key={key} version={version} changed={changed}");
+    Ok(changed)
+}
+
+/// CR-045 "Ghi đè" of a received workflow: `key` keeps its name and its runs,
+/// and its newest version becomes `definition`. Recorded as a REPLACED event
+/// of `actor` naming the transfer.
+pub(crate) fn replace_workflow(
+    tx: &Transaction<'_>,
+    actor: &str,
+    key: &str,
+    mut definition: Value,
+    transfer_id: &str,
+) -> Result<(), WorkflowStoreError> {
+    let id = workflow_id(tx, key)?.ok_or(WorkflowStoreError::NotFound)?;
+    let newest = versions_of(tx, &id)?
+        .first()
+        .map(|v| v.version)
+        .ok_or(WorkflowStoreError::VersionNotFound)?;
+    let (name, _) = shown_version(tx, key, newest)?;
+    definition["name"] = Value::String(name);
+    let note = "Ghi đè bằng quy trình được gửi";
+    write_over(tx, key, newest, &definition.to_string(), note)?;
+    let event = WorkflowEventKind::Replaced.with_source(actor, (transfer_id, 1));
+    record_event(tx, &id, &event)?;
     Ok(())
 }
 
@@ -591,15 +631,18 @@ pub enum WorkflowEventKind {
     Renamed,
     Archived,
     Restored,
+    /// Overwritten by a received workflow (CR-045).
+    Replaced,
 }
 
 impl WorkflowEventKind {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::Created,
         Self::ClonedFrom,
         Self::Renamed,
         Self::Archived,
         Self::Restored,
+        Self::Replaced,
     ];
 
     #[must_use]
@@ -610,6 +653,7 @@ impl WorkflowEventKind {
             Self::Renamed => "RENAMED",
             Self::Archived => "ARCHIVED",
             Self::Restored => "RESTORED",
+            Self::Replaced => "REPLACED",
         }
     }
 
@@ -676,15 +720,32 @@ fn checked_name(
     if name.is_empty() || name.chars().count() > MAX_WORKFLOW_NAME_CHARS {
         return Err(WorkflowStoreError::NameInvalid);
     }
-    let taken = list_workflows(conn)?.iter().any(|w| {
-        !w.archived
-            && Some(w.key.as_str()) != except_key
-            && w.name.trim().to_lowercase() == name.to_lowercase()
-    });
-    if taken {
+    if live_named(conn, name, except_key)?.is_some() {
         return Err(WorkflowStoreError::NameTaken);
     }
     Ok(name.to_string())
+}
+
+/// The key of the live (not archived) workflow named `name`, case ignored.
+fn live_named(
+    conn: &Connection,
+    name: &str,
+    except_key: Option<&str>,
+) -> rusqlite::Result<Option<String>> {
+    Ok(list_workflows(conn)?
+        .into_iter()
+        .find(|w| {
+            !w.archived
+                && Some(w.key.as_str()) != except_key
+                && w.name.trim().to_lowercase() == name.to_lowercase()
+        })
+        .map(|w| w.key))
+}
+
+/// The live workflow a received one named `name` clashes with, if any.
+pub(crate) fn same_name(conn: &Connection, name: &str) -> rusqlite::Result<Option<String>> {
+    let name: String = name.trim().chars().take(MAX_WORKFLOW_NAME_CHARS).collect();
+    live_named(conn, name.trim_end(), None)
 }
 
 /// `name`, or `name (2)`, `name (3)`… when a live workflow has it; cut to
@@ -842,7 +903,7 @@ pub fn workflow_events(
         .query_map([&id], |row| {
             let kind: String = row.get(0)?;
             Ok(WorkflowEvent {
-                // The CHECK constraint keeps `kind` to these five.
+                // The CHECK constraint keeps `kind` to these six.
                 kind: WorkflowEventKind::ALL
                     .into_iter()
                     .find(|k| k.as_str() == kind)
@@ -959,27 +1020,21 @@ pub struct RunOrigin<'a> {
 /// CR-041: what a run ran, kept with the run: the workflow and the content of
 /// every configuration it read. "Lưu" rewrites those in place, so the history
 /// never reads them again.
-fn snapshot(conn: &Connection, workflow: &ActiveWorkflow, used: &Used) -> rusqlite::Result<Value> {
-    let parse = |text: &str| -> rusqlite::Result<Value> {
-        serde_json::from_str(text)
-            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))
-    };
-    let mut definitions = Vec::new();
-    for (kind, def) in &used.definitions {
-        let text: String = conn.query_row(
-            "SELECT definition_json FROM config_definition
-             WHERE kind = ?1 AND def_key = ?2 AND version = ?3 AND sha256 = ?4",
-            params![kind.as_str(), def.key, def.version, def.sha256],
-            |row| row.get(0),
-        )?;
-        definitions.push(json!({
-            "kind": kind.as_str(), "key": def.key, "version": def.version,
-            "sha256": def.sha256, "definition": parse(&text)?,
-        }));
-    }
-    Ok(
-        json!({ "definition": parse(&workflow.definition)?, "sha256": workflow.sha256, "definitions": definitions }),
-    )
+fn snapshot(workflow: &ActiveWorkflow, used: &Used) -> rusqlite::Result<Value> {
+    let definition: Value = serde_json::from_str(&workflow.definition)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+    let definitions: Vec<Value> = used
+        .definitions
+        .iter()
+        .zip(&used.contents)
+        .map(|((kind, def), content)| {
+            json!({
+                "kind": kind.as_str(), "key": def.key, "version": def.version,
+                "sha256": def.sha256, "definition": content,
+            })
+        })
+        .collect();
+    Ok(json!({ "definition": definition, "sha256": workflow.sha256, "definitions": definitions }))
 }
 
 /// Writes the run log once, after the run.
@@ -996,7 +1051,7 @@ pub fn record_run(
 ) -> rusqlite::Result<String> {
     let id = Uuid::new_v4().to_string();
     let tx = conn.transaction()?;
-    let snapshot = snapshot(&tx, workflow, &run.used)?;
+    let snapshot = snapshot(workflow, &run.used)?;
     tx.execute(
         "INSERT INTO workflow_run (id, workflow_key, version, business_date, trigger, status,
                                    started_at, completed_at, audit_run_id, inputs_json, rerun_of,
@@ -1133,6 +1188,7 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
         excel: excel_inputs(&inputs),
         // The same definition versions, even if another one is active now.
         replay: replayed_definitions(&inputs),
+        rest: known_rest(&inputs).ok_or_else(not_possible)?,
         ..DayRequest::default()
     };
     let started_at = now_vietnam_iso();
@@ -1141,6 +1197,7 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
     if let Some(inputs) = inputs.as_object_mut() {
         inputs.remove("problem_files");
         inputs.remove("branches");
+        inputs.remove("skipped");
     }
     add_happened(&mut inputs, &run.used);
     let origin = RunOrigin {
@@ -1175,7 +1232,7 @@ pub struct EditorRun {
     pub rule_codes: BTreeMap<String, Vec<String>>,
     /// CR-022: each "Đối soát" step's table, so the editor shows it after a
     /// run as a stored run does (nothing is stored for a trial).
-    pub reconciles: Vec<crate::user_steps::UserReconciled>,
+    pub reconciles: Vec<Arc<crate::user_steps::UserReconciled>>,
     /// CR-023: each "Lọc bảng" step's table (first rows only), so a run
     /// shows what the step kept.
     pub filters: Vec<FilterTable>,
@@ -1190,14 +1247,16 @@ pub struct EditorRun {
     pub problem_files: BTreeMap<String, String>,
     /// CR-044 §5: "Phân loại" step → how many records each output got.
     pub branches: BTreeMap<String, Vec<Branch>>,
+    /// CR-046 §3.1: folder step → the files of its folder it did not read.
+    pub skipped: BTreeMap<String, Vec<Skipped>>,
 }
 
-fn reconciles_of(run: &WorkflowRun) -> Vec<crate::user_steps::UserReconciled> {
+fn reconciles_of(run: &WorkflowRun) -> Vec<Arc<crate::user_steps::UserReconciled>> {
     run.report
         .nodes
         .iter()
         .filter_map(|node| match run.report.output(&node.node_id, "table") {
-            Some(Data::Reconciled(table)) => Some((**table).clone()),
+            Some(Data::Reconciled(table)) => Some(Arc::clone(table)),
             _ => None,
         })
         .collect()
@@ -1265,7 +1324,7 @@ fn joined_files(table: &crate::user_steps::UserTable, used: &Used) -> Vec<TableF
 }
 
 fn filter_table(node_id: &str, table: &crate::user_steps::UserTable, used: &Used) -> FilterTable {
-    let (columns, lines) = (table.columns.clone(), table.table.clone());
+    let lines = &table.table;
     FilterTable {
         node_id: node_id.to_string(),
         file_name: crate::user_steps::file_names(&table.files),
@@ -1273,11 +1332,16 @@ fn filter_table(node_id: &str, table: &crate::user_steps::UserTable, used: &Used
         parts: table.parts.clone(),
         sources: joined_files(table, used),
         sheet: crate::user_steps::sheet_names(&table.files),
-        columns,
+        columns: table.columns.clone(),
         total: lines.records.len(),
         filtered_rows: lines.filtered_rows,
-        issues: lines.issues,
-        rows: lines.records.into_iter().take(FILTER_ROWS_SHOWN).collect(),
+        issues: lines.issues.clone(),
+        rows: lines
+            .records
+            .iter()
+            .take(FILTER_ROWS_SHOWN)
+            .cloned()
+            .collect(),
     }
 }
 
@@ -1465,6 +1529,27 @@ fn add_happened(inputs: &mut Value, used: &Used) {
     if !used.branches.is_empty() {
         inputs["branches"] = json!(used.branches);
     }
+    if !used.skipped.is_empty() {
+        inputs["skipped"] = json!(used.skipped);
+    }
+}
+
+/// The files a logged run left out, by step. `None` when they cannot be read:
+/// the run must not be repeated as if it had them all.
+fn skipped_files(inputs: &Value) -> Option<BTreeMap<String, Vec<Skipped>>> {
+    match inputs.get("skipped") {
+        None => Some(BTreeMap::new()),
+        Some(files) => serde_json::from_value(files.clone()).ok(),
+    }
+}
+
+fn known_rest(inputs: &Value) -> Option<BTreeMap<String, FolderRest>> {
+    let steps = skipped_files(inputs)?.into_iter();
+    Some(
+        steps
+            .map(|(step, files)| (step, FolderRest::Known(files)))
+            .collect(),
+    )
 }
 
 /// The definition versions a logged run used, by (kind, key).
@@ -1542,23 +1627,38 @@ pub fn run_from_editor(
     files: &BTreeMap<String, Vec<PathBuf>>,
     store: bool,
 ) -> Result<EditorRun, AuditError> {
-    run_and_export(conn, key, version, date, files, store, None)
+    let options = RunOptions {
+        store,
+        ..RunOptions::default()
+    };
+    run_with(conn, key, version, date, files, options)
 }
 
-/// [`run_from_editor`], with "Xuất Excel" steps writing into `output_dir`
-/// (CR-042 §5).
+/// What a run of a saved version may do besides reading its files.
+#[derive(Debug, Clone, Default)]
+pub struct RunOptions {
+    /// Log and store the run ("Luôn lưu khi chạy").
+    pub store: bool,
+    /// CR-042 §5: where "Xuất Excel" steps write; `None` writes nothing.
+    pub output_dir: Option<PathBuf>,
+    /// CR-046 §3.1: the files each folder step leaves out.
+    pub rest: BTreeMap<String, FolderRest>,
+    /// CMB-002: the files the run dialog has read.
+    pub cache: Option<Arc<ReadCache>>,
+}
+
+/// [`run_from_editor`] with every option.
 ///
 /// # Errors
 ///
 /// As [`run_from_editor`].
-pub fn run_and_export(
+pub fn run_with(
     conn: &mut Connection,
     key: &str,
     version: i64,
     date: &str,
     files: &BTreeMap<String, Vec<PathBuf>>,
-    store: bool,
-    output_dir: Option<&Path>,
+    options: RunOptions,
 ) -> Result<EditorRun, AuditError> {
     let excel = files
         .iter()
@@ -1567,10 +1667,12 @@ pub fn run_and_export(
     let request = DayRequest {
         date: date.to_string(),
         excel,
-        output_dir: output_dir.map(Path::to_path_buf),
+        output_dir: options.output_dir,
+        rest: options.rest,
+        cache: options.cache,
         ..DayRequest::default()
     };
-    run_version(conn, key, version, request, store)
+    run_version(conn, key, version, request, options.store)
 }
 
 /// CR-023 "Lưu lần đối soát": runs again what [`run_from_editor`] showed,
@@ -1620,6 +1722,7 @@ pub fn save_editor_run(
         date: date.to_string(),
         excel,
         replay: replayed_definitions(inputs),
+        rest: known_rest(inputs).ok_or_else(|| refuse("RERUN_NOT_POSSIBLE"))?,
         ..DayRequest::default()
     };
     run_version(conn, key, version, request, true)
@@ -1688,6 +1791,7 @@ fn run_version(
         exported: run.used.exported,
         problem_files: run.used.problem_files,
         branches: run.used.branches,
+        skipped: run.used.skipped,
     })
 }
 
@@ -1724,11 +1828,29 @@ pub fn run_draft(
     date: &str,
     files: &BTreeMap<String, Vec<PathBuf>>,
 ) -> Result<EditorRun, AuditError> {
+    run_draft_with(conn, definition, date, files, RunOptions::default())
+}
+
+/// [`run_draft`], with the files left out and those already read. A trial
+/// never stores or exports, whatever `options` says.
+///
+/// # Errors
+///
+/// As [`run_draft`].
+pub fn run_draft_with(
+    conn: &mut Connection,
+    definition: &str,
+    date: &str,
+    files: &BTreeMap<String, Vec<PathBuf>>,
+    options: RunOptions,
+) -> Result<EditorRun, AuditError> {
     // CR-042 §3: a draft runs as far as it goes; its wrong steps fail.
     let validated = validate_partial(definition).map_err(|_| AuditError::Workflow {
         code: "WORKFLOW_INVALID".to_string(),
     })?;
-    let request = trial_request(&validated, date, files);
+    let mut request = trial_request(&validated, date, files);
+    request.rest = options.rest;
+    request.cache = options.cache;
     let rule_codes = rule_codes_by_node(conn, &validated.workflow.nodes);
     let run = run_workflow(conn, &validated, &request);
     Ok(EditorRun {
@@ -1749,6 +1871,7 @@ pub fn run_draft(
         exported: Vec::new(),
         problem_files: run.used.problem_files,
         branches: run.used.branches,
+        skipped: run.used.skipped,
     })
 }
 
@@ -2153,6 +2276,8 @@ pub struct RunInputs {
     pub keyword_version: Option<i64>,
     pub reconcile_profile_version: Option<i64>,
     pub sources: Vec<SourceUsed>,
+    /// CR-046 §3.1: the files left out, of every folder step.
+    pub skipped: Vec<Skipped>,
 }
 
 /// A logged run with its steps and its own copy of what it ran (CR-041).
@@ -2212,6 +2337,11 @@ fn inputs_from(json: &Value) -> RunInputs {
         keyword_version: json["keyword_version"].as_i64(),
         reconcile_profile_version: json["reconcile_profile_version"].as_i64(),
         sources,
+        skipped: skipped_files(json)
+            .unwrap_or_default()
+            .into_values()
+            .flatten()
+            .collect(),
     }
 }
 

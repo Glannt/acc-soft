@@ -47,7 +47,7 @@ const after = (id: string, port: string) => {
   return columnsAfter(A, upstream.steps, SCHEMAS);
 };
 
-describe("columns after a Ghép bảng step", () => {
+describe("columns after a Dò và ghép bảng step", () => {
   it("takes the chosen columns of both tables, with their types, and the three added ones", () => {
     expect(after("l2", "left").map((c) => [c.key, c.label, c.type])).toEqual([
       ["code", "code", "CODE"],
@@ -147,7 +147,7 @@ describe("Thẻ đơn", () => {
     expect(cardParts(sameLeft(rows, rows[2]!), ["Trả", "Gốc", "Mua"])[1]).toEqual({ name: "Gốc", orders: [] });
   });
 
-  it("shows once what the user's Gom nhóm steps take once, the rest per line", () => {
+  it("shows once what the user's Gom dòng steps take once, the rest per line", () => {
     const head = headColumns([{ kind: "table.group", params: { group_by: ["code"], once: ["at"], sum: ["money"] } }]);
     expect(cardOf([A[0]!, B[1]!, A[2]!], head, [])).toEqual({ head: [A[0], A[2]], line: [B[1]] });
     expect(cardOf([A[0]!, B[1]!, A[2]!], head, ["code", "money"])).toEqual({ head: [A[2]], line: [] });

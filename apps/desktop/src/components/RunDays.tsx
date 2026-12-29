@@ -25,13 +25,15 @@ function ResultCell({ result }: { result: DayResult | undefined }) {
   }
   const { status, findings, nodes } = result.run;
   const undecided = undecidedText(nodes);
+  // CR-046 §3.1: every step may have run on files that are not all.
+  const failed = nodes.some((node) => node.status !== "SUCCEEDED");
   const count = `${formatNumber(findings.length)} kết quả${
     undecided ? ` · ${undecided} chưa đủ dữ liệu` : ""
   }`;
   return status === "COMPLETED" ? (
     <Badge tone={findings.length > 0 || undecided ? "warn" : "ok"}>{count}</Badge>
   ) : (
-    <Badge tone="error">Có bước lỗi · {count}</Badge>
+    <Badge tone={failed ? "error" : "warn"}>{failed ? "Có bước lỗi" : "Chưa đầy đủ"} · {count}</Badge>
   );
 }
 

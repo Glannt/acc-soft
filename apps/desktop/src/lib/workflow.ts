@@ -81,7 +81,7 @@ export function edgePath(from: Box, to: Box): string {
 
 export const runStatusLabels: Record<WorkflowRunStatus, string> = {
   COMPLETED: "Hoàn tất",
-  PARTIAL: "Một phần",
+  PARTIAL: "Chưa đầy đủ",
   FAILED: "Không lưu được",
 };
 
@@ -143,6 +143,9 @@ const stepCodes: Record<string, string> = {
   HEADER_MISSING: "Tệp không có dòng tiêu đề như khai báo cột",
   COLUMN_MISSING: "Tệp thiếu cột bắt buộc trong khai báo cột",
   SHEET_EMPTY: "Trang tính trống",
+  IMPORT_SPREADSHEET_UNREADABLE: "Không mở được tệp Excel này",
+  IMPORT_REQUIRED_FIELD_MISSING: "Tệp không có trang tính đã khai báo",
+  FILE_IO_ERROR: "Không đọc được tệp; kiểm tra tệp còn đó và bạn có quyền mở",
   PRESET_NOT_RECOGNIZED: "Tệp không đúng mẫu đã chọn trong khai báo cột",
   EXPORT_SOURCE_UNREADABLE: "Không đọc lại được tệp nguồn để xuất",
   EXPORT_WRITE_FAILED: "Không ghi được tệp Excel; kiểm tra thư mục lưu còn đó và ghi được",
@@ -154,8 +157,8 @@ const stepCodes: Record<string, string> = {
   INPUT_ALREADY_CONNECTED: "Cổng vào có nhiều hơn một đường nối",
   EDGE_TYPE_MISMATCH: "Đường nối vào sai kiểu dữ liệu",
   EDGE_PORT_UNKNOWN: "Đường nối vào sai cổng",
-  NODE_UNREACHABLE: "Bước không nối từ “Bấm chạy”",
-  TRIGGER_MULTIPLE: "Chỉ được có một bước “Bấm chạy”",
+  NODE_UNREACHABLE: "Bước không nối từ “Bắt đầu”",
+  TRIGGER_MULTIPLE: "Chỉ được có một bước “Bắt đầu”",
   WORKFLOW_CYCLE: "Bước nằm trong hoặc sau một vòng lặp",
   NODE_NOT_IMPLEMENTED: "Bước này chưa chạy được trong bản hiện tại",
   KEYWORD_VERSION_NOT_FOUND: "Không tìm thấy phiên bản từ khóa đã ghim",
@@ -167,8 +170,14 @@ const stepCodes: Record<string, string> = {
   CRITERIA_UNDETERMINED:
     "Dữ liệu có ô không xác định được (sai định dạng, trống, thiếu mã nhóm) nên bước dừng. Mở “Xem trước” của bộ tiêu chí với tệp này để thấy từng dòng, cột cần sửa",
   // CR-023 §3.3: "Lọc bảng".
-  FILTER_COLUMN_UNKNOWN: "Bước Lọc bảng chọn một cột bảng vào không có (hoặc một bước Lọc bảng trước đã bỏ cột đó)",
-  FILTER_ROWS_INCOMPLETE: "Bước Lọc bảng có cột lọc dòng nhưng chưa có giá trị cần giữ (hoặc ngược lại)",
+  GROUP_BY_INVALID: "Bước Gom dòng cần 1–5 cột để nhóm theo",
+  GROUP_DATE_UNIT: "Bước Gom dòng gom theo ngày hoặc tháng ở một cột không phải Ngày giờ; mở bước, chọn lại cột",
+  GROUP_EXTREME_TYPE: "Bước Gom dòng lấy nhỏ nhất / lớn nhất ở một cột không phải Tiền, Số lượng, Ngày giờ; mở bước, chọn lại cột",
+  GROUP_SPLIT_TYPE: "Bước Gom dòng tách thành cột ở một cột không hợp kiểu; mở bước, chọn lại cột",
+  GROUP_SPLIT_INVALID: "Bước Gom dòng tách thành cột chưa có cột số để cộng",
+  GROUP_COLUMN_EXISTS: "Bước Gom dòng ra hai cột cùng mã; mở bước, bỏ bớt một cột",
+  FILTER_COLUMN_UNKNOWN: "Bước Lọc dòng chọn một cột bảng vào không có (hoặc một bước Lọc dòng trước đã bỏ cột đó)",
+  FILTER_ROWS_INCOMPLETE: "Bước Lọc dòng có cột lọc dòng nhưng chưa có giá trị cần giữ (hoặc ngược lại)",
   // CR-044 §5: "Phân loại".
   CLASSES_CHANGED: "Các loại của bước không còn khớp điều kiện đã lưu; mở bước Phân loại, xem lại rồi bấm Lưu",
   CLASS_COLUMN_EXISTS: "Bảng vào đã có cột trùng với cột kết quả của bước Phân loại; đặt tên cột kết quả khác",
@@ -177,12 +186,12 @@ const stepCodes: Record<string, string> = {
   CHECK_GROUP_SET_UNSUPPORTED: "Bộ tiêu chí dạng cũ không xét theo nhóm được; dùng bộ “Nếu – thì” hoặc chọn xét từng dòng",
   CHECK_GROUP_NEEDS_LINES: "Bước Kiểm tra chỉ xét theo nhóm khi đọc một bảng; bảng đối soát và Tính tổng không có nhóm dòng",
   // CR-044 §4: "Ghép bảng".
-  LINK_KEYS_INVALID: "Bước Ghép bảng chưa có cặp cột phải bằng nhau (hoặc có quá 5 cặp)",
-  LINK_COLUMN_UNKNOWN: "Bước Ghép bảng chọn một cột bảng vào không còn; mở bước, chọn lại cột",
-  LINK_TYPE_MISMATCH: "Bước Ghép bảng so hai cột khác kiểu; mở bước, chọn lại cột",
-  LINK_COLUMN_DUPLICATE: "Bước Ghép bảng lấy ra hai cột trùng tên; mở bước, đặt tên khác",
+  LINK_KEYS_INVALID: "Bước Dò và ghép bảng chưa có cặp cột phải bằng nhau (hoặc có quá 5 cặp)",
+  LINK_COLUMN_UNKNOWN: "Bước Dò và ghép bảng chọn một cột bảng vào không còn; mở bước, chọn lại cột",
+  LINK_TYPE_MISMATCH: "Bước Dò và ghép bảng so hai cột khác kiểu; mở bước, chọn lại cột",
+  LINK_COLUMN_DUPLICATE: "Bước Dò và ghép bảng lấy ra hai cột trùng tên; mở bước, đặt tên khác",
   LINK_TOO_MANY_ROWS:
-    "Ghép ra quá nhiều dòng nên bước dừng, không cắt bớt. Thêm điều kiện ghép, hoặc Gom nhóm mỗi đơn một dòng trước khi ghép",
+    "Ghép ra quá nhiều dòng nên bước dừng, không cắt bớt. Thêm điều kiện ghép, hoặc Gom dòng mỗi đơn một dòng trước khi ghép",
   // WF-104 (versions before CR-023): the set reported one-sided keys, but the version did not store them.
   FINDINGS_NOT_STORED:
     "Cấu hình đối soát đang bật báo kết quả (đơn chỉ có ở một tệp hoặc phép so không khớp), nhưng cổng “Kết quả” của bước chưa nối tới “Lưu lần đối soát” trong phiên bản quy trình này",
