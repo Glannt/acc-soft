@@ -40,6 +40,8 @@ pub struct FindingView {
     pub origin: Option<String>,
     /// The record a user check flagged: its row, group or reconciliation key.
     pub record: Option<String>,
+    /// The step that made it; `None` in runs of the old fixed rules.
+    pub node_id: Option<String>,
 }
 
 /// A stored audit run for one business day.

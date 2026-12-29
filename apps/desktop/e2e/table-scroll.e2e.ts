@@ -15,9 +15,9 @@ test(`at ${width}×${height}, scrolling a result table moves the data, not its h
   await page.getByRole("tab", { name: "Lịch sử" }).click();
   await page.getByRole("button", { name: /^Mở lần chạy/ }).first().click();
 
-  const frame = page.locator(".table-frame").first();
+  // The reconcile table: two header rows.
+  const frame = page.getByTestId("run-reconcile").locator(".table-frame").first();
   await expect(frame).toBeVisible();
-  // The reconcile table (two header rows) loads after the findings and takes the first place.
   await expect(frame.locator("thead tr")).toHaveCount(2);
   // The frame follows the screen height instead of a fixed size.
   const frameHeight = await frame.evaluate((el) => el.getBoundingClientRect().height);

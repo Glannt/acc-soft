@@ -564,6 +564,8 @@ pub struct EditorFindingView {
     /// `USER_DEFINED` for a user check ("Quy tắc do bạn tạo").
     pub origin: Option<String>,
     pub record: Option<String>,
+    /// The step that made it.
+    pub node_id: Option<String>,
     pub sources: Vec<EditorSourceView>,
 }
 
@@ -578,6 +580,8 @@ pub struct EditorRunView {
     pub workflow_run_id: Option<String>,
     pub audit_run_id: Option<String>,
     pub findings: Vec<EditorFindingView>,
+    /// The records that passed every step, and those not decided.
+    pub records: audit_core::passed::RunRecords,
     /// CR-022: each "Đối soát" step's table and the checks by record, as a stored run shows them.
     pub reconciles: Vec<RunReconcileView>,
     pub checks: Vec<RunCheckView>,
@@ -672,6 +676,7 @@ fn editor_finding(finding: audit_core::Finding) -> EditorFindingView {
     EditorFindingView {
         origin: text("origin"),
         record: text("record"),
+        node_id: text("node"),
         sources,
         rule_code: finding.rule_code,
         severity: finding.severity.as_str(),
@@ -914,6 +919,7 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
             .map(Into::into)
             .collect(),
         combined: run.combined,
+        records: run.records,
         ranged: run.ranged,
         conflicts: run.conflicts,
         workflow_run_id: run.workflow_run_id,
@@ -1116,6 +1122,22 @@ pub fn load_run_results(
         .filter_map(|f| check_view(f.id.clone(), f))
         .collect();
     Ok(RunResultsView { reconciles, checks })
+}
+
+/// The records of a stored run that passed or were not decided, or those of one step.
+#[tauri::command]
+pub async fn load_run_records<R: tauri::Runtime>(
+    run_id: String,
+    node_id: Option<String>,
+    app: AppHandle<R>,
+) -> Result<audit_core::passed::RunRecords, CommandError> {
+    // One outcome per record: a large run has hundreds of thousands.
+    in_background(app, move |state, conn| {
+        crate::license_gate::require(state, licensing::Perm::RunView)?;
+        audit_core::passed::load_records(conn, &run_id, node_id.as_deref())
+            .map_err(|error| CommandError::database("Không đọc được các dòng đạt", &error))
+    })
+    .await
 }
 
 /// CR-023: a "Lọc bảng" step's kept columns and first lines after a run;

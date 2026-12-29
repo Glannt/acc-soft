@@ -36,7 +36,7 @@ test("a stored run shows its result table and its checks by order on Quy trình"
   await page.getByRole("tab", { name: "Lịch sử" }).click();
   await page.getByRole("button", { name: /^Mở lần chạy/ }).first().click();
 
-  const results = page.getByRole("region", { name: "Bảng kết quả theo đơn" });
+  const results = page.getByRole("region", { name: "Bảng đối soát" });
   await expect(results).toBeVisible();
   const table = results.getByTestId("run-reconcile");
   await expect(table.getByTestId("mismatch-count")).toHaveText("Đơn lệch (có ít nhất một ✗): 1 / 5 mã");
@@ -59,14 +59,56 @@ test("a stored run shows its result table and its checks by order on Quy trình"
     "Hóa đơn chi tiết (theo đơn): HDCT-mau.xlsx · trang Sheet1 · dòng 4",
   );
 
-  // Two checks flagged HD2: one row with both, each with its own words.
-  const checks = results.getByTestId("run-checks").getByTestId("check-row");
-  await expect(checks).toHaveCount(1);
-  await expect(checks.first()).toContainText("✗");
-  await expect(checks.first()).toContainText("Đơn lệch giữa HDCT và BC");
-  await expect(checks.first()).toContainText("R1 · SALE không giảm giá sản phẩm");
-  await checks.first().click();
-  await expect(results.getByTestId("run-checks").getByTestId("result-sources")).toContainText(
-    "BC-mau.xls · trang EndOfDayDocumentLC · dòng 16",
-  );
+  // Owner, 29/12/2026: one table of what is wrong, by step; one of what passed.
+  const outcome = page.getByRole("region", { name: "Kết quả lần chạy" }).first();
+  await expect(outcome.getByRole("tab", { name: "Lỗi (2)" })).toHaveAttribute("aria-selected", "true");
+  const wrong = outcome.getByRole("row", { name: /^Mở chi tiết/ });
+  await expect(wrong).toHaveCount(2);
+  await expect(wrong.first()).toContainText("Kiểm tra điều kiện · ");
+  await outcome.getByRole("tab", { name: "Đạt (1)" }).click();
+  await expect(outcome.getByRole("cell", { name: "HD1" })).toBeVisible();
+  // Neither wrong nor passed: named, never lost.
+  await outcome.getByRole("tab", { name: "Chưa kết luận (3)" }).click();
+  await expect(outcome.getByRole("cell", { name: "CHHD9" })).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/kq-trang-tong.png` });
+
+  // A step picked on the diagram shows its own result only.
+  const stage = page.locator(".wf-run-stage");
+  await stage.getByRole("button", { name: /^Kiểm tra điều kiện/ }).first().click();
+  await expect(page.locator(".wf-run-step-detail")).toBeVisible();
+  await expect(outcome.getByRole("tab", { name: "Lỗi (1)" })).toBeVisible();
+  await expect(table).toHaveCount(0);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/kq-trang-buoc.png` });
+  await stage.getByRole("button", { name: /^Đối soát hai bảng/ }).click();
+  await expect(table).toBeVisible();
+  await stage.getByRole("button", { name: /^Lấy một tệp Excel/ }).first().click();
+  await expect(outcome).toHaveCount(0);
+  await expect(table).toHaveCount(0);
+  await page.getByRole("button", { name: "Đóng chi tiết bước" }).click();
+  await expect(outcome.getByRole("tab", { name: "Lỗi (2)" })).toBeVisible();
+});
+
+test("the run dialog ends with Lỗi, Đạt and the reconciliation table; a step's result is behind its node", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("acc-soft.mock.results", "1"));
+  await openWorkflowScreen(page, "Đối soát theo đơn (HDCT ↔ BC)");
+  await page.getByRole("button", { name: /^Chạy v\d+…$/ }).click();
+  const dialog = page.getByRole("dialog").filter({ hasText: "Chạy quy trình" });
+  await sampleFile(page, dialog.getByRole("button", { name: "Chọn tệp…" }).first(), "HDCT.xlsx");
+  await dialog.getByRole("button", { name: "Chạy", exact: true }).click();
+  const last = dialog.getByRole("region", { name: "Kết quả đang xem" });
+  await expect(last.getByRole("tab")).toHaveText(["Lỗi (2)", "Đạt (1)", "Chưa kết luận (3)"]);
+  await expect(last.getByRole("table")).toHaveCount(2);
+  const wrong = last.getByRole("table", { name: "Lỗi của lần chạy, theo bước" });
+  await expect(wrong.getByRole("row")).toHaveCount(3);
+  await expect(wrong.getByRole("cell", { name: /^Kiểm tra điều kiện · / })).toHaveCount(2);
+  // By step, when more than one has something to say.
+  await last.getByRole("button", { name: "Bộ lọc", exact: true }).first().click();
+  const first = (await wrong.getByRole("cell", { name: /^Kiểm tra điều kiện · / }).first().textContent())!;
+  await pick(page, page.getByRole("combobox", { name: "Lọc theo bước" }), first);
+  await page.keyboard.press("Escape");
+  await expect(wrong.getByRole("row")).toHaveCount(2);
+  if (process.env.SHOTS) await last.screenshot({ path: `${process.env.SHOTS}/kq-hop.png` });
+  await last.getByRole("tab", { name: "Đạt (1)" }).click();
+  await expect(last.getByRole("cell", { name: "HD1" }).first()).toBeVisible();
+  await expect(last.getByTestId("run-reconcile")).toBeVisible();
 });

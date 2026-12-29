@@ -1578,6 +1578,22 @@ fn a_stored_run_gives_its_result_tables_through_ipc() {
     );
     assert_eq!(checks[0]["sources"][0]["rows"], json!([4]));
 
+    // "Đạt": HD2 has a finding, so it is not there; the stored run says what the run dialog said.
+    assert_eq!(run["findings"][0]["nodeId"], "check");
+    let passed = |node: Value| {
+        let args = json!({ "runId": run_id, "nodeId": node });
+        invoke(&webview, "load_run_records", args).unwrap()
+    };
+    let all = passed(json!(null));
+    assert_eq!(all, run["records"]);
+    let all = &all["passed"];
+    let labels: Vec<_> = all["records"].as_array().unwrap().iter().collect();
+    assert!(labels.iter().all(|r| r["label"] != "HD2"), "{all}");
+    assert_eq!(all["records"][0]["label"], "HD1");
+    assert_eq!(all["records"][0]["steps"], json!(["pair", "check"]));
+    let of_check = passed(json!("check"));
+    assert_eq!(of_check["passed"]["records"][0]["steps"], json!(["check"]));
+
     let missing = invoke(&webview, "load_run_results", json!({ "runId": "nope" })).unwrap_err();
     assert_eq!(missing["code"], "AUDIT_RUN_NOT_FOUND", "{missing}");
 }
