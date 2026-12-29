@@ -4,15 +4,7 @@
 
 ## 1. Đang ở đâu
 
-| PR | Nhánh | Nội dung | Vào |
-|---|---|---|---|
-| #61 | `feature/cr-046-combine-files` | CR-045, CR-046 lát 1–5, CR-048 | `main` |
-| #62 | `feature/cmb-003-combine-files` | Lấy cả thư mục, Gộp các tệp | nhánh của #61 |
-| #63 | `feature/cmb-005-date-range` | Lọc dòng theo khoảng ngày (lát 7) | nhánh của #62 |
-| #64 | `fix/criteria-percent-and-file-check` | Tiêu chí %, ×, ÷; nút Thêm; Kiểm tra tệp | nhánh của #63 |
-| PR kết quả | `feature/run-outcome-tables` | Kết quả cuối: bảng Lỗi, bảng Đạt | nhánh của #64 |
-
-Merge đúng thứ tự trên. Mỗi lần merge xong, đổi nhánh đích của PR kế tiếp sang `main` để CI chạy.
+Phần đã làm (PR #61–#65) nằm trong bản 0.4.1.
 
 ## 2. Làm tiếp, theo thứ tự
 

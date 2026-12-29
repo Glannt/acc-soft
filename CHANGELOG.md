@@ -4,6 +4,8 @@ Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, s
 
 ## Chưa phát hành
 
+## 0.4.1 — 29/12/2026
+
 - **Nhận quy trình trùng tên** (CR-045): app hỏi **Ghi đè** quy trình đang có hay **Tạo quy trình mới**, thay vì luôn thêm " (2)". Ghi đè giữ lịch sử chạy, nhưng không hoàn tác được.
 - **Tên bước dễ hiểu hơn** (CR-046): Bắt đầu, Lấy một tệp Excel, Lọc dòng, chọn cột, Gom dòng, Dò và ghép bảng, Đối soát hai bảng, Kiểm tra điều kiện. Dấu **?** ở danh mục và đầu hộp cấu hình nói khi nào dùng, giống gì trong Excel, và mở trang hướng dẫn. Quy trình cũ không đổi.
 - **Gom dòng** thêm (CR-046): Đếm số dòng, Nhỏ nhất, Lớn nhất, gom theo ngày hoặc theo tháng, tối đa 5 cột nhóm, **Tách thành cột** (ví dụ TM, CK, Ví mỗi loại một cột).
@@ -14,7 +16,7 @@ Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, s
 - **Xem và xác minh kết quả** không làm mất hộp chạy: **← Kết quả chạy** đưa về đúng ngày đang xem, các ngày còn lại vẫn chạy (CR-048). Đóng hộp mà còn kết quả nhiều ngày chưa lưu thì app hỏi lại.
 - Sửa lỗi: lần chạy có mã **không so được** (ví dụ báo cáo thiếu cột tiền) vẫn ghi "✓ Không phát hiện sai sót". Nay hộp chạy, Lịch sử và tệp Excel xuất ra nêu số mã chưa đủ dữ liệu (CR-048 §5).
 - Báo cáo cuối ngày có thêm cột **Ngày bán** (CR-046).
-- Chọn thư mục xong là thấy ngay **ngày đầu, ngày cuối, số dòng** của từng tệp, lấy từ dữ liệu, và tệp nào không đọc được (CR-046). Đóng hộp thì dừng đọc.
+- Hộp chạy cho biết **ngày đầu, ngày cuối, số dòng** của từng tệp trong thư mục, lấy từ dữ liệu, và tệp nào không đọc được (CR-046), khi bấm **Kiểm tra tệp**. Đóng hộp thì dừng đọc.
 - Bước mới **Lấy cả thư mục** và **Gộp các tệp** (CR-046): đọc mọi tệp, tên đặt thế nào cũng được, nối thành một bảng có Tên tệp và Ngày giao dịch. Đơn giống hệt ở nhiều tệp chỉ tính một lần, bản kia nằm ở **Đơn trùng**; đơn khác nội dung thì app dừng để bạn chọn tệp. Hiện chạy một lần cho cả kỳ.
 - **Lọc dòng, chọn cột** lọc được theo khoảng ngày (CR-046): chọn Từ ngày, Đến ngày mỗi lần chạy, mỗi bước Lọc một khoảng. App báo số dòng ngoài khoảng và dòng trống hoặc sai ngày.
 - **Kết quả lần chạy** gọn lại: một bảng **Lỗi** ghi rõ lỗi ở bước nào, một bảng **Đạt** gồm các mã, dòng đạt ở mọi bước, và bảng đối soát. Mã chưa kết luận được có thẻ riêng, chỉ hiện khi có. Kết quả riêng của từng bước chỉ hiện khi bấm bước đó trên sơ đồ.
