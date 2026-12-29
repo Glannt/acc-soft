@@ -11,7 +11,7 @@
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use chrono::NaiveTime;
+use chrono::{NaiveDate, NaiveTime};
 use import_engine::profile::ProfileError;
 use import_engine::source_schema::{ColumnSpec, ColumnType, SourceSchema};
 use import_engine::source_table::{
@@ -101,6 +101,36 @@ pub struct TableFilter {
     /// Keep only lines whose cell in this column, as read (spaces around
     /// and case ignored), is one of these values.
     pub rows: Option<(String, Vec<String>)>,
+    /// CR-046 §3.3: keep only lines whose date in this column is in the days.
+    pub days: Option<(String, DayRange)>,
+}
+
+/// Days a run is asked for, both ends in it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DayRange {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
+}
+
+/// What a "Lọc dòng" step kept, and what its range of days left out.
+#[derive(Debug, Clone)]
+pub struct Filtered {
+    pub table: UserTable,
+    /// Only with [`TableFilter::days`].
+    pub by_day: Option<ByDay>,
+}
+
+/// The lines a range of days left out, with every column of the input.
+#[derive(Debug, Clone)]
+pub struct ByDay {
+    /// The first `shown` lines before or after the range, and how many there are.
+    pub outside: UserTable,
+    pub outside_count: usize,
+    /// Lines with no date or a wrong one: in no range, so all are kept to be told.
+    pub undated: UserTable,
+    /// The first and the last day of the input.
+    pub first: Option<NaiveDate>,
+    pub last: Option<NaiveDate>,
 }
 
 fn unknown_column(key: &str) -> ProfileError {
@@ -116,8 +146,13 @@ fn unknown_column(key: &str) -> ProfileError {
 ///
 /// # Errors
 ///
-/// `FILTER_COLUMN_UNKNOWN` for a column the table does not have.
-pub fn filter_table(input: &UserTable, filter: &TableFilter) -> Result<UserTable, ProfileError> {
+/// `FILTER_COLUMN_UNKNOWN` for a column the table does not have;
+/// `FILTER_RANGE_COLUMN_INVALID` for days of a column that holds no dates.
+pub fn filter_table(
+    input: &UserTable,
+    filter: &TableFilter,
+    shown: usize,
+) -> Result<Filtered, ProfileError> {
     let known = |key: &str| input.columns.iter().any(|c| c.key == key);
     if let Some(key) = filter.columns.iter().find(|key| !known(key)) {
         return Err(unknown_column(key));
@@ -139,12 +174,27 @@ pub fn filter_table(input: &UserTable, filter: &TableFilter) -> Result<UserTable
                 .is_some_and(|raw| values.contains(&raw.trim().to_lowercase()))
         })
     };
+    if let Some((column, _)) = &filter.days {
+        let of = input.columns.iter().find(|c| c.key == *column);
+        match of.map(|c| c.data_type) {
+            None => return Err(unknown_column(column)),
+            Some(ColumnType::DateTime) => {}
+            Some(_) => {
+                return Err(ProfileError::new(
+                    "FILTER_RANGE_COLUMN_INVALID",
+                    format!("Cột “{column}” không phải cột ngày."),
+                ));
+            }
+        }
+    }
+    let mut lines: Vec<&TableRecord> = input.table.records.iter().filter(kept).collect();
+    let by_day = filter
+        .days
+        .as_ref()
+        .map(|(column, range)| take_days(input, &mut lines, column, *range, shown));
     // Only what is kept is copied: the input stays in use by other steps.
-    let records: Vec<TableRecord> = input
-        .table
-        .records
-        .iter()
-        .filter(kept)
+    let records: Vec<TableRecord> = lines
+        .into_iter()
         .map(|record| TableRecord {
             row: record.row,
             cells: record
@@ -157,7 +207,7 @@ pub fn filter_table(input: &UserTable, filter: &TableFilter) -> Result<UserTable
             parts: record.parts.clone(),
         })
         .collect();
-    Ok(UserTable {
+    let table = UserTable {
         files: input.files.clone(),
         schema: input.schema.clone(),
         columns: input
@@ -172,7 +222,58 @@ pub fn filter_table(input: &UserTable, filter: &TableFilter) -> Result<UserTable
         },
         group_by: input.group_by.clone(),
         parts: input.parts.clone(),
-    })
+    };
+    Ok(Filtered { table, by_day })
+}
+
+/// Leaves in `lines` those of the range, by the calendar day of the date as
+/// read (files give Vietnam-local times), and gives the others.
+fn take_days(
+    input: &UserTable,
+    lines: &mut Vec<&TableRecord>,
+    column: &str,
+    range: DayRange,
+    shown: usize,
+) -> ByDay {
+    let (mut outside, mut outside_count, mut undated) = (Vec::new(), 0, Vec::new());
+    let day_of = |record: &TableRecord| match record.cells.get(column).map(|cell| &cell.value) {
+        Some(CellValue::DateTime(at)) => Some(at.date()),
+        _ => None,
+    };
+    let days = || input.table.records.iter().filter_map(day_of);
+    lines.retain(|record| {
+        let Some(day) = day_of(record) else {
+            undated.push((*record).clone());
+            return false;
+        };
+        let inside = range.from <= day && day <= range.to;
+        if !inside {
+            outside_count += 1;
+            if outside.len() < shown {
+                outside.push((*record).clone());
+            }
+        }
+        inside
+    });
+    let table = |records| UserTable {
+        table: SourceTable {
+            issues: Vec::new(),
+            filtered_rows: 0,
+            ..input.table.with_records(records)
+        },
+        files: input.files.clone(),
+        schema: input.schema.clone(),
+        columns: input.columns.clone(),
+        group_by: input.group_by.clone(),
+        parts: input.parts.clone(),
+    };
+    ByDay {
+        outside: table(outside),
+        outside_count,
+        undated: table(undated),
+        first: days().min(),
+        last: days().max(),
+    }
 }
 
 /// CR-027 "Gom nhóm": like SQL `GROUP BY`. Lines with the same values in

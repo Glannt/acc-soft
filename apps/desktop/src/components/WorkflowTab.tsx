@@ -24,6 +24,8 @@ import {
 } from '../api';
 import { RunResultTables } from './ResultTable';
 import { RunFindings } from './RunFindings';
+import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from './StepBadge';
+import { StoredOutcome } from './RunOutcome';
 import { RunWorkflowModal } from './RunWorkflowModal';
 import { StepGuide } from './StepGuide';
 import { SkippedFiles } from './SkippedFiles';
@@ -39,10 +41,10 @@ import {
   isEmptyDiff,
 } from '../lib/workflowEditor';
 import type { DefEdge, Definition } from '../lib/workflowEditor';
-import { ruleLabel, severityLabels, severityTone } from '../lib/audit';
 import { formatDate, formatDateTime, formatNumber } from '../lib/format';
 import {
   findingsOfStep,
+  silentChecks,
   formatDuration,
   nodeStatusLabels,
   nodeStatusTone,
@@ -76,6 +78,8 @@ import {
   hasSettings,
 } from './WorkflowEditor';
 import { undecidedText } from '../lib/classify';
+import { rangeText, rangeTitles } from '../lib/dayRange';
+import { combineText } from '../lib/combine';
 import { BranchCounts } from './BranchCounts';
 import { ZoomControls } from './ZoomControls';
 import { useSplit } from './ui/split';
@@ -456,8 +460,22 @@ function WorkflowPage({
     shown?.nodes.find((node) => node.id === id)?.label ?? id;
   const node = shown?.nodes.find((item) => item.id === nodeId) ?? null;
   const step = nodeId ? (steps?.get(nodeId) ?? null) : null;
-  const stepFindings =
-    step && auditRun ? findingsOfStep(auditRun.findings, step) : [];
+  // The whole run's findings, or only those of the step picked on its diagram.
+  const runFindings = useMemo(
+    () => (!auditRun ? [] : nodeId ? (step ? findingsOfStep(auditRun.findings, step) : []) : auditRun.findings),
+    [auditRun, nodeId, step],
+  );
+  // A step that judges nothing (reads, filters, groups…) has no Lỗi and Đạt.
+  const showsResults = !nodeId || (step?.status === 'SUCCEEDED' && step.ruleCodes.length > 0);
+  const savedNames = useStepNames(stepRefsKey(detail?.graph.nodes ?? []));
+  const stepLabel = (id: string) => {
+    const of = detail?.graph.nodes.find((n) => n.id === id);
+    const ref = of && stepRefOf(of, of.kind);
+    // As the run kept it; today's name for a run that kept none.
+    const saved = [...(detail?.definitions.criteria ?? []), ...(detail?.definitions.sets ?? [])];
+    const name = ref?.key && (saved.find((d) => d.key === ref.key)?.definition.name ?? stepRefName(ref, savedNames));
+    return [of?.label ?? id, name].filter(Boolean).join(' · ');
+  };
   const selectedRun =
     runs.find((item) => item.id === runId) ?? detail?.run ?? null;
   // WF-107 (CR-009 §3): a run is shown on its own page, without the workflow toolbar.
@@ -949,42 +967,8 @@ function WorkflowPage({
 
       <BranchCounts branches={step?.branches} />
 
-      {step && step.ruleCodes.length > 0 && (
-        <div className='wf-findings'>
-          <h4>
-            Kết quả của bước
-            {technical.on ? ` (${step.ruleCodes.join(', ')})` : ''}:{' '}
-            {auditRun ? formatNumber(stepFindings.length) : '…'}
-          </h4>
-          {step.status !== 'SUCCEEDED' ? (
-            <p className='muted'>Bước không chạy nên không có kết quả.</p>
-          ) : !detail?.run.auditRunId ? (
-            <p className='muted'>Lần chạy này không lưu được lần đối soát.</p>
-          ) : stepFindings.length === 0 && auditRun ? (
-            <p className='muted'>
-              Không có chênh lệch cần kiểm tra ở bước này.
-            </p>
-          ) : (
-            <ul>
-              {stepFindings.slice(0, 50).map((finding) => (
-                <li key={finding.id}>
-                  <Badge tone={severityTone(finding.severity)}>
-                    {severityLabels[finding.severity]}
-                  </Badge>{' '}
-                  {technical.on && <code>{finding.ruleCode}</code>}{' '}
-                  {finding.invoiceCode ?? ''} ·{' '}
-                  {ruleLabel(finding.ruleCode, finding.title)}
-                </li>
-              ))}
-            </ul>
-          )}
-          {stepFindings.length > 50 && (
-            <p className='muted'>
-              Còn {formatNumber(stepFindings.length - 50)} kết quả; xem hết và
-              xác minh ở bảng kết quả dưới sơ đồ.
-            </p>
-          )}
-        </div>
+      {step && step.ruleCodes.length > 0 && step.status !== 'SUCCEEDED' && (
+        <p className='muted'>Bước không chạy nên không có kết quả.</p>
       )}
     </>
   );
@@ -1196,6 +1180,13 @@ function WorkflowPage({
 
   if (runView) {
     // WF-134 (CR-015 §3.2): the run's own page. Every number comes from the core's run log.
+    const rangeNames = detail
+      ? rangeTitles(
+          detail.graph.nodes,
+          detail.graph.edges,
+          (node) => detail.definitions.schemas.find((schema) => schema.key === node.params.schema)?.definition.name ?? '',
+        )
+      : {};
     return (
       <RunDefinitions.Provider value={detail?.definitions ?? null}>
       <section
@@ -1258,6 +1249,22 @@ function WorkflowPage({
                 {session.progress}
               </p>
             )}
+            {Object.entries(detail?.inputs?.combined ?? {}).map(([step, summary]) => (
+              <p
+                key={step}
+                className='wf-run-head-meta'
+              >
+                {combineText(summary).join(' · ')}
+              </p>
+            ))}
+            {Object.entries(detail?.inputs?.ranged ?? {}).map(([step, ranged]) => (
+              <p
+                key={step}
+                className='wf-run-head-meta'
+              >
+                {rangeNames[step] ?? step}: {rangeText(ranged).join(' · ')}
+              </p>
+            ))}
             {detail?.inputs?.skipped && <SkippedFiles files={detail.inputs.skipped} />}
             {detail && !detail.snapshotExact && (
               <p className='muted'>
@@ -1373,8 +1380,38 @@ function WorkflowPage({
               </section>
             ) : (
               <p className='muted wf-run-hint'>
-                Bấm một bước trên sơ đồ để xem kết quả của bước đó.
+                Tổng hợp cả lần chạy. Bấm một bước trên sơ đồ để xem riêng kết quả của bước đó.
               </p>
+            )}
+            {auditRun && showsResults && (
+              <StoredOutcome
+                key={`outcome-${auditRun.id}-${node?.id ?? ''}`}
+                runId={auditRun.id}
+                nodeId={node?.id}
+                failedCount={runFindings.length}
+                stepName={stepLabel}
+                silent={node ? [] : silentChecks([...(steps?.values() ?? [])]).map(stepLabel)}
+                failed={
+                  <RunFindings
+                    run={auditRun}
+                    findings={runFindings}
+                    stepName={stepLabel}
+                    undecided={undecidedText(node && step ? [step] : [...(steps?.values() ?? [])])}
+                    onChanged={(updated) =>
+                      setAuditRun((current) =>
+                        current
+                          ? {
+                              ...current,
+                              findings: current.findings.map((f) =>
+                                f.id === updated.id ? updated : f,
+                              ),
+                            }
+                          : current,
+                      )
+                    }
+                  />
+                }
+              />
             )}
             {auditRun && (
               <RunResultTables
@@ -1384,25 +1421,6 @@ function WorkflowPage({
                   node
                     ? { nodeId: node.id, ruleCodes: step?.ruleCodes ?? [] }
                     : undefined
-                }
-              />
-            )}
-            {auditRun && (
-              <RunFindings
-                key={auditRun.id}
-                run={auditRun}
-                undecided={undecidedText([...(steps?.values() ?? [])])}
-                onChanged={(updated) =>
-                  setAuditRun((current) =>
-                    current
-                      ? {
-                          ...current,
-                          findings: current.findings.map((f) =>
-                            f.id === updated.id ? updated : f,
-                          ),
-                        }
-                      : current,
-                  )
                 }
               />
             )}

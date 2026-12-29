@@ -15,6 +15,13 @@ Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, s
 - Sửa lỗi: lần chạy có mã **không so được** (ví dụ báo cáo thiếu cột tiền) vẫn ghi "✓ Không phát hiện sai sót". Nay hộp chạy, Lịch sử và tệp Excel xuất ra nêu số mã chưa đủ dữ liệu (CR-048 §5).
 - Báo cáo cuối ngày có thêm cột **Ngày bán** (CR-046).
 - Chọn thư mục xong là thấy ngay **ngày đầu, ngày cuối, số dòng** của từng tệp, lấy từ dữ liệu, và tệp nào không đọc được (CR-046). Đóng hộp thì dừng đọc.
+- Bước mới **Lấy cả thư mục** và **Gộp các tệp** (CR-046): đọc mọi tệp, tên đặt thế nào cũng được, nối thành một bảng có Tên tệp và Ngày giao dịch. Đơn giống hệt ở nhiều tệp chỉ tính một lần, bản kia nằm ở **Đơn trùng**; đơn khác nội dung thì app dừng để bạn chọn tệp. Hiện chạy một lần cho cả kỳ.
+- **Lọc dòng, chọn cột** lọc được theo khoảng ngày (CR-046): chọn Từ ngày, Đến ngày mỗi lần chạy, mỗi bước Lọc một khoảng. App báo số dòng ngoài khoảng và dòng trống hoặc sai ngày.
+- **Kết quả lần chạy** gọn lại: một bảng **Lỗi** ghi rõ lỗi ở bước nào, một bảng **Đạt** gồm các mã, dòng đạt ở mọi bước, và bảng đối soát. Mã chưa kết luận được có thẻ riêng, chỉ hiện khi có. Kết quả riêng của từng bước chỉ hiện khi bấm bước đó trên sơ đồ.
+- Sửa lỗi: **không thêm được tiêu chí có tên dài** (hơn khoảng 20 chữ, ví dụ "Giảm giá bằng 5% tổng tiền hàng"), và nhấn **Thêm** lần hai thì không thấy gì. Nay tên dài thêm được; khi chưa thêm được, lý do hiện ngay trong hộp.
+- Sửa lỗi: ở hộp tiêu chí, ô chọn dấu chiếm gần hết hàng nên ô chọn cột ở Vế phải rất hẹp.
+- **Tiêu chí** so được với **%, ×, ÷** của một cột, ví dụ Giảm giá hóa đơn = 5% Tổng tiền hàng. Tính chính xác, không làm tròn.
+- **Kiểm tra tệp**: chọn thư mục xong app không tự mở tệp nữa; bấm nút này để xem ngày, số dòng và tệp không đọc được. Tệp đặt tên không đúng vẫn dùng được: sau khi kiểm tra, app lấy ngày trong dữ liệu.
 - Bản này đổi cấu trúc dữ liệu (migration `0022`); không quay lại 0.4.0 trên dữ liệu đã nâng cấp.
 
 ## 0.4.0 — 25/12/2026

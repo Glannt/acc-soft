@@ -6,7 +6,7 @@ import type {
   FindingDetail,
   ReviewEvent,
   ReviewStatus,
-  RunResults,
+  ListedRecords, RunRecords, RunResults,
   RunSummary,
   Mapping,
   ProfileKind,
@@ -21,7 +21,7 @@ import operatorsJson from "./seeds/operators.json";
 import { recordWorkflowRun } from "./mockWorkflow";
 import * as flow from "./mockWorkflow";
 import * as edit from "./mockWorkflowEdit";
-import { SEEDED_RUN_ID, seededAuditRun, seededResults } from "./mockRunResults";
+import { SEEDED_RUN_ID, seededAuditRun, seededRecords, seededResults } from "./mockRunResults";
 import { getWorkflowCatalog as editCatalog } from "./mockWorkflowEdit";
 export {
   archiveWorkflow,
@@ -113,6 +113,15 @@ export async function loadRunResults(runId: string): Promise<RunResults> {
     return fail("AUDIT_RUN_NOT_FOUND", "Không tìm thấy lần đối soát này.");
   }
   return runId === SEEDED_RUN_ID ? structuredClone(seededResults) : { reconciles: [], checks: [] };
+}
+
+export async function loadRunRecords(runId: string, nodeId: string | null): Promise<RunRecords> {
+  await wait(80);
+  const of = ({ records }: ListedRecords): ListedRecords => {
+    const kept = runId === SEEDED_RUN_ID ? records.filter((r) => !nodeId || r.steps.includes(nodeId)) : [];
+    return { total: kept.length, records: structuredClone(kept) };
+  };
+  return { passed: of(seededRecords.passed), undecided: of(seededRecords.undecided) };
 }
 
 export async function getFindingDetail(findingId: string): Promise<FindingDetail> {

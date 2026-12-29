@@ -2077,6 +2077,32 @@ tr.is-clickable:focus-visible {
   align-items: center;
 }
 
+.combine-order {
+  margin: 0 0 16px;
+  padding: 8px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.combine-files {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.combine-files > div {
+  min-width: 0;
+}
+
+/* Two files side by side: the general table is wider than half a dialog. */
+.combine-files .table-frame table {
+  min-width: 0;
+}
+
+.combine-files .is-picked .table-frame {
+  outline: 2px solid var(--navy);
+}
+
 .run-folder-files {
   grid-column: 1 / -1;
   margin: 0;
@@ -2931,6 +2957,9 @@ tr.is-clickable:focus-visible {
 
 /* CR-024: Phép sits in the middle column of the criterion equation. */
 .criteria-equation { grid-template-columns: minmax(0, 1fr) minmax(180px, 240px) minmax(0, 1fr); }
+/* A term wraps: sign and column first, then ×, ÷ or % and its number. */
+.criteria-equation .reconcile-term { flex-wrap: wrap; }
+.criteria-equation .reconcile-term-column { flex: 1 1 calc(100% - 70px); }
 .criteria-op { display: flex; flex-direction: column; gap: 6px; align-self: center; }
 
 /* CR-025: the row filter as a boxed card; its condition reads as one sentence. */

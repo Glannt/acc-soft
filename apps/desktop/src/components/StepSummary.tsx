@@ -8,8 +8,9 @@ import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
 import { paramValueText } from "../lib/plainWorkflow";
 import { classifyDraft } from "../lib/classify";
 import { GROUP_PASS, rowGroupsOf } from "../lib/rowGroups";
+import { rangeColumn } from "../lib/dayRange";
 import { whenSummary } from "../lib/conditionalDraft";
-import { CLASSIFY_KIND, LINK_KIND, EXCEL_KIND, FOLDER_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
+import { CLASSIFY_KIND, LINK_KIND, EXCEL_KIND, COMBINE_KIND, FILES_KIND, FOLDER_KIND, mergesDays, readsWorkbook, textList } from "../lib/tableFilter";
 import { COLUMN_TYPES } from "../lib/sourceSchema";
 import type {
   DefinitionVersion,
@@ -153,7 +154,9 @@ export function StepSummary({
             ? "Gộp các tệp trong khoảng ngày thành một bảng, đọc"
             : node.kind === FOLDER_KIND
               ? "Mỗi ngày đọc một tệp trong thư mục"
-              : "Đọc tệp"} theo khai báo <strong>“{schema.definition.name}”</strong> (v{schema.version}).
+              : node.kind === FILES_KIND
+                ? "Đọc mọi tệp trong thư mục"
+                : "Đọc tệp"} theo khai báo <strong>“{schema.definition.name}”</strong> (v{schema.version}).
         </p>
         <dl className="wf-facts">
           <div>
@@ -195,6 +198,11 @@ export function StepSummary({
           ) : (
             "Giữ mọi dòng."
           )}{" "}
+          {rangeColumn(node.kind, node.params) && (
+            <>
+              Lọc <strong>{col(rangeColumn(node.kind, node.params))}</strong> theo khoảng ngày chọn khi chạy.{" "}
+            </>
+          )}
           Không đổi giá trị nào.
         </p>
         <h4>Cột giữ lại ({columns.length})</h4>
@@ -270,6 +278,14 @@ export function StepSummary({
         <h4>Cột lấy ra ({link.columns.length})</h4>
         <Limited items={link.columns.map((c) => c.name)} />
       </>
+    );
+  } else if (node.kind === COMBINE_KIND) {
+    const keys = textList(node.params.duplicate_key);
+    body = (
+      <p>
+        Nối các tệp thành một bảng, thêm cột Tên tệp và Ngày giao dịch. Đơn trùng nhận ra theo{" "}
+        <strong>{keys.length > 0 ? keys.map(col).join(" + ") : "mã chứng từ và Ngày bán"}</strong>: giống hệt thì giữ một, khác nội dung thì dừng để chọn tệp.
+      </p>
     );
   } else if (node.kind === CLASSIFY_KIND) {
     // CR-044 §5: the classes in the order they are tried.
@@ -388,6 +404,7 @@ export function StepSummary({
     ? {
         [EXCEL_KIND]: [run.schemas, node.params.schema],
         [FOLDER_KIND]: [run.schemas, node.params.schema],
+        [FILES_KIND]: [run.schemas, node.params.schema],
         "reconcile.tables": [run.sets, node.params.set],
         "check.criteria": [run.criteria, node.params.criteria],
         [CLASSIFY_KIND]: [run.classifications, node.params.classification],

@@ -9,6 +9,9 @@ export function sourceCellText(cell: SourceCell | undefined): string {
   if (!cell) {
     return "—";
   }
+  if (cell.value.kind === "INVALID" && cell.value.value === "COLUMN_ABSENT") {
+    return "tệp không có cột này";
+  }
   if (cell.value.kind === "INVALID") {
     return `${cell.raw ?? ""} (không hợp lệ)`.trim();
   }

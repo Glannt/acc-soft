@@ -120,11 +120,13 @@ fn finding_view(stored: StoredFinding) -> FindingView {
     };
     let origin = text("origin");
     let record = text("record");
+    let node_id = text("node");
     FindingView {
         id,
         status: status.as_str().to_string(),
         origin,
         record,
+        node_id,
         rule_code: finding.rule_code,
         severity: finding.severity.as_str().to_string(),
         title: finding.title,

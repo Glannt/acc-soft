@@ -40,6 +40,8 @@ pub struct FindingView {
     pub origin: Option<String>,
     /// The record a user check flagged: its row, group or reconciliation key.
     pub record: Option<String>,
+    /// The step that made it; `None` in runs of the old fixed rules.
+    pub node_id: Option<String>,
 }
 
 /// A stored audit run for one business day.
@@ -239,6 +241,10 @@ pub struct WorkflowInputsView {
     pub sources: Vec<WorkflowSourceView>,
     /// CR-046 §3.1: the files of the folders the run did not read.
     pub skipped: Vec<SkippedFileView>,
+    /// CMB-003: "Gộp các tệp" step → what it did.
+    pub combined: std::collections::BTreeMap<String, audit_core::combine::Summary>,
+    /// CR-046 §3.3: "Lọc dòng" step → what its range of days left out.
+    pub ranged: std::collections::BTreeMap<String, audit_core::workflow::Ranged>,
 }
 
 /// A file a run did not read, why, and the days it holds (`null`: unknown).

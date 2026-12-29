@@ -1,4 +1,19 @@
-import type { ScannedFile } from "../types";
+import type { FileSummary, ScannedFile } from "../types";
+
+/**
+ * "Kiểm tra tệp": the files with the day their lines give, whatever the name
+ * says. A file with lines of several days keeps the day of its name, since a
+ * delivery date is no sale date; one that cannot be read keeps it too.
+ */
+export function withDataDays(files: ScannedFile[], read: FileSummary[] | undefined): ScannedFile[] {
+  return files.map((file, index) => {
+    const { firstDay: first, lastDay: last, errorCode } = read?.[index] ?? {};
+    if (!first || !last || errorCode) {
+      return file;
+    }
+    return first === last ? { ...file, date: first, days: [first, last] } : { ...file, days: file.days ?? [first, last] };
+  });
+}
 
 /** One business day and, per file step, the files whose name gives that day. */
 export interface FolderDay {

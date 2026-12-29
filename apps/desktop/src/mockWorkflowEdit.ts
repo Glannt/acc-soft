@@ -2,12 +2,14 @@
 // desktop app uses the Rust catalog and validator; the checks here are a
 // small subset so the preview can be clicked through.
 
+import { seededAuditRun, seededRecords, seededResults } from "./mockRunResults";
 import { SEEDED_RUN_ID } from "./mockRunResults";
 import type {
   SourceRows,
   CatalogNode,
   CatalogPort,
   DefinitionVersion,
+  CombineChoice, RunDays,
   EditorRun,
   FileSummary,
   LeftOutFiles,
@@ -62,6 +64,8 @@ const findingsOut = [fixed("findings", "FINDINGS", false)];
 /** As `excel` in the Rust catalog. */
 const EXCEL_WORDS: Record<string, string> = {
   "source.excel": "Get Data › From Workbook",
+  "source.files": "Get Data › From Folder",
+  "table.combine": "Combine Files",
   "source.folder": "Get Data › From Folder",
   "reconcile.tables": "so hai sheet theo mã",
   "check.criteria": "IF, tô màu có điều kiện",
@@ -92,6 +96,14 @@ export const catalog: WorkflowCatalog = {
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
     ]),
+    spec("source.files", "Lấy cả thư mục", "Khi dữ liệu nằm trong nhiều tệp cùng mẫu cột. Tên tệp đặt thế nào cũng được, ngày lấy từ dữ liệu.", [fixed("start", "SIGNAL")], [fixed("files", "SOURCE_FILES", false)], [
+      { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
+      version("schema_version", "Phiên bản khai báo cột"),
+    ]),
+    spec("table.combine", "Gộp các tệp", "Nối các tệp của Lấy cả thư mục thành một bảng. Đơn có ở nhiều tệp chỉ giữ một.", [fixed("files", "SOURCE_FILES")], [{ ...fixed("table", "SOURCE_TABLE", false), label: "Bảng đã gộp" }, { ...fixed("duplicates", "SOURCE_TABLE", false), label: "Đơn trùng" }], [
+      { name: "date_column", label: "Cột ngày", kind: { kind: "text", max: 64 }, required: false },
+      { name: "duplicate_key", label: "Nhận ra đơn trùng theo", kind: { kind: "list", max_items: 3, max_chars: 64 }, required: false },
+    ]),
     spec("source.folder", "Thư mục Excel", "Khi có nhiều tệp cùng mẫu cột và tên tệp có ngày. Chạy riêng từng ngày hoặc gộp thành một bảng.", [fixed("start", "SIGNAL")], [fixed("table", "SOURCE_TABLE", false), fixed("findings", "FINDINGS", false)], [
       { name: "schema", label: "Khai báo cột", kind: { kind: "text", max: 64 }, required: true },
       version("schema_version", "Phiên bản khai báo cột"),
@@ -115,6 +127,7 @@ export const catalog: WorkflowCatalog = {
       { name: "columns", label: "Cột giữ lại", kind: { kind: "list", max_items: 200, max_chars: 64 }, required: true },
       { name: "row_column", label: "Lọc dòng theo cột", kind: { kind: "text", max: 64 }, required: false },
       { name: "row_values", label: "Giữ dòng có giá trị", kind: { kind: "list", max_items: 50, max_chars: 200 }, required: false },
+      { name: "range_column", label: "Lọc theo khoảng ngày", kind: { kind: "text", max: 64 }, required: false },
       tableParam("table", "Bảng"),
     ]),
     spec("table.group", "Gom dòng", "Khi muốn nhiều dòng thành một, ví dụ các dòng hàng thành một dòng mỗi đơn.", [fixed("table", "SOURCE_TABLE")], [fixed("table", "SOURCE_TABLE", false)], [
@@ -169,6 +182,7 @@ export const catalog: WorkflowCatalog = {
     { type: "INVOICE_DETAIL", label: "Chi tiết hóa đơn" },
     { type: "RETURN_DETAIL", label: "Trả hàng" },
     { type: "SOURCE_TABLE", label: "Bảng từ tệp Excel" },
+    { type: "SOURCE_FILES", label: "Danh sách tệp" },
     { type: "RECONCILE_TABLE", label: "Bảng đối soát" },
     { type: "FINDINGS", label: "Kết quả đối soát" },
     { type: "SIGNAL", label: "Tín hiệu" },
@@ -830,6 +844,10 @@ export async function saveLibraryCriterion(key: string, definition: CriterionDef
   if (!definition.label?.trim() || definition.lib) {
     throw { code: "DEFINITION_INVALID", message: "Tiêu chí cần tên." };
   }
+  // As the core does: a preview that accepts more hides a save that always fails.
+  if (!/^[a-z][a-z0-9_]{0,19}$/.test(definition.id)) {
+    throw { code: "DEFINITION_INVALID", message: `Mã tiêu chí “${definition.id}” chỉ gồm a–z, 0–9 và _, bắt đầu bằng chữ, tối đa 20 ký tự.` };
+  }
   const saved = { ...(library.get(key) ?? saleConditionalSet), key, version: 1, status: "DRAFT", definition } as DefinitionVersion<CriterionDefinition>;
   library.set(key, saved);
   const updated: string[] = [];
@@ -1145,8 +1163,10 @@ export async function runWorkflowDraft(
   date: string,
   files: Record<string, string[]>,
   leftOut: Record<string, LeftOutFiles> = {},
+  choices: Record<string, CombineChoice[]> = {},
+  ranges: Record<string, RunDays> = {},
 ): Promise<EditorRun> {
-  const run = await runWorkflowFromEditor("", 0, date, files, leftOut);
+  const run = await runWorkflowFromEditor("", 0, date, files, leftOut, false, choices, ranges);
   return { ...run, nodes: stepsWithoutData(definition) };
 }
 
@@ -1186,11 +1206,35 @@ export async function runWorkflowFromEditor(
   _files: Record<string, string[]>,
   leftOut: Record<string, LeftOutFiles> = {},
   store = false,
+  choices: Record<string, CombineChoice[]> = {},
+  ranges: Record<string, RunDays> = {},
 ): Promise<EditorRun> {
   // For the UI tests only: how long a run takes, and a stored run (the sample one) to open.
   const testMs = Number(localStorage.getItem("acc-soft.mock.run-ms"));
   await wait(testMs || 200);
   const stored = store && testMs > 0;
+  // For the UI tests only: two orders that differ between two files, until a file is picked for each.
+  if (localStorage.getItem("acc-soft.mock.conflicts")) {
+    const step = find(key, version)?.definition.nodes.find((node) => node.type === "table.combine")?.id ?? "gop";
+    const row = (at: number, amount: string) => ({ row: at, same: false, cells: ["01/12/2026 08:00:00", amount] });
+    const conflicts = ["HD900012", "HD900013"].map((code) => ({
+      subject: "ORDER" as const,
+      key: [code],
+      day: "2026-12-01",
+      columns: [{ label: "Thời gian", differs: false }, { label: "Thành tiền", differs: true }],
+      files: [
+        { fileName: "HD-A.xlsx", sha256: "a", total: 1, rows: [row(2, "100000")] },
+        { fileName: "HD-C.xlsx", sha256: "c", total: 1, rows: [row(5, "120000")] },
+      ],
+    }));
+    const base = { trial: false, trialReasons: [], nodes: [], workflowRunId: null, auditRunId: null, findings: [], reconciles: [], checks: [] };
+    const picked = choices[step] ?? [];
+    if (picked.length < conflicts.length) {
+      return { ...base, status: "FAILED", conflicts: { [step]: conflicts } };
+    }
+    const chosen = picked.map(({ subject, key: code, sha256 }) => ({ subject, key: code, file_name: sha256 === "a" ? "HD-A.xlsx" : "HD-C.xlsx" }));
+    return { ...base, status: "COMPLETED", combined: { [step]: { files: 2, left_out: 0, identical: 17, chosen, keyless: 0, undated: 0, extra: [] } } };
+  }
   // For the UI tests only: a finished run without findings, with this many keys it could not compare.
   const undecided = localStorage.getItem("acc-soft.mock.undecided-keys");
   if (undecided !== null) {
@@ -1213,8 +1257,37 @@ export async function runWorkflowFromEditor(
       checks: [],
     };
   }
+  // For the UI tests only: a finished run with the sample's findings and tables.
+  if (localStorage.getItem("acc-soft.mock.results")) {
+    return {
+      trial: false,
+      trialReasons: [],
+      status: "COMPLETED",
+      nodes: stepsWithoutData(find(key, version)?.definition).map((node) => ({ ...node, status: "SUCCEEDED" as const })),
+      workflowRunId: null,
+      auditRunId: null,
+      findings: seededAuditRun.findings.map((finding, index) => ({
+        ruleCode: finding.ruleCode,
+        severity: finding.severity,
+        title: finding.title,
+        message: finding.message,
+        origin: finding.origin ?? null,
+        record: finding.record ?? null,
+        nodeId: finding.nodeId,
+        sources: seededResults.checks[index]!.sources,
+      })),
+      records: seededRecords,
+      reconciles: seededResults.reconciles,
+      checks: seededResults.checks,
+    };
+  }
+  // For the UI tests only: every range left out 3 lines, and its data ends on 30/12.
+  const ranged = Object.fromEntries(
+    Object.entries(ranges).map(([step, days]) => [step, { ...days, kept: 9, outside: 3, undated: 0, first: days.from, last: "2026-12-30" }]),
+  );
   // The browser cannot read Excel files, so it invents no findings.
   return {
+    ranged,
     trial: true,
     trialReasons: [
       "Trình duyệt không đọc được tệp Excel nên không có kết quả. Mở app desktop để chạy trên tệp thật.",

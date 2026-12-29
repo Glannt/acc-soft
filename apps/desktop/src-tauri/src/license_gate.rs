@@ -32,6 +32,7 @@ pub const COMMAND_PERMS: &[(&str, Option<Perm>)] = &[
     ("get_workflow_run", Some(RunView)),
     ("get_workflow_stats", Some(RunView)),
     ("load_run_results", Some(RunView)),
+    ("load_run_records", Some(RunView)),
     ("rerun_workflow_run", Some(WorkflowRun)),
     ("scan_run_folder", Some(WorkflowRun)),
     ("read_run_files", Some(WorkflowRun)),

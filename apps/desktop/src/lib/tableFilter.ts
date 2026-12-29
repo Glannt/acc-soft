@@ -12,7 +12,17 @@ export const EXCEL_KIND = "source.excel";
 /** CR-042 §4: one file per day from a folder. */
 export const FOLDER_KIND = "source.folder";
 /** Steps that read a workbook through a column declaration. */
-export const readsWorkbook = (kind: string) => kind === EXCEL_KIND || kind === FOLDER_KIND;
+export const readsWorkbook = (kind: string) => kind === EXCEL_KIND || kind === FOLDER_KIND || kind === FILES_KIND;
+/** CMB-003: every file of a folder, for "Gộp các tệp" only; names say nothing. */
+export const FILES_KIND = "source.files";
+/** Steps whose files come from a folder. */
+export const readsFolder = (kind: string) => kind === FOLDER_KIND || kind === FILES_KIND;
+/** CMB-003: the files as one table, each order from one file. */
+export const COMBINE_KIND = "table.combine";
+/** The outputs of the step (`catalog.rs`). */
+export const DUPLICATES_PORT = "duplicates";
+/** At most this many columns tell an order (`catalog.rs`). */
+export const MAX_COMBINE_KEYS = 3;
 /** CR-044 §3: a folder step that reads its days into one table. */
 export const mergesDays = (node: { type: string; params: Record<string, unknown> }) =>
   node.type === FOLDER_KIND && node.params.mode === "merged";
@@ -27,7 +37,11 @@ export const MAX_FILTER_VALUES = 50;
 type Node = Definition["nodes"][number];
 
 /** A step a table goes through; a "Ghép bảng" step also has the way of its right table. */
-export type TableStep = Node & { right?: TableUpstream | null };
+export type TableStep = Node & {
+  right?: TableUpstream | null;
+  /** "Gộp các tệp": the output the table comes from. */
+  port?: string;
+};
 
 export interface TableUpstream {
   source: Node;
@@ -81,6 +95,8 @@ export function tableSource(
   const seen = new Set(before);
   const steps: TableStep[] = [];
   let at = { node, port };
+  // The table named by the step after "Gộp các tệp", which passes them all on.
+  let named: string | undefined;
   for (;;) {
     const edge = definition.edges.find((e) => e.to.node === at.node && e.to.port === at.port);
     const from = edge ? definition.nodes.find((n) => n.id === edge.from.node) : undefined;
@@ -90,8 +106,16 @@ export function tableSource(
     seen.add(from.id);
     if (readsWorkbook(from.type)) {
       const reader = definition.nodes.find((n) => n.id === at.node);
-      const key = reader?.params[tableParamOf(at.port)];
+      const key = reader?.type === COMBINE_KIND ? named : reader?.params[tableParamOf(at.port)];
       return { source: from, steps: steps.reverse(), tableKey: typeof key === "string" && key ? key : undefined };
+    }
+    if (from.type === COMBINE_KIND) {
+      const out = edge!.from.port;
+      const key = definition.nodes.find((n) => n.id === at.node)?.params[tableParamOf(at.port)];
+      named = out !== DUPLICATES_PORT && typeof key === "string" ? key : undefined;
+      steps.push({ ...from, port: out });
+      at = { node: from.id, port: "files" };
+      continue;
     }
     if (from.type === LINK_KIND) {
       steps.push({ ...from, right: tableSource(definition, from.id, "right", seen) });
@@ -106,6 +130,12 @@ export function tableSource(
   }
 }
 
+const made = (key: string, label: string, type: SchemaColumn["type"]): SchemaColumn => ({ key, label, type, required: false });
+/** The columns "Gộp các tệp" adds (`combine.rs`). */
+const COMBINED = [made("ten_tep", "Tên tệp", "TEXT"), made("ngay_giao_dich", "Ngày giao dịch", "DATE_TIME")];
+/** And those of its "Đơn trùng". */
+const DUPLICATE = [made("ly_do", "Lý do", "TEXT"), made("giu_o_tep", "Đã giữ ở tệp", "TEXT"), made("cot_khac", "Cột khác nhau", "TEXT")];
+
 type Schemas = DefinitionVersion<SourceSchemaDefinition>[];
 
 /** The columns of a table after `steps`, from the file's columns; `schemas` give those of joined tables. */
@@ -118,6 +148,8 @@ export function columnsAfter(columns: SchemaColumn[], steps: TableStep[], schema
           ? groupedColumns(current, groupOf(step.params))
           : step.type === CLASSIFY_KIND
             ? [...current, ...classColumn(step.params)]
+            : step.type === COMBINE_KIND
+              ? [...current, ...COMBINED, ...(step.port === DUPLICATES_PORT ? DUPLICATE : [])]
             : current.filter((c) => textList(step.params.columns).includes(c.key)),
     columns,
   );
@@ -139,8 +171,8 @@ export function upstreamColumns(upstream: TableUpstream, schemas: Schemas): Sche
 
 /** The step that keeps a dialog from trying a sample file: it reads the file itself, without that step's columns. */
 export const noSampleAfter = (steps: { type: string }[]): string | null => {
-  const step = steps.find((s) => s.type === LINK_KIND || s.type === CLASSIFY_KIND);
-  return step ? (step.type === LINK_KIND ? "Dò và ghép bảng" : "Phân loại") : null;
+  const names: Record<string, string> = { [LINK_KIND]: "Dò và ghép bảng", [CLASSIFY_KIND]: "Phân loại", [COMBINE_KIND]: "Gộp các tệp" };
+  return steps.map((s) => names[s.type]).find(Boolean) ?? null;
 };
 
 /** The file steps and the steps in between of every table that comes this way. */
@@ -187,11 +219,14 @@ export function parseLines(text: string): string[] {
  * The step's parameters for the columns kept and the lines kept: the row
  * filter is left out unless it has both a column and at least one value.
  */
-export function filterParams(columns: string[], rowColumn: string, values: string[]): Record<string, unknown> {
+export function filterParams(columns: string[], rowColumn: string, values: string[], rangeColumn = ""): Record<string, unknown> {
   const params: Record<string, unknown> = { columns };
   if (rowColumn && values.length > 0) {
     params.row_column = rowColumn;
     params.row_values = values;
+  }
+  if (rangeColumn) {
+    params.range_column = rangeColumn;
   }
   return params;
 }

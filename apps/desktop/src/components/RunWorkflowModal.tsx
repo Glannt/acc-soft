@@ -10,26 +10,30 @@ import { matchesSearch } from "../lib/search";
 import { SearchBox } from "./SearchBox";
 import { Select } from "./Select";
 import { TablePager } from "./TablePager";
-import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../lib/audit";
+import { severityLabels, severityTone } from "../lib/audit";
 import { formatDate, formatNumber } from "../lib/format";
 import { checkMark } from "../lib/resultTable";
 import { FilterMenu, FilterSwitch } from "./FilterMenu";
 import { OrderCard } from "./OrderCard";
 import { headColumns } from "../lib/tableLink";
-import { CLASSIFY_KIND, EXCEL_KIND, FOLDER_KIND, LINK_KIND, mergesDays, readsWorkbook } from "../lib/tableFilter";
+import { CLASSIFY_KIND, COMBINE_KIND, EXCEL_KIND, FILES_KIND, FOLDER_KIND, LINK_KIND, mergesDays, readsFolder, readsWorkbook } from "../lib/tableFilter";
 import { useTechnicalView } from "./TechnicalToggle";
 import { useLicense } from "../lib/useLicense";
-import { dayRuns, daysOf, filesOfDay, pickAlike } from "../lib/folderDays";
+import { dayRuns, daysOf, filesOfDay, pickAlike, withDataDays } from "../lib/folderDays";
 import type { DayChoice, FolderDay } from "../lib/folderDays";
 import { filesInRange } from "../lib/mergedDays";
 import type { RangeChoice } from "../lib/mergedDays";
 import { BranchCounts } from "./BranchCounts";
 import { CheckGroups } from "./CheckGroups";
-import { GroupVerdicts } from "./GroupVerdicts";
-import { groupCounts, groupVerdicts } from "../lib/rowGroups";
 import { undecidedSteps } from "../lib/classify";
-import { leftOutOfDay, leftOutOfRange } from "../lib/skippedFiles";
+import { rangeColumn, rangeReady, rangeText, rangeTitles } from "../lib/dayRange";
+import { DayRangeFields } from "./DayRangeFields";
+import { choicesOf, combineText, stepConflicts, withEarlier } from "../lib/combine";
+import type { Picks, StepConflict } from "../lib/combine";
+import { leftOutOfDay, leftOutOfRange, pickedFiles } from "../lib/skippedFiles";
+import type { FolderPick } from "../lib/skippedFiles";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ConflictModal } from "./ConflictModal";
 import { CopyCode } from "./CopyCode";
 import { DatePicker } from "./DatePicker";
 import { FolderFiles } from "./FolderFiles";
@@ -37,10 +41,11 @@ import type { FolderReading } from "./FolderFiles";
 import { FolderRange } from "./FolderRange";
 import { RunDays } from "./RunDays";
 import type { DayResult } from "./RunDays";
-import type { CheckTable, EditorRun, FilterTable, LeftOutFiles, ScannedFile, SourceRecord, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
+import type { CheckTable, EditorRun, FileSummary, FilterTable, LeftOutFiles, RunDays as Days, ScannedFile, SourceRecord, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
 import { WorkflowDiagram } from "./WorkflowDiagram";
 import { ResultTables } from "./ResultTable";
-import { stepErrorText } from "../lib/workflow";
+import { findingsOfStep, silentChecks, stepErrorText } from "../lib/workflow";
+import { FailedTable, RunOutcome } from "./RunOutcome";
 import { SkippedFiles } from "./SkippedFiles";
 import { StepSummary } from "./StepSummary";
 import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
@@ -51,12 +56,13 @@ import { Button } from "./ui/button";
 import { Dialog, DialogTitle } from "./ui/dialog";
 import { ModalBody, ModalCloseButton, ModalContent, ModalFooter, ModalHeader } from "./Modal";
 import { Switch } from "./ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 import { Field, FieldLabel } from "./ui/field";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { useToast } from "../lib/toast";
 
 /** Steps that read a file the user picks for the run. */
-const FILE_STEPS = new Set([EXCEL_KIND, FOLDER_KIND, "source.daily_report", "source.invoice_detail"]);
+const FILE_STEPS = new Set([EXCEL_KIND, FOLDER_KIND, FILES_KIND, "source.daily_report", "source.invoice_detail"]);
 
 const runStatusLabels: Record<EditorRun["status"], string> = {
   COMPLETED: "Chạy xong mọi bước",
@@ -114,7 +120,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   const [running, setRunning] = useState(false);
   const [oneResult, setOneResult] = useState<EditorRun | null>(null);
   // CR-042 §4: a folder per "Thư mục Excel" step; each day found is a run of its own.
-  const [folders, setFolders] = useState<Record<string, { folder: string; files: ScannedFile[] }>>({});
+  const [scanned, setFolders] = useState<Record<string, { folder: string; files: ScannedFile[] }>>({});
   const [choices, setChoices] = useState<Record<string, DayChoice>>({});
   // CR-044 §3: the range of each folder read as one table.
   const [ranges, setRanges] = useState<Record<string, RangeChoice>>({});
@@ -161,10 +167,34 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     show({ total: files.length, done: 0 });
     try {
       const paths = files.map((file) => file.path);
-      const read = await readRunFiles(node.id, schema, typeof version === "number" ? version : null, paths, (done) =>
+      // The day of a line is that of the column "Gộp các tệp" uses, not of a delivery date beside it.
+      const combine = edges.find((edge) => edge.fromNode === node.id && edge.toPort === "files")?.toNode;
+      const dateColumn = nodes.find((other) => other.id === combine)?.params.date_column;
+      const read = await readRunFiles(node.id, schema, typeof version === "number" ? version : null, paths, node.kind === FILES_KIND, typeof dateColumn === "string" ? dateColumn : null, (done) =>
         show({ total: files.length, done }),
       );
       show({ total: files.length, done: files.length, files: read });
+      if (turns.current[node.id] !== turn) {
+        return;
+      }
+      const daysOfFiles = (of: FileSummary[] | undefined) => JSON.stringify(withDataDays(files, of));
+      if (daysOfFiles(readings[node.id]?.files) === daysOfFiles(read) && readings[node.id]?.files) {
+        return;
+      }
+      // Files of another kind in the folder do not stop the run: they are left out and named.
+      if (node.kind === FILES_KIND) {
+        const broken = files.filter((_, index) => read[index]?.errorCode).map((file) => file.path);
+        setFilePicks((current) => {
+          const pick = current[node.id];
+          return { ...current, [node.id]: { ...pick, broken, off: [...new Set([...(pick?.off ?? []), ...broken])] } };
+        });
+      }
+      // The days are others now: what was picked for them, or ran, no longer holds.
+      dropOrders();
+      setChoices({});
+      setDayResults({});
+      setOneResult(null);
+      setOpenDay(null);
     } catch (cause) {
       show({ total: files.length, done: 0, error: errorMessage(cause) });
     }
@@ -183,6 +213,35 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   const [alwaysSave] = useState(alwaysSaves);
   const [saveRun, setSaveRun] = useState(alwaysSave);
 
+  // The day of a checked file is that of its lines; until then its name's.
+  const folders = Object.fromEntries(
+    Object.entries(scanned).map(([step, { folder, files }]) => [step, { folder, files: withDataDays(files, readings[step]?.files) }]),
+  );
+
+  // CMB-003: the files of each "Lấy cả thư mục" folder, and the file picked for each order that differs between them.
+  // CR-046 §3.3: the days of each "Lọc dòng" step that keeps a range.
+  const rangeSteps = nodes.filter((node) => rangeColumn(node.kind, node.params));
+  const rangeNames = rangeTitles(nodes, edges, declarationName);
+  const [stepDays, setStepDays] = useState<Record<string, Partial<Days>>>({});
+  const [filePicks, setFilePicks] = useState<Record<string, FolderPick>>({});
+  const [waiting, setWaiting] = useState<{ conflicts: StepConflict[]; open: boolean } | null>(null);
+  const [orderPicks, setOrderPicks] = useState<Picks>({});
+  const dropOrders = () => {
+    setWaiting(null);
+    setOrderPicks({});
+  };
+  const wholeFolders = fileSteps.flatMap((node) =>
+    node.kind === FILES_KIND && folders[node.id] ? [{ node, ...pickedFiles(folders[node.id]!.files, filePicks[node.id]) }] : [],
+  );
+  /** A file ticked and not usable: the run would stop at it. */
+  const brokenFile = wholeFolders
+    .flatMap(({ node, read }) =>
+      folders[node.id]!.files.flatMap((file, index) =>
+        read.includes(file) && readings[node.id]?.files?.[index]?.errorCode ? [file.name] : [],
+      ),
+    )
+    .at(0);
+
   // CR-042 §3: runs as far as it can; a step without its file fails, the others run.
   const mergedSteps = fileSteps.filter((node) => mergesDays({ type: node.kind, params: node.params }));
   const merged = mergedSteps.flatMap((node) =>
@@ -192,6 +251,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   const fixedFiles: Record<string, string[]> = {
     ...Object.fromEntries(Object.entries(oneFiles).map(([step, path]) => [step, [path]])),
     ...Object.fromEntries(merged.filter((m) => m.files.read.length > 0).map((m) => [m.node.id, m.files.read.map((f) => f.path)])),
+    ...Object.fromEntries(wholeFolders.filter((w) => w.read.length > 0).map((w) => [w.node.id, w.read.map((f) => f.path)])),
   };
   const folderSteps = fileSteps.filter((node) => node.kind === FOLDER_KIND && !mergedSteps.includes(node));
   const dayFolders = folderSteps.flatMap((node) => (folders[node.id] ? [[node.id, folders[node.id]!.files] as const] : []));
@@ -208,12 +268,15 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     Object.fromEntries(
       [
         ...merged.map(({ node }) => [node.id, leftOutOfRange(folders[node.id]!.files, ranges[node.id])] as const),
+        ...wholeFolders.map(({ node, leftOut }) => [node.id, leftOut] as const),
         ...(day ? dayFolders.map(([step, all]) => [step, leftOutOfDay(all, day, step, choices[day.date])] as const) : []),
       ].flatMap(([step, left]) => (left && left.files.length > 0 ? [[step, left]] : [])),
     );
   const toRun = days.filter((day) => dayRuns(day, stepIds, choices[day.date]));
   const ready =
     (!exports || !!outputDir) &&
+    !brokenFile &&
+    rangeSteps.every((node) => rangeReady(stepDays[node.id])) &&
     (byDay
       ? toRun.length > 0
       : fileSteps.length === 0 || unpicked < fileSteps.length);
@@ -221,8 +284,18 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   // What the result below is about: the one run, or the day opened from the list.
   const shownDay = byDay ? days.find((day) => day.date === openDay) : undefined;
   // A run of several days is filed under its last one.
-  const lastDay = merged.flatMap((m) => m.files.to ?? []).sort().at(-1);
-  const runDate = mergedSteps.length > 0 ? (lastDay ?? oneDate) : oneDate;
+  const hasPeriod = mergedSteps.length > 0 || rangeSteps.length > 0 || fileSteps.some((node) => node.kind === FILES_KIND);
+  const lastDay = [
+    ...merged.flatMap((m) => m.files.to ?? []),
+    ...rangeSteps.flatMap((node) => stepDays[node.id]?.to ?? []),
+    // The range asked for is the period; the files' own days only without one.
+    ...(rangeSteps.length > 0 ? [] : wholeFolders).flatMap(({ node, read }) =>
+      folders[node.id]!.files.flatMap((file, index) => (read.includes(file) ? (readings[node.id]?.files?.[index]?.lastDay ?? []) : [])),
+    ),
+  ]
+    .sort()
+    .at(-1);
+  const runDate = hasPeriod ? (lastDay ?? oneDate) : oneDate;
   const date = shownDay?.date ?? runDate;
   const files = byDay ? (shownDay ? filesOn(shownDay) : {}) : fixedFiles;
   const result = byDay ? (shownDay && dayResults[shownDay.date]?.run) || null : oneResult;
@@ -246,12 +319,16 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     try {
       const found = await scanRunFolder(folder);
       setFolders((current) => ({ ...current, [nodeId]: { folder, files: found } }));
+      // Not opened until "Kiểm tra tệp" is pressed; a reading of the folder before is dropped.
+      turns.current[nodeId] = (turns.current[nodeId] ?? 0) + 1;
+      setReadings(({ [nodeId]: _, ...others }) => others);
       setRanges((current) => ({ ...current, [nodeId]: {} }));
+      setFilePicks((current) => ({ ...current, [nodeId]: {} }));
+      dropOrders();
       setChoices({});
       setDayResults({});
       setOneResult(null);
       setOpenDay(null);
-      void readFolder(node, found);
     } catch (cause) {
       setError(errorMessage(cause));
     }
@@ -265,19 +342,33 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     }
   };
 
-  const runOnce = (day: string, dayFiles: Record<string, string[]>, leftOut: Record<string, LeftOutFiles>) =>
-    draft
-      ? runWorkflowDraft(draft, day, dayFiles, leftOut).then((run) => {
-          onTrial?.(run);
-          return run;
-        })
-      : runWorkflowFromEditor(workflowKey, version, day, dayFiles, saveRun, exports ? outputDir : null, leftOut);
+  /** `null`: nothing ran, an order differs between files and the user has to pick one. */
+  const runOnce = async (day: string, dayFiles: Record<string, string[]>, leftOut: Record<string, LeftOutFiles>, picks: Picks) => {
+    const choices = choicesOf(waiting?.conflicts ?? [], picks);
+    const days = Object.fromEntries(rangeSteps.flatMap(({ id: step }) => (rangeReady(stepDays[step]) ? [[step, stepDays[step] as Days]] : [])));
+    const run = draft
+      ? await runWorkflowDraft(draft, day, dayFiles, leftOut, choices, days)
+      : await runWorkflowFromEditor(workflowKey, version, day, dayFiles, saveRun, exports ? outputDir : null, leftOut, choices, days);
+    if (Object.keys(run.conflicts ?? {}).length > 0) {
+      const all = withEarlier(waiting?.conflicts ?? [], stepConflicts(run.conflicts!), picks);
+      setOrderPicks(all.picks);
+      setWaiting({ conflicts: all.conflicts, open: true });
+      return null;
+    }
+    if (run.nodes.some((node) => node.errorCode === "COMBINE_CHOICE_INVALID")) {
+      dropOrders();
+    }
+    if (draft) {
+      onTrial?.(run);
+    }
+    return run;
+  };
 
   // The button pressed is disabled at once: keys must stay in the dialog.
   const dialogRef = useRef<HTMLDivElement>(null);
 
   /** One run per day, one after another; a day that fails does not stop the next. */
-  const runDays = async () => {
+  const runDays = async (picks: Picks) => {
     dialogRef.current?.focus();
     stop.current = false;
     setStopping(false);
@@ -292,7 +383,12 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
       setDayResults((current) => ({ ...current, [day.date]: { state: "running" } }));
       let done: DayResult;
       try {
-        done = { state: "done", run: await runOnce(day.date, filesOn(day), leftOutOn(day)) };
+        const run = await runOnce(day.date, filesOn(day), leftOutOn(day), picks);
+        if (!run) {
+          setDayResults({});
+          break;
+        }
+        done = { state: "done", run };
       } catch (cause) {
         done = { state: "error", message: errorMessage(cause) };
       }
@@ -301,17 +397,38 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     setRunning(false);
   };
 
-  const run = async () => {
+  const run = async (picks: Picks) => {
     dialogRef.current?.focus();
     setRunning(true);
     setError(null);
     setOneResult(null);
     try {
-      setOneResult(await runOnce(runDate, fixedFiles, leftOutOn()));
+      setOneResult(await runOnce(runDate, fixedFiles, leftOutOn(), picks));
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
       setRunning(false);
+    }
+  };
+
+  // "Lấy cả thư mục" not checked yet: the run opens the files anyway, so they are
+  // checked first. Its day is then that of the data, never today by default.
+  const unchecked = wholeFolders.filter(({ node }) => typeof node.params.schema === "string" && !readings[node.id]?.files);
+  const [runNext, setRunNext] = useState(false);
+  useEffect(() => {
+    if (runNext && !reading) {
+      setRunNext(false);
+      if (unchecked.length === 0 && ready) {
+        void (byDay ? runDays(orderPicks) : run(orderPicks));
+      }
+    }
+  }, [runNext, reading]);
+  const start = () => {
+    if (unchecked.length > 0) {
+      unchecked.forEach(({ node }) => void readFolder(node, scanned[node.id]!.files));
+      setRunNext(true);
+    } else {
+      void (byDay ? runDays(orderPicks) : run(orderPicks));
     }
   };
 
@@ -349,44 +466,6 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   // CR-044 §5: rows no class could be decided for are never a clean result.
   const undecided = undecidedSteps(result?.nodes ?? []);
 
-  const findings = result && result.findings.length > 0 && (
-    <div className="table-frame">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Mức</th>
-            <th scope="col">Quy tắc</th>
-            <th scope="col">Bản ghi</th>
-            <th scope="col">Nguồn</th>
-            <th scope="col">Nội dung</th>
-          </tr>
-        </thead>
-        <tbody>
-          {result.findings.slice(0, 500).map((finding, index) => (
-            <tr key={index}>
-              <td>
-                <Badge tone={severityTone(finding.severity)}>{severityLabels[finding.severity]}</Badge>
-              </td>
-              <td>
-                {finding.title}
-                {finding.origin === USER_DEFINED && <span className="muted"> · {USER_RULE_LABEL}</span>}
-              </td>
-              <td className="nowrap">
-                <CopyCode value={finding.record ?? "—"} />
-              </td>
-              <td>
-                {finding.sources
-                  .map((s) => `${s.fileName}${s.rows.length > 0 ? ` · dòng ${s.rows.join(", ")}` : ""}`)
-                  .join(" · ") || "—"}
-              </td>
-              <td>{finding.message}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-
   return (
     <Dialog open={!hidden} onOpenChange={(open) => !open && close()}>
       <ModalContent
@@ -422,7 +501,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
         </ModalHeader>
 
         <ModalBody>
-          {!byDay && mergedSteps.length === 0 && (
+          {!byDay && !hasPeriod && (
             <Field>
               <FieldLabel id={`${id}-date-label`} htmlFor={`${id}-date`}>
                 Ngày bán
@@ -465,11 +544,21 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                         {byDay && <span className="muted"> · dùng cho mọi ngày</span>}
                       </>
                     ) : (
-                      <span className="muted">{node.kind === FOLDER_KIND ? "Chưa chọn thư mục" : "Chưa chọn tệp"}</span>
+                      <span className="muted">{readsFolder(node.kind) ? "Chưa chọn thư mục" : "Chưa chọn tệp"}</span>
                     )}
                   </span>
                   <span className="run-file-actions">
-                    {node.kind === FOLDER_KIND ? (
+                    {scanned[node.id] && typeof node.params.schema === "string" && (
+                      <Button
+                        variant="outline"
+                        disabled={locked || !!reading}
+                        title="Mở từng tệp để xem ngày, số dòng và tệp nào không đọc được. Tên tệp đặt thế nào cũng được."
+                        onClick={() => void readFolder(node, scanned[node.id]!.files)}
+                      >
+                        Kiểm tra tệp
+                      </Button>
+                    )}
+                    {readsFolder(node.kind) ? (
                       <Button variant="outline" disabled={locked} onClick={picked(() => pickFolder(node))}>
                         Chọn thư mục…
                       </Button>
@@ -485,7 +574,26 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                     )}
                   </span>
                   {readings[node.id] && (
-                    <FolderFiles title={declarationName(node) || node.label} reading={readings[node.id]!} />
+                    <FolderFiles
+                      title={declarationName(node) || node.label}
+                      reading={readings[node.id]!}
+                      choice={
+                        node.kind === FILES_KIND
+                          ? {
+                              files: folders[node.id]!.files,
+                              pick: filePicks[node.id] ?? {},
+                              disabled: running,
+                              onChange: (pick) => {
+                                setFilePicks((current) => ({ ...current, [node.id]: pick }));
+                                // A result, and a file picked for an order, belong to the files read.
+                                setOneResult(null);
+                                setDayResults({});
+                                dropOrders();
+                              },
+                            }
+                          : undefined
+                      }
+                    />
                   )}
                 </li>
               ))}
@@ -493,6 +601,15 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
           )}
 
 
+          {brokenFile && <p className="text-destructive">Không đọc được {brokenFile}. Bỏ chọn tệp đó hoặc sửa rồi chọn lại thư mục.</p>}
+          {waiting && (
+            <p>
+              {formatNumber(Object.keys(orderPicks).length)}/{formatNumber(waiting.conflicts.length)} đơn trùng khác nội dung đã chọn tệp.{" "}
+              <Button variant="outline" size="sm" disabled={running} onClick={() => setWaiting({ ...waiting, open: true })}>
+                {Object.keys(orderPicks).length > 0 ? "Đổi…" : "Chọn tệp…"}
+              </Button>
+            </p>
+          )}
           {hasExport && !exports && (
             <p className="muted">Tài khoản chưa có quyền xuất kết quả: bước Xuất Excel không tạo tệp.</p>
           )}
@@ -524,12 +641,28 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
               }}
             />
           ))}
+          {rangeSteps.map((node) => (
+            <DayRangeFields
+              key={node.id}
+              title={rangeNames[node.id]!}
+              days={stepDays[node.id] ?? {}}
+              today={vietnamToday()}
+              disabled={running}
+              onChange={(days) => {
+                setStepDays((current) => ({ ...current, [node.id]: days }));
+                // A result belongs to the days it ran with.
+                setOneResult(null);
+                setDayResults({});
+              }}
+            />
+          ))}
           {!byDay && lastDay && <p className="muted">Lần chạy được ghi vào ngày {formatDate(lastDay)}.</p>}
 
           {dayFolders.length > 0 && (
             <RunDays
               days={days}
               undated={undated}
+              checked={dayFolders.every(([step]) => readings[step]?.files)}
               steps={folderSteps.map((node) => ({ id: node.id, name: declarationName(node) || node.label }))}
               choices={choices}
               onRun={(day, on) => setChoices((current) => ({ ...current, [day]: { ...current[day], run: on } }))}
@@ -583,7 +716,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                   )}
                 </Alert>
               ) : null}
-              {result.status === "COMPLETED" && stopped.length === 0 && undecided.length === 0 && result.findings.length === 0 ? (
+              {result.status === "COMPLETED" && stopped.length === 0 && undecided.length === 0 && !result.records?.undecided.total && result.findings.length === 0 && Object.values(result.ranged ?? {}).every((r) => r.kept > 0) ? (
                 <Alert className="mt-4 border-in-line bg-in-wash text-in-text" role="status">
                   <AlertTitle>✓ Không phát hiện sai sót</AlertTitle>
                   <AlertDescription>
@@ -595,6 +728,18 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                   {runStatusLabels[result.status]} · {formatNumber(result.findings.length)} kết quả
                 </p>
               )}
+              {Object.entries(result.ranged ?? {}).map(([step, ranged]) => (
+                <p key={step}>
+                  <strong>{rangeNames[step] ?? step}</strong>: {rangeText(ranged).join(" · ")}
+                </p>
+              ))}
+              {Object.entries(result.combined ?? {}).map(([step, summary]) => (
+                <ul key={step} aria-label="Gộp các tệp">
+                  {combineText(summary).map((text) => (
+                    <li key={text}>{text}</li>
+                  ))}
+                </ul>
+              ))}
               <SkippedFiles files={result.skipped ?? []} />
               {(result.exported?.length ?? 0) > 0 && (
                 <ul className="run-stopped" aria-label="Tệp đã xuất">
@@ -629,9 +774,9 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                 </ul>
               )}
               {result.nodes.length > 0 && (
-                <RunOnDiagram key={openDay} findings={findings} trial={!!draft} edges={edges} nodes={nodes} result={result} version={version} workflowKey={workflowKey} files={files} />
+                <RunOnDiagram key={openDay} trial={!!draft} edges={edges} nodes={nodes} result={result} version={version} workflowKey={workflowKey} files={files} />
               )}
-              {result.nodes.length === 0 && findings}
+              {result.nodes.length === 0 && result.findings.length > 0 && <FailedTable findings={result.findings} stepName={(step) => step} />}
             </section>
           )}
         </ModalBody>
@@ -669,7 +814,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
               {stopping ? "Sẽ dừng sau ngày này" : "Dừng sau ngày này"}
             </Button>
           )}
-          <Button variant="default" disabled={!ready || locked || !!reading} onClick={() => void (byDay ? runDays() : run())}>
+          <Button variant="default" disabled={!ready || locked || !!reading || runNext} onClick={start}>
             {running
               ? "Đang chạy…"
               : reading
@@ -677,6 +822,18 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
               : `${draft ? "Chạy thử" : "Chạy"}${byDay ? ` ${formatNumber(toRun.length)} ngày` : ""}`}
           </Button>
         </ModalFooter>
+        {waiting?.open && (
+          <ConflictModal
+            conflicts={waiting.conflicts}
+            picks={orderPicks}
+            onClose={() => setWaiting({ ...waiting, open: false })}
+            onRun={(picks) => {
+              setOrderPicks(picks);
+              setWaiting({ ...waiting, open: false });
+              void (byDay ? runDays(picks) : run(picks));
+            }}
+          />
+        )}
         <ConfirmDialog
           open={askClose}
           onOpenChange={setAskClose}
@@ -712,7 +869,6 @@ function stageName(node: WorkflowNode, names: Map<string, string>): string {
  * step shows its status, counts and its own findings on the right.
  */
 function RunOnDiagram({
-  findings,
   trial,
   edges,
   nodes,
@@ -721,8 +877,6 @@ function RunOnDiagram({
   workflowKey,
   files,
 }: {
-  /** The table of every finding, part of the last result. */
-  findings: ReactNode;
   /** Step id → the files picked for it: a file step shows what it read. */
   files: Record<string, string[]>;
   trial: boolean;
@@ -735,6 +889,10 @@ function RunOnDiagram({
   // Owner 24/12/2026: the last result shows at once; "" = it, else a step's id.
   const [stage, setStage] = useState("");
   const names = useStepNames(stepRefsKey(nodes));
+  const rangeNames = rangeTitles(nodes, edges, (node) => {
+    const ref = stepRefOf(node, node.kind);
+    return ref ? stepRefName(ref, names) : "";
+  });
   const [selected, setSelected] = useState<string | null>(null);
   const [zoom, setZoom] = useState<Zoom>(1);
   const stageId = useId();
@@ -771,7 +929,6 @@ function RunOnDiagram({
   const runLabel = trial ? "Lần chạy thử" : "Lần chạy";
   const label = nodes.find((node) => node.id === selected)?.label ?? selected;
   const picked = nodes.find((node) => node.id === selected) ?? null;
-  const tables = { reconciles: result.reconciles, checks: result.checks };
   const head = headColumns(nodes);
   const stepName = (id: string) => {
     const node = nodes.find((n) => n.id === id);
@@ -783,12 +940,12 @@ function RunOnDiagram({
       const by = node.params.group_by.map((key) => columns.find((column) => column.key === key)?.label).filter(Boolean);
       return by.length > 0 ? `${node.label} · theo ${by.join(", ")}` : node.label;
     }
-    return stageName(node, names);
+    return rangeNames[node.id] ?? stageName(node, names);
   };
-  const verdicts = groupVerdicts(result.checkTables ?? [], result.nodes, result.findings);
   const staged = nodes.find((node) => node.id === stage);
   const stagedRun = steps.get(stage);
-  const hasTables = result.reconciles.length > 0 || result.checks.length > 0 || !!findings;
+  const records = result.records ?? { passed: { total: 0, records: [] }, undecided: { total: 0, records: [] } };
+  const judged = result.findings.length + records.passed.total + records.undecided.total > 0;
   // Feedback 10/12/2026: the canvas takes the width; a step's details open in a dialog.
   return (
     <>
@@ -810,9 +967,17 @@ function RunOnDiagram({
           <StepResult key={stage} node={staged} step={stagedRun} runLabel={runLabel} result={result} files={files} head={head} />
         ) : (
           <>
-            {verdicts.length > 0 && <GroupVerdicts verdicts={verdicts} counts={groupCounts(result.nodes)} stepName={stepName} />}
-            <ResultTables results={tables} findings={findings} />
-            {verdicts.length === 0 && !hasTables && (
+            {judged && (
+              <RunOutcome
+                failedCount={result.findings.length}
+                failed={<FailedTable findings={result.findings} stepName={stepName} />}
+                records={records}
+                silent={silentChecks(result.nodes).map(stepName)}
+                stepName={stepName}
+              />
+            )}
+            <ResultTables results={{ reconciles: result.reconciles, checks: [] }} />
+            {!judged && result.reconciles.length === 0 && (
               <p className="muted">Không có bảng kết quả nào. Chọn một bước ở trên để xem dữ liệu của bước đó.</p>
             )}
           </>
@@ -875,7 +1040,7 @@ function StepResult({
   children?: ReactNode;
 }) {
   const codes = useTechnicalView().allowed;
-  const own = result.findings.filter((finding) => step.ruleCodes.includes(finding.ruleCode));
+  const own = findingsOfStep(result.findings, step);
   return (
     <>
       {children ? (
@@ -930,7 +1095,7 @@ function StepResult({
         </>
       )}
       <ResultTables results={{ reconciles: result.reconciles, checks: result.checks }} step={{ nodeId: step.nodeId, ruleCodes: step.ruleCodes }} />
-      {(node.kind === "table.filter" || node.kind === "table.group" || node.kind === "table.totals" ||
+      {((node.kind === "table.filter" && !rangeColumn(node.kind, node.params)) || node.kind === "table.group" || node.kind === "table.totals" ||
         node.kind === CLASSIFY_KIND || node.kind === LINK_KIND) &&
         (() => {
           const kept = result.filters?.find((table) => table.nodeId === node.id);
@@ -945,6 +1110,13 @@ function StepResult({
             />
           ) : null;
         })()}
+      {(node.kind === COMBINE_KIND || rangeColumn(node.kind, node.params)) && (
+        <StepTables
+          tables={result.filters?.filter((table) => table.nodeId === node.id) ?? []}
+          main={node.kind === COMBINE_KIND ? "Bảng đã gộp" : "Bảng sau khi lọc"}
+          head={head}
+        />
+      )}
       {node.kind === "check.criteria" &&
         (() => {
           const checked = result.checkTables?.find((table) => table.nodeId === node.id);
@@ -968,6 +1140,42 @@ function StepResult({
           />
         </section>
       )}
+    </>
+  );
+}
+
+const tableLabels: Record<string, string> = {
+  duplicates: "Đơn trùng",
+  keyless: "Trống mã đơn",
+  outside: "Ngoài khoảng ngày",
+  undated: "Trống hoặc sai ngày",
+};
+
+/** The table of a step that gives several lists, one at a time. */
+function StepTables({ tables, main, head }: { tables: FilterTable[]; /** The name of its own table. */ main: string; head: Set<string> }) {
+  const labels: Record<string, string> = { ...tableLabels, table: main };
+  const [port, setPort] = useState("table");
+  const shown = tables.find((table) => (table.port ?? "table") === port);
+  if (tables.length === 0) {
+    return null;
+  }
+  return (
+    <>
+      <Tabs value={port} onValueChange={setPort}>
+        <TabsList aria-label="Các bảng của bước">
+          {tables.map(({ port: of = "table", total }) => (
+            <TabsTrigger key={of} value={of}>
+              {labels[of]} ({formatNumber(total)})
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+      {shown &&
+        (port === "duplicates" && shown.total === 0 ? (
+          <p className="muted">Không có đơn trùng.</p>
+        ) : (
+          <FilterRows key={port} table={shown} title={labels[port]} head={head} />
+        ))}
     </>
   );
 }
@@ -1103,9 +1311,12 @@ function FilterRows({
   totals = false,
   classified = false,
   linked = false,
+  title: given,
   head,
 }: {
   table: FilterTable;
+  /** Instead of the title of the step's kind. */
+  title?: string;
   grouped?: boolean;
   totals?: boolean;
   /** CR-044 §5: every row with its class. */
@@ -1124,7 +1335,7 @@ function FilterRows({
     ]),
   );
   const shown = found.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const title = totals ? "Các tổng" : grouped ? "Bảng sau khi gom nhóm" : classified ? "Bảng sau khi phân loại" : linked ? "Bảng sau khi ghép" : "Bảng sau khi lọc";
+  const title = given ? given : totals ? "Các tổng" : grouped ? "Bảng sau khi gom nhóm" : classified ? "Bảng sau khi phân loại" : linked ? "Bảng sau khi ghép" : "Bảng sau khi lọc";
   if (totals) {
     // CR-034: one record; its row is not an Excel row, each issue names its table.
     return (
