@@ -72,6 +72,14 @@ Quy trình 2:  Lấy cả thư mục (HĐ) → Gộp các tệp → Lọc khoả
 - Báo cáo ra nhiều bảng (CR-038). Bảng Chứng từ xét theo đơn. Các bảng tổng không có mã nên xét theo cả báo cáo, nhận ra bằng Chi nhánh và Ngày bán: giống hệt thì giữ một. Khác nhau thì luôn dừng để chọn tệp, kể cả khi đang chọn Tách, vì không tách được một phần của số tổng.
 - Mỗi tệp báo cáo chỉ gồm một ngày. "Ngày bán" là một khoảng ngày thì bước báo lỗi như hiện nay, không chia ra từng ngày.
 
+**Đã làm (CMB-003), 28/12/2026,** chỉ với cách Dừng để chọn tệp và chạy cả kỳ:
+
+- Khi còn đơn chưa chọn tệp, app chỉ chạy tới bước Gộp: không bước nào khác chạy, không lưu, không ghi tệp Excel. Nội dung khác nhau chỉ có trên màn hình. Lần chạy lưu lựa chọn theo SHA-256 của tệp; tệp đã đổi thì phải chọn lại.
+- So nội dung bỏ qua cột "Dòng nhóm thanh toán (Excel)", vì đó là vị trí trong tệp. Cột ngày trong khóa so theo giá trị, không theo cách ghi.
+- Cột ngoài khai báo thứ hai trùng tên thì ghi "… (2)". Dòng chỉ có dữ liệu ở cột ngoài khai báo được coi là dòng trống, như bước Lấy một tệp Excel.
+- Số tổng của báo cáo không dùng tới không nằm ở Đơn trùng; tệp đã chọn được nêu ở kết quả.
+- Còn lại: thêm cột ngoài khai báo vào mẫu cột khi bước sau dùng (Q-47.2, AC-22), giới hạn số dòng, và ngày ghi Lịch sử đang lấy ngày muộn nhất của mọi cột Ngày giờ.
+
 ### 3.3 Lọc dòng, chọn cột (`table.filter`, mở rộng)
 
 - Thêm điều kiện khoảng ngày trên một cột Ngày giờ, tính cả hai đầu. Từ ngày – Đến ngày chọn ở hộp chạy, không nằm trong quy trình. Mỗi bước Lọc có khoảng riêng (spec §5.11), để hóa đơn lùi về trước phiếu trả đủ hạn đổi trả.
@@ -144,7 +152,7 @@ Một cột được dùng cho nhiều phép; mỗi phép ra một cột riêng,
   | 1.500 dòng, 195 KB mỗi tệp | 2,5 giây | 0,01 giây | 320 MB |
   | 6.000 dòng, 783 KB mỗi tệp | 7,4 giây | 5,2 giây (giữ được 8 tệp) | 408 MB |
 
-  Bước Thư mục Excel hiện có vẫn chọn tệp theo ngày trong tên (AC-11); bảng này chỉ cho người dùng thấy trước. Bước `source.files` chưa có trong danh mục, thêm cùng `table.combine` ở CMB-003. **Lưu lần đối soát** và **Chạy lại** vẫn đọc lại tệp.
+  Bước Thư mục Excel hiện có vẫn chọn tệp theo ngày trong tên (AC-11); bảng này chỉ cho người dùng thấy trước. **Lưu lần đối soát** và **Chạy lại** vẫn đọc lại tệp.
 - Gộp nối dòng bằng cách chuyển, không chép; so trùng bằng một lượt đi qua dữ liệu, chỉ so từng ô ở mã có trong hai tệp trở lên.
 - Đọc nhiều tệp song song chỉ làm khi số đo cho thấy cần, có giới hạn số luồng, và thứ tự kết quả không phụ thuộc luồng nào xong trước.
 - Số đo cũ ngày 09/12: khoảng nửa thời gian của lần chạy 200.000 + 100.000 dòng là lưu SQLite. Đổi cách lưu ảnh hưởng truy vết (ADR-012), không làm ở đây.
@@ -215,7 +223,7 @@ Chỉ đổi chữ hiển thị; mã bước và quy trình đã lưu không đ�
 - Mở bằng `tauri-plugin-opener` gọi từ Rust (plugin chính thức của Tauri, MIT hoặc Apache-2.0), không cấp quyền mở địa chỉ cho webview. Kiểm lại giấy phép và phiên bản khi thêm.
 - Không mở được trình duyệt: hiện địa chỉ để sao chép. App vẫn chạy khi không có mạng.
 - Trang "Các loại bước" ở `glannt-docs` hiện là một bảng, chưa có mục cho từng bước nên chưa có `#<bước>` để trỏ tới, và chưa có Thư mục, Ghép bảng, Phân loại, Xuất Excel. Phải viết lại trang, mỗi bước một mục: dùng khi nào, giống gì trong Excel, ví dụ, lỗi thường gặp. Việc này ở repo khác, phải lên trước khi phát hành app.
-- **Đã làm phần app (CMB-006), 28/12/2026.** Mỗi mục trên trang phải có đúng `id` sau: `bat-dau`, `lay-mot-tep-excel`, `thu-muc-excel`, `loc-dong-chon-cot`, `gom-dong`, `tinh-tong`, `do-va-ghep-bang`, `phan-loai`, `doi-soat-hai-bang`, `kiem-tra-dieu-kien`, `xuat-excel`, `buoc-cu`. Chưa có mục thì trình duyệt mở đầu trang. `source.folder` còn tên "Thư mục Excel" tới khi bước thay thế có mặt.
+- **Đã làm phần app (CMB-006), 28/12/2026.** Mỗi mục trên trang phải có đúng `id` sau: `bat-dau`, `lay-mot-tep-excel`, `thu-muc-excel`, `loc-dong-chon-cot`, `gom-dong`, `tinh-tong`, `do-va-ghep-bang`, `lay-ca-thu-muc`, `gop-cac-tep`, `phan-loai`, `doi-soat-hai-bang`, `kiem-tra-dieu-kien`, `xuat-excel`, `buoc-cu`. Chưa có mục thì trình duyệt mở đầu trang. `source.folder` còn tên "Thư mục Excel" tới khi bước thay thế có mặt.
 
 ## 8. Ảnh hưởng
 

@@ -21,17 +21,18 @@ use workflow_engine::catalog::{self, NodeSpec};
 use workflow_engine::execute::{Inputs, NodeHandler, Outcome, RunReport, RunStatus, execute};
 use workflow_engine::{Node, ValidatedWorkflow};
 
+use crate::combine::{self, Choice, Conflict, FileSet, Stop, Summary};
 use crate::criteria::{self, Classification, CriteriaSet};
 use crate::definition_store::{self, DefinitionKind, RunMode};
 use crate::excel_export;
 use crate::finding::{Finding, Severity};
 use crate::link::{self, TableLink};
-use crate::read_files::{ReadCache, ReadFile, read_file};
+use crate::read_files::{Columns, ReadCache, ReadFile, read_file};
 use crate::reconcile_profile::ReconcileProfile;
 use crate::reconcile_tables::{self, ReconcileSet, Side};
 use crate::repository::{self, AuditRun, ReviewStatus, StoredFinding};
 use crate::rules::sort_findings;
-use crate::skipped::{self, FolderRest, Skipped};
+use crate::skipped::{self, FolderRest, SkipReason, Skipped};
 use crate::user_steps::{
     self, DefRef, FileRef, RecordOutcome, RowGroups, UserReconciled, UserTable, reconcile_outcomes,
 };
@@ -65,6 +66,8 @@ pub struct DayRequest {
     pub rest: BTreeMap<String, FolderRest>,
     /// CMB-002: the files the run dialog has read.
     pub cache: Option<Arc<ReadCache>>,
+    /// CMB-003: "Gộp các tệp" step → the files the user picked.
+    pub choices: BTreeMap<String, Vec<Choice>>,
 }
 
 /// Findings with what produced them, so the run can store them (CR-023).
@@ -97,6 +100,8 @@ pub enum Data {
     Findings(Arc<FindingSet>),
     /// A "Tệp Excel" read through its schema.
     Table(Arc<UserTable>),
+    /// CMB-003: the files of "Lấy cả thư mục", for "Gộp các tệp" only.
+    Files(Arc<FileSet>),
     /// A reconciliation table.
     Reconciled(Arc<UserReconciled>),
     /// CR-034: the one record of a "Tính tổng" step.
@@ -184,6 +189,11 @@ pub struct Used {
     pub branches: BTreeMap<String, Vec<Branch>>,
     /// CR-046 §3.1: folder step → the files of its folder it did not read.
     pub skipped: BTreeMap<String, Vec<Skipped>>,
+    /// CMB-003: "Gộp các tệp" step → what it did.
+    pub combined: BTreeMap<String, Summary>,
+    /// CMB-003: "Gộp các tệp" step → what the user has to pick a file for.
+    /// Holds cell values: for the screen, never stored or logged.
+    pub conflicts: BTreeMap<String, Vec<Conflict>>,
     /// CR-042 §5: the workbooks "Xuất Excel" steps wrote.
     pub exported: Vec<PathBuf>,
 }
@@ -211,7 +221,9 @@ pub fn run_workflow(
         log::warn!("workflow run: read snapshot not closed: {error}");
     }
     // CR-046 §3.1: a run that lacks a file's data is never shown as complete.
-    let lacks_data = handler.used.skipped.values().flatten().any(|f| f.affects);
+    let lacks_data = handler.used.skipped.values().flatten().any(|f| f.affects)
+        // Lines whose order or day is not known (CR-046 §3.2, §3.4).
+        || handler.used.combined.values().any(|c| c.keyless + c.undated > 0);
     if lacks_data && report.status == RunStatus::Completed {
         report.status = RunStatus::Partial;
     }
@@ -462,6 +474,7 @@ impl AuditHandler<'_> {
                 &input.path,
                 &schema,
                 &schema_ref.sha256,
+                Columns::Declared,
                 input.sha256.as_deref(),
                 request.cache.as_deref(),
             );
@@ -469,6 +482,7 @@ impl AuditHandler<'_> {
                 sha256,
                 sheet,
                 tables: found,
+                ..
             } = match found {
                 Ok(found) => Arc::unwrap_or_clone(found),
                 Err(code) => {
@@ -534,6 +548,148 @@ impl AuditHandler<'_> {
             outputs.push(("findings", Data::Findings(Arc::new(set))));
         }
         Ok(done(outputs, inputs.len(), count))
+    }
+
+    /// `source.files`: reads every file of a folder (CMB-003). A file that
+    /// cannot be used stops the step and is named; the user may untick it.
+    fn folder_files(&mut self, node: &Node) -> Result<Outcome<Data>> {
+        let (schema_ref, schema): (DefRef, SourceSchema) = self.definition(
+            node,
+            DefinitionKind::SourceSchema,
+            ("schema", "schema_version"),
+        )?;
+        let request = self.request;
+        let mut left_out = request.rest.get(&node.id).map_or_else(Vec::new, |rest| {
+            let cache = request.cache.as_deref();
+            skipped::resolve(rest, (&schema, &schema_ref.sha256), cache)
+        });
+        self.used.skipped.insert(node.id.clone(), left_out.clone());
+        let mut inputs: Vec<&ExcelInput> =
+            request.excel.get(&node.id).into_iter().flatten().collect();
+        if inputs.is_empty() {
+            return failed("SOURCE_FILE_NOT_GIVEN");
+        }
+        if inputs.len() > import_engine::folder_scan::MAX_FILES {
+            return failed("SOURCE_TOO_MANY_FILES");
+        }
+        // Which copy of an order is kept follows the names, not the order given.
+        inputs.sort_by_key(|input| persist::file_name_of(&input.path));
+        let given = inputs.len();
+        let mut used: Vec<(PathBuf, FileRef)> = Vec::new();
+        let mut read: Vec<Arc<ReadFile>> = Vec::new();
+        for input in inputs {
+            let name = persist::file_name_of(&input.path);
+            let file = read_file(
+                &input.path,
+                &schema,
+                &schema_ref.sha256,
+                Columns::All,
+                input.sha256.as_deref(),
+                request.cache.as_deref(),
+            )
+            .or_else(|code| {
+                let problem = name.clone();
+                self.used.problem_files.insert(node.id.clone(), problem);
+                failed(code)
+            })?;
+            if read.iter().any(|other| other.sha256 == file.sha256) {
+                left_out.push(Skipped {
+                    file_name: name,
+                    sha256: Some(file.sha256.clone()),
+                    reason: SkipReason::Identical,
+                    days: None,
+                    other_kind: false,
+                    affects: false,
+                });
+                continue;
+            }
+            let reference = FileRef {
+                file_name: name,
+                sha256: file.sha256.clone(),
+                sheet: file.sheet.clone(),
+                schema: schema_ref.clone(),
+            };
+            used.push((input.path.clone(), reference));
+            read.push(file);
+        }
+        let count = read
+            .iter()
+            .filter_map(|file| file.tables.first())
+            .map(|t| t.table.records.len())
+            .sum();
+        let set = FileSet {
+            schema,
+            files: used.iter().map(|(_, file)| file.clone()).collect(),
+            read,
+        };
+        self.used.files.insert(node.id.clone(), used);
+        if left_out.is_empty() {
+            self.used.skipped.remove(&node.id);
+        } else {
+            self.used.skipped.insert(node.id.clone(), left_out);
+        }
+        let files = Data::Files(Arc::new(set));
+        Ok(done(vec![("files", files)], given, count))
+    }
+
+    /// `table.combine` (CMB-003).
+    fn combine_files(&mut self, node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
+        let Some(Data::Files(set)) = inputs.one("files") else {
+            return failed("NODE_INPUT_INVALID");
+        };
+        let keys: Vec<String> = node
+            .params
+            .get("duplicate_key")
+            .and_then(|keys| serde_json::from_value(keys.clone()).ok())
+            .unwrap_or_default();
+        let spec = combine::Spec {
+            date_column: node
+                .params
+                .get("date_column")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            keys: &keys,
+            choices: self
+                .request
+                .choices
+                .get(&node.id)
+                .map_or(&[], Vec::as_slice),
+        };
+        let made = match combine::combine(set, spec) {
+            Ok(made) => made,
+            Err(Stop::Code(code)) => return failed(code),
+            Err(Stop::Conflicts(conflicts)) => {
+                self.used.conflicts.insert(node.id.clone(), conflicts);
+                return failed("COMBINE_CONFLICTS");
+            }
+        };
+        let before = excel_export::steps_before(&self.workflow.edges, &node.id);
+        let left_out = before
+            .into_iter()
+            .filter_map(|step| self.used.skipped.get(step))
+            .flatten()
+            .filter(|file| file.reason != SkipReason::Identical && !file.other_kind)
+            .count();
+        let summary = Summary {
+            left_out,
+            ..made.summary
+        };
+        self.used.combined.insert(node.id.clone(), summary);
+        let count = |table: &UserTable| table.table.records.len();
+        let records_out = made.tables.first().map_or(0, |t| count(&t.table));
+        let records_in = records_out + count(&made.duplicates);
+        let mut tables = made.tables;
+        let table = if matches!(set.schema.layout, Layout::KiotvietDailyReport) {
+            Data::Tables(Arc::new(tables))
+        } else {
+            Data::Table(Arc::new(tables.remove(0).table))
+        };
+        let duplicates = Data::Table(Arc::new(made.duplicates));
+        Ok(done(
+            vec![("table", table), ("duplicates", duplicates)],
+            records_in,
+            records_out,
+        ))
     }
 
     /// `reconcile.tables`: the reconciliation table of two files (WF-076).
@@ -1083,6 +1239,12 @@ impl AuditHandler<'_> {
                 .sum()
         };
         let undecided = (count_of("insufficient"), count_of(UNDECIDED_KEYS));
+        let combined = self.used.combined.iter();
+        let unknown = combined
+            .filter(|(step, _)| before.contains(step.as_str()))
+            .fold((0, 0), |(keyless, undated), (_, c)| {
+                (keyless + c.keyless, undated + c.undated)
+            });
         let unread: Vec<&str> = self
             .used
             .skipped
@@ -1111,7 +1273,7 @@ impl AuditHandler<'_> {
             folder,
             &set.findings,
             &files,
-            excel_export::notice(missing, undecided, &unread),
+            excel_export::notice(missing, undecided, unknown, &unread),
         )
         .or_else(failed)?;
         let count = written.len();
@@ -1151,6 +1313,8 @@ impl NodeHandler for AuditHandler<'_> {
             "output.store_run" => Self::store_run(inputs),
             "output.excel" => self.export_excel(node, inputs),
             "source.excel" | "source.folder" => self.excel_source(node),
+            "source.files" => self.folder_files(node),
+            "table.combine" => self.combine_files(node, inputs),
             "reconcile.tables" => self.reconcile_tables(node, inputs),
             "check.criteria" => self.check_criteria(node, inputs),
             "table.filter" => filter_step(node, inputs),

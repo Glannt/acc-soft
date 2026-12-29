@@ -143,6 +143,12 @@ const stepCodes: Record<string, string> = {
   HEADER_MISSING: "Tệp không có dòng tiêu đề như khai báo cột",
   COLUMN_MISSING: "Tệp thiếu cột bắt buộc trong khai báo cột",
   SHEET_EMPTY: "Trang tính trống",
+  // CMB-003: "Gộp các tệp".
+  COMBINE_CONFLICTS: "Có đơn khác nội dung giữa các tệp; chọn tệp cho từng đơn rồi chạy lại",
+  COMBINE_CHOICE_INVALID: "Tệp đã thay đổi sau khi chọn; chọn lại tệp cho các đơn trùng",
+  COMBINE_KEY_COLUMN_UNKNOWN: "Bước Gộp các tệp chưa chọn cột nhận ra đơn trùng, hoặc khai báo không còn cột đó",
+  COMBINE_DATE_COLUMN_UNKNOWN: "Bước Gộp các tệp chưa chọn cột ngày, hoặc khai báo không còn cột đó",
+  COMBINE_COLUMN_EXISTS: "Khai báo cột có cột trùng mã với cột bước Gộp các tệp thêm vào (ten_tep, ngay_giao_dich, ly_do, giu_o_tep, cot_khac); đổi mã cột đó",
   IMPORT_SPREADSHEET_UNREADABLE: "Không mở được tệp Excel này",
   IMPORT_REQUIRED_FIELD_MISSING: "Tệp không có trang tính đã khai báo",
   FILE_IO_ERROR: "Không đọc được tệp; kiểm tra tệp còn đó và bạn có quyền mở",

@@ -551,20 +551,19 @@ fn check_edges(
         if let (Some(given), Some(wanted)) = (given, wanted)
             && given != wanted
         {
-            errors.push(
-                WorkflowError::new(
-                    "EDGE_TYPE_MISMATCH",
-                    format!(
-                        "Cạnh {}: cổng “{}” của “{from}” cho {}, nhưng cổng “{}” của “{to}” cần {}.",
-                        i + 1,
-                        edge.from.port,
-                        given.label(),
-                        edge.to.port,
-                        wanted.label()
-                    ),
+            let message = if given == DataType::SourceFiles {
+                "Lấy cả thư mục chỉ nối được vào Gộp các tệp.".to_string()
+            } else {
+                format!(
+                    "Cạnh {}: cổng “{}” của “{from}” cho {}, nhưng cổng “{}” của “{to}” cần {}.",
+                    i + 1,
+                    edge.from.port,
+                    given.label(),
+                    edge.to.port,
+                    wanted.label()
                 )
-                .at_edge(i),
-            );
+            };
+            errors.push(WorkflowError::new("EDGE_TYPE_MISMATCH", message).at_edge(i));
         }
     }
     connected

@@ -1817,3 +1817,89 @@ fn a_folder_is_read_before_the_run_and_forgotten_after() {
     invoke(&webview, "close_run_files", json!({})).unwrap();
     assert_eq!(state.read_cache.len(), 0);
 }
+
+/// CMB-003 through the commands, with the names the UI sends and reads: an
+/// order that differs between two files waits, then runs with the file picked.
+#[test]
+fn an_order_that_differs_is_told_and_chosen_through_ipc() {
+    use rust_xlsxwriter::Workbook;
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let column = |key: &str, label: &str, data_type: &str| json!({ "key": key, "label": label, "type": data_type });
+    let schema = json!({
+        "name": "Hóa đơn", "code": "HD", "sheet": { "kind": "FIRST" },
+        "layout": { "kind": "HEADER", "header_row": null },
+        "columns": [column("code", "Mã", "CODE"), column("time", "Lúc", "DATE_TIME"), column("amount", "Tiền", "MONEY")]
+    });
+    let args = json!({ "key": "hd", "definition": schema, "reason": null });
+    invoke(&webview, "save_source_schema", args).unwrap();
+    let edge = |from: &str, port: &str, to: &str, input: &str| json!({ "from": { "node": from, "port": port }, "to": { "node": to, "port": input } });
+    let definition = json!({
+        "schema_version": 1, "name": "Gộp",
+        "nodes": [
+            { "id": "start", "type": "trigger.manual", "params": {} },
+            { "id": "files", "type": "source.files", "params": { "schema": "hd" } },
+            { "id": "all", "type": "table.combine", "params": { "date_column": "time", "duplicate_key": ["code"] } }
+        ],
+        "edges": [edge("start", "start", "files", "start"), edge("files", "files", "all", "files")]
+    });
+    let args = json!({ "name": "Gộp", "definition": definition });
+    let key = invoke(&webview, "create_workflow", args).unwrap();
+    let file = |name: &str, amount: i32| {
+        let mut book = Workbook::new();
+        let sheet = book.add_worksheet();
+        for (col, (label, value)) in (0..).zip([("Mã", "HD1"), ("Lúc", "01/12/2026 08:00")]) {
+            sheet.write_string(0, col, label).unwrap();
+            sheet.write_string(1, col, value).unwrap();
+        }
+        sheet.write_string(0, 2, "Tiền").unwrap();
+        sheet.write_number(1, 2, amount).unwrap();
+        let path = dir.path().join(name);
+        book.save(&path).unwrap();
+        path.display().to_string()
+    };
+    let paths = [file("a.xlsx", 1), file("b.xlsx", 2)];
+    let read = invoke(
+        &webview,
+        "read_run_files",
+        json!({ "step": "files", "schema": "hd", "schemaVersion": null, "paths": paths, "combine": true }),
+    )
+    .unwrap();
+    assert_eq!(read[0]["lastDay"], "2026-12-01");
+    let left = json!({ "files": { "from": "0001-01-01", "to": "9999-12-31", "files": [] } });
+    let run = |choices: Value| {
+        invoke(
+            &webview,
+            "run_workflow_from_editor",
+            json!({
+                "key": key, "version": 1, "date": "2026-12-01", "files": { "files": paths },
+                "options": { "store": true, "leftOut": left, "choices": choices }
+            }),
+        )
+        .unwrap()
+    };
+    let waiting = run(json!({}));
+    assert_eq!(waiting["workflowRunId"], json!(null));
+    let conflict = &waiting["conflicts"]["all"][0];
+    assert_eq!(
+        (&conflict["subject"], &conflict["day"]),
+        (&json!("ORDER"), &json!("2026-12-01"))
+    );
+    assert_eq!(conflict["files"][1]["fileName"], "b.xlsx");
+    let choice = json!({
+        "subject": conflict["subject"], "key": conflict["key"], "sha256": conflict["files"][1]["sha256"]
+    });
+    let done = run(json!({ "all": [choice] }));
+    assert_eq!(done["conflicts"], json!({}));
+    assert_eq!(done["combined"]["all"]["chosen"][0]["file_name"], "b.xlsx");
+    let ports: Vec<_> = done["filters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| &t["port"])
+        .collect();
+    assert_eq!(ports, ["table", "duplicates"]);
+    let args = json!({ "workflowRunId": done["workflowRunId"] });
+    let kept = invoke(&webview, "get_workflow_run", args).unwrap();
+    assert_eq!(kept["inputs"]["combined"], done["combined"]);
+}

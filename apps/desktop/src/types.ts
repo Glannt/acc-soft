@@ -400,6 +400,8 @@ export interface WorkflowInputs {
   sources: WorkflowSource[];
   /** CR-046 §3.1: the files of the folders the run did not read. */
   skipped?: SkippedFile[];
+  /** CMB-003: "Gộp các tệp" step → what it did. */
+  combined?: Record<string, CombineSummary>;
 }
 
 /** A run with each step and the version it ran (WF-031). */
@@ -431,6 +433,7 @@ export type WorkflowDataType =
   | "INVOICE_DETAIL"
   | "RETURN_DETAIL"
   | "SOURCE_TABLE"
+  | "SOURCE_FILES"
   | "RECONCILE_TABLE"
   | "FINDINGS"
   | "SIGNAL";
@@ -1054,6 +1057,42 @@ export interface EditorRun {
   inputs?: unknown;
   /** CR-046 §3.1: the files of the folders this run did not read. */
   skipped?: SkippedFile[];
+  /** CMB-003: "Gộp các tệp" step → what it did. */
+  combined?: Record<string, CombineSummary>;
+  /** CMB-003: when not empty nothing ran: the user picks a file for each. */
+  conflicts?: Record<string, CombineConflict[]>;
+}
+
+/** CMB-003: an order, or the totals of an end-of-day report, found in several files. */
+export type CombineSubject = "ORDER" | "REPORT";
+
+/** The file picked for one of them, by its SHA-256. */
+export interface CombineChoice {
+  subject: CombineSubject;
+  key: string[];
+  sha256: string;
+}
+
+export interface CombineConflict {
+  subject: CombineSubject;
+  key: string[];
+  /** The day of its first line. */
+  day: string | null;
+  /** Empty when only the code is told (after the first 50). */
+  columns: { label: string; differs: boolean }[];
+  files: { fileName: string; sha256: string; total: number; rows: { row: number; same: boolean; cells: (string | null)[] }[] }[];
+}
+
+/** What a "Gộp các tệp" step did, kept with the run. */
+export interface CombineSummary {
+  files: number;
+  /** Files of the folder not read. */
+  left_out: number;
+  identical: number;
+  chosen: { subject: CombineSubject; key: string[]; file_name: string }[];
+  keyless: number;
+  undated: number;
+  extra: { label: string; files: string[] }[];
 }
 
 /** CMB-002: a file of a picked folder as read before the run; days come from its lines, never its name. */
@@ -1069,7 +1108,7 @@ export interface FileSummary {
 }
 
 /** Why a run left a file out (CR-046 §3.1). */
-export type SkipReason = "UNTICKED" | "OTHER_PICKED" | "NAME_FILTER" | "NO_DAY_IN_NAME" | "OTHER_DAY" | "BROKEN";
+export type SkipReason = "UNTICKED" | "OTHER_PICKED" | "NAME_FILTER" | "NO_DAY_IN_NAME" | "OTHER_DAY" | "IDENTICAL" | "BROKEN";
 
 /** The files of one step's folder a run over `from`–`to` leaves out. */
 export interface LeftOutFiles {
@@ -1228,6 +1267,8 @@ export interface CheckRecordResult {
 /** CR-023: a "Lọc bảng" step's kept columns and first lines after a run. */
 export interface FilterTable {
   nodeId: string;
+  /** CMB-003: "table", or another list of "Gộp các tệp": "duplicates", "keyless", "undated". */
+  port?: string;
   fileName: string;
   /** Every file by its number in the rows; absent in runs saved before CR-044. */
   files?: string[];

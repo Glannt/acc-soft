@@ -465,8 +465,13 @@ fn header_places(
             .enumerate()
             .map(|(index, column)| {
                 let label = wanted(column);
-                let col = (start_col..=end_col)
-                    .find(|&col| label.is_some() && label_at(range, row, col) == label);
+                let col = if undeclared(&column.key) {
+                    // Found by its place: two headers may read the same.
+                    column.letter.as_deref().and_then(column_index)
+                } else {
+                    (start_col..=end_col)
+                        .find(|&col| label.is_some() && label_at(range, row, col) == label)
+                };
                 (index, col)
             })
             .collect()
@@ -594,7 +599,8 @@ pub fn read_table(range: &Range<Data>, sheet: &str, schema: &SourceSchema) -> So
                 .and_then(|c| range.get_value((row, c)))
                 .unwrap_or(&Data::Empty);
             let value = typed_value(data, column.data_type);
-            if !matches!(value, CellValue::Missing) {
+            // A line number or a note alone does not make a line.
+            if !matches!(value, CellValue::Missing) && !undeclared(&column.key) {
                 blank = false;
             }
             cells.insert(
@@ -755,4 +761,53 @@ pub fn group_of(record: &TableRecord, group_key: &[String]) -> Option<Vec<String
                 .map(|raw| raw.trim().to_uppercase())
         })
         .collect()
+}
+
+/// Whether a key is one of [`undeclared_columns`].
+fn undeclared(key: &str) -> bool {
+    key.starts_with('+')
+}
+
+/// CR-046 §3.2: the labelled columns of the sheet that `schema` does not
+/// declare, as text columns. Only a layout with a header row can name them.
+/// Their keys start with "+", which no declared key can. A second column of
+/// the same header is "… (2)", so no column of the file goes unseen.
+#[must_use]
+pub fn undeclared_columns(range: &Range<Data>, schema: &SourceSchema) -> Vec<ColumnSpec> {
+    let Layout::Header { header_row } = &schema.layout else {
+        return Vec::new();
+    };
+    let Ok((row, places)) = header_places(range, schema, *header_row) else {
+        return Vec::new();
+    };
+    let (Some((_, start)), Some((_, end))) = (range.start(), range.end()) else {
+        return Vec::new();
+    };
+    let declared: HashSet<u32> = places.iter().filter_map(|(_, col)| *col).collect();
+    let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+    let mut found = Vec::new();
+    for col in start..=end {
+        let Some(label) = label_at(range, row, col) else {
+            continue;
+        };
+        let times = seen.entry(label.clone()).or_default();
+        *times += 1;
+        let shown = range.get_value((row, col)).and_then(cell::string);
+        if declared.contains(&col) {
+            continue;
+        }
+        let number = if *times > 1 {
+            format!(" ({times})")
+        } else {
+            String::new()
+        };
+        found.push(ColumnSpec {
+            key: format!("+{label}{number}"),
+            label: shown.map(|shown| format!("{shown}{number}")),
+            letter: Some(excel_column(col)),
+            data_type: ColumnType::Text,
+            required: false,
+        });
+    }
+    found
 }

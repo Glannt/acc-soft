@@ -215,7 +215,7 @@ fn measure(what: &str, run: impl Fn() -> SourceTable) {
 #[test]
 #[ignore = "performance measurement, run on demand"]
 fn read_31_files_time() {
-    use audit_core::read_files::{ReadCache, read_file, summarize};
+    use audit_core::read_files::{Columns, ReadCache, read_file, summarize};
     let lines: u32 = std::env::var("PERF_LINES").map_or(6000, |v| v.parse().unwrap());
     let dir = tempfile::tempdir().unwrap();
     let mut size = 0;
@@ -255,7 +255,7 @@ fn read_31_files_time() {
     cache.open();
     let start = Instant::now();
     for path in &paths {
-        let file = summarize(path, &schema, "v1", &cache);
+        let file = summarize(path, &schema, "v1", Columns::Declared, &cache);
         assert_eq!((file.rows, file.error_code), (lines as usize, None));
     }
     println!(
@@ -265,7 +265,7 @@ fn read_31_files_time() {
     );
     let start = Instant::now();
     for path in &paths {
-        read_file(path, &schema, "v1", None, Some(&cache)).unwrap();
+        read_file(path, &schema, "v1", Columns::Declared, None, Some(&cache)).unwrap();
     }
     println!("31 files again, rows kept or read: {:?}", start.elapsed());
 }

@@ -11,6 +11,7 @@ import type {
   DefinitionVersion,
   EditorRun,
   FileSummary,
+  CombineChoice,
   LeftOutFiles,
   ScannedFile,
   SourceSchemaDefinition,
@@ -189,6 +190,8 @@ export async function readRunFiles(
   schema: string,
   schemaVersion: number | null,
   paths: string[],
+  /** "Lấy cả thư mục": also the columns not declared, as the run reads them. */
+  combine: boolean,
   onProgress: (done: number) => void,
 ): Promise<FileSummary[]> {
   if (!isDesktop) {
@@ -200,7 +203,7 @@ export async function readRunFiles(
     }
   });
   try {
-    return await invoke<FileSummary[]>("read_run_files", { step, schema, schemaVersion, paths });
+    return await invoke<FileSummary[]>("read_run_files", { step, schema, schemaVersion, paths, combine });
   } finally {
     stop();
   }
@@ -611,10 +614,11 @@ export function runWorkflowDraft(
   date: string,
   files: Record<string, string[]>,
   leftOut: Record<string, LeftOutFiles> = {},
+  choices: Record<string, CombineChoice[]> = {},
 ): Promise<EditorRun> {
   return isDesktop
-    ? invoke<EditorRun>("run_workflow_draft", { definition, date, files, leftOut })
-    : mock.runWorkflowDraft(definition, date, files, leftOut);
+    ? invoke<EditorRun>("run_workflow_draft", { definition, date, files, options: { leftOut, choices } })
+    : mock.runWorkflowDraft(definition, date, files, leftOut, choices);
 }
 
 /**
@@ -629,9 +633,10 @@ export function runWorkflowFromEditor(
   store = false,
   outputDir: string | null = null,
   leftOut: Record<string, LeftOutFiles> = {},
+  choices: Record<string, CombineChoice[]> = {},
 ): Promise<EditorRun> {
   return isDesktop
-    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, options: { store, outputDir, leftOut } })
-    : mock.runWorkflowFromEditor(key, version, date, files, leftOut, store);
+    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, options: { store, outputDir, leftOut, choices } })
+    : mock.runWorkflowFromEditor(key, version, date, files, leftOut, store, choices);
 }
 
