@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use calamine::{Data, Range};
 
 use crate::cell;
-use crate::daily_summary::{RecordType, is_document_detail, parse_range_with, sale_day};
+use crate::daily_summary::{RecordType, branch, is_document_detail, parse_range_with, sale_day};
 use crate::error::ImportError;
 use crate::profile::{DailyField, DailyLayout};
 use crate::source_schema::{ColumnType, SALE_DATE, Section, TotalKind};
@@ -95,6 +95,17 @@ pub struct TotalRecord {
     pub kind: TotalKind,
     pub section: Option<Section>,
     pub record: TableRecord,
+}
+
+/// CR-046 §3.2: what tells an end-of-day report from others: its branch (blank
+/// when not written) and its "Ngày bán".
+#[must_use]
+pub fn report_of(range: &Range<Data>) -> Option<Vec<String>> {
+    DailyLayout::builtins().iter().find_map(|(_, layout)| {
+        let (_, _, day) = sale_day(range, layout.code_column)?;
+        let branch = branch(range, layout.code_column).unwrap_or_default();
+        Some(vec![branch, day.date().to_string()])
+    })
 }
 
 /// What the report gives: the layout that read it, header row (1-based),

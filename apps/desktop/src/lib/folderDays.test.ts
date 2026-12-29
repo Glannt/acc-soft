@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dayRuns, dayState, daysOf, filesOfDay, pickAlike } from "./folderDays";
+import { dayRuns, dayState, daysOf, filesOfDay, pickAlike, withDataDays } from "./folderDays";
 
 const file = (name: string, date: string | null) => ({
   path: `D:/${name}`,
@@ -49,5 +49,23 @@ describe("CR-042 §4 days of a folder", () => {
     const choice = { picked: { hd: "D:/hd 3b" } };
     expect(dayRuns(days[2]!, steps, choice)).toBe(true);
     expect(filesOfDay(days[2]!, choice)).toEqual({ hd: "D:/hd 3b", bc: "D:/bc 3" });
+  });
+});
+
+describe("withDataDays", () => {
+  const file = (name: string, date: string | null) => ({ path: name, name, date, days: date ? ([date, date] as [string, string]) : null });
+  const read = (firstDay: string | null, lastDay = firstDay, errorCode: string | null = null) => ({ fileName: "", firstDay, lastDay, rows: 1, undated: 0, errorCode });
+
+  it("takes the day of the lines, not of the name", () => {
+    const files = [file("EndOfDayDocument.xls", null), file("HD 2.12.2026.xlsx", "2026-12-02")];
+    expect(withDataDays(files, [read("2026-12-03"), read("2026-12-04")]).map((f) => f.date)).toEqual(["2026-12-03", "2026-12-04"]);
+    expect(withDataDays(files, undefined)).toEqual(files);
+  });
+
+  it("keeps the name's day for several days and for a file not read", () => {
+    const files = [file("HD 2.12.2026.xlsx", "2026-12-02"), file("KV061226.xlsx", null), file("hong 3.12.2026.xlsx", "2026-12-03")];
+    const got = withDataDays(files, [read("2026-12-02", "2026-12-05"), read("2026-12-01", "2026-12-06"), read(null, null, "HEADER_NOT_FOUND")]);
+    expect(got.map((f) => f.date)).toEqual(["2026-12-02", null, "2026-12-03"]);
+    expect(got[1]!.days).toEqual(["2026-12-01", "2026-12-06"]);
   });
 });

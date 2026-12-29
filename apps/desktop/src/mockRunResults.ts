@@ -2,7 +2,7 @@
 // browser preview, so its result table can be clicked through. Synthetic
 // values, unrelated to any real workbook; the real run is stored by Rust.
 
-import type { AuditRun, CellValue, ReconcileRow, RunResults, Truth } from "./types";
+import type { AuditRun, CellValue, ReconcileRow, RunRecords, RunResults, Truth } from "./types";
 
 export const SEEDED_RUN_ID = "mock-run-order-grain";
 
@@ -102,6 +102,21 @@ export const seededResults: RunResults = {
   ],
 };
 
+/** The sample's step of each check. */
+const STEP_OF: Record<string, string> = { lech_hdct_bc: "lech", sale_r1: "sale_r1" };
+
+const record = (label: string, steps: string[], rowsLeft: number[], rowsRight: number[]) => ({
+  label,
+  steps,
+  sources: [...(rowsLeft.length ? [{ file_name: left.fileName, rows: rowsLeft }] : []), ...(rowsRight.length ? [{ file_name: right.fileName, rows: rowsRight }] : [])],
+});
+
+/** HD1 matches; HD3, CHHD9 and HD4 cannot be compared. */
+export const seededRecords: RunRecords = {
+  passed: { total: 1, records: [record("HD1", ["doi_soat", "lech"], [2, 3], [13])] },
+  undecided: { total: 3, records: [record("HD3", ["doi_soat"], [5], []), record("CHHD9", ["doi_soat"], [], [17]), record("HD4", ["doi_soat"], [6], [18, 19])] },
+};
+
 export const seededAuditRun: AuditRun = {
   id: SEEDED_RUN_ID,
   businessDate: "2026-12-03",
@@ -125,5 +140,6 @@ export const seededAuditRun: AuditRun = {
     difference: null,
     origin: "USER_DEFINED",
     record: check.record,
+    nodeId: STEP_OF[check.ruleCode],
   })),
 };

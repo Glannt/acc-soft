@@ -6,7 +6,8 @@ import { SearchBox } from "./SearchBox";
 import { chooseWorkbook, errorMessage, listSourceSchemas, readSourceRows } from "../api";
 import { fileName } from "../lib/format";
 import { rowsLabel, sourceCellText } from "../lib/sourceRows";
-import { columnsAfter, fileTableColumns, filterParams, parseValues, noSampleAfter, tableSource, textList } from "../lib/tableFilter";
+import { rangeColumn } from "../lib/dayRange";
+import { FILTER_KIND, columnsAfter, fileTableColumns, filterParams, parseValues, noSampleAfter, tableSource, textList } from "../lib/tableFilter";
 import { GROUP_KIND } from "../lib/tableGroup";
 import type { Definition } from "../lib/workflowEditor";
 import type { DefinitionVersion, SchemaColumn, SourceRows, SourceSchemaDefinition } from "../types";
@@ -45,6 +46,7 @@ export function TableFilterPanel({
   const kept = textList(node?.params.columns);
   const rowColumn = typeof node?.params.row_column === "string" ? node.params.row_column : "";
   const values = textList(node?.params.row_values);
+  const ranged = rangeColumn(FILTER_KIND, node?.params ?? {});
   const upstream = tableSource(definition, nodeId, "table");
   if (!upstream) {
     return <p className="finding-sub">Nối một Tệp Excel (hoặc một bước Lọc dòng / Gom dòng) vào bước này.</p>;
@@ -53,7 +55,8 @@ export function TableFilterPanel({
     <div className="mb-2.5">
       <p className="finding-sub">
         {kept.length === 0 ? "Chưa chọn cột nào." : `Giữ ${kept.length} cột.`}{" "}
-        {rowColumn && values.length > 0 ? `Chỉ giữ dòng có ${rowColumn} là ${values.join(", ")}.` : "Giữ mọi dòng."}
+        {rowColumn && values.length > 0 ? `Chỉ giữ dòng có ${rowColumn} là ${values.join(", ")}.` : ranged ? "" : "Giữ mọi dòng."}
+        {ranged && " Theo khoảng ngày, chọn khi chạy."}
       </p>
       <Button variant="outline" onClick={() => setOpen(true)}>
         Chọn cột và dòng…
@@ -98,6 +101,7 @@ function TableFilterModal({
   const [kept, setKept] = useState(() => textList(node?.params.columns));
   const [rowColumn, setRowColumn] = useState(() => (typeof node?.params.row_column === "string" ? node.params.row_column : ""));
   const [valuesText, setValuesText] = useState(() => textList(node?.params.row_values).join("\n"));
+  const [dayColumn, setDayColumn] = useState(() => rangeColumn(FILTER_KIND, node?.params ?? {}));
   const [schemas, setSchemas] = useState<DefinitionVersion<SourceSchemaDefinition>[] | null>(null);
   const [sample, setSample] = useState<SourceRows | null>(null);
   const [path, setPath] = useState<string | null>(null);
@@ -127,6 +131,7 @@ function TableFilterModal({
   // shortcut: the sample shows the file's lines; after a "Gom nhóm" step its values are not grouped here.
   const grouped = upstream?.steps.some((step) => step.type === GROUP_KIND) ?? false;
   const lines = all;
+  const dateColumns = all.filter((c) => c.type === "DATE_TIME");
   const past = noSampleAfter(upstream?.steps ?? []);
   const toggle = (key: string, on: boolean) => setKept(all.map((c) => c.key).filter((k) => (k === key ? on : kept.includes(k))));
 
@@ -266,6 +271,21 @@ function TableFilterModal({
                     </FieldDescription>
                   </Field>
                 )}
+                <Field>
+                  <FieldLabel htmlFor={`${id}-days`}>Lọc theo khoảng ngày (không bắt buộc)</FieldLabel>
+                  <Select id={`${id}-days`} value={dayColumn} onChange={(event) => setDayColumn(event.target.value)} aria-label="Lọc theo khoảng ngày">
+                    <option value="">(giữ mọi ngày)</option>
+                    {dayColumn && !dateColumns.some((c) => c.key === dayColumn) && (
+                      <option value={dayColumn}>Cột đã chọn không còn: chọn lại</option>
+                    )}
+                    {dateColumns.map((column) => (
+                      <option key={column.key} value={column.key}>
+                        {column.label ?? column.key}
+                      </option>
+                    ))}
+                  </Select>
+                  {dayColumn && <FieldDescription>Từ ngày, Đến ngày chọn mỗi lần chạy, tính cả hai đầu.</FieldDescription>}
+                </Field>
               </FieldGroup>
             </>
           )}
@@ -278,7 +298,7 @@ function TableFilterModal({
             variant="default"
             disabled={!schema || keptCount === 0}
             onClick={() =>
-              onSave(filterParams(kept.filter((k) => all.some((c) => c.key === k)), rowColumn, parseValues(valuesText)))
+              onSave(filterParams(kept.filter((k) => all.some((c) => c.key === k)), rowColumn, parseValues(valuesText), dayColumn))
             }
           >
             Xong

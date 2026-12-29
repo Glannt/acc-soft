@@ -19,6 +19,7 @@ import { Badge } from "./Badge";
 import { SearchBox } from "./SearchBox";
 import { FilterField, FilterMenu, FilterSwitch } from "./FilterMenu";
 import { FindingPanel } from "./FindingPanel";
+import { usePagedRows } from "./ResultTable";
 import { Select } from "./Select";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
@@ -29,6 +30,10 @@ interface RunFindingsProps {
   run: AuditRun;
   /** CR-044 §5: rows a "Phân loại" step could not decide; not a clean result. */
   undecided: string;
+  /** Every finding, or those of one step. */
+  findings: Finding[];
+  /** A step in words, for the column that says where each finding was made. */
+  stepName: (nodeId: string) => string;
   /** A finding's review status changed (WF-098: reviewed in the Workflow tab). */
   onChanged: (finding: Finding) => void;
 }
@@ -38,20 +43,21 @@ interface RunFindingsProps {
  * review status; a row opens its detail to verify. Moved from the old
  * Đối soát tab. Every check ran in the Rust core; this only shows results.
  */
-export function RunFindings({ run, undecided, onChanged }: RunFindingsProps) {
-  const [errorsOnly, setErrorsOnly] = useState(run.errorCount > 0);
+export function RunFindings({ run, findings: all, undecided, stepName, onChanged }: RunFindingsProps) {
+  const [errorsOnly, setErrorsOnly] = useState(false);
   const [ruleFilter, setRuleFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [openFinding, setOpenFinding] = useState<string | null>(null);
   const [query, setQuery] = useState("");
 
-  const summary = useMemo(() => ruleSummary(run.findings), [run]);
+  const summary = useMemo(() => ruleSummary(all), [all]);
   const visible = useMemo(() => {
-    const findings = run.findings.filter(
+    const findings = all.filter(
       (finding) =>
         (statusFilter === "all" || finding.status === statusFilter) &&
         matchesSearch(query, [
           ruleLabel(finding.ruleCode, finding.title),
+          finding.nodeId && stepName(finding.nodeId),
           finding.invoiceCode,
           finding.record ?? findingLocation(finding),
           finding.message,
@@ -61,7 +67,11 @@ export function RunFindings({ run, undecided, onChanged }: RunFindingsProps) {
       (finding) =>
         (!errorsOnly || finding.severity === "ERROR") && (ruleFilter === "all" || finding.ruleCode === ruleFilter),
     );
-  }, [run, errorsOnly, ruleFilter, statusFilter, query]);
+  }, [all, errorsOnly, ruleFilter, statusFilter, query]);
+
+  const count = (severity: Finding["severity"]) => all.filter((finding) => finding.severity === severity).length;
+  const [errorCount, infoCount] = [count("ERROR"), count("INFO")];
+  const view = usePagedRows(visible.length);
 
   return (
     <section className="run-findings" aria-labelledby="run-findings-title">
@@ -71,37 +81,37 @@ export function RunFindings({ run, undecided, onChanged }: RunFindingsProps) {
       <div className="stat-strip">
         <div className="stat">
           <span className="stat-label">Lỗi cần xử lý</span>
-          <span className={`stat-value${run.errorCount > 0 ? " is-danger" : ""}`}>{formatNumber(run.errorCount)}</span>
+          <span className={`stat-value${errorCount > 0 ? " is-danger" : ""}`}>{formatNumber(errorCount)}</span>
           <span className="stat-caption">
             ngày {formatDate(run.businessDate)} · {formatDateTime(run.startedAt)}
           </span>
         </div>
         <div className="stat">
           <span className="stat-label">Thông tin</span>
-          <span className="stat-value">{formatNumber(run.infoCount)}</span>
+          <span className="stat-value">{formatNumber(infoCount)}</span>
           <span className="stat-caption">thiếu dữ liệu, cần xem thêm</span>
         </div>
         <div className="stat">
           <span className="stat-label">Tổng kết quả</span>
-          <span className="stat-value">{formatNumber(run.findings.length)}</span>
+          <span className="stat-value">{formatNumber(all.length)}</span>
           <span className="stat-caption">{policyLabel(run.policyVersion)}</span>
         </div>
       </div>
 
-      {run.findings.length > 0 && (
+      {all.length > 0 && (
         <div className="table-tools">
           <SearchBox value={query} onChange={setQuery} label="Tìm kết quả" placeholder="Tìm mã, quy tắc, nội dung…" />
           <FilterMenu
             active={[errorsOnly, ruleFilter !== "all", statusFilter !== "all"].filter(Boolean).length}
           >
             <FilterSwitch
-              label={`Chỉ lỗi (${formatNumber(run.errorCount)})`}
+              label={`Chỉ lỗi (${formatNumber(errorCount)})`}
               checked={errorsOnly}
               onChange={setErrorsOnly}
             />
             <FilterField label="Quy tắc">
               <Select aria-label="Lọc theo quy tắc" value={ruleFilter} onChange={(event) => setRuleFilter(event.target.value)}>
-                <option value="all">Mọi quy tắc ({formatNumber(run.findings.length)})</option>
+                <option value="all">Mọi quy tắc ({formatNumber(all.length)})</option>
                 {summary.map((item) => (
                   <option key={item.ruleCode} value={item.ruleCode}>
                     {item.label} ({formatNumber(item.total)})
@@ -136,14 +146,14 @@ export function RunFindings({ run, undecided, onChanged }: RunFindingsProps) {
 
       <div className="table-frame">
         {visible.length === 0 ? (
-          run.findings.length === 0 && undecided ? (
+          all.length === 0 && undecided ? (
             <Empty>
               <EmptyHeader>
                 <EmptyTitle>Không có kết quả nào</EmptyTitle>
                 <EmptyDescription>Còn {undecided} chưa đủ dữ liệu nên chưa kết luận được là không có chênh lệch.</EmptyDescription>
               </EmptyHeader>
             </Empty>
-          ) : run.findings.length === 0 ? (
+          ) : all.length === 0 ? (
             <Empty className="bg-in-wash" role="status">
               <EmptyHeader>
                 <EmptyTitle className="text-in-text">✓ Không phát hiện sai sót</EmptyTitle>
@@ -163,6 +173,7 @@ export function RunFindings({ run, undecided, onChanged }: RunFindingsProps) {
             <caption className="sr-only">Kết quả lần chạy ngày {formatDate(run.businessDate)}</caption>
             <thead>
               <tr>
+                <th scope="col">Bước</th>
                 <th scope="col">Mức</th>
                 <th scope="col">Xác minh</th>
                 <th scope="col">Quy tắc</th>
@@ -175,7 +186,7 @@ export function RunFindings({ run, undecided, onChanged }: RunFindingsProps) {
               </tr>
             </thead>
             <tbody>
-              {visible.map((finding, index) => (
+              {view.items.map(({ index }) => ({ index, finding: visible[index]! })).map(({ index, finding }) => (
                 <tr
                   key={finding.id || `${finding.ruleCode}-${index}`}
                   className="is-clickable"
@@ -189,6 +200,7 @@ export function RunFindings({ run, undecided, onChanged }: RunFindingsProps) {
                   }}
                   aria-label={`Mở chi tiết ${ruleLabel(finding.ruleCode, finding.title)} ${finding.invoiceCode ?? ""}`}
                 >
+                  <td>{finding.nodeId ? stepName(finding.nodeId) : "—"}</td>
                   <td>
                     <Badge tone={severityTone(finding.severity)}>{severityLabels[finding.severity]}</Badge>
                   </td>
@@ -213,6 +225,7 @@ export function RunFindings({ run, undecided, onChanged }: RunFindingsProps) {
           </table>
         )}
       </div>
+      {view.footer}
 
       {openFinding && (
         <FindingPanel findingId={openFinding} onClose={() => setOpenFinding(null)} onChanged={onChanged} />

@@ -2,7 +2,7 @@
 //! and the day audit run through a workflow (WF-014). Tables: migrations
 //! 0006–0007, all append-only.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -17,13 +17,18 @@ use workflow_engine::execute::{NodeRun, RunStatus};
 use workflow_engine::model::PortRef;
 use workflow_engine::{Node, ValidatedWorkflow, WorkflowError, validate_json, validate_partial};
 
+use crate::combine::{Choice, Conflict, DAY_MISSING, KEY_MISSING, Summary};
 use crate::definition_store::{self, DefinitionKind, DefinitionStatus, RunMode, StoredDefinition};
 use crate::finding::Finding;
 use crate::link::LinkPreview;
+use crate::passed::{RunRecords, records_of};
 use crate::read_files::ReadCache;
 use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
 use crate::skipped::{FolderRest, Skipped};
-use crate::workflow::{Branch, Data, DayRequest, ExcelInput, Used, WorkflowRun, run_workflow};
+use crate::workflow::{
+    Branch, Data, DayRequest, Days, ExcelInput, Ranged, Used, WorkflowRun, run_workflow,
+};
+use import_engine::source_schema::DOCUMENTS_TABLE;
 use import_engine::time::now_vietnam_iso;
 
 pub(crate) fn sha256(text: &str) -> String {
@@ -1189,6 +1194,8 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
         // The same definition versions, even if another one is active now.
         replay: replayed_definitions(&inputs),
         rest: known_rest(&inputs).ok_or_else(not_possible)?,
+        choices: choices_in(&inputs).ok_or_else(not_possible)?,
+        ranges: ranges_in(&inputs).ok_or_else(not_possible)?,
         ..DayRequest::default()
     };
     let started_at = now_vietnam_iso();
@@ -1198,6 +1205,8 @@ pub fn rerun(conn: &mut Connection, workflow_run_id: &str) -> Result<DayRun, Aud
         inputs.remove("problem_files");
         inputs.remove("branches");
         inputs.remove("skipped");
+        inputs.remove("combined");
+        inputs.remove("ranged");
     }
     add_happened(&mut inputs, &run.used);
     let origin = RunOrigin {
@@ -1227,6 +1236,8 @@ pub struct EditorRun {
     pub audit_run_id: Option<String>,
     /// What the run found, stored or not.
     pub findings: Vec<Finding>,
+    /// The records that passed every step, and those not decided.
+    pub records: RunRecords,
     /// CR-019: the finding codes each step produces, by step id, so the
     /// canvas can show a step's own findings.
     pub rule_codes: BTreeMap<String, Vec<String>>,
@@ -1249,6 +1260,12 @@ pub struct EditorRun {
     pub branches: BTreeMap<String, Vec<Branch>>,
     /// CR-046 §3.1: folder step → the files of its folder it did not read.
     pub skipped: BTreeMap<String, Vec<Skipped>>,
+    /// CMB-003: "Gộp các tệp" step → what it did.
+    pub combined: BTreeMap<String, Summary>,
+    /// CR-046 §3.3: "Lọc dòng" step → what its range of days left out.
+    pub ranged: BTreeMap<String, Ranged>,
+    /// CMB-003: what the user has to pick a file for before anything runs.
+    pub conflicts: BTreeMap<String, Vec<Conflict>>,
 }
 
 fn reconciles_of(run: &WorkflowRun) -> Vec<Arc<crate::user_steps::UserReconciled>> {
@@ -1270,6 +1287,8 @@ pub const FILTER_ROWS_SHOWN: usize = 500;
 #[derive(Debug, Clone)]
 pub struct FilterTable {
     pub node_id: String,
+    /// The output shown: "table", or another of "Gộp các tệp".
+    pub port: &'static str,
     pub file_name: String,
     /// Every file by its number in the rows (LNK-003); empty for totals.
     pub files: Vec<String>,
@@ -1327,6 +1346,7 @@ fn filter_table(node_id: &str, table: &crate::user_steps::UserTable, used: &Used
     let lines = &table.table;
     FilterTable {
         node_id: node_id.to_string(),
+        port: "table",
         file_name: crate::user_steps::file_names(&table.files),
         files: table.files.iter().map(|f| f.file_name.clone()).collect(),
         parts: table.parts.clone(),
@@ -1358,6 +1378,7 @@ fn totals_filter(node_id: &str, totals: &crate::user_steps::UserTotals) -> Filte
     };
     FilterTable {
         node_id: node_id.to_string(),
+        port: "table",
         file_name,
         files: Vec::new(),
         parts: Vec::new(),
@@ -1371,7 +1392,73 @@ fn totals_filter(node_id: &str, totals: &crate::user_steps::UserTotals) -> Filte
     }
 }
 
+/// CMB-003: the combined table, the duplicates, and the lines without a code or
+/// a day on their own, however far down the table they are.
+fn combined_tables(run: &WorkflowRun, node: &str) -> Vec<FilterTable> {
+    let combined = match run.report.output(node, "table") {
+        Some(Data::Table(table)) => table.as_ref(),
+        Some(Data::Tables(tables)) => match tables.iter().find(|t| t.key == DOCUMENTS_TABLE) {
+            Some(documents) => &documents.table,
+            None => return Vec::new(),
+        },
+        _ => return Vec::new(),
+    };
+    let mut shown = vec![filter_table(node, combined, &run.used)];
+    if let Some(Data::Table(duplicates)) = run.report.output(node, "duplicates") {
+        shown.push(FilterTable {
+            port: "duplicates",
+            ..filter_table(node, duplicates, &run.used)
+        });
+    }
+    for (port, code) in [("keyless", KEY_MISSING), ("undated", DAY_MISSING)] {
+        let issue = combined.table.issues.iter().find(|i| i.code == code);
+        let rows: HashSet<_> = issue.into_iter().flat_map(|i| &i.rows).collect();
+        let found = combined
+            .table
+            .records
+            .iter()
+            .filter(|r| rows.contains(&r.row));
+        let total = found.clone().count();
+        if total > 0 {
+            shown.push(FilterTable {
+                port,
+                total,
+                rows: found.take(FILTER_ROWS_SHOWN).cloned().collect(),
+                issues: Vec::new(),
+                ..filter_table(node, combined, &run.used)
+            });
+        }
+    }
+    shown
+}
+
+/// CR-046 §3.3: the lines a range of days left out, when there are any.
+fn left_out_tables(run: &WorkflowRun) -> impl Iterator<Item = FilterTable> {
+    run.used.left_out.iter().flat_map(move |(node, lists)| {
+        let shown = lists.iter().map(move |(port, table)| {
+            let kept = filter_table(node, table, &run.used);
+            let total = match (*port, run.used.ranged.get(node)) {
+                // Only the first of these lines are kept.
+                ("outside", Some(ranged)) => ranged.outside,
+                _ => kept.total,
+            };
+            FilterTable {
+                port,
+                total,
+                ..kept
+            }
+        });
+        shown.filter(|table| table.total > 0)
+    })
+}
+
 fn filters_of(run: &WorkflowRun) -> Vec<FilterTable> {
+    let combined = run
+        .report
+        .nodes
+        .iter()
+        .filter(|node| node.node_kind == "table.combine")
+        .flat_map(|node| combined_tables(run, &node.node_id));
     run.report
         .nodes
         .iter()
@@ -1394,6 +1481,8 @@ fn filters_of(run: &WorkflowRun) -> Vec<FilterTable> {
             Some(Data::Totals(totals)) => Some(totals_filter(&node.node_id, totals)),
             _ => None,
         })
+        .chain(combined)
+        .chain(left_out_tables(run))
         .collect()
 }
 
@@ -1469,10 +1558,15 @@ fn rule_codes_by_node(conn: &Connection, nodes: &[Node]) -> BTreeMap<String, Vec
 
 /// CR-023: what every check and reconcile step found, stored or not, even
 /// when another step failed.
-fn findings_of(run: &WorkflowRun) -> Vec<Finding> {
-    crate::workflow::gather(&run.report, false)
-        .map(|set| set.findings)
-        .unwrap_or_default()
+/// The findings of a run, and the records that passed or were not decided.
+fn judged_by(run: &WorkflowRun) -> (Vec<Finding>, RunRecords) {
+    let set = crate::workflow::gather(&run.report, false).unwrap_or_default();
+    let read = run.used.files.values().flatten();
+    let files = read
+        .map(|(_, file)| (file.sha256.clone(), file.file_name.clone()))
+        .collect();
+    let records = records_of(&set, files);
+    (set.findings, records)
 }
 
 /// Adds what the user-defined steps used to a run's inputs: the files (to
@@ -1531,6 +1625,29 @@ fn add_happened(inputs: &mut Value, used: &Used) {
     }
     if !used.skipped.is_empty() {
         inputs["skipped"] = json!(used.skipped);
+    }
+    if !used.combined.is_empty() {
+        inputs["combined"] = json!(used.combined);
+    }
+    if !used.ranged.is_empty() {
+        inputs["ranged"] = json!(used.ranged);
+    }
+}
+
+/// The files the user picked in a logged run. `None` when they cannot be read:
+/// the run must not be repeated without them.
+fn choices_in(inputs: &Value) -> Option<BTreeMap<String, Vec<Choice>>> {
+    match inputs.get("choices") {
+        None => Some(BTreeMap::new()),
+        Some(choices) => serde_json::from_value(choices.clone()).ok(),
+    }
+}
+
+/// The days picked in a logged run, likewise.
+fn ranges_in(inputs: &Value) -> Option<BTreeMap<String, Days>> {
+    match inputs.get("ranges") {
+        None => Some(BTreeMap::new()),
+        Some(ranges) => serde_json::from_value(ranges.clone()).ok(),
     }
 }
 
@@ -1645,9 +1762,15 @@ pub struct RunOptions {
     pub rest: BTreeMap<String, FolderRest>,
     /// CMB-002: the files the run dialog has read.
     pub cache: Option<Arc<ReadCache>>,
+    /// CMB-003: "Gộp các tệp" step → the files the user picked.
+    pub choices: BTreeMap<String, Vec<Choice>>,
+    /// CR-046 §3.3: "Lọc dòng" step → the days picked for this run.
+    pub ranges: BTreeMap<String, Days>,
 }
 
-/// [`run_from_editor`] with every option.
+/// [`run_from_editor`] with every option. While an order differs between
+/// files and no file is picked, nothing runs or is stored: the result only
+/// names the `conflicts`.
 ///
 /// # Errors
 ///
@@ -1670,8 +1793,13 @@ pub fn run_with(
         output_dir: options.output_dir,
         rest: options.rest,
         cache: options.cache,
+        choices: options.choices,
+        ranges: options.ranges,
         ..DayRequest::default()
     };
+    if let Some(waiting) = waiting_run(conn, key, version, &request)? {
+        return Ok(waiting);
+    }
     run_version(conn, key, version, request, options.store)
 }
 
@@ -1723,9 +1851,106 @@ pub fn save_editor_run(
         excel,
         replay: replayed_definitions(inputs),
         rest: known_rest(inputs).ok_or_else(|| refuse("RERUN_NOT_POSSIBLE"))?,
+        choices: choices_in(inputs).ok_or_else(|| refuse("RERUN_NOT_POSSIBLE"))?,
+        ranges: ranges_in(inputs).ok_or_else(|| refuse("RERUN_NOT_POSSIBLE"))?,
         ..DayRequest::default()
     };
     run_version(conn, key, version, request, true)
+}
+
+/// The conflicts of a run about to start, as its result; `None` when it can go
+/// on. Steps beside "Gộp các tệp" must not have written a workbook by then, so
+/// only the steps up to those run, and store nothing.
+fn waiting_run(
+    conn: &mut Connection,
+    key: &str,
+    version: i64,
+    request: &DayRequest,
+) -> Result<Option<EditorRun>, AuditError> {
+    let Some(id) = workflow_id(conn, key)? else {
+        return Ok(None);
+    };
+    // A version that is not there is told by the run itself.
+    match load_version(conn, &id, key, version) {
+        Ok(workflow) => conflicts_of(conn, &workflow.validated, request),
+        Err(_) => Ok(None),
+    }
+}
+
+fn conflicts_of(
+    conn: &mut Connection,
+    workflow: &ValidatedWorkflow,
+    request: &DayRequest,
+) -> Result<Option<EditorRun>, AuditError> {
+    let nodes = &workflow.workflow.nodes;
+    let combines: Vec<&str> = nodes
+        .iter()
+        .filter(|n| n.kind == "table.combine")
+        .map(|n| n.id.as_str())
+        .collect();
+    if combines.is_empty() {
+        return Ok(None);
+    }
+    let edges = &workflow.workflow.edges;
+    let mut kept: BTreeSet<&str> = combines.iter().copied().collect();
+    for step in combines {
+        kept.extend(crate::excel_export::steps_before(edges, step));
+    }
+    let part = only_steps(&workflow.workflow, &kept)?;
+    let request = DayRequest {
+        mode: RunMode::Trial,
+        output_dir: None,
+        ..request.clone()
+    };
+    let run = run_workflow(conn, &part, &request);
+    // Files changed since the choices were made: chosen again, before anything
+    // is stored or written.
+    let stale = run
+        .report
+        .nodes
+        .iter()
+        .any(|n| n.error_code.as_deref() == Some("COMBINE_CHOICE_INVALID"));
+    if run.used.conflicts.is_empty() && !stale {
+        return Ok(None);
+    }
+    Ok(Some(EditorRun {
+        mode: RunMode::Trial,
+        trial_reasons: Vec::new(),
+        status: RunStatus::Failed,
+        nodes: run.report.nodes,
+        workflow_run_id: None,
+        audit_run_id: None,
+        findings: Vec::new(),
+        records: RunRecords::default(),
+        rule_codes: BTreeMap::new(),
+        reconciles: Vec::new(),
+        filters: Vec::new(),
+        check_tables: Vec::new(),
+        inputs: None,
+        exported: Vec::new(),
+        problem_files: run.used.problem_files,
+        branches: BTreeMap::new(),
+        skipped: run.used.skipped,
+        combined: BTreeMap::new(),
+        ranged: BTreeMap::new(),
+        conflicts: run.used.conflicts,
+    }))
+}
+
+/// The workflow with only the steps `kept` and the edges between them.
+fn only_steps(
+    workflow: &workflow_engine::Workflow,
+    kept: &BTreeSet<&str>,
+) -> Result<ValidatedWorkflow, AuditError> {
+    let invalid = || AuditError::Workflow {
+        code: "WORKFLOW_INVALID".to_string(),
+    };
+    let mut part = workflow.clone();
+    part.edges
+        .retain(|e| kept.contains(e.from.node.as_str()) && kept.contains(e.to.node.as_str()));
+    part.nodes.retain(|n| kept.contains(n.id.as_str()));
+    let json = serde_json::to_string(&part).map_err(|_| invalid())?;
+    validate_partial(&json).map_err(|_| invalid())
 }
 
 fn run_version(
@@ -1761,6 +1986,12 @@ fn run_version(
     let run = run_workflow(conn, &workflow.validated, &request);
     let mut inputs = json!({ "sources": [] });
     add_used(&mut inputs, &run.used);
+    if !request.choices.is_empty() {
+        inputs["choices"] = json!(request.choices);
+    }
+    if !request.ranges.is_empty() {
+        inputs["ranges"] = json!(request.ranges);
+    }
     let workflow_run_id = if store {
         let origin = RunOrigin {
             trigger: "manual",
@@ -1775,11 +2006,13 @@ fn run_version(
     if let Some(code) = &run.store_error {
         return Err(missing(code));
     }
+    let (findings, records) = judged_by(&run);
     Ok(EditorRun {
         mode,
         trial_reasons: Vec::new(),
         status: run.report.status,
-        findings: findings_of(&run),
+        findings,
+        records,
         reconciles: reconciles_of(&run),
         filters: filters_of(&run),
         check_tables: checks_of(&run, &workflow.validated.workflow),
@@ -1792,6 +2025,9 @@ fn run_version(
         problem_files: run.used.problem_files,
         branches: run.used.branches,
         skipped: run.used.skipped,
+        combined: run.used.combined,
+        ranged: run.used.ranged,
+        conflicts: BTreeMap::new(),
     })
 }
 
@@ -1851,15 +2087,22 @@ pub fn run_draft_with(
     let mut request = trial_request(&validated, date, files);
     request.rest = options.rest;
     request.cache = options.cache;
+    request.choices = options.choices;
+    request.ranges = options.ranges;
+    if let Some(waiting) = conflicts_of(conn, &validated, &request)? {
+        return Ok(waiting);
+    }
     let rule_codes = rule_codes_by_node(conn, &validated.workflow.nodes);
     let run = run_workflow(conn, &validated, &request);
+    let (findings, records) = judged_by(&run);
     Ok(EditorRun {
         mode: RunMode::Trial,
         trial_reasons: vec![
             "Chạy thử bản đang sửa: không lưu kết quả, không ghi lần chạy.".to_string(),
         ],
         status: run.report.status,
-        findings: findings_of(&run),
+        findings,
+        records,
         reconciles: reconciles_of(&run),
         filters: filters_of(&run),
         check_tables: checks_of(&run, &validated.workflow),
@@ -1872,6 +2115,9 @@ pub fn run_draft_with(
         problem_files: run.used.problem_files,
         branches: run.used.branches,
         skipped: run.used.skipped,
+        combined: run.used.combined,
+        ranged: run.used.ranged,
+        conflicts: BTreeMap::new(),
     })
 }
 
@@ -1895,6 +2141,14 @@ pub fn preview_link(
     };
     let invalid = |_| refuse("WORKFLOW_INVALID");
     let mut workflow = validate_partial(definition).map_err(invalid)?.workflow;
+    // The days are picked when it runs: the preview looks at all of them.
+    for filter in workflow
+        .nodes
+        .iter_mut()
+        .filter(|n| n.kind == "table.filter")
+    {
+        filter.params.remove("range_column");
+    }
     let node = workflow
         .nodes
         .iter()
@@ -1911,17 +2165,7 @@ pub fn preview_link(
     };
     let (left, right) = (port("left")?, port("right")?);
     let before = crate::excel_export::steps_before(&workflow.edges, step);
-    let kept = |id: &str| before.contains(id);
-    let edges = workflow
-        .edges
-        .iter()
-        .filter(|e| kept(&e.from.node) && kept(&e.to.node))
-        .cloned()
-        .collect();
-    workflow.nodes.retain(|n| kept(&n.id));
-    workflow.edges = edges;
-    let json = serde_json::to_string(&workflow).map_err(|_| refuse("WORKFLOW_INVALID"))?;
-    let validated = validate_partial(&json).map_err(invalid)?;
+    let validated = only_steps(&workflow, &before)?;
     let request = trial_request(&validated, "", files);
     let run = run_workflow(conn, &validated, &request);
     if let Some(code) = run
@@ -2278,6 +2522,10 @@ pub struct RunInputs {
     pub sources: Vec<SourceUsed>,
     /// CR-046 §3.1: the files left out, of every folder step.
     pub skipped: Vec<Skipped>,
+    /// CMB-003: "Gộp các tệp" step → what it did.
+    pub combined: BTreeMap<String, Summary>,
+    /// CR-046 §3.3: "Lọc dòng" step → what its range of days left out.
+    pub ranged: BTreeMap<String, Ranged>,
 }
 
 /// A logged run with its steps and its own copy of what it ran (CR-041).
@@ -2342,6 +2590,8 @@ fn inputs_from(json: &Value) -> RunInputs {
             .into_values()
             .flatten()
             .collect(),
+        combined: serde_json::from_value(json["combined"].clone()).unwrap_or_default(),
+        ranged: serde_json::from_value(json["ranged"].clone()).unwrap_or_default(),
     }
 }
 

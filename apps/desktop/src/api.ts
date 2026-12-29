@@ -11,6 +11,8 @@ import type {
   DefinitionVersion,
   EditorRun,
   FileSummary,
+  CombineChoice,
+  RunDays,
   LeftOutFiles,
   ScannedFile,
   SourceSchemaDefinition,
@@ -34,6 +36,7 @@ import type {
   Finding,
   FindingDetail,
   ReviewStatus,
+  RunRecords,
   RunResults,
   WorkbookColumns,
   WorkflowCatalog,
@@ -189,6 +192,10 @@ export async function readRunFiles(
   schema: string,
   schemaVersion: number | null,
   paths: string[],
+  /** "Lấy cả thư mục": also the columns not declared, as the run reads them. */
+  combine: boolean,
+  /** The column "Gộp các tệp" takes the day from. */
+  dateColumn: string | null,
   onProgress: (done: number) => void,
 ): Promise<FileSummary[]> {
   if (!isDesktop) {
@@ -200,7 +207,7 @@ export async function readRunFiles(
     }
   });
   try {
-    return await invoke<FileSummary[]>("read_run_files", { step, schema, schemaVersion, paths });
+    return await invoke<FileSummary[]>("read_run_files", { step, schema, schemaVersion, paths, combine, dateColumn });
   } finally {
     stop();
   }
@@ -223,6 +230,11 @@ export function loadAuditRun(runId: string): Promise<AuditRun> {
 /** WF-093: a stored run's reconciliation tables and its checks by record. */
 export function loadRunResults(runId: string): Promise<RunResults> {
   return isDesktop ? invoke<RunResults>("load_run_results", { runId }) : mock.loadRunResults(runId);
+}
+
+/** The records of a stored run that passed or were not decided, or those of its step `nodeId`. */
+export function loadRunRecords(runId: string, nodeId: string | null): Promise<RunRecords> {
+  return isDesktop ? invoke<RunRecords>("load_run_records", { runId, nodeId }) : mock.loadRunRecords(runId, nodeId);
 }
 
 /** One finding with its bill, report rows and review history (APP-010). */
@@ -611,10 +623,12 @@ export function runWorkflowDraft(
   date: string,
   files: Record<string, string[]>,
   leftOut: Record<string, LeftOutFiles> = {},
+  choices: Record<string, CombineChoice[]> = {},
+  ranges: Record<string, RunDays> = {},
 ): Promise<EditorRun> {
   return isDesktop
-    ? invoke<EditorRun>("run_workflow_draft", { definition, date, files, leftOut })
-    : mock.runWorkflowDraft(definition, date, files, leftOut);
+    ? invoke<EditorRun>("run_workflow_draft", { definition, date, files, options: { leftOut, choices, ranges } })
+    : mock.runWorkflowDraft(definition, date, files, leftOut, choices, ranges);
 }
 
 /**
@@ -629,9 +643,11 @@ export function runWorkflowFromEditor(
   store = false,
   outputDir: string | null = null,
   leftOut: Record<string, LeftOutFiles> = {},
+  choices: Record<string, CombineChoice[]> = {},
+  ranges: Record<string, RunDays> = {},
 ): Promise<EditorRun> {
   return isDesktop
-    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, options: { store, outputDir, leftOut } })
-    : mock.runWorkflowFromEditor(key, version, date, files, leftOut, store);
+    ? invoke<EditorRun>("run_workflow_from_editor", { key, version, date, files, options: { store, outputDir, leftOut, choices, ranges } })
+    : mock.runWorkflowFromEditor(key, version, date, files, leftOut, store, choices, ranges);
 }
 

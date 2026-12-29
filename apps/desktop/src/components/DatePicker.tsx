@@ -20,6 +20,7 @@ export function DatePicker({
   id: string;
   /** The label's id: the button is named by it and by the day shown. */
   labelId: string;
+  /** "" when no day is picked yet. */
   value: string;
   /** The business day now (Vietnam), not the computer's. */
   today: string;
@@ -27,7 +28,7 @@ export function DatePicker({
   onChange: (day: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const selected = fromIsoDay(value);
+  const selected = value ? fromIsoDay(value) : undefined;
   const now = fromIsoDay(today);
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -39,7 +40,7 @@ export function DatePicker({
           aria-labelledby={`${labelId} ${id}`}
           disabled={disabled}
         >
-          {formatDate(value)}
+          {value ? formatDate(value) : "Chọn ngày"}
           <CalendarIcon aria-hidden />
         </Button>
       </PopoverTrigger>

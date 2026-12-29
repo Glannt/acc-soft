@@ -1,14 +1,7 @@
 // Presentation helpers for the Workflow tab (WF-030, WF-031). Layout and
 // wording only: what each step does and its results come from the Rust core.
 
-import type {
-  Finding,
-  NodeRunStatus,
-  WorkflowGraph,
-  WorkflowNodeRun,
-  WorkflowRunStatus,
-  WorkflowVersion,
-} from "../types";
+import type { NodeRunStatus, WorkflowGraph, WorkflowNodeRun, WorkflowRunStatus, WorkflowVersion } from "../types";
 import type { Tone } from "./format";
 
 export const NODE_WIDTH = 196;
@@ -143,6 +136,12 @@ const stepCodes: Record<string, string> = {
   HEADER_MISSING: "Tệp không có dòng tiêu đề như khai báo cột",
   COLUMN_MISSING: "Tệp thiếu cột bắt buộc trong khai báo cột",
   SHEET_EMPTY: "Trang tính trống",
+  // CMB-003: "Gộp các tệp".
+  COMBINE_CONFLICTS: "Có đơn khác nội dung giữa các tệp; chọn tệp cho từng đơn rồi chạy lại",
+  COMBINE_CHOICE_INVALID: "Tệp đã thay đổi sau khi chọn; chọn lại tệp cho các đơn trùng",
+  COMBINE_KEY_COLUMN_UNKNOWN: "Bước Gộp các tệp chưa chọn cột nhận ra đơn trùng, hoặc khai báo không còn cột đó",
+  COMBINE_DATE_COLUMN_UNKNOWN: "Bước Gộp các tệp chưa chọn cột ngày, hoặc khai báo không còn cột đó",
+  COMBINE_COLUMN_EXISTS: "Khai báo cột có cột trùng mã với cột bước Gộp các tệp thêm vào (ten_tep, ngay_giao_dich, ly_do, giu_o_tep, cot_khac); đổi mã cột đó",
   IMPORT_SPREADSHEET_UNREADABLE: "Không mở được tệp Excel này",
   IMPORT_REQUIRED_FIELD_MISSING: "Tệp không có trang tính đã khai báo",
   FILE_IO_ERROR: "Không đọc được tệp; kiểm tra tệp còn đó và bạn có quyền mở",
@@ -177,6 +176,9 @@ const stepCodes: Record<string, string> = {
   GROUP_SPLIT_INVALID: "Bước Gom dòng tách thành cột chưa có cột số để cộng",
   GROUP_COLUMN_EXISTS: "Bước Gom dòng ra hai cột cùng mã; mở bước, bỏ bớt một cột",
   FILTER_COLUMN_UNKNOWN: "Bước Lọc dòng chọn một cột bảng vào không có (hoặc một bước Lọc dòng trước đã bỏ cột đó)",
+  FILTER_RANGE_MISSING: "Chưa chọn Từ ngày, Đến ngày cho bước Lọc dòng theo khoảng ngày",
+  FILTER_RANGE_INVALID: "Khoảng ngày của bước Lọc dòng không đúng: Từ ngày phải trước hoặc bằng Đến ngày",
+  FILTER_RANGE_COLUMN_INVALID: "Cột lọc theo khoảng ngày không phải cột Ngày giờ; mở bước Lọc dòng, chọn lại cột",
   FILTER_ROWS_INCOMPLETE: "Bước Lọc dòng có cột lọc dòng nhưng chưa có giá trị cần giữ (hoặc ngược lại)",
   // CR-044 §5: "Phân loại".
   CLASSES_CHANGED: "Các loại của bước không còn khớp điều kiện đã lưu; mở bước Phân loại, xem lại rồi bấm Lưu",
@@ -235,13 +237,10 @@ export function formatDuration(ms: number): string {
   return `${(ms / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} s`;
 }
 
-/** Findings a rule step produced, by the codes the core says it produces. */
-export function findingsOfStep(findings: Finding[], step: WorkflowNodeRun): Finding[] {
-  if (step.ruleCodes.length === 0) {
-    return [];
-  }
+/** Findings a step made: by the step they name, else (old runs) by the codes the core says it produces. */
+export function findingsOfStep<F extends { ruleCode: string; nodeId?: string | null }>(findings: F[], step: { nodeId: string; ruleCodes: string[] }): F[] {
   const codes = new Set(step.ruleCodes);
-  return findings.filter((finding) => codes.has(finding.ruleCode));
+  return findings.filter((finding) => (finding.nodeId ? finding.nodeId === step.nodeId : codes.has(finding.ruleCode)));
 }
 
 export function shortHash(sha256: string): string {
@@ -264,3 +263,7 @@ export function stepFamily(kind: string): StepFamily {
   }
   return head === "output" ? "output" : "flow";
 }
+
+/** Steps that judge records and gave no result in a run. */
+export const silentChecks = (steps: { nodeId: string; nodeKind: string; status: string }[]): string[] =>
+  steps.filter((step) => ["check.criteria", "reconcile.tables"].includes(step.nodeKind) && step.status !== "SUCCEEDED").map((step) => step.nodeId);

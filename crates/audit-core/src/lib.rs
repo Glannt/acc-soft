@@ -6,6 +6,7 @@
 //!
 //! The old fixed rules of CR-001 were replaced by user-built workflows: `docs/history.md` §12.
 
+pub mod combine;
 pub mod compare;
 pub mod criteria;
 pub mod definition_store;
@@ -15,6 +16,7 @@ pub mod grouping_migration;
 pub mod input;
 pub mod link;
 pub mod operators;
+pub mod passed;
 pub mod read_files;
 pub mod reconcile_profile;
 pub mod reconcile_tables;

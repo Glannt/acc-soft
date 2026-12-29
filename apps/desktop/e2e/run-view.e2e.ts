@@ -29,9 +29,9 @@ test("a run has its own page: name, version, steps and tables, no toolbar", asyn
   // CR-022: the diagram on the left with each step's result, the results on the right.
   await expect(stage(page).locator(".wf-node").first()).toBeVisible();
   await expect(page.getByRole("separator", { name: "Kéo để đổi độ rộng hai khung" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Bảng kết quả theo đơn" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Bảng đối soát" })).toBeVisible();
   // A result table shows one page; its page size is picked under it (5–100).
-  const results = page.getByRole("region", { name: "Bảng kết quả theo đơn" });
+  const results = page.getByRole("region", { name: "Bảng đối soát" });
   await expect(results.getByRole("combobox", { name: "Số dòng mỗi trang" }).first()).toHaveText(/10/);
   await expect(page.getByRole("button", { name: "Chạy lại" })).toBeVisible();
 
@@ -51,7 +51,7 @@ test("← Sơ đồ goes back to the workflow and version", async ({ page }) => 
   // WF-161: back on the tab the run was opened from (CR-035: Lịch sử).
   await expect(page.getByRole("tab", { name: "Lịch sử" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("combobox", { name: "Phiên bản sơ đồ" })).toHaveAttribute("data-value", version);
-  await expect(page.getByRole("region", { name: "Bảng kết quả theo đơn" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Bảng đối soát" })).toHaveCount(0);
 });
 
 test("Esc on the run page lets go of the step, then leaves", async ({ page }) => {

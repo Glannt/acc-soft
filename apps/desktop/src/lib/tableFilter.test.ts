@@ -50,6 +50,7 @@ describe("filter parameters", () => {
     expect(filterParams(["a"], "loai", ["Hóa đơn"])).toEqual({ columns: ["a"], row_column: "loai", row_values: ["Hóa đơn"] });
     expect(filterParams(["a"], "loai", [])).toEqual({ columns: ["a"] });
     expect(filterParams(["a"], "", ["x"])).toEqual({ columns: ["a"] });
+    expect(filterParams(["a"], "", [], "ngay")).toEqual({ columns: ["a"], range_column: "ngay" });
   });
 
   it("reads only strings from a list parameter", () => {

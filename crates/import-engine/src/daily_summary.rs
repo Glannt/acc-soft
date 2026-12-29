@@ -238,6 +238,16 @@ pub(crate) fn sale_day(
     Some((row, text, day))
 }
 
+/// The report's "Chi nhánh", as [`read_metadata`] takes it.
+pub(crate) fn branch(range: &Range<Data>, code_col: u32) -> Option<String> {
+    let (start_row, _) = range.start()?;
+    let (end_row, _) = range.end()?;
+    (start_row..=end_row).rev().find_map(|row| {
+        let text = text_at(range, row, code_col)?;
+        after_label(&text, "Chi nhánh:").map(str::to_string)
+    })
+}
+
 fn after_label<'a>(value: &'a str, label: &str) -> Option<&'a str> {
     value
         .strip_prefix(label)

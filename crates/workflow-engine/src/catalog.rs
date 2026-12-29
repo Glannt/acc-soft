@@ -20,6 +20,9 @@ pub enum DataType {
     ReturnDetail,
     /// Rows of a user-defined Excel file read through its schema (ADR-012).
     SourceTable,
+    /// The files of a folder, read and not yet combined (CR-046): only
+    /// `table.combine` takes them.
+    SourceFiles,
     /// One row per key from a reconcile node (ADR-012 §2).
     ReconcileTable,
     Findings,
@@ -38,6 +41,7 @@ impl DataType {
             Self::InvoiceDetail => "Chi tiết hóa đơn",
             Self::ReturnDetail => "Trả hàng",
             Self::SourceTable => "Bảng từ tệp Excel",
+            Self::SourceFiles => "Danh sách tệp",
             Self::ReconcileTable => "Bảng đối soát",
             Self::Findings => "Kết quả đối soát",
             Self::Signal => "Tín hiệu",
@@ -316,6 +320,56 @@ pub const CATALOG: &[NodeSpec] = &[
         ],
     },
     NodeSpec {
+        kind: "source.files",
+        label: "Lấy cả thư mục",
+        description: "Khi dữ liệu nằm trong nhiều tệp cùng mẫu cột. Tên tệp đặt thế nào cũng được, ngày lấy từ dữ liệu.",
+        excel: Some("Get Data › From Folder"),
+        guide: "lay-ca-thu-muc",
+        status: NodeStatus::Available,
+        inputs: NEEDS_START,
+        outputs: &[output("files", DataType::SourceFiles)],
+        params: &[
+            ParamSpec {
+                name: "schema",
+                label: "Khai báo cột",
+                kind: ParamKind::Text { max: 64 },
+                required: true,
+            },
+            version("schema_version", "Phiên bản khai báo cột"),
+        ],
+    },
+    NodeSpec {
+        kind: "table.combine",
+        label: "Gộp các tệp",
+        description: "Nối các tệp của Lấy cả thư mục thành một bảng. Đơn có ở nhiều tệp chỉ giữ một.",
+        excel: Some("Combine Files"),
+        guide: "gop-cac-tep",
+        status: NodeStatus::Available,
+        inputs: &[input("files", DataType::SourceFiles)],
+        outputs: &[
+            labelled("table", "Bảng đã gộp", DataType::SourceTable),
+            labelled("duplicates", "Đơn trùng", DataType::SourceTable),
+        ],
+        // Neither is given for an end-of-day report: they are fixed there.
+        params: &[
+            ParamSpec {
+                name: "date_column",
+                label: "Cột ngày",
+                kind: ParamKind::Text { max: 64 },
+                required: false,
+            },
+            ParamSpec {
+                name: "duplicate_key",
+                label: "Nhận ra đơn trùng theo",
+                kind: ParamKind::List {
+                    max_items: 3,
+                    max_chars: 64,
+                },
+                required: false,
+            },
+        ],
+    },
+    NodeSpec {
         kind: "source.folder",
         label: "Thư mục Excel",
         description: "Khi có nhiều tệp cùng mẫu cột và tên tệp có ngày. Chạy riêng từng ngày hoặc gộp thành một bảng.",
@@ -456,6 +510,13 @@ pub const CATALOG: &[NodeSpec] = &[
                     max_items: 50,
                     max_chars: 200,
                 },
+                required: false,
+            },
+            // The days themselves are picked for each run, not kept here.
+            ParamSpec {
+                name: "range_column",
+                label: "Lọc theo khoảng ngày",
+                kind: ParamKind::Text { max: 64 },
                 required: false,
             },
             table_param("table", "Bảng"),
@@ -757,10 +818,11 @@ pub fn parse_color(value: &str) -> Option<u32> {
 }
 
 /// Whether a step reads one workbook given for the run: "Tệp Excel", or
-/// "Thư mục Excel" (CR-042 §4: that day's file of the folder).
+/// "Thư mục Excel" (CR-042 §4: that day's file of the folder), or several,
+/// "Lấy cả thư mục".
 #[must_use]
 pub fn reads_workbook(kind: &str) -> bool {
-    matches!(kind, "source.excel" | "source.folder")
+    matches!(kind, "source.excel" | "source.folder" | "source.files")
 }
 
 /// LNK-003: whether a step reads the days of its folder into one table.

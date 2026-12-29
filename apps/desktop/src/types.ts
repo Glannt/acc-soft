@@ -73,6 +73,8 @@ export interface Finding {
   origin?: string | null;
   /** The record a user check flagged: its row, group or reconciliation key. */
   record?: string | null;
+  /** The step that made it; absent in runs of the old fixed rules. */
+  nodeId?: string | null;
 }
 
 export interface AuditRun {
@@ -400,6 +402,10 @@ export interface WorkflowInputs {
   sources: WorkflowSource[];
   /** CR-046 §3.1: the files of the folders the run did not read. */
   skipped?: SkippedFile[];
+  /** CMB-003: "Gộp các tệp" step → what it did. */
+  combined?: Record<string, CombineSummary>;
+  /** CR-046 §3.3: "Lọc dòng" step → what its range of days left out. */
+  ranged?: Record<string, RangedDays>;
 }
 
 /** A run with each step and the version it ran (WF-031). */
@@ -431,6 +437,7 @@ export type WorkflowDataType =
   | "INVOICE_DETAIL"
   | "RETURN_DETAIL"
   | "SOURCE_TABLE"
+  | "SOURCE_FILES"
   | "RECONCILE_TABLE"
   | "FINDINGS"
   | "SIGNAL";
@@ -1020,7 +1027,23 @@ export interface EditorRunFinding {
   message: string;
   origin: string | null;
   record: string | null;
+  /** The step that made it. */
+  nodeId?: string | null;
   sources: { fileName: string; sheet: string; rows: number[] }[];
+}
+
+/** The records of a run that no finding is about (`passed.rs`). */
+export interface RunRecords {
+  /** Every step that judged them passed them. */
+  passed: ListedRecords;
+  /** Not enough data, or a difference the set does not ask to report. */
+  undecided: ListedRecords;
+}
+
+export interface ListedRecords {
+  total: number;
+  /** The first ones; `total` counts them all. */
+  records: { label: string; steps: string[]; sources: { file_name: string; rows: number[] }[] }[];
 }
 
 /** CR-042 §4: a workbook in a picked folder and the day its name gives (`null`: none, or two). */
@@ -1041,6 +1064,8 @@ export interface EditorRun {
   workflowRunId: string | null;
   auditRunId: string | null;
   findings: EditorRunFinding[];
+  /** The records that passed every step, and those not decided. */
+  records?: RunRecords;
   /** CR-022: each "Đối soát" step's table and the checks by record, as a stored run shows them. */
   reconciles: RunReconcile[];
   checks: RunCheck[];
@@ -1054,6 +1079,59 @@ export interface EditorRun {
   inputs?: unknown;
   /** CR-046 §3.1: the files of the folders this run did not read. */
   skipped?: SkippedFile[];
+  /** CMB-003: "Gộp các tệp" step → what it did. */
+  combined?: Record<string, CombineSummary>;
+  /** CR-046 §3.3: "Lọc dòng" step → what its range of days left out. */
+  ranged?: Record<string, RangedDays>;
+  /** CMB-003: when not empty nothing ran: the user picks a file for each. */
+  conflicts?: Record<string, CombineConflict[]>;
+}
+
+/** CMB-003: an order, or the totals of an end-of-day report, found in several files. */
+export type CombineSubject = "ORDER" | "REPORT";
+
+/** The file picked for one of them, by its SHA-256. */
+export interface CombineChoice {
+  subject: CombineSubject;
+  key: string[];
+  sha256: string;
+}
+
+export interface CombineConflict {
+  subject: CombineSubject;
+  key: string[];
+  /** The day of its first line. */
+  day: string | null;
+  /** Empty when only the code is told (after the first 50). */
+  columns: { label: string; differs: boolean }[];
+  files: { fileName: string; sha256: string; total: number; rows: { row: number; same: boolean; cells: (string | null)[] }[] }[];
+}
+
+/** What a "Gộp các tệp" step did, kept with the run. */
+/** The days picked for a step in one run, both ends in them. */
+export interface RunDays {
+  from: string;
+  to: string;
+}
+
+/** What a range of days left out; `first`, `last`: the days the table has. */
+export interface RangedDays extends RunDays {
+  kept: number;
+  outside: number;
+  undated: number;
+  first: string | null;
+  last: string | null;
+}
+
+export interface CombineSummary {
+  files: number;
+  /** Files of the folder not read. */
+  left_out: number;
+  identical: number;
+  chosen: { subject: CombineSubject; key: string[]; file_name: string }[];
+  keyless: number;
+  undated: number;
+  extra: { label: string; files: string[] }[];
 }
 
 /** CMB-002: a file of a picked folder as read before the run; days come from its lines, never its name. */
@@ -1069,7 +1147,7 @@ export interface FileSummary {
 }
 
 /** Why a run left a file out (CR-046 §3.1). */
-export type SkipReason = "UNTICKED" | "OTHER_PICKED" | "NAME_FILTER" | "NO_DAY_IN_NAME" | "OTHER_DAY" | "BROKEN";
+export type SkipReason = "UNTICKED" | "OTHER_PICKED" | "NAME_FILTER" | "NO_DAY_IN_NAME" | "OTHER_DAY" | "IDENTICAL" | "BROKEN";
 
 /** The files of one step's folder a run over `from`–`to` leaves out. */
 export interface LeftOutFiles {
@@ -1228,6 +1306,8 @@ export interface CheckRecordResult {
 /** CR-023: a "Lọc bảng" step's kept columns and first lines after a run. */
 export interface FilterTable {
   nodeId: string;
+  /** CMB-003: "table", or another list of "Gộp các tệp": "duplicates", "keyless", "undated". */
+  port?: string;
   fileName: string;
   /** Every file by its number in the rows; absent in runs saved before CR-044. */
   files?: string[];

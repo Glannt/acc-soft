@@ -4,6 +4,7 @@ import { filesOfDay } from "./folderDays";
 import { filesInRange } from "./mergedDays";
 import type { RangeChoice } from "./mergedDays";
 import { formatDate, formatNumber } from "./format";
+import { matchesSearch } from "./search";
 
 // CR-046 §3.1: the files of a folder a run leaves out. The core opens them to
 // learn their days and decides what they affect; here they are only listed.
@@ -49,8 +50,9 @@ const reasonText: Record<SkipReason, string> = {
   UNTICKED: "bỏ chọn",
   OTHER_PICKED: "đã chọn tệp khác cho ngày này",
   NAME_FILTER: "tên không chứa chữ đã nhập",
-  NO_DAY_IN_NAME: "tên không rõ một ngày",
-  OTHER_DAY: "tên tệp ghi ngày khác",
+  NO_DAY_IN_NAME: "không rõ một ngày",
+  OTHER_DAY: "tệp của ngày khác",
+  IDENTICAL: "giống hệt một tệp khác, chỉ đọc một",
   BROKEN: "không mở được",
 };
 
@@ -77,5 +79,34 @@ export function skippedText(files: SkippedFile[]): { gaps: string[]; named: stri
     // One folder picked for two steps names a file once.
     gaps: [...new Set(files.filter((file) => file.affects).map(gap))],
     named: [...new Set(files.filter((file) => !file.affects).map((file) => `${file.fileName} (${reasonText[file.reason]})`))],
+  };
+}
+
+/** Every day: "Lấy cả thư mục" has no range, so any line of a file left out is a gap. */
+const ALWAYS = { from: "0001-01-01", to: "9999-12-31" };
+
+/** What the user picked for a "Lấy cả thư mục" folder. */
+export interface FolderPick {
+  /** Only files whose name contains this. */
+  name?: string;
+  /** Paths unticked. */
+  off?: string[];
+  /** Of `off`: those a check could not read, left out by the app and not by the user. */
+  broken?: string[];
+}
+
+/** CMB-003: the files a "Lấy cả thư mục" step reads, whatever their names, and those it leaves out. */
+export function pickedFiles(files: ScannedFile[], { name = "", off = [], broken = [] }: FolderPick = {}): { read: ScannedFile[]; leftOut: LeftOutFiles } {
+  const named = files.filter((file) => matchesSearch(name, [file.name]));
+  return {
+    read: named.filter((file) => !off.includes(file.path)),
+    leftOut: {
+      ...ALWAYS,
+      files: [
+        ...left(named.filter((file) => off.includes(file.path) && !broken.includes(file.path)), "UNTICKED"),
+        ...left(named.filter((file) => off.includes(file.path) && broken.includes(file.path)), "BROKEN"),
+        ...left(files.filter((file) => !named.includes(file)), "NAME_FILTER"),
+      ],
+    },
   };
 }

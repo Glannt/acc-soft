@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ScannedFile, SkippedFile } from "../types";
 import { daysOf } from "./folderDays";
-import { leftOutOfDay, leftOutOfRange, skippedText } from "./skippedFiles";
+import { leftOutOfDay, leftOutOfRange, skippedText, pickedFiles } from "./skippedFiles";
 
 const file = (name: string, first: string | null, last = first): ScannedFile => ({
   path: `C:/x/${name}`,
@@ -64,4 +64,11 @@ describe("files left out of a run (CR-046 §3.1)", () => {
     ]);
     expect(named).toEqual(["d.xlsx (tên không chứa chữ đã nhập)"]);
   });
+});
+
+it("a file a check could not read is told as such, not as unticked", () => {
+  const file = (name: string) => ({ path: name, name, date: null, days: null });
+  const { read, leftOut } = pickedFiles([file("a"), file("b"), file("c")], { off: ["b", "c"], broken: ["c"] });
+  expect(read.map((f) => f.name)).toEqual(["a"]);
+  expect(leftOut.files).toEqual([{ path: "b", reason: "UNTICKED" }, { path: "c", reason: "BROKEN" }]);
 });

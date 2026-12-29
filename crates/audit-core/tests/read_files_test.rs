@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use audit_core::read_files::{FileSummary, ReadCache, read_file, summarize};
+use audit_core::read_files::{Columns, FileSummary, ReadCache, read_file, summarize};
 use import_engine::source_schema::SourceSchema;
 use rust_xlsxwriter::Workbook;
 use serde_json::json;
@@ -53,7 +53,7 @@ fn the_name_of_a_file_says_nothing_about_its_days() {
     let read = |name: &str| {
         let path = dir.path().join(name);
         workbook(&path, "Mã đơn", &LINES);
-        summarize(&path, &schema(), "v1", &opened())
+        summarize(&path, &schema(), "v1", Columns::Declared, None, &opened())
     };
     let first = read("HD 9.9.2026.xlsx");
     assert_eq!(
@@ -80,7 +80,9 @@ fn the_name_of_a_file_says_nothing_about_its_days() {
 #[test]
 fn a_file_that_cannot_be_used_says_why() {
     let dir = tempfile::tempdir().unwrap();
-    let code = |path: PathBuf| summarize(&path, &schema(), "v1", &opened()).error_code;
+    let code = |path: PathBuf| {
+        summarize(&path, &schema(), "v1", Columns::Declared, None, &opened()).error_code
+    };
     let other = dir.path().join("TH.xlsx");
     workbook(&other, "Phiếu", &LINES);
     assert_eq!(code(other), Some("HEADER_NOT_FOUND"));
@@ -96,7 +98,17 @@ fn a_file_is_read_again_only_when_it_or_the_declaration_changed() {
     let path = dir.path().join("a.xlsx");
     workbook(&path, "Mã đơn", &LINES);
     let cache = opened();
-    let read = |version: &str| read_file(&path, &schema(), version, None, Some(&cache)).unwrap();
+    let read = |version: &str| {
+        read_file(
+            &path,
+            &schema(),
+            version,
+            Columns::Declared,
+            None,
+            Some(&cache),
+        )
+        .unwrap()
+    };
     let first = read("v1");
     assert!(Arc::ptr_eq(&first, &read("v1")));
     assert!(!Arc::ptr_eq(&first, &read("v2")));
@@ -106,7 +118,14 @@ fn a_file_is_read_again_only_when_it_or_the_declaration_changed() {
     assert_eq!(changed.tables[0].table.records.len(), 1);
     // The run asked for the file as it was: it is refused, not read as is.
     let expected = Some(first.sha256.as_str());
-    let refused = read_file(&path, &schema(), "v1", expected, Some(&cache));
+    let refused = read_file(
+        &path,
+        &schema(),
+        "v1",
+        Columns::Declared,
+        expected,
+        Some(&cache),
+    );
     assert_eq!(refused.unwrap_err(), "SOURCE_FILE_CHANGED");
 
     cache.close();

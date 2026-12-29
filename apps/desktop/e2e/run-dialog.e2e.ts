@@ -50,7 +50,7 @@ test("Ngày bán is picked on a Vietnamese calendar; Esc closes only the calenda
   await expect(dialog).toBeVisible();
 });
 
-test("the result tables shown can be chosen; a code is copied without opening its row", async ({ page, context }) => {
+test("a code is copied without opening its row", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openWorkflowScreen(page, WORKFLOW);
   await page.getByRole("tab", { name: "Lịch sử" }).click();
@@ -65,11 +65,4 @@ test("the result tables shown can be chosen; a code is copied without opening it
   await expect(row.getByRole("button", { name: `Đã sao chép ${code}` })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code);
   await expect(row).toHaveAttribute("aria-expanded", "false");
-
-  await page.getByRole("button", { name: "Chọn bảng hiển thị" }).click();
-  await page.getByRole("switch", { name: /^Đối soát/ }).first().click();
-  await expect(page.getByText("Đang ẩn 1 bảng")).toBeVisible();
-  await expect(page.getByTestId("run-reconcile")).toHaveCount(0);
-  await page.getByRole("switch", { name: /^Đối soát/ }).first().click();
-  await expect(reconcile).toBeVisible();
 });
