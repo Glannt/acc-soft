@@ -78,7 +78,7 @@ export function FolderRange({
           <li>Tệp trùng ngày nhau: {short(overlaps.map(([a, b]) => `${a.name} và ${b.name}`))}. Mã có ở nhiều tệp sẽ được báo.</li>
         )}
         {beyond.length > 0 && <li>Tệp có cả ngày ngoài khoảng, vẫn đọc mọi dòng: {short(beyond.map((file) => file.name))}.</li>}
-        {undated.length > 0 && <li>Tên không rõ ngày, không đọc: {short(undated.map((file) => file.name))}.</li>}
+        {undated.length > 0 && <li>Không rõ ngày, không đọc: {short(undated.map((file) => file.name))}.</li>}
       </ul>
       {listed.length > 0 && (
         <details>

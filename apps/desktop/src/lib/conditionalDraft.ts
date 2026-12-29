@@ -1,7 +1,7 @@
 // WF-125 (CR-014 §3): editing a "Nếu – thì" criteria set (CONDITIONAL).
 // Pure helpers; Rust validates and evaluates (WF-124) and is the authority.
 
-import { cellOf, cellProblem, cellTest, rightText } from "./cells";
+import { cellOf, cellProblem, cellTest, rawText, rightText } from "./cells";
 import type { CellDraft, OpOption } from "./cells";
 import { SEED_OPTIONS } from "./criteriaSet";
 import type {
@@ -90,12 +90,16 @@ export interface HasCriteria {
   criteria: CriterionItem[];
 }
 
+/** Longest id of a criterion, rule or class (`MAX_ID_CHARS` in `criteria.rs`). */
+export const MAX_ID_CHARS = 20;
+
 export const nextId = (prefix: string, taken: string[]) => {
+  const id = (n: number) => `${prefix.slice(0, MAX_ID_CHARS - String(n).length)}${n}`;
   let n = taken.length + 1;
-  while (taken.includes(`${prefix}${n}`)) {
+  while (taken.includes(id(n))) {
     n += 1;
   }
-  return `${prefix}${n}`;
+  return id(n);
 };
 
 export const newCriterionItem = (draft: HasCriteria): CriterionItem => ({
@@ -186,6 +190,12 @@ export function toConditionalDefinition(draft: ConditionalDraft): CriteriaSetDef
     severity: {},
     message: SET_MESSAGE,
   };
+}
+
+/** What still blocks a criterion's test, or `null`; the core checks one kept as stored. */
+export function testProblem(c: CriterionItem, columns: SchemaColumn[], options: OpOption[]): string | null {
+  const column = columns.find((col) => col.key === c.column);
+  return c.raw ? null : column ? cellProblem(c, column.type, columns, options) : "chọn cột.";
 }
 
 /** One criterion as stored (no `lib`): in a set, or in the library (CR-033). */
@@ -285,12 +295,7 @@ export function conditionalProblems(
     if (!c.label.trim() || c.label.trim().length > MAX_NAME_CHARS) {
       problems.push(`Tiêu chí ${index + 1}: đặt tên (tối đa ${MAX_NAME_CHARS} ký tự).`);
     }
-    const column = columns.find((col) => col.key === c.column);
-    if (!column) {
-      problems.push(`${name}: chọn cột.`);
-      return;
-    }
-    const problem = cellProblem(c, column.type, columns, options);
+    const problem = testProblem(c, columns, options);
     if (problem) {
       problems.push(`${name}: ${problem}`);
     }
@@ -427,6 +432,9 @@ export function criterionSummary(
     const col = columns.find((x) => x.key === key);
     return col ? col.label || col.letter || col.key : key;
   };
+  if (c.raw) {
+    return [rawText(c.raw, c.column, name), missingText[c.onMissing]].filter(Boolean).join(" · ");
+  }
   const target = c.column ? name(c.column) : "Chưa chọn cột";
   const option = options.find((o) => o.op === c.op);
   const operand = !option

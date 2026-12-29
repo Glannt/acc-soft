@@ -19,7 +19,7 @@ import { headColumns } from "../lib/tableLink";
 import { CLASSIFY_KIND, COMBINE_KIND, EXCEL_KIND, FILES_KIND, FOLDER_KIND, LINK_KIND, mergesDays, readsFolder, readsWorkbook } from "../lib/tableFilter";
 import { useTechnicalView } from "./TechnicalToggle";
 import { useLicense } from "../lib/useLicense";
-import { dayRuns, daysOf, filesOfDay, pickAlike } from "../lib/folderDays";
+import { dayRuns, daysOf, filesOfDay, pickAlike, withDataDays } from "../lib/folderDays";
 import type { DayChoice, FolderDay } from "../lib/folderDays";
 import { filesInRange } from "../lib/mergedDays";
 import type { RangeChoice } from "../lib/mergedDays";
@@ -43,7 +43,7 @@ import type { FolderReading } from "./FolderFiles";
 import { FolderRange } from "./FolderRange";
 import { RunDays } from "./RunDays";
 import type { DayResult } from "./RunDays";
-import type { CheckTable, EditorRun, FilterTable, LeftOutFiles, RunDays as Days, ScannedFile, SourceRecord, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
+import type { CheckTable, EditorRun, FileSummary, FilterTable, LeftOutFiles, RunDays as Days, ScannedFile, SourceRecord, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
 import { WorkflowDiagram } from "./WorkflowDiagram";
 import { ResultTables } from "./ResultTable";
 import { stepErrorText } from "../lib/workflow";
@@ -121,7 +121,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   const [running, setRunning] = useState(false);
   const [oneResult, setOneResult] = useState<EditorRun | null>(null);
   // CR-042 §4: a folder per "Thư mục Excel" step; each day found is a run of its own.
-  const [folders, setFolders] = useState<Record<string, { folder: string; files: ScannedFile[] }>>({});
+  const [scanned, setFolders] = useState<Record<string, { folder: string; files: ScannedFile[] }>>({});
   const [choices, setChoices] = useState<Record<string, DayChoice>>({});
   // CR-044 §3: the range of each folder read as one table.
   const [ranges, setRanges] = useState<Record<string, RangeChoice>>({});
@@ -175,6 +175,27 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
         show({ total: files.length, done }),
       );
       show({ total: files.length, done: files.length, files: read });
+      if (turns.current[node.id] !== turn) {
+        return;
+      }
+      const daysOfFiles = (of: FileSummary[] | undefined) => JSON.stringify(withDataDays(files, of));
+      if (daysOfFiles(readings[node.id]?.files) === daysOfFiles(read) && readings[node.id]?.files) {
+        return;
+      }
+      // Files of another kind in the folder do not stop the run: they are left out and named.
+      if (node.kind === FILES_KIND) {
+        const broken = files.filter((_, index) => read[index]?.errorCode).map((file) => file.path);
+        setFilePicks((current) => {
+          const pick = current[node.id];
+          return { ...current, [node.id]: { ...pick, broken, off: [...new Set([...(pick?.off ?? []), ...broken])] } };
+        });
+      }
+      // The days are others now: what was picked for them, or ran, no longer holds.
+      dropOrders();
+      setChoices({});
+      setDayResults({});
+      setOneResult(null);
+      setOpenDay(null);
     } catch (cause) {
       show({ total: files.length, done: 0, error: errorMessage(cause) });
     }
@@ -192,6 +213,11 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   // Set in the workflow's "…" menu; while it is off, a run is stored on request.
   const [alwaysSave] = useState(alwaysSaves);
   const [saveRun, setSaveRun] = useState(alwaysSave);
+
+  // The day of a checked file is that of its lines; until then its name's.
+  const folders = Object.fromEntries(
+    Object.entries(scanned).map(([step, { folder, files }]) => [step, { folder, files: withDataDays(files, readings[step]?.files) }]),
+  );
 
   // CMB-003: the files of each "Lấy cả thư mục" folder, and the file picked for each order that differs between them.
   // CR-046 §3.3: the days of each "Lọc dòng" step that keeps a range.
@@ -294,6 +320,9 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     try {
       const found = await scanRunFolder(folder);
       setFolders((current) => ({ ...current, [nodeId]: { folder, files: found } }));
+      // Not opened until "Kiểm tra tệp" is pressed; a reading of the folder before is dropped.
+      turns.current[nodeId] = (turns.current[nodeId] ?? 0) + 1;
+      setReadings(({ [nodeId]: _, ...others }) => others);
       setRanges((current) => ({ ...current, [nodeId]: {} }));
       setFilePicks((current) => ({ ...current, [nodeId]: {} }));
       dropOrders();
@@ -301,7 +330,6 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
       setDayResults({});
       setOneResult(null);
       setOpenDay(null);
-      void readFolder(node, found);
     } catch (cause) {
       setError(errorMessage(cause));
     }
@@ -381,6 +409,27 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
       setError(errorMessage(cause));
     } finally {
       setRunning(false);
+    }
+  };
+
+  // "Lấy cả thư mục" not checked yet: the run opens the files anyway, so they are
+  // checked first. Its day is then that of the data, never today by default.
+  const unchecked = wholeFolders.filter(({ node }) => typeof node.params.schema === "string" && !readings[node.id]?.files);
+  const [runNext, setRunNext] = useState(false);
+  useEffect(() => {
+    if (runNext && !reading) {
+      setRunNext(false);
+      if (unchecked.length === 0 && ready) {
+        void (byDay ? runDays(orderPicks) : run(orderPicks));
+      }
+    }
+  }, [runNext, reading]);
+  const start = () => {
+    if (unchecked.length > 0) {
+      unchecked.forEach(({ node }) => void readFolder(node, scanned[node.id]!.files));
+      setRunNext(true);
+    } else {
+      void (byDay ? runDays(orderPicks) : run(orderPicks));
     }
   };
 
@@ -538,6 +587,16 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                     )}
                   </span>
                   <span className="run-file-actions">
+                    {scanned[node.id] && typeof node.params.schema === "string" && (
+                      <Button
+                        variant="outline"
+                        disabled={locked || !!reading}
+                        title="Mở từng tệp để xem ngày, số dòng và tệp nào không đọc được. Tên tệp đặt thế nào cũng được."
+                        onClick={() => void readFolder(node, scanned[node.id]!.files)}
+                      >
+                        Kiểm tra tệp
+                      </Button>
+                    )}
                     {readsFolder(node.kind) ? (
                       <Button variant="outline" disabled={locked} onClick={picked(() => pickFolder(node))}>
                         Chọn thư mục…
@@ -642,6 +701,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
             <RunDays
               days={days}
               undated={undated}
+              checked={dayFolders.every(([step]) => readings[step]?.files)}
               steps={folderSteps.map((node) => ({ id: node.id, name: declarationName(node) || node.label }))}
               choices={choices}
               onRun={(day, on) => setChoices((current) => ({ ...current, [day]: { ...current[day], run: on } }))}
@@ -793,7 +853,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
               {stopping ? "Sẽ dừng sau ngày này" : "Dừng sau ngày này"}
             </Button>
           )}
-          <Button variant="default" disabled={!ready || locked || !!reading} onClick={() => void (byDay ? runDays(orderPicks) : run(orderPicks))}>
+          <Button variant="default" disabled={!ready || locked || !!reading || runNext} onClick={start}>
             {running
               ? "Đang chạy…"
               : reading

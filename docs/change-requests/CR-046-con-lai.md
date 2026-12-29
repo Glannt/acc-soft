@@ -9,6 +9,7 @@
 | #61 | `feature/cr-046-combine-files` | CR-045, CR-046 lát 1–5, CR-048 | `main` |
 | #62 | `feature/cmb-003-combine-files` | Lấy cả thư mục, Gộp các tệp | nhánh của #61 |
 | #63 | `feature/cmb-005-date-range` | Lọc dòng theo khoảng ngày (lát 7) | nhánh của #62 |
+| PR sửa lỗi 29/12 | `fix/criteria-percent-and-file-check` | Tiêu chí %, ×, ÷; nút Thêm; Kiểm tra tệp | nhánh của #63 |
 
 Merge đúng thứ tự trên. Mỗi lần merge xong, đổi nhánh đích của PR kế tiếp sang `main` để CI chạy.
 

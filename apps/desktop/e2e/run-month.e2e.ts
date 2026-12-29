@@ -60,7 +60,8 @@ test("a folder read as one table: pick the column, the range and the files, then
   await page.getByRole("button", { name: /^Chạy v\d+…$/ }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Chọn thư mục…" }).click();
-  // CMB-002: the days and lines of each file, read from the data.
+  // CMB-002: the days and lines of each file, read from the data when asked.
+  await dialog.getByRole("button", { name: "Kiểm tra tệp" }).click();
   await dialog.getByText("4/5 tệp đọc được · 01/12/2026 – 03/12/2026 · 160 dòng").click();
   const read = dialog.getByRole("table", { name: /^Các tệp của/ });
   await expect(read.getByRole("row", { name: "mau 1.12.2026.xlsx 01/12/2026 01/12/2026 40" })).toBeVisible();
@@ -68,7 +69,7 @@ test("a folder read as one table: pick the column, the range and the files, then
   const range = dialog.getByRole("region", { name: /^Khoảng ngày của/ });
   await expect(range.getByText(/gộp 4 tệp thành một bảng/)).toBeVisible();
   await expect(range.getByText(/Tệp trùng ngày nhau: mau 3\.12\.2026 \(1\)\.xlsx và mau 3\.12\.2026\.xlsx/)).toBeVisible();
-  await expect(range.getByText(/Tên không rõ ngày, không đọc: EndOfDayDocument\.xlsx/)).toBeVisible();
+  await expect(range.getByText(/Không rõ ngày, không đọc: EndOfDayDocument\.xlsx/)).toBeVisible();
   await range.getByText("Các tệp trong khoảng (4)").click();
   await range.getByRole("checkbox", { name: "mau 2.12.2026.xlsx" }).click();
   await expect(range.getByText(/gộp 3 tệp thành một bảng/)).toBeVisible();
@@ -82,7 +83,7 @@ test("a folder read as one table: pick the column, the range and the files, then
   const gaps = dialog.getByRole("list", { name: "Tệp chưa đọc có dữ liệu của lần chạy" });
   await expect(gaps.getByRole("listitem")).toHaveText("mau 2.12.2026.xlsx có dòng của ngày 01/12/2026 nhưng không đọc (bỏ chọn).");
   await dialog.getByText("Tệp không đọc (1)").click();
-  await expect(dialog.getByText("EndOfDayDocument.xlsx (tên không rõ một ngày)")).toBeVisible();
+  await expect(dialog.getByText("EndOfDayDocument.xlsx (không rõ một ngày)")).toBeVisible();
 });
 
 test("a Tệp Excel step still takes one file", async ({ page }) => {

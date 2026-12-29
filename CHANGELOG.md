@@ -17,6 +17,10 @@ Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, s
 - Chọn thư mục xong là thấy ngay **ngày đầu, ngày cuối, số dòng** của từng tệp, lấy từ dữ liệu, và tệp nào không đọc được (CR-046). Đóng hộp thì dừng đọc.
 - Bước mới **Lấy cả thư mục** và **Gộp các tệp** (CR-046): đọc mọi tệp, tên đặt thế nào cũng được, nối thành một bảng có Tên tệp và Ngày giao dịch. Đơn giống hệt ở nhiều tệp chỉ tính một lần, bản kia nằm ở **Đơn trùng**; đơn khác nội dung thì app dừng để bạn chọn tệp. Hiện chạy một lần cho cả kỳ.
 - **Lọc dòng, chọn cột** lọc được theo khoảng ngày (CR-046): chọn Từ ngày, Đến ngày mỗi lần chạy, mỗi bước Lọc một khoảng. App báo số dòng ngoài khoảng và dòng trống hoặc sai ngày.
+- Sửa lỗi: **không thêm được tiêu chí có tên dài** (hơn khoảng 20 chữ, ví dụ "Giảm giá bằng 5% tổng tiền hàng"), và nhấn **Thêm** lần hai thì không thấy gì. Nay tên dài thêm được; khi chưa thêm được, lý do hiện ngay trong hộp.
+- Sửa lỗi: ở hộp tiêu chí, ô chọn dấu chiếm gần hết hàng nên ô chọn cột ở Vế phải rất hẹp.
+- **Tiêu chí** so được với **%, ×, ÷** của một cột, ví dụ Giảm giá hóa đơn = 5% Tổng tiền hàng. Tính chính xác, không làm tròn.
+- **Kiểm tra tệp**: chọn thư mục xong app không tự mở tệp nữa; bấm nút này để xem ngày, số dòng và tệp không đọc được. Tệp đặt tên không đúng vẫn dùng được: sau khi kiểm tra, app lấy ngày trong dữ liệu.
 - Bản này đổi cấu trúc dữ liệu (migration `0022`); không quay lại 0.4.0 trên dữ liệu đã nâng cấp.
 
 ## 0.4.0 — 25/12/2026
