@@ -68,6 +68,31 @@ pub struct DayRequest {
     pub cache: Option<Arc<ReadCache>>,
     /// CMB-003: "Gộp các tệp" step → the files the user picked.
     pub choices: BTreeMap<String, Vec<Choice>>,
+    /// CR-046 §3.3: "Lọc dòng" step → the days picked for this run.
+    pub ranges: BTreeMap<String, Days>,
+}
+
+/// The days picked for a step, both ends in them (`YYYY-MM-DD`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Days {
+    pub from: String,
+    pub to: String,
+}
+
+/// What a range of days left out of a table: counts and days only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ranged {
+    pub from: String,
+    pub to: String,
+    /// Lines in the range.
+    pub kept: usize,
+    /// Lines before or after the range.
+    pub outside: usize,
+    /// Lines with no date or a wrong one: not looked at.
+    pub undated: usize,
+    /// The first and the last day the table has.
+    pub first: Option<String>,
+    pub last: Option<String>,
 }
 
 /// Findings with what produced them, so the run can store them (CR-023).
@@ -194,6 +219,10 @@ pub struct Used {
     /// CMB-003: "Gộp các tệp" step → what the user has to pick a file for.
     /// Holds cell values: for the screen, never stored or logged.
     pub conflicts: BTreeMap<String, Vec<Conflict>>,
+    /// CR-046 §3.3: "Lọc dòng" step → what its range of days left out.
+    pub ranged: BTreeMap<String, Ranged>,
+    /// The lines it left out, by list name: for the screen, never stored.
+    pub left_out: BTreeMap<String, [(&'static str, UserTable); 2]>,
     /// CR-042 §5: the workbooks "Xuất Excel" steps wrote.
     pub exported: Vec<PathBuf>,
 }
@@ -223,7 +252,8 @@ pub fn run_workflow(
     // CR-046 §3.1: a run that lacks a file's data is never shown as complete.
     let lacks_data = handler.used.skipped.values().flatten().any(|f| f.affects)
         // Lines whose order or day is not known (CR-046 §3.2, §3.4).
-        || handler.used.combined.values().any(|c| c.keyless + c.undated > 0);
+        || handler.used.combined.values().any(|c| c.keyless + c.undated > 0)
+        || handler.used.ranged.values().any(|r| r.undated > 0);
     if lacks_data && report.status == RunStatus::Completed {
         report.status = RunStatus::Partial;
     }
@@ -275,6 +305,9 @@ struct AuditHandler<'a> {
     /// Steps that gave their outputs so far.
     succeeded: BTreeSet<String>,
 }
+
+/// Lines before or after a range of days kept to be shown.
+pub(crate) const LEFT_OUT_SHOWN: usize = 500;
 
 type Result<T> = std::result::Result<T, Outcome<Data>>;
 
@@ -692,6 +725,60 @@ impl AuditHandler<'_> {
         ))
     }
 
+    /// CR-023 `table.filter`: the lines and columns to keep, as they are.
+    fn filter_step(&mut self, node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
+        let Some(table) = table_input(inputs.one("table"), node, "table").or_else(failed)? else {
+            return failed("NODE_INPUT_INVALID");
+        };
+        let texts = |name: &str| -> Option<Vec<String>> {
+            serde_json::from_value(node.params.get(name)?.clone()).ok()
+        };
+        let text = |name: &str| node.params.get(name).and_then(Value::as_str);
+        let Some(columns) = texts("columns") else {
+            return failed("NODE_PARAM_MISSING");
+        };
+        let rows = match (text("row_column"), texts("row_values")) {
+            (Some(column), Some(values)) => Some((column.to_string(), values)),
+            (None, None) => None,
+            // One without the other cannot say which lines to keep.
+            _ => return failed("FILTER_ROWS_INCOMPLETE"),
+        };
+        let picked = self.request.ranges.get(&node.id);
+        let days = match (text("range_column"), picked) {
+            (None, _) => None,
+            (Some(_), None) => return failed("FILTER_RANGE_MISSING"),
+            (Some(column), Some(days)) => match day_range(days) {
+                Some(range) => Some((column.to_string(), range)),
+                None => return failed("FILTER_RANGE_INVALID"),
+            },
+        };
+        let filter = user_steps::TableFilter {
+            columns,
+            rows,
+            days,
+        };
+        let filtered =
+            user_steps::filter_table(table, &filter, LEFT_OUT_SHOWN).or_else(|e| failed(e.code))?;
+        let count = |table: &UserTable| table.table.records.len();
+        let (records_in, records_out) = (count(table), count(&filtered.table));
+        let outputs = vec![("table", Data::Table(Arc::new(filtered.table)))];
+        if let (Some(by_day), Some(days)) = (filtered.by_day, picked) {
+            let ranged = Ranged {
+                from: days.from.clone(),
+                to: days.to.clone(),
+                kept: records_out,
+                outside: by_day.outside_count,
+                undated: count(&by_day.undated),
+                first: by_day.first.map(|day| day.to_string()),
+                last: by_day.last.map(|day| day.to_string()),
+            };
+            self.used.ranged.insert(node.id.clone(), ranged);
+            let lists = [("outside", by_day.outside), ("undated", by_day.undated)];
+            self.used.left_out.insert(node.id.clone(), lists);
+        }
+        Ok(done(outputs, records_in, records_out))
+    }
+
     /// `reconcile.tables`: the reconciliation table of two files (WF-076).
     fn reconcile_tables(&mut self, node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
         let (Some(left), Some(right)) = (
@@ -1011,40 +1098,11 @@ fn store_gathered(
     Ok(run.id)
 }
 
-/// CR-023 `table.filter`: the input table with the kept columns and lines.
-fn filter_step(node: &Node, inputs: &Inputs<Data>) -> Result<Outcome<Data>> {
-    let Some(table) = table_input(inputs.one("table"), node, "table").or_else(failed)? else {
-        return failed("NODE_INPUT_INVALID");
-    };
-    let texts = |name: &str| -> Option<Vec<String>> {
-        node.params.get(name)?.as_array().map(|items| {
-            items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-    };
-    let Some(columns) = texts("columns") else {
-        return failed("NODE_PARAM_MISSING");
-    };
-    let rows = match (
-        node.params.get("row_column").and_then(Value::as_str),
-        texts("row_values"),
-    ) {
-        (Some(column), Some(values)) => Some((column.to_string(), values)),
-        (None, None) => None,
-        // One without the other cannot say which lines to keep.
-        _ => return failed("FILTER_ROWS_INCOMPLETE"),
-    };
-    let filtered = user_steps::filter_table(table, &user_steps::TableFilter { columns, rows })
-        .or_else(|e| failed(e.code))?;
-    let (records_in, records_out) = (table.table.records.len(), filtered.table.records.len());
-    Ok(done(
-        vec![("table", Data::Table(Arc::new(filtered)))],
-        records_in,
-        records_out,
-    ))
+/// `None` for days that are no dates or the wrong way round.
+fn day_range(days: &Days) -> Option<user_steps::DayRange> {
+    let day = |text: &str| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok();
+    let (from, to) = (day(&days.from)?, day(&days.to)?);
+    (from <= to).then_some(user_steps::DayRange { from, to })
 }
 
 /// CR-027 `table.group`: the input table grouped, one record per group.
@@ -1245,6 +1303,12 @@ impl AuditHandler<'_> {
             .fold((0, 0), |(keyless, undated), (_, c)| {
                 (keyless + c.keyless, undated + c.undated)
             });
+        let ranged = self.used.ranged.iter();
+        let in_no_range: usize = ranged
+            .filter(|(step, _)| before.contains(step.as_str()))
+            .map(|(_, r)| r.undated)
+            .sum();
+        let unknown = (unknown.0, unknown.1 + in_no_range);
         let unread: Vec<&str> = self
             .used
             .skipped
@@ -1317,7 +1381,7 @@ impl NodeHandler for AuditHandler<'_> {
             "table.combine" => self.combine_files(node, inputs),
             "reconcile.tables" => self.reconcile_tables(node, inputs),
             "check.criteria" => self.check_criteria(node, inputs),
-            "table.filter" => filter_step(node, inputs),
+            "table.filter" => self.filter_step(node, inputs),
             "table.group" => group_step(node, inputs),
             "table.link" => link_step(node, inputs, self.unread_before(node, "right")),
             "table.totals" => totals_step(node, inputs),

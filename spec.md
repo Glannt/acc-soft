@@ -208,7 +208,7 @@ Danh mục bước:
 
 ### 5.11 Nhiều ngày và nhiều tệp (WF-FR-017, CR-044, CR-046)
 
-Bản 0.4.0 còn chọn tệp theo ngày trong tên (CR-044). Dưới đây là hành vi theo CR-046. Đã làm, trên bước Thư mục Excel hiện có: nêu tệp không đọc, đọc trước ngày và số dòng của từng tệp, cột "Ngày bán". Đã làm thành bước mới: Lấy cả thư mục, Gộp các tệp với cách dừng để chọn tệp, chạy cả kỳ. Chưa làm: tách đơn ra kiểm tra sau, lọc theo khoảng ngày, chạy từng ngày, thêm cột vào khai báo khi bước sau dùng.
+Bản 0.4.0 còn chọn tệp theo ngày trong tên (CR-044). Dưới đây là hành vi theo CR-046. Đã làm, trên bước Thư mục Excel hiện có: nêu tệp không đọc, đọc trước ngày và số dòng của từng tệp, cột "Ngày bán". Đã làm thành bước mới: Lấy cả thư mục, Gộp các tệp với cách dừng để chọn tệp, chạy cả kỳ. Lọc theo khoảng ngày chọn khi chạy. Chưa làm: tách đơn ra kiểm tra sau, chạy từng ngày, thêm cột vào khai báo khi bước sau dùng.
 
 - Đọc được một tệp nhiều ngày, hoặc một thư mục nhiều tệp. Ngày lấy từ cột ngày trong dữ liệu, với báo cáo cuối ngày là "Ngày bán". Tên tệp không quyết định ngày.
 - **Gộp các tệp** là một bước riêng. Thêm cột Tên tệp và Ngày giao dịch. Tệp dư cột thì tạo thêm cột; ô của tệp không có cột đó là "tệp không có cột này", khác ô trống và khác 0. Dùng một cột thêm ở bước sau thì app thêm cột đó vào khai báo cột, không bắt buộc.

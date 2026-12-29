@@ -219,11 +219,14 @@ export function parseLines(text: string): string[] {
  * The step's parameters for the columns kept and the lines kept: the row
  * filter is left out unless it has both a column and at least one value.
  */
-export function filterParams(columns: string[], rowColumn: string, values: string[]): Record<string, unknown> {
+export function filterParams(columns: string[], rowColumn: string, values: string[], rangeColumn = ""): Record<string, unknown> {
   const params: Record<string, unknown> = { columns };
   if (rowColumn && values.length > 0) {
     params.row_column = rowColumn;
     params.row_values = values;
+  }
+  if (rangeColumn) {
+    params.range_column = rangeColumn;
   }
   return params;
 }

@@ -190,11 +190,18 @@ impl LineDays {
 /// in each of its date columns.
 #[must_use]
 pub fn days_of(tables: &[NamedTable], schema: &SourceSchema) -> LineDays {
+    days_by(tables, schema, None)
+}
+
+/// [`days_of`], by the one column that is known to be the transaction's date.
+fn days_by(tables: &[NamedTable], schema: &SourceSchema, date_column: Option<&str>) -> LineDays {
     let mut found = LineDays::default();
     let mut sets = BTreeSet::new();
     for table in tables {
         let columns: Vec<&str> = if matches!(schema.layout, Layout::KiotvietDailyReport) {
             vec![SALE_DATE]
+        } else if let Some(column) = date_column {
+            vec![column]
         } else {
             let dates = table.columns.iter();
             dates
@@ -268,13 +275,15 @@ pub struct FileSummary {
     pub error_code: Option<&'static str>,
 }
 
-/// Reads a file for the run dialog.
+/// Reads a file for the run dialog. `date_column`: the column "Gộp các tệp"
+/// takes the day from, when one is chosen.
 #[must_use]
 pub fn summarize(
     path: &Path,
     schema: &SourceSchema,
     schema_sha256: &str,
     columns: Columns,
+    date_column: Option<&str>,
     cache: &ReadCache,
 ) -> FileSummary {
     let mut summary = FileSummary {
@@ -297,7 +306,7 @@ pub fn summarize(
             // The first table is the file's own lines; the totals of a report
             // are not lines more.
             let lines = &file.tables[..file.tables.len().min(1)];
-            let found = days_of(lines, schema);
+            let found = days_by(lines, schema, date_column);
             let days = found.all();
             summary.rows = lines.iter().map(|t| t.table.records.len()).sum();
             summary.undated = found.undated;

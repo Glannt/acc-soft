@@ -512,6 +512,13 @@ pub const CATALOG: &[NodeSpec] = &[
                 },
                 required: false,
             },
+            // The days themselves are picked for each run, not kept here.
+            ParamSpec {
+                name: "range_column",
+                label: "Lọc theo khoảng ngày",
+                kind: ParamKind::Text { max: 64 },
+                required: false,
+            },
             table_param("table", "Bảng"),
         ],
     },

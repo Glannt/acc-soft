@@ -183,6 +183,9 @@ const stepCodes: Record<string, string> = {
   GROUP_SPLIT_INVALID: "Bước Gom dòng tách thành cột chưa có cột số để cộng",
   GROUP_COLUMN_EXISTS: "Bước Gom dòng ra hai cột cùng mã; mở bước, bỏ bớt một cột",
   FILTER_COLUMN_UNKNOWN: "Bước Lọc dòng chọn một cột bảng vào không có (hoặc một bước Lọc dòng trước đã bỏ cột đó)",
+  FILTER_RANGE_MISSING: "Chưa chọn Từ ngày, Đến ngày cho bước Lọc dòng theo khoảng ngày",
+  FILTER_RANGE_INVALID: "Khoảng ngày của bước Lọc dòng không đúng: Từ ngày phải trước hoặc bằng Đến ngày",
+  FILTER_RANGE_COLUMN_INVALID: "Cột lọc theo khoảng ngày không phải cột Ngày giờ; mở bước Lọc dòng, chọn lại cột",
   FILTER_ROWS_INCOMPLETE: "Bước Lọc dòng có cột lọc dòng nhưng chưa có giá trị cần giữ (hoặc ngược lại)",
   // CR-044 §5: "Phân loại".
   CLASSES_CHANGED: "Các loại của bước không còn khớp điều kiện đã lưu; mở bước Phân loại, xem lại rồi bấm Lưu",

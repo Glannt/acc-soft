@@ -187,9 +187,10 @@ fn group_and_filter_time() {
         let filter = TableFilter {
             columns: keys(0..5),
             rows: Some(("c01".into(), vec!["giá trị 3".into()])),
+            days: None,
         };
         measure("filter, 1 line in 10, 5 columns", || {
-            filter_table(&input, &filter).unwrap().table
+            filter_table(&input, &filter, 0).unwrap().table.table
         });
     }
 }
@@ -255,7 +256,7 @@ fn read_31_files_time() {
     cache.open();
     let start = Instant::now();
     for path in &paths {
-        let file = summarize(path, &schema, "v1", Columns::Declared, &cache);
+        let file = summarize(path, &schema, "v1", Columns::Declared, None, &cache);
         assert_eq!((file.rows, file.error_code), (lines as usize, None));
     }
     println!(

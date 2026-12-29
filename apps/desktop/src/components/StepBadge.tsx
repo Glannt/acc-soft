@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 
 import { listClassifications, listCriteriaSets, listReconcileSets, listSourceSchemas } from "../api";
 import { useRunDefinitions, withRunDefinitions } from "../lib/runDefinitions";
-import { CLASSIFY_KIND, EXCEL_KIND, readsWorkbook } from "../lib/tableFilter";
+import { CLASSIFY_KIND, EXCEL_KIND, FILTER_KIND, readsWorkbook } from "../lib/tableFilter";
+import { rangeColumn } from "../lib/dayRange";
 import { NODE_WIDTH } from "../lib/workflow";
 
 /** Height a badge adds below a step's title. */
@@ -13,6 +14,7 @@ const BADGED: Record<string, { param: string; label: string; empty: string }> = 
   "source.excel": { param: "schema", label: "Khai báo cột", empty: "Chưa khai báo cột" },
   "reconcile.tables": { param: "set", label: "Cấu hình đối soát", empty: "Chưa chọn cấu hình đối soát" },
   "check.criteria": { param: "criteria", label: "Bộ tiêu chí", empty: "Chưa chọn bộ tiêu chí" },
+  [FILTER_KIND]: { param: "range_column", label: "Từ ngày, Đến ngày chọn khi chạy", empty: "" },
   [CLASSIFY_KIND]: { param: "classification", label: "Cột kết quả", empty: "Chưa có loại nào" },
 };
 
@@ -23,6 +25,9 @@ export interface StepRef {
 
 /** The saved definition a step uses ("" when not chosen yet), or null when the step has no badge. */
 export function stepRefOf(node: { params: Record<string, unknown> }, kind: string): StepRef | null {
+  if (kind === FILTER_KIND) {
+    return rangeColumn(kind, node.params) ? { kind, key: "Theo khoảng ngày" } : null;
+  }
   // The folder steps use the same column declarations as "Tệp Excel".
   const of = readsWorkbook(kind) ? EXCEL_KIND : kind;
   const badge = BADGED[of];

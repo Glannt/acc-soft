@@ -134,6 +134,7 @@ fn inputs_view(inputs: RunInputs) -> WorkflowInputsView {
             .collect(),
         skipped: inputs.skipped.into_iter().map(Into::into).collect(),
         combined: inputs.combined,
+        ranged: inputs.ranged,
     }
 }
 
@@ -592,6 +593,8 @@ pub struct EditorRunView {
     pub skipped: Vec<SkippedFileView>,
     /// CMB-003: "Gộp các tệp" step → what it did.
     pub combined: std::collections::BTreeMap<String, audit_core::combine::Summary>,
+    /// CR-046 §3.3: "Lọc dòng" step → what its range of days left out.
+    pub ranged: std::collections::BTreeMap<String, audit_core::workflow::Ranged>,
     /// CMB-003: when not empty, nothing ran: the user picks a file for each.
     pub conflicts: std::collections::BTreeMap<String, Vec<audit_core::combine::Conflict>>,
 }
@@ -708,7 +711,11 @@ pub struct RunChoices {
     left_out: LeftOut,
     /// CMB-003: "Gộp các tệp" step → the files picked for orders that differ.
     choices: Choices,
+    /// CR-046 §3.3: "Lọc dòng" step → the days picked for it.
+    ranges: Ranges,
 }
+
+type Ranges = std::collections::BTreeMap<String, audit_core::workflow::Days>;
 
 type Choices = std::collections::BTreeMap<String, Vec<audit_core::combine::Choice>>;
 
@@ -753,6 +760,7 @@ pub async fn run_workflow_from_editor<R: tauri::Runtime>(
         output_dir,
         left_out,
         choices,
+        ranges,
     } = options.unwrap_or_default();
     let rest = rest_of(left_out)?;
     in_background(app, move |state, conn| {
@@ -767,6 +775,7 @@ pub async fn run_workflow_from_editor<R: tauri::Runtime>(
             rest,
             cache: Some(std::sync::Arc::clone(&state.read_cache)),
             choices,
+            ranges,
         };
         workflow_store::run_with(conn, &key, version, &date, &paths_of(files), options)
             .map(editor_run_view)
@@ -809,7 +818,10 @@ pub async fn run_workflow_draft<R: tauri::Runtime>(
     let date = run_date(&date)?;
     // A trial neither stores nor exports.
     let RunChoices {
-        left_out, choices, ..
+        left_out,
+        choices,
+        ranges,
+        ..
     } = options.unwrap_or_default();
     let rest = rest_of(left_out)?;
     in_background(app, move |state, conn| {
@@ -817,6 +829,7 @@ pub async fn run_workflow_draft<R: tauri::Runtime>(
         let options = workflow_store::RunOptions {
             rest,
             choices,
+            ranges,
             cache: Some(std::sync::Arc::clone(&state.read_cache)),
             ..workflow_store::RunOptions::default()
         };
@@ -901,6 +914,7 @@ fn editor_run_view(run: workflow_store::EditorRun) -> EditorRunView {
             .map(Into::into)
             .collect(),
         combined: run.combined,
+        ranged: run.ranged,
         conflicts: run.conflicts,
         workflow_run_id: run.workflow_run_id,
         audit_run_id: run.audit_run_id,

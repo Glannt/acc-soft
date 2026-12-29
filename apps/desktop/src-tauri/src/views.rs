@@ -241,6 +241,8 @@ pub struct WorkflowInputsView {
     pub skipped: Vec<SkippedFileView>,
     /// CMB-003: "Gộp các tệp" step → what it did.
     pub combined: std::collections::BTreeMap<String, audit_core::combine::Summary>,
+    /// CR-046 §3.3: "Lọc dòng" step → what its range of days left out.
+    pub ranged: std::collections::BTreeMap<String, audit_core::workflow::Ranged>,
 }
 
 /// A file a run did not read, why, and the days it holds (`null`: unknown).

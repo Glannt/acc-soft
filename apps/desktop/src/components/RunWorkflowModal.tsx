@@ -28,6 +28,8 @@ import { CheckGroups } from "./CheckGroups";
 import { GroupVerdicts } from "./GroupVerdicts";
 import { groupCounts, groupVerdicts } from "../lib/rowGroups";
 import { undecidedSteps } from "../lib/classify";
+import { rangeColumn, rangeReady, rangeText, rangeTitles } from "../lib/dayRange";
+import { DayRangeFields } from "./DayRangeFields";
 import { choicesOf, combineText, stepConflicts, withEarlier } from "../lib/combine";
 import type { Picks, StepConflict } from "../lib/combine";
 import { leftOutOfDay, leftOutOfRange, pickedFiles } from "../lib/skippedFiles";
@@ -41,7 +43,7 @@ import type { FolderReading } from "./FolderFiles";
 import { FolderRange } from "./FolderRange";
 import { RunDays } from "./RunDays";
 import type { DayResult } from "./RunDays";
-import type { CheckTable, EditorRun, FilterTable, LeftOutFiles, ScannedFile, SourceRecord, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
+import type { CheckTable, EditorRun, FilterTable, LeftOutFiles, RunDays as Days, ScannedFile, SourceRecord, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
 import { WorkflowDiagram } from "./WorkflowDiagram";
 import { ResultTables } from "./ResultTable";
 import { stepErrorText } from "../lib/workflow";
@@ -166,7 +168,10 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
     show({ total: files.length, done: 0 });
     try {
       const paths = files.map((file) => file.path);
-      const read = await readRunFiles(node.id, schema, typeof version === "number" ? version : null, paths, node.kind === FILES_KIND, (done) =>
+      // The day of a line is that of the column "Gộp các tệp" uses, not of a delivery date beside it.
+      const combine = edges.find((edge) => edge.fromNode === node.id && edge.toPort === "files")?.toNode;
+      const dateColumn = nodes.find((other) => other.id === combine)?.params.date_column;
+      const read = await readRunFiles(node.id, schema, typeof version === "number" ? version : null, paths, node.kind === FILES_KIND, typeof dateColumn === "string" ? dateColumn : null, (done) =>
         show({ total: files.length, done }),
       );
       show({ total: files.length, done: files.length, files: read });
@@ -189,6 +194,10 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   const [saveRun, setSaveRun] = useState(alwaysSave);
 
   // CMB-003: the files of each "Lấy cả thư mục" folder, and the file picked for each order that differs between them.
+  // CR-046 §3.3: the days of each "Lọc dòng" step that keeps a range.
+  const rangeSteps = nodes.filter((node) => rangeColumn(node.kind, node.params));
+  const rangeNames = rangeTitles(nodes, edges, declarationName);
+  const [stepDays, setStepDays] = useState<Record<string, Partial<Days>>>({});
   const [filePicks, setFilePicks] = useState<Record<string, FolderPick>>({});
   const [waiting, setWaiting] = useState<{ conflicts: StepConflict[]; open: boolean } | null>(null);
   const [orderPicks, setOrderPicks] = useState<Picks>({});
@@ -242,6 +251,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   const ready =
     (!exports || !!outputDir) &&
     !brokenFile &&
+    rangeSteps.every((node) => rangeReady(stepDays[node.id])) &&
     (byDay
       ? toRun.length > 0
       : fileSteps.length === 0 || unpicked < fileSteps.length);
@@ -249,10 +259,12 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   // What the result below is about: the one run, or the day opened from the list.
   const shownDay = byDay ? days.find((day) => day.date === openDay) : undefined;
   // A run of several days is filed under its last one.
-  const hasPeriod = mergedSteps.length > 0 || fileSteps.some((node) => node.kind === FILES_KIND);
+  const hasPeriod = mergedSteps.length > 0 || rangeSteps.length > 0 || fileSteps.some((node) => node.kind === FILES_KIND);
   const lastDay = [
     ...merged.flatMap((m) => m.files.to ?? []),
-    ...wholeFolders.flatMap(({ node, read }) =>
+    ...rangeSteps.flatMap((node) => stepDays[node.id]?.to ?? []),
+    // The range asked for is the period; the files' own days only without one.
+    ...(rangeSteps.length > 0 ? [] : wholeFolders).flatMap(({ node, read }) =>
       folders[node.id]!.files.flatMap((file, index) => (read.includes(file) ? (readings[node.id]?.files?.[index]?.lastDay ?? []) : [])),
     ),
   ]
@@ -306,9 +318,10 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   /** `null`: nothing ran, an order differs between files and the user has to pick one. */
   const runOnce = async (day: string, dayFiles: Record<string, string[]>, leftOut: Record<string, LeftOutFiles>, picks: Picks) => {
     const choices = choicesOf(waiting?.conflicts ?? [], picks);
+    const days = Object.fromEntries(rangeSteps.flatMap(({ id: step }) => (rangeReady(stepDays[step]) ? [[step, stepDays[step] as Days]] : [])));
     const run = draft
-      ? await runWorkflowDraft(draft, day, dayFiles, leftOut, choices)
-      : await runWorkflowFromEditor(workflowKey, version, day, dayFiles, saveRun, exports ? outputDir : null, leftOut, choices);
+      ? await runWorkflowDraft(draft, day, dayFiles, leftOut, choices, days)
+      : await runWorkflowFromEditor(workflowKey, version, day, dayFiles, saveRun, exports ? outputDir : null, leftOut, choices, days);
     if (Object.keys(run.conflicts ?? {}).length > 0) {
       const all = withEarlier(waiting?.conflicts ?? [], stepConflicts(run.conflicts!), picks);
       setOrderPicks(all.picks);
@@ -608,6 +621,21 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
               }}
             />
           ))}
+          {rangeSteps.map((node) => (
+            <DayRangeFields
+              key={node.id}
+              title={rangeNames[node.id]!}
+              days={stepDays[node.id] ?? {}}
+              today={vietnamToday()}
+              disabled={running}
+              onChange={(days) => {
+                setStepDays((current) => ({ ...current, [node.id]: days }));
+                // A result belongs to the days it ran with.
+                setOneResult(null);
+                setDayResults({});
+              }}
+            />
+          ))}
           {!byDay && lastDay && <p className="muted">Lần chạy được ghi vào ngày {formatDate(lastDay)}.</p>}
 
           {dayFolders.length > 0 && (
@@ -667,7 +695,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                   )}
                 </Alert>
               ) : null}
-              {result.status === "COMPLETED" && stopped.length === 0 && undecided.length === 0 && result.findings.length === 0 ? (
+              {result.status === "COMPLETED" && stopped.length === 0 && undecided.length === 0 && result.findings.length === 0 && Object.values(result.ranged ?? {}).every((r) => r.kept > 0) ? (
                 <Alert className="mt-4 border-in-line bg-in-wash text-in-text" role="status">
                   <AlertTitle>✓ Không phát hiện sai sót</AlertTitle>
                   <AlertDescription>
@@ -679,6 +707,11 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                   {runStatusLabels[result.status]} · {formatNumber(result.findings.length)} kết quả
                 </p>
               )}
+              {Object.entries(result.ranged ?? {}).map(([step, ranged]) => (
+                <p key={step}>
+                  <strong>{rangeNames[step] ?? step}</strong>: {rangeText(ranged).join(" · ")}
+                </p>
+              ))}
               {Object.entries(result.combined ?? {}).map(([step, summary]) => (
                 <ul key={step} aria-label="Gộp các tệp">
                   {combineText(summary).map((text) => (
@@ -838,6 +871,10 @@ function RunOnDiagram({
   // Owner 24/12/2026: the last result shows at once; "" = it, else a step's id.
   const [stage, setStage] = useState("");
   const names = useStepNames(stepRefsKey(nodes));
+  const rangeNames = rangeTitles(nodes, edges, (node) => {
+    const ref = stepRefOf(node, node.kind);
+    return ref ? stepRefName(ref, names) : "";
+  });
   const [selected, setSelected] = useState<string | null>(null);
   const [zoom, setZoom] = useState<Zoom>(1);
   const stageId = useId();
@@ -886,7 +923,7 @@ function RunOnDiagram({
       const by = node.params.group_by.map((key) => columns.find((column) => column.key === key)?.label).filter(Boolean);
       return by.length > 0 ? `${node.label} · theo ${by.join(", ")}` : node.label;
     }
-    return stageName(node, names);
+    return rangeNames[node.id] ?? stageName(node, names);
   };
   const verdicts = groupVerdicts(result.checkTables ?? [], result.nodes, result.findings);
   const staged = nodes.find((node) => node.id === stage);
@@ -1033,7 +1070,7 @@ function StepResult({
         </>
       )}
       <ResultTables results={{ reconciles: result.reconciles, checks: result.checks }} step={{ nodeId: step.nodeId, ruleCodes: step.ruleCodes }} />
-      {(node.kind === "table.filter" || node.kind === "table.group" || node.kind === "table.totals" ||
+      {((node.kind === "table.filter" && !rangeColumn(node.kind, node.params)) || node.kind === "table.group" || node.kind === "table.totals" ||
         node.kind === CLASSIFY_KIND || node.kind === LINK_KIND) &&
         (() => {
           const kept = result.filters?.find((table) => table.nodeId === node.id);
@@ -1048,7 +1085,13 @@ function StepResult({
             />
           ) : null;
         })()}
-      {node.kind === COMBINE_KIND && <CombinedTables tables={result.filters?.filter((table) => table.nodeId === node.id) ?? []} head={head} />}
+      {(node.kind === COMBINE_KIND || rangeColumn(node.kind, node.params)) && (
+        <StepTables
+          tables={result.filters?.filter((table) => table.nodeId === node.id) ?? []}
+          main={node.kind === COMBINE_KIND ? "Bảng đã gộp" : "Bảng sau khi lọc"}
+          head={head}
+        />
+      )}
       {node.kind === "check.criteria" &&
         (() => {
           const checked = result.checkTables?.find((table) => table.nodeId === node.id);
@@ -1076,15 +1119,16 @@ function StepResult({
   );
 }
 
-const combinedLabels: Record<string, string> = {
-  table: "Bảng đã gộp",
+const tableLabels: Record<string, string> = {
   duplicates: "Đơn trùng",
   keyless: "Trống mã đơn",
+  outside: "Ngoài khoảng ngày",
   undated: "Trống hoặc sai ngày",
 };
 
-/** CMB-003: the lists of a "Gộp các tệp" step, one at a time. */
-function CombinedTables({ tables, head }: { tables: FilterTable[]; head: Set<string> }) {
+/** The table of a step that gives several lists, one at a time. */
+function StepTables({ tables, main, head }: { tables: FilterTable[]; /** The name of its own table. */ main: string; head: Set<string> }) {
+  const labels: Record<string, string> = { ...tableLabels, table: main };
   const [port, setPort] = useState("table");
   const shown = tables.find((table) => (table.port ?? "table") === port);
   if (tables.length === 0) {
@@ -1093,10 +1137,10 @@ function CombinedTables({ tables, head }: { tables: FilterTable[]; head: Set<str
   return (
     <>
       <Tabs value={port} onValueChange={setPort}>
-        <TabsList aria-label="Bảng của bước Gộp các tệp">
+        <TabsList aria-label="Các bảng của bước">
           {tables.map(({ port: of = "table", total }) => (
             <TabsTrigger key={of} value={of}>
-              {combinedLabels[of]} ({formatNumber(total)})
+              {labels[of]} ({formatNumber(total)})
             </TabsTrigger>
           ))}
         </TabsList>
@@ -1105,7 +1149,7 @@ function CombinedTables({ tables, head }: { tables: FilterTable[]; head: Set<str
         (port === "duplicates" && shown.total === 0 ? (
           <p className="muted">Không có đơn trùng.</p>
         ) : (
-          <FilterRows key={port} table={shown} title={combinedLabels[port]} head={head} />
+          <FilterRows key={port} table={shown} title={labels[port]} head={head} />
         ))}
     </>
   );
