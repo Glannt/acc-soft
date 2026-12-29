@@ -2,6 +2,7 @@
 // desktop app uses the Rust catalog and validator; the checks here are a
 // small subset so the preview can be clicked through.
 
+import { seededAuditRun, seededRecords, seededResults } from "./mockRunResults";
 import { SEEDED_RUN_ID } from "./mockRunResults";
 import type {
   SourceRows,
@@ -1254,6 +1255,30 @@ export async function runWorkflowFromEditor(
       findings: [],
       reconciles: [],
       checks: [],
+    };
+  }
+  // For the UI tests only: a finished run with the sample's findings and tables.
+  if (localStorage.getItem("acc-soft.mock.results")) {
+    return {
+      trial: false,
+      trialReasons: [],
+      status: "COMPLETED",
+      nodes: stepsWithoutData(find(key, version)?.definition).map((node) => ({ ...node, status: "SUCCEEDED" as const })),
+      workflowRunId: null,
+      auditRunId: null,
+      findings: seededAuditRun.findings.map((finding, index) => ({
+        ruleCode: finding.ruleCode,
+        severity: finding.severity,
+        title: finding.title,
+        message: finding.message,
+        origin: finding.origin ?? null,
+        record: finding.record ?? null,
+        nodeId: finding.nodeId,
+        sources: seededResults.checks[index]!.sources,
+      })),
+      records: seededRecords,
+      reconciles: seededResults.reconciles,
+      checks: seededResults.checks,
     };
   }
   // For the UI tests only: every range left out 3 lines, and its data ends on 30/12.

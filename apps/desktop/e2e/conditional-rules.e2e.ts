@@ -135,11 +135,27 @@ test("builds SALE rules from library criteria, nests one, shows the diagram, pre
   await pick(page, c.getByRole("combobox", { name: "So với Giảm giá hóa đơn bằng 5%/đơn hàng", exact: true }), "Cột Giảm giá");
   await pick(page, c.getByRole("combobox", { name: "Nhân, chia, phần trăm Giảm giá hóa đơn bằng 5%/đơn hàng", exact: true }), "% của cột");
   await c.getByLabel("Số phần trăm Giảm giá hóa đơn bằng 5%/đơn hàng").fill("5");
-  // Nothing sticks out of the dialog, and the column's name can be read.
-  const body = c.locator(".overflow-y-auto").first();
-  expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-  expect((await c.getByRole("combobox", { name: "So với Giảm giá hóa đơn bằng 5%/đơn hàng", exact: true }).boundingBox())!.width).toBeGreaterThan(150);
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tieu-chi-phan-tram.png` });
+  // Owner, 29/12/2026: with two terms the boxes ran out of the dialog and the column could not be read.
+  await c.getByRole("button", { name: "+ cột hoặc số" }).click();
+  const terms = c.locator(".criteria-equation .reconcile-term");
+  await expect(terms).toHaveCount(2);
+  const size = page.viewportSize()!;
+  for (const width of [1920, size.width, 1024, 800]) {
+    await page.setViewportSize({ width, height: 900 });
+    const outside = await c.locator(".criteria-equation > .reconcile-terms").last().evaluate((box) => {
+      const edge = box.getBoundingClientRect().right;
+      return [...box.querySelectorAll("button, input")].filter((el) => el.getBoundingClientRect().right > edge).length;
+    });
+    expect(outside, `boxes outside at ${width}`).toBe(0);
+    expect(await c.locator(".overflow-y-auto").first().evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const columns = [/^So với Giảm giá/, /^Vế phải 2 Giảm giá/];
+    for (const column of columns) {
+      expect((await c.getByRole("combobox", { name: column }).boundingBox())!.width).toBeGreaterThan(120);
+    }
+    if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/tieu-chi-${width}.png` });
+  }
+  await page.setViewportSize(size);
+  await c.getByRole("button", { name: /^Bỏ vế phải 2/ }).click();
   await add.click();
   await expect(c).toHaveCount(0);
   await expect(library.getByTestId("library-card").filter({ hasText: "Giảm giá hóa đơn bằng 5%/đơn hàng" })).toContainText("Giảm giá hóa đơn · = bằng · 5% cột Giảm giá");

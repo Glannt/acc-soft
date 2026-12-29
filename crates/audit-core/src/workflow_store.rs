@@ -21,6 +21,7 @@ use crate::combine::{Choice, Conflict, DAY_MISSING, KEY_MISSING, Summary};
 use crate::definition_store::{self, DefinitionKind, DefinitionStatus, RunMode, StoredDefinition};
 use crate::finding::Finding;
 use crate::link::LinkPreview;
+use crate::passed::{RunRecords, records_of};
 use crate::read_files::ReadCache;
 use crate::repository::{AuditError, AuditRun, ReviewError, load_run};
 use crate::skipped::{FolderRest, Skipped};
@@ -1235,6 +1236,8 @@ pub struct EditorRun {
     pub audit_run_id: Option<String>,
     /// What the run found, stored or not.
     pub findings: Vec<Finding>,
+    /// The records that passed every step, and those not decided.
+    pub records: RunRecords,
     /// CR-019: the finding codes each step produces, by step id, so the
     /// canvas can show a step's own findings.
     pub rule_codes: BTreeMap<String, Vec<String>>,
@@ -1555,10 +1558,15 @@ fn rule_codes_by_node(conn: &Connection, nodes: &[Node]) -> BTreeMap<String, Vec
 
 /// CR-023: what every check and reconcile step found, stored or not, even
 /// when another step failed.
-fn findings_of(run: &WorkflowRun) -> Vec<Finding> {
-    crate::workflow::gather(&run.report, false)
-        .map(|set| set.findings)
-        .unwrap_or_default()
+/// The findings of a run, and the records that passed or were not decided.
+fn judged_by(run: &WorkflowRun) -> (Vec<Finding>, RunRecords) {
+    let set = crate::workflow::gather(&run.report, false).unwrap_or_default();
+    let read = run.used.files.values().flatten();
+    let files = read
+        .map(|(_, file)| (file.sha256.clone(), file.file_name.clone()))
+        .collect();
+    let records = records_of(&set, files);
+    (set.findings, records)
 }
 
 /// Adds what the user-defined steps used to a run's inputs: the files (to
@@ -1913,6 +1921,7 @@ fn conflicts_of(
         workflow_run_id: None,
         audit_run_id: None,
         findings: Vec::new(),
+        records: RunRecords::default(),
         rule_codes: BTreeMap::new(),
         reconciles: Vec::new(),
         filters: Vec::new(),
@@ -1997,11 +2006,13 @@ fn run_version(
     if let Some(code) = &run.store_error {
         return Err(missing(code));
     }
+    let (findings, records) = judged_by(&run);
     Ok(EditorRun {
         mode,
         trial_reasons: Vec::new(),
         status: run.report.status,
-        findings: findings_of(&run),
+        findings,
+        records,
         reconciles: reconciles_of(&run),
         filters: filters_of(&run),
         check_tables: checks_of(&run, &workflow.validated.workflow),
@@ -2083,13 +2094,15 @@ pub fn run_draft_with(
     }
     let rule_codes = rule_codes_by_node(conn, &validated.workflow.nodes);
     let run = run_workflow(conn, &validated, &request);
+    let (findings, records) = judged_by(&run);
     Ok(EditorRun {
         mode: RunMode::Trial,
         trial_reasons: vec![
             "Chạy thử bản đang sửa: không lưu kết quả, không ghi lần chạy.".to_string(),
         ],
         status: run.report.status,
-        findings: findings_of(&run),
+        findings,
+        records,
         reconciles: reconciles_of(&run),
         filters: filters_of(&run),
         check_tables: checks_of(&run, &validated.workflow),

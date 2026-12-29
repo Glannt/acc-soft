@@ -73,6 +73,8 @@ export interface Finding {
   origin?: string | null;
   /** The record a user check flagged: its row, group or reconciliation key. */
   record?: string | null;
+  /** The step that made it; absent in runs of the old fixed rules. */
+  nodeId?: string | null;
 }
 
 export interface AuditRun {
@@ -1025,7 +1027,23 @@ export interface EditorRunFinding {
   message: string;
   origin: string | null;
   record: string | null;
+  /** The step that made it. */
+  nodeId?: string | null;
   sources: { fileName: string; sheet: string; rows: number[] }[];
+}
+
+/** The records of a run that no finding is about (`passed.rs`). */
+export interface RunRecords {
+  /** Every step that judged them passed them. */
+  passed: ListedRecords;
+  /** Not enough data, or a difference the set does not ask to report. */
+  undecided: ListedRecords;
+}
+
+export interface ListedRecords {
+  total: number;
+  /** The first ones; `total` counts them all. */
+  records: { label: string; steps: string[]; sources: { file_name: string; rows: number[] }[] }[];
 }
 
 /** CR-042 §4: a workbook in a picked folder and the day its name gives (`null`: none, or two). */
@@ -1046,6 +1064,8 @@ export interface EditorRun {
   workflowRunId: string | null;
   auditRunId: string | null;
   findings: EditorRunFinding[];
+  /** The records that passed every step, and those not decided. */
+  records?: RunRecords;
   /** CR-022: each "Đối soát" step's table and the checks by record, as a stored run shows them. */
   reconciles: RunReconcile[];
   checks: RunCheck[];

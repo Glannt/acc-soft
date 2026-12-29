@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent } from "react";
 
 import { loadRunResults } from "../api";
 import { severityLabels, severityTone } from "../lib/audit";
@@ -39,7 +39,7 @@ const PAGE_SIZES = [5, 10, 20, 50, 100];
  * long table never makes the panel around it scroll for ever. The rows are
  * only shown; nothing is computed here.
  */
-function usePagedRows(count: number) {
+export function usePagedRows(count: number) {
   const [size, setSize] = useState(10);
   const [page, setPage] = useState(0);
   const sizeId = useId();
@@ -472,11 +472,7 @@ export function CheckResultTable({ items }: { items: CheckItem[] }) {
   );
 }
 
-/**
- * A stored run's result tables (WF-093): each stored reconciliation table
- * and the user checks by order. A run stored before WF-093 has none; its
- * findings below still show.
- */
+/** A stored run's reconciliation tables (WF-093), or those of `step`; none for a run stored before WF-093. */
 export function RunResultTables({ runId, step }: { runId: string; step?: StepFilter }) {
   const [results, setResults] = useState<RunResults | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -494,7 +490,8 @@ export function RunResultTables({ runId, step }: { runId: string; step?: StepFil
   if (error) {
     return <Alert className="mt-4" variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>;
   }
-  return results ? <ResultTables results={results} step={step} /> : null;
+  // The findings have a table of their own; here only the reconciliation tables.
+  return results ? <ResultTables results={{ ...results, checks: [] }} step={step} /> : null;
 }
 
 /** CR-022: one step's share of the results: its table and its findings. */
@@ -511,12 +508,9 @@ export interface StepFilter {
 export function ResultTables({
   results,
   step,
-  findings,
 }: {
   results: RunResults;
   step?: StepFilter;
-  /** The run's table of findings, as one more table to show or hide. */
-  findings?: ReactNode;
 }) {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const reconciles = step ? results.reconciles.filter((t) => t.nodeId === step.nodeId) : results.reconciles;
@@ -544,7 +538,6 @@ export function ResultTables({
       label: `Đối soát ${stored.left.name} ↔ ${stored.right.name} · ${stored.setKey}`,
     })),
     ...(checks.length > 0 ? [{ id: "checks", label: "Kiểm tra: đơn cần kiểm tra" }] : []),
-    ...(findings ? [{ id: "findings", label: "Danh sách kết quả" }] : []),
   ];
   if (tables.length === 0) {
     return null;
@@ -554,7 +547,7 @@ export function ResultTables({
   return (
     <section className="run-results" aria-labelledby="run-results-title">
       <div className="flex items-center justify-between gap-3">
-        <h3 id="run-results-title">Bảng kết quả theo đơn</h3>
+        <h3 id="run-results-title">{results.checks.length > 0 ? "Bảng kết quả theo đơn" : "Bảng đối soát"}</h3>
         {tables.length > 1 && (
           <div className="flex items-center gap-2">
             {hiddenCount > 0 && <span className="muted">Đang ẩn {hiddenCount} bảng</span>}
@@ -601,12 +594,6 @@ export function ResultTables({
         <div data-testid="run-checks">
           <h4 className="reconcile-heading">Kiểm tra: đơn cần kiểm tra</h4>
           <CheckResultTable items={checks} />
-        </div>
-      )}
-      {findings && shows("findings") && (
-        <div data-testid="run-findings-table">
-          <h4 className="reconcile-heading">Danh sách kết quả</h4>
-          {findings}
         </div>
       )}
     </section>

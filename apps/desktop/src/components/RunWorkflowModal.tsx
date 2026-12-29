@@ -10,7 +10,7 @@ import { matchesSearch } from "../lib/search";
 import { SearchBox } from "./SearchBox";
 import { Select } from "./Select";
 import { TablePager } from "./TablePager";
-import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../lib/audit";
+import { severityLabels, severityTone } from "../lib/audit";
 import { formatDate, formatNumber } from "../lib/format";
 import { checkMark } from "../lib/resultTable";
 import { FilterMenu, FilterSwitch } from "./FilterMenu";
@@ -25,8 +25,6 @@ import { filesInRange } from "../lib/mergedDays";
 import type { RangeChoice } from "../lib/mergedDays";
 import { BranchCounts } from "./BranchCounts";
 import { CheckGroups } from "./CheckGroups";
-import { GroupVerdicts } from "./GroupVerdicts";
-import { groupCounts, groupVerdicts } from "../lib/rowGroups";
 import { undecidedSteps } from "../lib/classify";
 import { rangeColumn, rangeReady, rangeText, rangeTitles } from "../lib/dayRange";
 import { DayRangeFields } from "./DayRangeFields";
@@ -46,7 +44,8 @@ import type { DayResult } from "./RunDays";
 import type { CheckTable, EditorRun, FileSummary, FilterTable, LeftOutFiles, RunDays as Days, ScannedFile, SourceRecord, WorkflowDefinition, WorkflowGraph, WorkflowNode, WorkflowNodeRun } from "../types";
 import { WorkflowDiagram } from "./WorkflowDiagram";
 import { ResultTables } from "./ResultTable";
-import { stepErrorText } from "../lib/workflow";
+import { findingsOfStep, silentChecks, stepErrorText } from "../lib/workflow";
+import { FailedTable, RunOutcome } from "./RunOutcome";
 import { SkippedFiles } from "./SkippedFiles";
 import { StepSummary } from "./StepSummary";
 import { stepRefName, stepRefOf, stepRefsKey, useStepNames } from "./StepBadge";
@@ -467,44 +466,6 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
   // CR-044 §5: rows no class could be decided for are never a clean result.
   const undecided = undecidedSteps(result?.nodes ?? []);
 
-  const findings = result && result.findings.length > 0 && (
-    <div className="table-frame">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Mức</th>
-            <th scope="col">Quy tắc</th>
-            <th scope="col">Bản ghi</th>
-            <th scope="col">Nguồn</th>
-            <th scope="col">Nội dung</th>
-          </tr>
-        </thead>
-        <tbody>
-          {result.findings.slice(0, 500).map((finding, index) => (
-            <tr key={index}>
-              <td>
-                <Badge tone={severityTone(finding.severity)}>{severityLabels[finding.severity]}</Badge>
-              </td>
-              <td>
-                {finding.title}
-                {finding.origin === USER_DEFINED && <span className="muted"> · {USER_RULE_LABEL}</span>}
-              </td>
-              <td className="nowrap">
-                <CopyCode value={finding.record ?? "—"} />
-              </td>
-              <td>
-                {finding.sources
-                  .map((s) => `${s.fileName}${s.rows.length > 0 ? ` · dòng ${s.rows.join(", ")}` : ""}`)
-                  .join(" · ") || "—"}
-              </td>
-              <td>{finding.message}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-
   return (
     <Dialog open={!hidden} onOpenChange={(open) => !open && close()}>
       <ModalContent
@@ -755,7 +716,7 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                   )}
                 </Alert>
               ) : null}
-              {result.status === "COMPLETED" && stopped.length === 0 && undecided.length === 0 && result.findings.length === 0 && Object.values(result.ranged ?? {}).every((r) => r.kept > 0) ? (
+              {result.status === "COMPLETED" && stopped.length === 0 && undecided.length === 0 && !result.records?.undecided.total && result.findings.length === 0 && Object.values(result.ranged ?? {}).every((r) => r.kept > 0) ? (
                 <Alert className="mt-4 border-in-line bg-in-wash text-in-text" role="status">
                   <AlertTitle>✓ Không phát hiện sai sót</AlertTitle>
                   <AlertDescription>
@@ -813,9 +774,9 @@ export function RunWorkflowModal({ workflowKey, version, nodes, edges, onClose, 
                 </ul>
               )}
               {result.nodes.length > 0 && (
-                <RunOnDiagram key={openDay} findings={findings} trial={!!draft} edges={edges} nodes={nodes} result={result} version={version} workflowKey={workflowKey} files={files} />
+                <RunOnDiagram key={openDay} trial={!!draft} edges={edges} nodes={nodes} result={result} version={version} workflowKey={workflowKey} files={files} />
               )}
-              {result.nodes.length === 0 && findings}
+              {result.nodes.length === 0 && result.findings.length > 0 && <FailedTable findings={result.findings} stepName={(step) => step} />}
             </section>
           )}
         </ModalBody>
@@ -908,7 +869,6 @@ function stageName(node: WorkflowNode, names: Map<string, string>): string {
  * step shows its status, counts and its own findings on the right.
  */
 function RunOnDiagram({
-  findings,
   trial,
   edges,
   nodes,
@@ -917,8 +877,6 @@ function RunOnDiagram({
   workflowKey,
   files,
 }: {
-  /** The table of every finding, part of the last result. */
-  findings: ReactNode;
   /** Step id → the files picked for it: a file step shows what it read. */
   files: Record<string, string[]>;
   trial: boolean;
@@ -971,7 +929,6 @@ function RunOnDiagram({
   const runLabel = trial ? "Lần chạy thử" : "Lần chạy";
   const label = nodes.find((node) => node.id === selected)?.label ?? selected;
   const picked = nodes.find((node) => node.id === selected) ?? null;
-  const tables = { reconciles: result.reconciles, checks: result.checks };
   const head = headColumns(nodes);
   const stepName = (id: string) => {
     const node = nodes.find((n) => n.id === id);
@@ -985,10 +942,10 @@ function RunOnDiagram({
     }
     return rangeNames[node.id] ?? stageName(node, names);
   };
-  const verdicts = groupVerdicts(result.checkTables ?? [], result.nodes, result.findings);
   const staged = nodes.find((node) => node.id === stage);
   const stagedRun = steps.get(stage);
-  const hasTables = result.reconciles.length > 0 || result.checks.length > 0 || !!findings;
+  const records = result.records ?? { passed: { total: 0, records: [] }, undecided: { total: 0, records: [] } };
+  const judged = result.findings.length + records.passed.total + records.undecided.total > 0;
   // Feedback 10/12/2026: the canvas takes the width; a step's details open in a dialog.
   return (
     <>
@@ -1010,9 +967,17 @@ function RunOnDiagram({
           <StepResult key={stage} node={staged} step={stagedRun} runLabel={runLabel} result={result} files={files} head={head} />
         ) : (
           <>
-            {verdicts.length > 0 && <GroupVerdicts verdicts={verdicts} counts={groupCounts(result.nodes)} stepName={stepName} />}
-            <ResultTables results={tables} findings={findings} />
-            {verdicts.length === 0 && !hasTables && (
+            {judged && (
+              <RunOutcome
+                failedCount={result.findings.length}
+                failed={<FailedTable findings={result.findings} stepName={stepName} />}
+                records={records}
+                silent={silentChecks(result.nodes).map(stepName)}
+                stepName={stepName}
+              />
+            )}
+            <ResultTables results={{ reconciles: result.reconciles, checks: [] }} />
+            {!judged && result.reconciles.length === 0 && (
               <p className="muted">Không có bảng kết quả nào. Chọn một bước ở trên để xem dữ liệu của bước đó.</p>
             )}
           </>
@@ -1075,7 +1040,7 @@ function StepResult({
   children?: ReactNode;
 }) {
   const codes = useTechnicalView().allowed;
-  const own = result.findings.filter((finding) => step.ruleCodes.includes(finding.ruleCode));
+  const own = findingsOfStep(result.findings, step);
   return (
     <>
       {children ? (

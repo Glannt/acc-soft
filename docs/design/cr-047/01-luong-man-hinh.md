@@ -181,6 +181,9 @@ Lựa chọn giữ tới khi đóng hộp chạy. Hộp chạy hiện "HD900012:
 - **UX-10** Quy trình có hai bước Lọc theo khoảng ngày: hai khoảng mang tên bước, đổi khoảng này không đổi khoảng kia, ngày ghi Lịch sử là ngày muộn nhất của hai khoảng. Khoảng rộng hơn dữ liệu của tệp thì có câu M-22; câu này không làm lần chạy thành chưa đầy đủ.
 
 ### 2.6 Kết quả
+> **Chủ dự án đổi, 29/12/2026:** kết quả cuối chỉ có một bảng **Lỗi** (mỗi lỗi ghi bước), một bảng **Đạt**, và bảng đối soát. Bảng "đơn cần kiểm tra", "Danh sách kết quả" và "Kết quả từng nhóm" (CR-044) được gộp vào hai bảng này. Kết quả của từng bước chỉ hiện khi bấm bước đó, ở cả hộp chạy và trang của lần chạy.
+> Một mã là Đạt khi mọi bước xét nó đều đạt. Mã chưa đủ dữ liệu, hoặc lệch mà bộ đối soát không đặt báo, nằm ở thẻ **Chưa kết luận**, chỉ hiện khi có. Các bước được nối với nhau theo dòng nguồn trong tệp: một dòng có lỗi thì cả đơn không phải Đạt. Số lượng do lõi đếm trên mọi dòng; bảng hiện 5.000 mục đầu.
+
 **Phải hiện, theo thứ tự này**
 1. Một dòng trạng thái: "Chạy xong", "Chưa đầy đủ" hoặc "Có bước lỗi", kèm "N chỗ cần kiểm tra". Cả kỳ: ghi thêm các khoảng ngày đã dùng.
 2. Các lý do chưa đầy đủ, mỗi lý do một dòng có nút **Xem**: tệp không đọc được (M-23), tệp không đọc có dòng của ngày này (M-24), đơn đang tách (M-14), đơn không rõ ngày (M-15), dòng không rõ ngày ngoài khoảng (M-16), dòng trống mã (M-09).

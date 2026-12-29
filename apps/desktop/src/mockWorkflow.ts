@@ -249,7 +249,7 @@ function seedOrderRun(): void {
         recordsOut: 0,
         durationMs: 0,
         missingInputs: [],
-        ruleCodes: [],
+        ruleCodes: [node.params.criteria, node.params.set].filter((code): code is string => typeof code === "string"),
       })),
       graph,
     },

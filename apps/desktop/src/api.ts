@@ -36,6 +36,7 @@ import type {
   Finding,
   FindingDetail,
   ReviewStatus,
+  RunRecords,
   RunResults,
   WorkbookColumns,
   WorkflowCatalog,
@@ -229,6 +230,11 @@ export function loadAuditRun(runId: string): Promise<AuditRun> {
 /** WF-093: a stored run's reconciliation tables and its checks by record. */
 export function loadRunResults(runId: string): Promise<RunResults> {
   return isDesktop ? invoke<RunResults>("load_run_results", { runId }) : mock.loadRunResults(runId);
+}
+
+/** The records of a stored run that passed or were not decided, or those of its step `nodeId`. */
+export function loadRunRecords(runId: string, nodeId: string | null): Promise<RunRecords> {
+  return isDesktop ? invoke<RunRecords>("load_run_records", { runId, nodeId }) : mock.loadRunRecords(runId, nodeId);
 }
 
 /** One finding with its bill, report rows and review history (APP-010). */

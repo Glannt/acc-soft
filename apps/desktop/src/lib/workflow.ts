@@ -1,14 +1,7 @@
 // Presentation helpers for the Workflow tab (WF-030, WF-031). Layout and
 // wording only: what each step does and its results come from the Rust core.
 
-import type {
-  Finding,
-  NodeRunStatus,
-  WorkflowGraph,
-  WorkflowNodeRun,
-  WorkflowRunStatus,
-  WorkflowVersion,
-} from "../types";
+import type { NodeRunStatus, WorkflowGraph, WorkflowNodeRun, WorkflowRunStatus, WorkflowVersion } from "../types";
 import type { Tone } from "./format";
 
 export const NODE_WIDTH = 196;
@@ -244,13 +237,10 @@ export function formatDuration(ms: number): string {
   return `${(ms / 1000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} s`;
 }
 
-/** Findings a rule step produced, by the codes the core says it produces. */
-export function findingsOfStep(findings: Finding[], step: WorkflowNodeRun): Finding[] {
-  if (step.ruleCodes.length === 0) {
-    return [];
-  }
+/** Findings a step made: by the step they name, else (old runs) by the codes the core says it produces. */
+export function findingsOfStep<F extends { ruleCode: string; nodeId?: string | null }>(findings: F[], step: { nodeId: string; ruleCodes: string[] }): F[] {
   const codes = new Set(step.ruleCodes);
-  return findings.filter((finding) => codes.has(finding.ruleCode));
+  return findings.filter((finding) => (finding.nodeId ? finding.nodeId === step.nodeId : codes.has(finding.ruleCode)));
 }
 
 export function shortHash(sha256: string): string {
@@ -273,3 +263,7 @@ export function stepFamily(kind: string): StepFamily {
   }
   return head === "output" ? "output" : "flow";
 }
+
+/** Steps that judge records and gave no result in a run. */
+export const silentChecks = (steps: { nodeId: string; nodeKind: string; status: string }[]): string[] =>
+  steps.filter((step) => ["check.criteria", "reconcile.tables"].includes(step.nodeKind) && step.status !== "SUCCEEDED").map((step) => step.nodeId);
