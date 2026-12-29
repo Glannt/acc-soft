@@ -1,6 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { MAX_CELL_TERMS, optionOf, optionsFor, splitList, termsOf } from "../lib/cells";
-import type { CellDraft, CellTerm, OpOption } from "../lib/cells";
+import type { CellDraft, CellTerm, Factor, OpOption } from "../lib/cells";
 import { columnName } from "../lib/reconcileSet";
 import type { CodeChoice } from "../lib/resultTable";
 import type { ColumnType, SchemaColumn } from "../types";
@@ -68,7 +68,7 @@ export function CellEditor({
   const terms = termsOf(cell);
   const setTerm = (i: number, patch: Partial<CellTerm>) => {
     const t = { ...terms[i], ...patch };
-    set(i === 0 ? { negate: t.negate, right: t.column, text: t.text } : { more: cell.more.map((m, j) => (j === i - 1 ? t : m)) });
+    set(i === 0 ? { negate: t.negate, right: t.column, text: t.text, factor: t.factor } : { more: cell.more.map((m, j) => (j === i - 1 ? t : m)) });
   };
   // CR-024: laid out like a reconcile comparison — Vế trái (the column), Phép in the middle, Vế phải.
   return (
@@ -84,7 +84,7 @@ export function CellEditor({
           aria-label={`Phép ${label}`}
           value={cell.op}
           disabled={disabled}
-          onChange={(event) => set({ op: event.target.value, right: "", negate: false, more: [] })}
+          onChange={(event) => set({ op: event.target.value, right: "", negate: false, factor: undefined, more: [] })}
         >
           {allowNone && <option value="">— không xét —</option>}
           {optionsFor(type, options, cell.op).map((o) => (
@@ -135,6 +135,7 @@ export function CellEditor({
             <span key={i} className="reconcile-term">
               {numeric && (
                 <Select
+                  className="w-16 shrink-0"
                   aria-label={`Dấu ${i + 1} ${label}`}
                   value={t.negate ? "-" : "+"}
                   onChange={(event) => setTerm(i, { negate: event.target.value === "-" })}
@@ -147,7 +148,7 @@ export function CellEditor({
                 className="reconcile-term-column"
                 aria-label={i === 0 ? `So với ${label}` : `Vế phải ${i + 1} ${label}`}
                 value={t.column}
-                onChange={(event) => setTerm(i, { column: event.target.value })}
+                onChange={(event) => setTerm(i, { column: event.target.value, ...(event.target.value ? {} : { factor: undefined }) })}
               >
                 <option value="">Số nhập tay</option>
                 {comparable.map((c) => (
@@ -165,6 +166,14 @@ export function CellEditor({
                   maxLength={40}
                   placeholder="0"
                   onChange={(event) => setTerm(i, { text: event.target.value })}
+                />
+              )}
+              {t.column && numeric && (
+                <FactorFields
+                  factor={t.factor}
+                  columns={comparable}
+                  label={i === 0 ? label : `${i + 1} ${label}`}
+                  onChange={(factor) => setTerm(i, { factor })}
                 />
               )}
               {i > 0 && (
@@ -227,5 +236,58 @@ export function CellEditor({
         )}
       </Field>
     </div>
+  );
+}
+
+/** ×, ÷ or % on the column of a term: "Tổng tiền hàng" "%" "5" = 5% of it. */
+function FactorFields({
+  factor,
+  columns,
+  label,
+  onChange,
+}: {
+  factor: Factor | undefined;
+  columns: SchemaColumn[];
+  label: string;
+  onChange: (factor: Factor | undefined) => void;
+}) {
+  return (
+    <>
+      <Select
+        className="w-32 shrink-0"
+        aria-label={`Nhân, chia, phần trăm ${label}`}
+        value={factor?.op ?? ""}
+        onChange={(event) => {
+          const op = event.target.value as Factor["op"] | "";
+          onChange(op ? { op, column: op === "PCT" ? "" : (factor?.column ?? ""), text: factor?.text ?? "" } : undefined);
+        }}
+      >
+        <option value="">cả cột</option>
+        <option value="PCT">% của cột</option>
+        <option value="MUL">× nhân</option>
+        <option value="DIV">÷ chia</option>
+      </Select>
+      {factor && factor.op !== "PCT" && (
+        <Select className="min-w-0 flex-1" aria-label={`Nhân hoặc chia với ${label}`} value={factor.column} onChange={(event) => onChange({ ...factor, column: event.target.value })}>
+          <option value="">Số nhập tay</option>
+          {columns.map((c) => (
+            <option key={c.key} value={c.key}>
+              Cột {columnName(c)}
+            </option>
+          ))}
+        </Select>
+      )}
+      {factor && !factor.column && (
+        <Input
+          type="text"
+          className="w-20"
+          aria-label={`${factor.op === "PCT" ? "Số phần trăm" : "Số nhân hoặc chia"} ${label}`}
+          value={factor.text}
+          maxLength={20}
+          placeholder={factor.op === "PCT" ? "5" : "1.1"}
+          onChange={(event) => onChange({ ...factor, text: event.target.value })}
+        />
+      )}
+    </>
   );
 }

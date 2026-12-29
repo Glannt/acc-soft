@@ -50,6 +50,12 @@ Quy trình 2:  Lấy cả thư mục (HĐ) → Gộp các tệp → Lọc khoả
 - Hai tệp giống hệt nhau (cùng SHA-256) chỉ đọc một, có ghi lại; bước cũ dừng ở trường hợp này.
 - Tối đa 1.000 tệp như hiện nay.
 
+**Chủ dự án đổi, 29/12/2026:**
+
+- App không tự đọc thư mục khi vừa chọn. Người dùng bấm **Kiểm tra tệp**. Với Lấy cả thư mục, bấm Chạy khi chưa kiểm tra thì app kiểm tra trước rồi chạy.
+- Tên tệp sai không chặn chạy. Sau khi kiểm tra, tệp chỉ có dữ liệu của một ngày thì lấy ngày đó, kể cả khi tên ghi ngày khác; áp dụng cả cho bước Thư mục Excel (thay AC-11 ở điểm này). Tệp có nhiều ngày vẫn theo tên. Chưa kiểm tra thì vẫn theo tên như trước.
+- Tệp không đọc được trong Lấy cả thư mục được tự bỏ chọn và nêu tên, không chặn nút Chạy (thay UX-04 ở điểm này). Lần chạy vẫn ghi "Chưa đầy đủ".
+
 ### 3.2 Gộp các tệp (`table.combine`, mới)
 
 | Tham số | Nội dung |

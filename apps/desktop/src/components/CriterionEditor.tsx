@@ -1,11 +1,14 @@
 import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { criterionUsage, saveLibraryCriterion } from '../api';
+import { criterionUsage, errorMessage, saveLibraryCriterion } from '../api';
+import { emptyCell, rawText } from '../lib/cells';
 import type { OpOption } from '../lib/cells';
 import {
+  MAX_ID_CHARS,
   criterionItem,
   newCriterionItem,
+  testProblem,
   toCriterionDefinition,
   withOwnCriterion,
 } from '../lib/conditionalDraft';
@@ -29,7 +32,7 @@ import {
 import { Select } from './Select';
 import { Button } from './ui/button';
 import { Dialog, DialogTitle } from './ui/dialog';
-import { Field, FieldLabel } from './ui/field';
+import { Field, FieldLabel, FieldTitle } from './ui/field';
 import { Input } from './ui/input';
 
 export interface OpenCriterion {
@@ -93,12 +96,16 @@ export function CriterionEditor<D extends HasCriteria>({
   onRemove?: () => void;
 }) {
   const id = useId();
+  const { isNew } = open;
   const [item, setItem] = useState(open.item);
   // Someone who may only make workflows keeps their own copy.
   const mayShare = useLicense().can('config.criteria.edit');
   const [scope, setScope] = useState<'lib' | 'own'>(
     mayShare && (open.isNew || open.item.lib) ? 'lib' : 'own',
   );
+  // Said in the dialog itself: a message in the corner is missed, and the button then looks dead.
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [usage, setUsage] = useState<CriterionUse[] | null>(null);
   /** Where library criterion `key` is used, other than here. */
   const usedElsewhere = async (key: string) =>
@@ -115,13 +122,18 @@ export function CriterionEditor<D extends HasCriteria>({
   }, [open.item.lib]);
 
   const save = async () => {
+    const wrong = item.label.trim() ? testProblem(item, columns, options) : 'đặt tên tiêu chí.';
+    setProblem(wrong && `Chưa ${isNew ? 'thêm' : 'lưu'} được: ${wrong}`);
+    if (wrong) {
+      return;
+    }
     if (scope === 'own') {
       const own = { ...item, lib: '' };
       if (open.isNew) {
         const ids = new Set(draft.criteria.map((c) => c.id));
         const [next, added] = withOwnCriterion(draft, {
           ...own,
-          id: keyFromLabel(item.label, ids, 64),
+          id: keyFromLabel(item.label, ids, MAX_ID_CHARS),
         });
         onSaved(next, library, { set: added });
       } else {
@@ -132,7 +144,8 @@ export function CriterionEditor<D extends HasCriteria>({
     }
     const key =
       item.lib ||
-      keyFromLabel(item.label, new Set(library.map((l) => l.key)), 64);
+      keyFromLabel(item.label, new Set(library.map((l) => l.key)), MAX_ID_CHARS);
+    setSaving(true);
     try {
       const done = await saveLibraryCriterion(
         key,
@@ -168,7 +181,9 @@ export function CriterionEditor<D extends HasCriteria>({
         { lib: key },
       );
     } catch (cause) {
-      onError(cause);
+      setProblem(errorMessage(cause));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -179,7 +194,12 @@ export function CriterionEditor<D extends HasCriteria>({
       options={options}
       sides={sides}
       unknownText={unknownText}
-      onChange={setItem}
+      onChange={(next) => {
+        setItem(next);
+        setProblem(null);
+      }}
+      problem={problem}
+      saving={saving}
       onClose={onClose}
       onDone={() => void save()}
       onRemove={onRemove}
@@ -250,7 +270,25 @@ function CriterionRow({
           onChange={(event) => onChange({ label: event.target.value })}
         />
       </Field>
-      <CellEditor
+      {c.raw && (
+        <Field>
+          <FieldTitle>Phép so</FieldTitle>
+          <p className='m-0'>
+            {rawText(c.raw, c.column, (key) => {
+              const col = columns.find((x) => x.key === key);
+              return col ? columnName(col) : key;
+            })}
+          </p>
+          <Button
+            variant='outline'
+            className='self-start'
+            onClick={() => onChange({ ...emptyCell(), column: '', factor: undefined, raw: undefined })}
+          >
+            Nhập lại phép so
+          </Button>
+        </Field>
+      )}
+      {!c.raw && <CellEditor
         cell={c}
         type={column?.type}
         columns={columns}
@@ -260,9 +298,12 @@ function CriterionRow({
           <Select
             aria-label={`Cột của ${name}`}
             value={c.column}
-            onChange={(event) =>
-              onChange(pickTarget(event.target.value, c.op, columns, options))
-            }
+            onChange={(event) => {
+              const next = pickTarget(event.target.value, c.op, columns, options);
+              const isDate = columns.find((col) => col.key === next.column)?.type === 'DATE_TIME';
+              // Dates are not multiplied: a factor left from the column before could not be seen or removed.
+              onChange(isDate ? { ...next, factor: undefined } : next);
+            }}
           >
             <option value=''>Chọn cột</option>
             {columns.map((col) => (
@@ -281,7 +322,7 @@ function CriterionRow({
         disabled={!column}
         choices={choicesOf(c.column)}
         onChange={(cell) => onChange(cell)}
-      />
+      />}
       {c.op !== 'HAS_VALUE' && c.op !== 'IS_EMPTY' && (
         <Field>
           <FieldLabel htmlFor={`${id}-missing`}>Ô trống</FieldLabel>
@@ -314,6 +355,8 @@ function CriterionDialog({
   onClose,
   onDone,
   onRemove,
+  problem,
+  saving,
   warning,
 }: {
   criterion: OpenCriterion;
@@ -325,6 +368,9 @@ function CriterionDialog({
   onClose: () => void;
   onDone: () => void;
   onRemove?: () => void;
+  /** Why it was not saved. */
+  problem: string | null;
+  saving: boolean;
   /** CR-033: shown under the form (where the criterion is used). */
   warning?: ReactNode;
 }) {
@@ -358,6 +404,14 @@ function CriterionDialog({
             onChange={(patch) => onChange({ ...criterion.item, ...patch })}
           />
           {warning}
+          {problem && (
+            <p
+              className='mt-4 text-destructive'
+              role='alert'
+            >
+              {problem}
+            </p>
+          )}
         </ModalBody>
         <ModalFooter>
           {!isNew && onRemove && (
@@ -377,6 +431,7 @@ function CriterionDialog({
           </Button>
           <Button
             variant='default'
+            disabled={saving}
             onClick={onDone}
           >
             {isNew ? 'Thêm' : 'Lưu'}

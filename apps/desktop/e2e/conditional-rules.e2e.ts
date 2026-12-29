@@ -115,6 +115,34 @@ test("builds SALE rules from library criteria, nests one, shows the diagram, pre
   await newCriterion("SALE trong tên", /^Tên hàng/, "chứa từ khóa (nguyên từ)", "SALE");
   await newCriterion("Giảm giá SP", /^Giảm giá · /, "có giá trị");
   await newCriterion("Giảm giá HĐ", /^Giảm giá hóa đơn · /, "có giá trị");
+
+  // Owner, 29/12/2026: "5%" typed as an amount. Thêm says why, in the dialog, however often it is pressed.
+  await library.getByRole("button", { name: "Mới" }).click();
+  const c = dialog("Thêm tiêu chí");
+  const add = c.getByRole("button", { name: "Thêm", exact: true });
+  await add.click();
+  await expect(c.getByRole("alert")).toHaveText("Chưa thêm được: đặt tên tiêu chí.");
+  await c.getByLabel("Tên tiêu chí 1", { exact: true }).fill("Giảm giá hóa đơn bằng 5%/đơn hàng");
+  await expect(c.getByRole("alert")).toHaveCount(0);
+  await pick(page, c.getByRole("combobox", { name: "Cột của Giảm giá hóa đơn bằng 5%/đơn hàng", exact: true }), /^Giảm giá hóa đơn · /);
+  await pick(page, c.getByRole("combobox", { name: "Phép Giảm giá hóa đơn bằng 5%/đơn hàng", exact: true }), "= bằng");
+  await c.getByLabel("Giá trị Giảm giá hóa đơn bằng 5%/đơn hàng").fill("5%");
+  for (let press = 0; press < 2; press += 1) {
+    await add.click();
+    await expect(c.getByRole("alert")).toContainText("Muốn so với phần trăm của một cột: chọn cột đó ở Vế phải, rồi chọn %.");
+  }
+  // As it says: 5% of a column.
+  await pick(page, c.getByRole("combobox", { name: "So với Giảm giá hóa đơn bằng 5%/đơn hàng", exact: true }), "Cột Giảm giá");
+  await pick(page, c.getByRole("combobox", { name: "Nhân, chia, phần trăm Giảm giá hóa đơn bằng 5%/đơn hàng", exact: true }), "% của cột");
+  await c.getByLabel("Số phần trăm Giảm giá hóa đơn bằng 5%/đơn hàng").fill("5");
+  // Nothing sticks out of the dialog, and the column's name can be read.
+  const body = c.locator(".overflow-y-auto").first();
+  expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect((await c.getByRole("combobox", { name: "So với Giảm giá hóa đơn bằng 5%/đơn hàng", exact: true }).boundingBox())!.width).toBeGreaterThan(150);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tieu-chi-phan-tram.png` });
+  await add.click();
+  await expect(c).toHaveCount(0);
+  await expect(library.getByTestId("library-card").filter({ hasText: "Giảm giá hóa đơn bằng 5%/đơn hàng" })).toContainText("Giảm giá hóa đơn · = bằng · 5% cột Giảm giá");
   await library.getByRole("searchbox", { name: "Tìm tiêu chí" }).fill("sale trong");
   await expect(library.getByTestId("library-card")).toHaveCount(1);
   await expect(library.getByTestId("library-card")).toContainText("Tên hàng · chứa từ khóa (nguyên từ) · SALE");

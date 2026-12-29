@@ -41,6 +41,7 @@ function ResultCell({ result }: { result: DayResult | undefined }) {
 export function RunDays({
   days,
   undated,
+  checked,
   steps,
   choices,
   onRun,
@@ -52,6 +53,8 @@ export function RunDays({
 }: {
   days: FolderDay[];
   undated: string[];
+  /** "Kiểm tra tệp" was pressed for every folder: names alone no longer decide. */
+  checked: boolean;
   steps: { id: string; name: string }[];
   choices: Record<string, DayChoice>;
   onRun: (day: string, run: boolean) => void;
@@ -65,7 +68,7 @@ export function RunDays({
   return (
     <section aria-label="Các ngày trong thư mục">
       {days.length === 0 ? (
-        <p className="muted">Không có tệp nào mang ngày trong tên. Đặt tên dạng “hóa đơn 1.12.2026”.</p>
+        <p className="muted">{checked ? "Không có tệp nào có dữ liệu của đúng một ngày." : "Tên tệp không cho biết ngày. Bấm “Kiểm tra tệp” để lấy ngày trong dữ liệu."}</p>
       ) : (
         <div className="table-frame">
           <table>
@@ -144,7 +147,9 @@ export function RunDays({
       )}
       {undated.length > 0 && (
         <details>
-          <summary>{formatNumber(undated.length)} tệp không rõ ngày, không chạy</summary>
+          <summary>
+            {formatNumber(undated.length)} tệp không rõ ngày, không chạy{checked ? "" : ". Bấm “Kiểm tra tệp” để lấy ngày trong dữ liệu"}
+          </summary>
           <ul>
             {undated.map((name) => (
               <li key={name}>{name}</li>

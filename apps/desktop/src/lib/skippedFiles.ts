@@ -50,8 +50,8 @@ const reasonText: Record<SkipReason, string> = {
   UNTICKED: "bỏ chọn",
   OTHER_PICKED: "đã chọn tệp khác cho ngày này",
   NAME_FILTER: "tên không chứa chữ đã nhập",
-  NO_DAY_IN_NAME: "tên không rõ một ngày",
-  OTHER_DAY: "tên tệp ghi ngày khác",
+  NO_DAY_IN_NAME: "không rõ một ngày",
+  OTHER_DAY: "tệp của ngày khác",
   IDENTICAL: "giống hệt một tệp khác, chỉ đọc một",
   BROKEN: "không mở được",
 };
@@ -91,17 +91,20 @@ export interface FolderPick {
   name?: string;
   /** Paths unticked. */
   off?: string[];
+  /** Of `off`: those a check could not read, left out by the app and not by the user. */
+  broken?: string[];
 }
 
 /** CMB-003: the files a "Lấy cả thư mục" step reads, whatever their names, and those it leaves out. */
-export function pickedFiles(files: ScannedFile[], { name = "", off = [] }: FolderPick = {}): { read: ScannedFile[]; leftOut: LeftOutFiles } {
+export function pickedFiles(files: ScannedFile[], { name = "", off = [], broken = [] }: FolderPick = {}): { read: ScannedFile[]; leftOut: LeftOutFiles } {
   const named = files.filter((file) => matchesSearch(name, [file.name]));
   return {
     read: named.filter((file) => !off.includes(file.path)),
     leftOut: {
       ...ALWAYS,
       files: [
-        ...left(named.filter((file) => off.includes(file.path)), "UNTICKED"),
+        ...left(named.filter((file) => off.includes(file.path) && !broken.includes(file.path)), "UNTICKED"),
+        ...left(named.filter((file) => off.includes(file.path) && broken.includes(file.path)), "BROKEN"),
         ...left(files.filter((file) => !named.includes(file)), "NAME_FILTER"),
       ],
     },

@@ -1903,3 +1903,29 @@ fn an_order_that_differs_is_told_and_chosen_through_ipc() {
     let kept = invoke(&webview, "get_workflow_run", args).unwrap();
     assert_eq!(kept["inputs"]["combined"], done["combined"]);
 }
+
+/// Owner, 29/12/2026: "Giảm giá bằng 5% tổng tiền hàng" as the criterion dialog
+/// sends it. The id made from the name fits; a longer one is refused with a reason.
+#[test]
+fn a_percentage_criterion_with_a_long_name_is_saved_through_ipc() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_app, webview) = app(dir.path());
+    let save = |id: &str| {
+        let right =
+            json!({ "op": "MUL", "left": { "column": "tong" }, "right": { "const": "0.05" } });
+        let definition = json!({
+            "id": id, "label": "Giảm giá bằng 5% tổng tiền hàng", "column": "giam",
+            "test": { "op": "COMPARE", "cmp": "EQ", "right": right }, "on_missing": "UNKNOWN"
+        });
+        let args = json!({ "key": id, "definition": definition, "reason": null });
+        invoke(&webview, "save_library_criterion", args)
+    };
+    let saved = save("giam_gia_bang_5_tong").unwrap();
+    assert_eq!(
+        saved["saved"]["definition"]["test"]["right"]["right"]["const"],
+        "0.05"
+    );
+    let refused = save("giam_gia_bang_5_tong_tien_hang").unwrap_err();
+    let text = refused.to_string();
+    assert!(text.contains("tối đa 20 ký tự"), "{text}");
+}

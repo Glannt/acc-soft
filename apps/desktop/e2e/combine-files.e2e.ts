@@ -53,6 +53,9 @@ async function openCombine(page: Page, params: Record<string, unknown> = { date_
 async function pickFolder(page: Page) {
   await page.getByRole("button", { name: /^Chạy v\d+…$/ }).click();
   await run(page).getByRole("button", { name: "Chọn thư mục…" }).click();
+  // Nothing is opened until asked.
+  await expect(run(page).getByRole("table", { name: /^Các tệp của/ })).toHaveCount(0);
+  await run(page).getByRole("button", { name: "Kiểm tra tệp" }).click();
   await expect(run(page).getByRole("table", { name: /^Các tệp của/ })).toBeVisible();
 }
 
@@ -73,15 +76,20 @@ test("Gộp các tệp: the day and up to three columns that tell an order", asy
   await shot(page, "gop-1-cau-hinh");
 });
 
-test("a file that cannot be read stops the run until it is unticked", async ({ page }) => {
+test("a file of another kind is left out by itself and does not stop the run", async ({ page }) => {
   await openCombine(page);
   await pickFolder(page);
   const dialog = run(page);
   const go = dialog.getByRole("button", { name: "Chạy", exact: true });
+  const other = dialog.getByRole("checkbox", { name: "Đọc EndOfDayDocument.xlsx" });
+  await expect(other).not.toBeChecked();
+  await expect(go).toBeEnabled();
+  await shot(page, "gop-2-tep-loi");
+  // Asked for all the same: the run could only fail.
+  await other.click();
   await expect(dialog.getByText("Không đọc được EndOfDayDocument.xlsx. Bỏ chọn tệp đó hoặc sửa rồi chọn lại thư mục.")).toBeVisible();
   await expect(go).toBeDisabled();
-  await shot(page, "gop-2-tep-loi");
-  await dialog.getByRole("checkbox", { name: "Đọc EndOfDayDocument.xlsx" }).click();
+  await other.click();
   await expect(go).toBeEnabled();
   await expect(dialog.getByText("4/5 tệp đọc được · 01/12/2026 – 03/12/2026 · 160 dòng")).toBeVisible();
   // By name: the others are not read, and the text decides, not their boxes.
@@ -96,7 +104,6 @@ test("an order that differs: nothing runs until a file is picked for each", asyn
   await openCombine(page);
   await pickFolder(page);
   const dialog = run(page);
-  await dialog.getByRole("checkbox", { name: "Đọc EndOfDayDocument.xlsx" }).click();
   await dialog.getByRole("button", { name: "Chạy", exact: true }).click();
 
   const choose = page.getByRole("dialog", { name: "Chọn tệp cho đơn trùng khác nội dung" });
@@ -164,7 +171,6 @@ test("two Lọc dòng steps: each its own days, the run is filed under the lates
   await page.getByRole("listitem", { name: "Hai khoảng ngày", exact: true }).getByRole("button").first().click();
   await pickFolder(page);
   const dialog = run(page);
-  await dialog.getByRole("checkbox", { name: "Đọc EndOfDayDocument.xlsx" }).click();
   const go = dialog.getByRole("button", { name: "Chạy", exact: true });
   await expect(go).toBeDisabled();
   const pick = async (step: string, label: string, day: string) => {
@@ -187,4 +193,18 @@ test("two Lọc dòng steps: each its own days, the run is filed under the lates
   await go.click();
   await expect(dialog.getByText(/^Lọc dòng · Hóa đơn thử \(1\): 10\/12\/2026 – 31\/12\/2026 · 3 dòng ngoài khoảng ngày\. · .*tới 30\/12\/2026/)).toBeVisible();
   await expect(dialog.getByText(/^Lọc dòng · Hóa đơn thử \(2\): 01\/12\/2026 – 20\/12\/2026 · 3 dòng ngoài khoảng ngày\.$/)).toBeVisible();
+});
+
+test("Chạy without a check: the files are read first, the run is filed under their last day", async ({ page }) => {
+  await openCombine(page);
+  await page.getByRole("button", { name: /^Chạy v\d+…$/ }).click();
+  const dialog = run(page);
+  await dialog.getByRole("button", { name: "Chọn thư mục…" }).click();
+  await dialog.getByRole("button", { name: "Chạy", exact: true }).click();
+  await expect(dialog.getByText("Lần chạy được ghi vào ngày 03/12/2026.")).toBeVisible();
+  await expect(dialog.getByRole("group", { name: "Kết quả trên sơ đồ" })).toBeVisible();
+  // Checked again: the same files, so the result stays.
+  await dialog.getByRole("checkbox", { name: "Đọc mau 1.12.2026.xlsx" }).click();
+  await dialog.getByRole("button", { name: "Kiểm tra tệp" }).click();
+  await expect(dialog.getByRole("checkbox", { name: "Đọc mau 1.12.2026.xlsx" })).not.toBeChecked();
 });

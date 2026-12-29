@@ -2957,6 +2957,9 @@ tr.is-clickable:focus-visible {
 
 /* CR-024: Phép sits in the middle column of the criterion equation. */
 .criteria-equation { grid-template-columns: minmax(0, 1fr) minmax(180px, 240px) minmax(0, 1fr); }
+/* A term wraps: sign and column first, then ×, ÷ or % and its number. */
+.criteria-equation .reconcile-term { flex-wrap: wrap; }
+.criteria-equation .reconcile-term-column { flex: 1 1 calc(100% - 70px); }
 .criteria-op { display: flex; flex-direction: column; gap: 6px; align-self: center; }
 
 /* CR-025: the row filter as a boxed card; its condition reads as one sentence. */

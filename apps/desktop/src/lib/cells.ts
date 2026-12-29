@@ -26,7 +26,18 @@ export interface CellDraft {
   negate: boolean;
   /** CR-024: further terms of the right side, each + or −, like a reconcile comparison. */
   more: CellTerm[];
+  /** ×, ÷ or % on the first term's column. */
+  factor?: Factor;
   caseSensitive: boolean;
+  /** A stored comparison this editor cannot show: kept as it is until it is entered again. */
+  raw?: CriteriaTest;
+}
+
+/** "× 2", "÷ cột B", "5 %": what a column of a term is multiplied or divided by. */
+export interface Factor {
+  op: "MUL" | "DIV" | "PCT";
+  column: string;
+  text: string;
 }
 
 /** CR-024: one term of a right side: a column, or a number when `column` is "". */
@@ -34,24 +45,91 @@ export interface CellTerm {
   negate: boolean;
   column: string;
   text: string;
+  factor?: Factor;
 }
 
 /** Terms of a right side; 3 at most (the core allows 3 levels of arithmetic). */
 export const MAX_CELL_TERMS = 3;
 
 export const termsOf = (cell: CellDraft): CellTerm[] => [
-  { negate: cell.negate, column: cell.right, text: cell.text },
+  { negate: cell.negate, column: cell.right, text: cell.text, ...(cell.factor ? { factor: cell.factor } : {}) },
   ...cell.more,
 ];
 
-const side = (t: CellTerm): Side => (t.column ? { column: t.column } : { const: t.text.trim() });
+/** Moves the decimal point `by` places; text only, so no digit is lost. */
+function shifted(text: string, by: number): string {
+  const [, sign, whole, fraction = ""] = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text)!;
+  const digits = (by < 0 ? "0".repeat(-by) : "") + whole + fraction + (by > 0 ? "0".repeat(by) : "");
+  const at = digits.length - fraction.length - (by > 0 ? by : 0) + by;
+  const [left, right] = [digits.slice(0, at).replace(/^0+(?=\d)/, ""), digits.slice(at).replace(/0+$/, "")];
+  return sign + left + (right ? `.${right}` : "");
+}
+
+const DECIMAL = /^-?\d+(\.\d+)?$/;
+
+/** "5%" in the box of a % column is 5. */
+const plainNumber = (text: string) => text.trim().replace(/\s*%$/, "");
+
+function side(t: CellTerm): Side {
+  if (!t.column) {
+    return { const: plainNumber(t.text) };
+  }
+  const column: Side = { column: t.column };
+  if (!t.factor) {
+    return column;
+  }
+  const { op, column: by, text } = t.factor;
+  if (op === "PCT") {
+    const number = plainNumber(text);
+    return { op: "MUL", left: column, right: { const: DECIMAL.test(number) ? shifted(number, -2) : number } };
+  }
+  const right: Side = by ? { column: by } : { const: text.trim() };
+  // The exact quotient: nothing is rounded.
+  return op === "DIV" ? { op, left: column, right, rounding: { mode: "NONE" } } : { op, left: column, right };
+}
 
 /** "cột A", "− cột A + 500": the right side of a comparison, in words. */
 export function rightText(cell: CellDraft, name: (key: string) => string): string {
+  const term = (t: CellTerm) => {
+    if (!t.column) {
+      return t.text;
+    }
+    const column = `cột ${name(t.column)}`;
+    if (!t.factor) {
+      return column;
+    }
+    const by = t.factor.column ? `cột ${name(t.factor.column)}` : t.factor.text;
+    return t.factor.op === "PCT" ? `${plainNumber(by)}% ${column}` : `${column} ${t.factor.op === "MUL" ? "×" : "÷"} ${by}`;
+  };
   return termsOf(cell)
-    .map((t, i) => `${t.negate ? "− " : i > 0 ? "+ " : ""}${t.column ? `cột ${name(t.column)}` : t.text}`)
+    .map((t, i) => `${t.negate ? "− " : i > 0 ? "+ " : ""}${term(t)}`)
     .join(" ");
 }
+
+const SYMBOL: Record<string, string> = {
+  ADD: "+", SUB: "−", MUL: "×", DIV: "÷", EQ: "=", NE: "≠", GT: ">", GTE: "≥", LT: "<", LTE: "≤", SAME_DAY: "cùng ngày", OTHER_DAY: "khác ngày",
+};
+
+/** A comparison kept as stored, in words: "cột A × 20 = cột B". */
+export function rawText(test: CriteriaTest, column: string, name: (key: string) => string): string {
+  if (test.op !== "COMPARE") {
+    return "";
+  }
+  const text = (o: Side, inner = true): string => {
+    if ("column" in o) return `cột ${name(o.column)}`;
+    if ("const" in o) return o.const;
+    if (!o.right) return `|${text(o.left, false)}|`;
+    const all = `${text(o.left)} ${SYMBOL[o.op] ?? o.op} ${text(o.right)}`;
+    return inner ? `(${all})` : all;
+  };
+  const left = text(test.left ?? { column }, false);
+  const right = text(test.right, false);
+  return test.high ? `${left} từ ${right} đến ${text(test.high, false)}` : `${left} ${SYMBOL[test.cmp] ?? test.cmp} ${right}`;
+}
+
+const depth = (o: Side): number => ("op" in o ? 1 + Math.max(depth(o.left), o.right ? depth(o.right) : 0) : 0);
+/** Levels of arithmetic the core allows on one side (`compare.rs`). */
+const MAX_DEPTH = 3;
 
 /** The terms as one expression: −a + b − c = ((0 − a) + b) − c. */
 function rightOperand(cell: CellDraft): Side {
@@ -62,8 +140,24 @@ function rightOperand(cell: CellDraft): Side {
 
 /** Terms back from an expression of + and − only; `null` for anything else. */
 function termsFrom(o: Side): CellTerm[] | null {
-  const leaf = (x: Side | undefined): CellTerm | null =>
-    x && "column" in x ? { negate: false, column: x.column, text: "" } : x && "const" in x ? { negate: false, column: "", text: x.const } : null;
+  const plain = (x: Side | undefined) =>
+    x && "column" in x ? { column: x.column, text: "" } : x && "const" in x ? { column: "", text: x.const } : null;
+  const leaf = (x: Side | undefined): CellTerm | null => {
+    const alone = plain(x);
+    if (alone) {
+      return { negate: false, ...alone };
+    }
+    if (!x || !("op" in x) || (x.op !== "MUL" && x.op !== "DIV") || (x.rounding && x.rounding.mode !== "NONE")) {
+      return null;
+    }
+    const [of, by] = [plain(x.left), plain(x.right)];
+    if (!of?.column || !by) {
+      return null;
+    }
+    // Below 1 it is shown as the percentage it is: 0.05 = 5 %.
+    const percent = x.op === "MUL" && /^-?0\.\d+$/.test(by.text);
+    return { negate: false, ...of, factor: percent ? { op: "PCT", column: "", text: shifted(by.text, 2) } : { op: x.op, ...by } };
+  };
   const simple = leaf(o);
   if (simple) {
     return [simple];
@@ -150,11 +244,14 @@ export const splitList = (text: string) =>
 
 /** The stored test of a cell; `op` must not be "". */
 export function cellTest(cell: CellDraft): CriteriaTest {
+  if (cell.raw) {
+    return cell.raw;
+  }
   const { op } = cell;
   if (op.startsWith(CMP)) {
     const cmp = op.slice(CMP.length) as CompareOp;
     if (cmp === "BETWEEN") {
-      return { op: "COMPARE", cmp, right: { const: cell.min.trim() }, high: { const: cell.max.trim() } };
+      return { op: "COMPARE", cmp, right: { const: plainNumber(cell.min) }, high: { const: plainNumber(cell.max) } };
     }
     return { op: "COMPARE", cmp, right: rightOperand(cell) };
   }
@@ -173,11 +270,12 @@ export function cellTest(cell: CellDraft): CriteriaTest {
     case "PREFIX_IN":
       return { op, prefixes: splitList(cell.text) };
     case "EQUALS":
+      return { op, value: cell.text.trim() };
     case "GT":
     case "LT":
-      return { op, value: cell.text.trim() };
+      return { op, value: plainNumber(cell.text) };
     case "BETWEEN":
-      return { op, min: cell.min.trim(), max: cell.max.trim() };
+      return { op, min: plainNumber(cell.min), max: plainNumber(cell.max) };
     case "IS_EMPTY":
       return { op };
     default:
@@ -189,14 +287,28 @@ export function cellTest(cell: CellDraft): CriteriaTest {
 export function cellOf(test: CriteriaTest): CellDraft {
   switch (test.op) {
     case "COMPARE": {
-      // shortcut: a side that is an expression opens as an empty number; the UI never writes one.
-      const constOf = (o: unknown) => (o && typeof o === "object" && "const" in o ? String(o.const) : "");
-      if (test.cmp === "BETWEEN") {
-        return { ...emptyCell(CMP + test.cmp), min: constOf(test.right), max: constOf(test.high) };
+      const kept = { ...emptyCell(CMP + test.cmp), raw: test };
+      if (test.left) {
+        return kept;
       }
-      // shortcut: a side with × or ÷ (never written by this UI) opens as an empty number.
-      const [first, ...more] = termsFrom(test.right) ?? [{ negate: false, column: "", text: "" }];
-      return { ...emptyCell(CMP + test.cmp), right: first.column, text: first.text, negate: first.negate, more };
+      if (test.cmp === "BETWEEN") {
+        return "const" in test.right && test.high && "const" in test.high
+          ? { ...emptyCell(CMP + test.cmp), min: test.right.const, max: test.high.const }
+          : kept;
+      }
+      const terms = termsFrom(test.right);
+      if (!terms || terms.length > MAX_CELL_TERMS) {
+        return kept;
+      }
+      const [first, ...more] = terms;
+      return {
+        ...emptyCell(CMP + test.cmp),
+        right: first.column,
+        text: first.text,
+        negate: first.negate,
+        ...(first.factor ? { factor: first.factor } : {}),
+        more,
+      };
     }
     case "CONTAINS_KEYWORD":
       return { ...emptyCell(test.op), text: test.keywords.join(", ") };
@@ -225,15 +337,18 @@ export function cellProblem(
   columns: SchemaColumn[],
   options: OpOption[],
 ): string | null {
-  if (!cell.op) {
+  if (!cell.op || cell.raw) {
     return null;
   }
   const option = optionOf(cell.op, options);
   if (!option || !type || !option.types.includes(type)) {
     return "phép thử không dùng được cho cột này.";
   }
-  const number = type === "MONEY" ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/;
-  const numberHint = type === "MONEY" ? "số tiền là số nguyên đồng, ví dụ 50000." : "số viết dạng 12.5.";
+  const number = type === "MONEY" ? /^-?\d+$/ : type === "PERCENT" ? /^-?\d+(\.\d+)?\s*%?$/ : DECIMAL;
+  const numberHint =
+    type === "MONEY"
+      ? "số tiền là số nguyên đồng, ví dụ 50000. Muốn so với phần trăm của một cột: chọn cột đó ở Vế phải, rồi chọn %."
+      : "số viết dạng 12.5.";
   switch (option.operand) {
     case "list":
       return splitList(cell.text).length === 0 ? "nhập ít nhất một giá trị." : null;
@@ -259,8 +374,22 @@ export function cellProblem(
         if (problem) {
           return problem;
         }
+        if (!t.column || !t.factor) {
+          continue;
+        }
+        if (type === "DATE_TIME") {
+          return "ngày không nhân chia được.";
+        }
+        const { op, column: by, text } = t.factor;
+        const value = op === "PCT" ? plainNumber(text) : text.trim();
+        if (by ? !columns.some((c) => c.key === by) : !DECIMAL.test(value)) {
+          return op === "PCT" ? "nhập số phần trăm, ví dụ 5 hoặc 7.5." : "nhập số để nhân hoặc chia, ví dụ 1.1.";
+        }
+        if (op === "DIV" && !by && Number(value) === 0) {
+          return "không chia cho 0.";
+        }
       }
-      return null;
+      return cell.op.startsWith(CMP) && depth(rightOperand(cell)) > MAX_DEPTH ? "vế phải có quá nhiều phép tính, bỏ bớt một." : null;
     }
     case "range":
       if (type === "DATE_TIME") {

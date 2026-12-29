@@ -843,6 +843,10 @@ export async function saveLibraryCriterion(key: string, definition: CriterionDef
   if (!definition.label?.trim() || definition.lib) {
     throw { code: "DEFINITION_INVALID", message: "Tiêu chí cần tên." };
   }
+  // As the core does: a preview that accepts more hides a save that always fails.
+  if (!/^[a-z][a-z0-9_]{0,19}$/.test(definition.id)) {
+    throw { code: "DEFINITION_INVALID", message: `Mã tiêu chí “${definition.id}” chỉ gồm a–z, 0–9 và _, bắt đầu bằng chữ, tối đa 20 ký tự.` };
+  }
   const saved = { ...(library.get(key) ?? saleConditionalSet), key, version: 1, status: "DRAFT", definition } as DefinitionVersion<CriterionDefinition>;
   library.set(key, saved);
   const updated: string[] = [];

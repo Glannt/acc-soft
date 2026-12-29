@@ -3,9 +3,8 @@
 // parameters and find the later steps a change touches. The names of the
 // classes live in the step, their conditions in a saved classification.
 
-import { MAX_CONDITIONS, criterionItem, nextId, toCriterionDefinition } from "./conditionalDraft";
+import { MAX_CONDITIONS, criterionItem, nextId, testProblem, toCriterionDefinition } from "./conditionalDraft";
 import type { ConditionItem, CriterionItem } from "./conditionalDraft";
-import { cellProblem } from "./cells";
 import type { OpOption } from "./cells";
 import { tableSource, textList, LINK_KIND, everyStep } from "./tableFilter";
 import { linkDraft } from "./tableLink";
@@ -113,9 +112,8 @@ export function classifyProblems(draft: ClassifyDraft, columns: SchemaColumn[], 
   });
   const used = new Set(draft.classes.flatMap((c) => c.when.map((w) => w.criterion)));
   for (const c of draft.criteria.filter((x) => used.has(x.id))) {
-    const column = columns.find((x) => x.key === c.column);
     const title = c.label.trim() || c.id;
-    const problem = !c.label.trim() ? "đặt tên tiêu chí." : column ? cellProblem(c, column.type, columns, options) : "chọn cột.";
+    const problem = !c.label.trim() ? "đặt tên tiêu chí." : testProblem(c, columns, options);
     if (problem) {
       problems.push(`${title}: ${problem}`);
     }

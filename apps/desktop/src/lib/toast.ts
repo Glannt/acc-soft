@@ -19,5 +19,7 @@ export function useToast(message: string | readonly string[] | null | undefined,
     } else {
       toast[kind](text, close);
     }
-  }, [text, kind, title]);
+    // The same list set again is a new failure and is said again: a button
+    // that fails twice alike must not look dead.
+  }, [message, kind, title]);
 }
