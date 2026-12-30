@@ -54,6 +54,10 @@ describe("criteria cards", () => {
     expect(
       criterionSummary(criterion({ column: "trai", op: "EQ" as never, right: "phai", onMissing: "FALSE" }), columns, options),
     ).toBe("Trái · = bằng · cột Phải · ô trống tính là sai");
+    // A test of an older version, not in the catalog.
+    expect(criterionSummary(criterion({ column: "trai", op: "GT", text: "3000000" }), columns, options)).toBe(
+      "Trái · lớn hơn · 3000000",
+    );
     expect(criterionSummary(criterion({}), columns, options)).toBe("Chưa chọn cột · chưa chọn phép");
   });
 
