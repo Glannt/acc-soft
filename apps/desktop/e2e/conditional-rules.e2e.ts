@@ -61,6 +61,8 @@ test.beforeEach(async ({ page }) => {
 test("builds SALE rules from library criteria, nests one, shows the diagram, previews and saves", async ({
   page,
 }) => {
+  // One long story, about 23 s on an idle machine: 30 s is too close.
+  test.slow();
   await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill("SALE");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
