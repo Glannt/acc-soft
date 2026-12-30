@@ -3076,6 +3076,47 @@ tr.is-clickable:focus-visible {
   background: var(--blue-wash);
 }
 
+/* The "STT" column (owner 30/12/2026): always as wide as "100" and 3 px on each
+   side, wider only for a page that reaches 1.000. In rem, so it follows the text
+   size. The identifying column after it sticks right beside it. */
+.table-frame tr > .row-number {
+  box-sizing: border-box;
+  width: 1.875rem;
+  min-width: 1.875rem;
+  max-width: 1.875rem;
+  padding-inline: 0.1875rem;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--neutral);
+}
+
+.table-frame tr > .row-number + * {
+  position: sticky;
+  left: 1.875rem;
+  z-index: 1;
+}
+
+.table-frame table:has(.row-number[data-wide]) tr > .row-number {
+  width: 3.4375rem;
+  min-width: 3.4375rem;
+  max-width: 3.4375rem;
+}
+
+.table-frame table:has(.row-number[data-wide]) tr > .row-number + * {
+  left: 3.4375rem;
+}
+
+.table-frame :where(.row-number + *) {
+  background: var(--surface);
+}
+
+.table-frame tbody tr:hover > :where(.row-number + *) {
+  background: var(--blue-wash);
+}
+
 /* CR-038: the end-of-day preset's tables, one card each */
 .report-tables {
   display: grid;

@@ -130,6 +130,17 @@ fn a_report_has_the_list_and_the_noted_filled_rows() {
             .count()
             + 1
     );
+    // Owner 30/12/2026: the code and the rows each have a column.
+    let head: Vec<String> = (0..5).map(|col| at(&list, 1, col)).collect();
+    assert_eq!(head, ["Mức độ", "Mã chứng từ", "Dòng", "Nội dung", "Nguồn"]);
+    let named: Vec<(String, String)> = (2..=u32::try_from(list.height()).unwrap())
+        .map(|row| (at(&list, row, 1), at(&list, row, 2)))
+        .collect();
+    assert!(named.contains(&("HD1".into(), "2".into())), "{named:?}");
+    assert!(
+        named.contains(&("HD3".into(), "Tất cả".into())),
+        "{named:?}"
+    );
     // Line 2 of the invoice file holds "Áo"; its data starts at column C.
     let lines = sheet(path, "hdct");
     assert_eq!([at(&lines, 1, 0), at(&lines, 1, 1)], ["Mức độ", "Ghi chú"]);

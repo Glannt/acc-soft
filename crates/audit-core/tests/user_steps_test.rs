@@ -99,7 +99,7 @@ fn excel_steps_run_from_drafts_and_store_traceable_results() {
         .unwrap();
     assert_eq!(ao.severity, Severity::Error);
     assert_eq!(ao.evidence["origin"], "USER_DEFINED");
-    assert_eq!(ao.evidence["record"], "Dòng 2");
+    assert_eq!(ao.evidence["record"], "HD1 · Dòng 2");
     assert_eq!(ao.evidence["criteria_set"]["version"], 1);
     assert_eq!(
         ao.evidence["criteria_set"]["sha256"]
@@ -250,7 +250,10 @@ fn a_run_follows_the_pinned_version_and_a_rerun_replays_the_old_one() {
     ]
     .into();
     let first = run_from_editor(&mut conn, &key, VERSION, DAY, &files, true).unwrap();
-    assert_eq!(ao_findings(&first.findings), [("Dòng 2".to_string(), 1)]);
+    assert_eq!(
+        ao_findings(&first.findings),
+        [("HD1 · Dòng 2".to_string(), 1)]
+    );
 
     // Version 2 looks for "quần". The step pins version 1, so saving version
     // 2 does not change what this workflow version runs (CR-005).
@@ -270,7 +273,10 @@ fn a_run_follows_the_pinned_version_and_a_rerun_replays_the_old_one() {
     assert_eq!(version, 2);
     let second = run_from_editor(&mut conn, &key, VERSION, DAY, &files, true).unwrap();
     assert_eq!(second.mode, RunMode::Production);
-    assert_eq!(ao_findings(&second.findings), [("Dòng 2".to_string(), 1)]);
+    assert_eq!(
+        ao_findings(&second.findings),
+        [("HD1 · Dòng 2".to_string(), 1)]
+    );
 
     // Running the first run again uses what it used.
     let again = rerun(&mut conn, first.workflow_run_id.as_ref().unwrap()).unwrap();
@@ -280,7 +286,7 @@ fn a_run_follows_the_pinned_version_and_a_rerun_replays_the_old_one() {
         .iter()
         .map(|f| f.finding.clone())
         .collect();
-    assert_eq!(ao_findings(&again), [("Dòng 2".to_string(), 1)]);
+    assert_eq!(ao_findings(&again), [("HD1 · Dòng 2".to_string(), 1)]);
 }
 
 /// WF-089: a reconcile set reading the order table of the lines file runs in

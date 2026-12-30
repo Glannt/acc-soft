@@ -120,12 +120,16 @@ fn finding_view(stored: StoredFinding) -> FindingView {
     };
     let origin = text("origin");
     let record = text("record");
+    let rows_text = audit_core::user_steps::rows_text(&finding.evidence);
+    let sources = crate::workflows::evidence_sources(&finding.evidence);
     let node_id = text("node");
     FindingView {
         id,
         status: status.as_str().to_string(),
         origin,
         record,
+        rows_text,
+        sources,
         node_id,
         rule_code: finding.rule_code,
         severity: finding.severity.as_str().to_string(),

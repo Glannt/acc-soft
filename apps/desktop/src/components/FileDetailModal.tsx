@@ -6,6 +6,7 @@ import { PAGE_SIZE, pageLabel, rowsLabel, sourceCellText } from "../lib/sourceRo
 import type { SchemaColumn, SourceRecord, SourceRows } from "../types";
 import type { Mark } from "../lib/resultTable";
 import { CopyCode } from "./CopyCode";
+import { RowNumber, RowNumberHead } from "./RowNumber";
 import { SearchBox } from "./SearchBox";
 import { TableIssues } from "./TableIssues";
 import { TablePager } from "./TablePager";
@@ -120,7 +121,7 @@ export function SourceRowsView({ path, schema, schemaVersion }: { path: string; 
               {formatNumber(page.total)} dòng có “{search}”.
             </p>
           )}
-          <RowsTable columns={page.columns} rows={page.rows} caption={`Các dòng của tệp ${page.fileName}`} />
+          <RowsTable columns={page.columns} rows={page.rows} start={page.offset} caption={`Các dòng của tệp ${page.fileName}`} />
           <div className="table-pager">
             <span className="muted">{pageLabel(page.offset, page.rows.length, page.total)}</span>
             <Field orientation="horizontal" className="w-auto">
@@ -189,6 +190,7 @@ export function RowsTable({
   columns,
   rows,
   caption,
+  start = 0,
   marks,
   files,
   onOpen,
@@ -196,6 +198,8 @@ export function RowsTable({
   columns: SchemaColumn[];
   rows: SourceRecord[];
   caption: string;
+  /** Rows on the pages before this one, for the row numbers. */
+  start?: number;
   /** A check's result for each row, shown first. */
   marks?: (Mark | undefined)[];
   /** Every file by its number in the rows, when there are several. */
@@ -215,7 +219,8 @@ export function RowsTable({
     if (!head) {
       return;
     }
-    const set = () => setRowLeft(head.offsetWidth);
+    const number = head.previousElementSibling as HTMLElement;
+    const set = () => setRowLeft(number.offsetWidth + head.offsetWidth);
     set();
     const watch = new ResizeObserver(set);
     watch.observe(head);
@@ -228,6 +233,7 @@ export function RowsTable({
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
+            <RowNumberHead />
             {marks && (
               <th ref={markHead} scope="col" className="mark-col">
                 Kết quả
@@ -246,6 +252,7 @@ export function RowsTable({
         <tbody>
           {rows.map((record, index) => (
             <tr key={index}>
+              <RowNumber value={start + index + 1} />
               {marks && (
                 <td className={marks[index] ? `mark-col result-cell result-${marks[index].tone}` : "mark-col"}>
                   {marks[index] ? `${marks[index].symbol} ${marks[index].label}` : "—"}

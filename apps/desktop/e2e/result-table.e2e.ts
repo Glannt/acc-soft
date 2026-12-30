@@ -101,6 +101,38 @@ test("the run dialog ends with Lỗi, Đạt and the reconciliation table; a ste
   const wrong = last.getByRole("table", { name: "Lỗi của lần chạy, theo bước" });
   await expect(wrong.getByRole("row")).toHaveCount(3);
   await expect(wrong.getByRole("cell", { name: /^Kiểm tra điều kiện · / })).toHaveCount(2);
+  // Owner, 30/12/2026: a narrow STT first; the code and its rows in columns of their own.
+  await expect(wrong.getByRole("columnheader")).toHaveText(["#STT", "Bước", "Mức", "Mã chứng từ", "Dòng", "Nội dung", "Nguồn"]);
+  const firstWrong = wrong.getByRole("row").nth(1).getByRole("cell");
+  await expect(firstWrong.nth(0)).toHaveText("1");
+  await expect(firstWrong.nth(3)).toHaveText("HD2");
+  await expect(firstWrong.nth(4)).toHaveText("Tất cả");
+  await expect(wrong.getByRole("row").nth(2).getByRole("cell").nth(4)).toHaveText("4");
+  // As wide for 1 as for 100, about 3 px free on each side; wider only from 1.000.
+  const fit = (text: string, wide = false) =>
+    firstWrong.nth(0).evaluate(
+      (cell, [value, big]) => {
+        const old = cell.textContent;
+        cell.textContent = value as string;
+        cell.toggleAttribute("data-wide", big as boolean);
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        const [box, ink] = [cell.getBoundingClientRect(), range.getBoundingClientRect()];
+        const next = cell.nextElementSibling!;
+        const got = { width: box.width, left: ink.left - box.left, right: box.right - ink.right, sticks: parseFloat(getComputedStyle(next).left) };
+        cell.textContent = old;
+        cell.removeAttribute("data-wide");
+        return got;
+      },
+      [text, wide] as const,
+    );
+  const [one, hundred, most] = [await fit("1"), await fit("100"), await fit("99.999", true)];
+  expect(one.width).toBe(hundred.width);
+  for (const cell of [hundred, most]) {
+    expect(Math.min(cell.left, cell.right)).toBeGreaterThanOrEqual(2.5);
+    expect(Math.max(cell.left, cell.right)).toBeLessThanOrEqual(6);
+    expect(Math.abs(cell.sticks - cell.width)).toBeLessThanOrEqual(1);
+  }
   // By step, when more than one has something to say.
   await last.getByRole("button", { name: "Bộ lọc", exact: true }).first().click();
   const first = (await wrong.getByRole("cell", { name: /^Kiểm tra điều kiện · / }).first().textContent())!;

@@ -1273,6 +1273,7 @@ export async function runWorkflowFromEditor(
         message: finding.message,
         origin: finding.origin ?? null,
         record: finding.record ?? null,
+        rowsText: finding.rowsText,
         nodeId: finding.nodeId,
         sources: seededResults.checks[index]!.sources,
       })),

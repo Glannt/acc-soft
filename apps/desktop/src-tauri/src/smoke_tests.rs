@@ -1039,10 +1039,10 @@ fn a_criteria_set_previews_on_a_file_and_on_a_reconciliation_table_through_ipc()
     assert_eq!(
         rows,
         [
-            ("Dòng 2", "FULL_MATCH"),
-            ("Dòng 3", "NO_MATCH"),
-            ("Dòng 4", "NO_MATCH"),
-            ("Dòng 5", "NO_MATCH"),
+            ("HD1 · Dòng 2", "FULL_MATCH"),
+            ("HD1 · Dòng 3", "NO_MATCH"),
+            ("HD2 · Dòng 4", "NO_MATCH"),
+            ("HD3 · Dòng 5", "NO_MATCH"),
         ]
         .map(|(a, b)| (a.to_string(), b.to_string()))
     );
@@ -1157,7 +1157,8 @@ fn a_workflow_with_excel_steps_runs_and_is_stored_from_a_draft_through_ipc() {
     assert_eq!(findings.len(), 1, "{run}");
     assert_eq!(findings[0]["origin"], "USER_DEFINED");
     assert_eq!(findings[0]["severity"], "WARNING");
-    assert_eq!(findings[0]["record"], "Dòng 2");
+    assert_eq!(findings[0]["record"], "HD1 · Dòng 2");
+    assert_eq!(findings[0]["rowsText"], "2");
     assert_eq!(findings[0]["sources"][0]["fileName"], "hdct.xlsx");
     assert_eq!(findings[0]["sources"][0]["rows"], json!([2]));
 

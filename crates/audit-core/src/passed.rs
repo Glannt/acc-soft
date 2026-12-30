@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::criteria::Outcome;
 use crate::definition_store::DefinitionKind;
 use crate::repository::load_reconcile_results;
-use crate::user_steps::{FileRef, RecordOutcome, UserReconciled};
+use crate::user_steps::{ALL_ROWS, FileRef, RecordOutcome, UserReconciled, with_code};
 use crate::workflow::FindingSet;
 
 /// Records given with their rows; the totals count them all.
@@ -40,6 +40,8 @@ pub struct Listed {
 pub struct RunRecord {
     /// The code, the group, or the row.
     pub label: String,
+    /// The row of a line, or "Tất cả" for an order; empty for a total.
+    pub rows: String,
     /// The steps that passed it, or that could not decide it.
     pub steps: Vec<String>,
     pub sources: Vec<RecordSource>,
@@ -146,6 +148,8 @@ fn is_totals(record: &Value) -> bool {
 
 struct One {
     label: Option<String>,
+    /// Of a line: the code shown with its row.
+    code: Option<String>,
     places: BTreeSet<Place>,
     state: State,
     steps: Vec<(String, State)>,
@@ -183,7 +187,12 @@ impl Judged {
     fn entries(&mut self) -> Vec<One> {
         let mut entries: Vec<One> = Vec::new();
         let mut by_id: HashMap<String, Vec<usize>> = HashMap::new();
-        for (node, record, state) in std::mem::take(&mut self.outcomes) {
+        for (node, mut record, state) in std::mem::take(&mut self.outcomes) {
+            // Shown only: a step that did not keep the column judges the same line.
+            let line_code = record
+                .as_object_mut()
+                .and_then(|record| record.remove("code"))
+                .and_then(|code| code.as_str().map(str::to_string));
             let key = key_of(&record);
             let label = key.and_then(code).or_else(|| code(&record["group"]));
             let places = if let Some(key) = key {
@@ -208,6 +217,7 @@ impl Judged {
             let at = known.unwrap_or_else(|| {
                 entries.push(One {
                     label,
+                    code: None,
                     places: BTreeSet::new(),
                     state: State::Passed,
                     steps: Vec::new(),
@@ -217,6 +227,7 @@ impl Judged {
             });
             let one = &mut entries[at];
             one.places.extend(places);
+            one.code = one.code.take().or(line_code);
             one.note(&node, state);
         }
         entries
@@ -293,13 +304,21 @@ impl One {
                 source.rows.push(row);
             }
         }
-        let line = || self.places.first().map(|(_, row)| format!("Dòng {row}"));
+        let line = || {
+            let row = self.places.first().map(|(_, row)| format!("Dòng {row}"))?;
+            Some(with_code(self.code.as_deref(), &row))
+        };
         RunRecord {
             label: self
                 .label
                 .clone()
                 .or_else(line)
                 .unwrap_or_else(|| "Tổng".to_string()),
+            rows: match (&self.label, self.places.first()) {
+                (_, None) => String::new(),
+                (Some(_), _) => ALL_ROWS.to_string(),
+                (None, Some((_, row))) => row.to_string(),
+            },
             steps: self
                 .steps
                 .iter()
@@ -514,6 +533,22 @@ mod tests {
         assert_eq!(got.undecided.records[0].steps, ["dong"]);
     }
 
+    /// A line carries its code; a step that did not keep the column still judges the same line.
+    #[test]
+    fn a_line_is_shown_with_its_code() {
+        let mut coded = line("a", 2);
+        coded["code"] = json!("HD1");
+        let got = judged(vec![
+            ("loc", line("a", 2), State::Passed),
+            ("dong", coded, State::Passed),
+            ("dong", line("a", 5), State::Passed),
+        ])
+        .records();
+        assert_eq!(labels(&got.passed), ["HD1 · Dòng 2", "Dòng 5"]);
+        assert_eq!(got.passed.records[0].steps, ["loc", "dong"]);
+        assert_eq!(got.passed.records[0].rows, "2");
+    }
+
     /// A finding without an outcome (a code in several files) counts too.
     #[test]
     fn a_finding_is_enough_to_keep_a_record_out() {
@@ -547,6 +582,8 @@ mod tests {
         ])
         .records();
         assert_eq!(labels(&got.passed), ["HD1", "Tổng"]);
+        let rows: Vec<&str> = got.passed.records.iter().map(|r| r.rows.as_str()).collect();
+        assert_eq!(rows, ["Tất cả", ""]);
         assert_eq!(got.passed.records[0].steps, ["so", "kt", "nhom"]);
         assert_eq!(got.passed.records[0].sources[0].rows, [2, 3]);
     }

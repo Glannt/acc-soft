@@ -962,6 +962,7 @@ pub fn preview_criteria(
                                 .then(|| source_table::group_of(record, &group_by))
                                 .flatten()
                                 .as_deref(),
+                            user_steps::line_code(&columns, record),
                         ),
                         sources: vec![side_source(&side, &result.rows)],
                         applied: set.applied_row(&result).map(|row| row.name.clone()),

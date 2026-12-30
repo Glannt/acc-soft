@@ -40,6 +40,10 @@ pub struct FindingView {
     pub origin: Option<String>,
     /// The record a user check flagged: its row, group or reconciliation key.
     pub record: Option<String>,
+    /// The rows it blames: numbers, or "Tất cả" for the whole order.
+    pub rows_text: String,
+    /// The files and rows a user check's finding is about.
+    pub sources: Vec<crate::workflows::EditorSourceView>,
     /// The step that made it; `None` in runs of the old fixed rules.
     pub node_id: Option<String>,
 }

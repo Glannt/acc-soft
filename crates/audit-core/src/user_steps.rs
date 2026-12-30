@@ -1458,19 +1458,69 @@ pub struct RowGroups {
 /// What a check step gives: its findings and the outcome of each record.
 pub type Checks = (Vec<Finding>, Vec<RecordOutcome>);
 
-/// How a record of a file is shown: its group (values of the "Gom nhóm"
-/// columns) or its row.
+/// The code a line is looked up by (e.g. Mã hóa đơn): its cell in the first
+/// `CODE` column of the table; `None` when the table has none or it is blank.
 #[must_use]
-pub fn record_label(result: &RecordResult, group: Option<&[String]>) -> String {
+pub fn line_code<'a>(columns: &[ColumnSpec], record: &'a TableRecord) -> Option<&'a str> {
+    let column = columns.iter().find(|c| c.data_type == ColumnType::Code)?;
+    let code = record.cells.get(&column.key)?.raw.as_deref()?.trim();
+    (!code.is_empty()).then_some(code)
+}
+
+/// The "Dòng" column when a result is about every line of its order.
+pub(crate) const ALL_ROWS: &str = "Tất cả";
+
+/// The rows a finding blames, for the "Dòng" column beside its code: the row
+/// of a line, the failing rows of an order, or [`ALL_ROWS`] when all of them
+/// fail or the finding is about the order itself. Empty for a wrong total.
+#[must_use]
+pub fn rows_text(evidence: &Value) -> String {
+    let rows = |sources: &Value| -> Vec<u64> {
+        let sources = sources.as_array().into_iter().flatten();
+        sources
+            .flat_map(|source| source["rows"].as_array().into_iter().flatten())
+            .filter_map(Value::as_u64)
+            .collect()
+    };
+    let listed = |rows: &[u64]| {
+        let rows: Vec<String> = rows.iter().map(ToString::to_string).collect();
+        rows.join(", ")
+    };
+    let of = &evidence["record_ref"];
+    let all = rows(&evidence["sources"]);
+    if all.is_empty() || of["totals"] == Value::Bool(true) {
+        return String::new();
+    }
+    let line = evidence["criteria_set"].is_object()
+        && ["group", "key", "keys"]
+            .iter()
+            .all(|name| of[*name].is_null());
+    if line {
+        return listed(&all);
+    }
+    let failing = rows(&evidence["row_group"]["failing_sources"]);
+    if failing.is_empty() || failing.len() == all.len() {
+        return ALL_ROWS.to_string();
+    }
+    listed(&failing)
+}
+
+/// How a record of a file is shown: its group (values of the "Gom nhóm"
+/// columns), or its code and its row.
+#[must_use]
+pub fn record_label(result: &RecordResult, group: Option<&[String]>, code: Option<&str>) -> String {
     group.map_or_else(
         || {
-            format!(
-                "Dòng {}",
-                result.rows.first().copied().unwrap_or(SourceRow::from(0))
-            )
+            let row = result.rows.first().copied().unwrap_or(SourceRow::from(0));
+            with_code(code, &format!("Dòng {row}"))
         },
         |group| group.join(" · "),
     )
+}
+
+/// `HD001 · Dòng 12`, or the row alone.
+pub(crate) fn with_code(code: Option<&str>, row: &str) -> String {
+    code.map_or_else(|| row.to_string(), |code| format!("{code} · {row}"))
 }
 
 /// The outcome of each row of a reconciliation table. No severity: only a
@@ -2139,12 +2189,16 @@ pub fn check_file(
                 .then(|| group_of(record, &input.group_by))
                 .flatten();
             let mut record_ref = file_record_ref(&input.files, &result.rows, group.as_deref());
+            let code = line_code(&input.columns, record).filter(|_| group.is_none());
+            if let Some(code) = code {
+                record_ref["code"] = json!(code);
+            }
             if !record.parts.is_empty() {
                 // Two pairs may have the same rows, the other way round.
                 record_ref["link"] = json!([record.group_rows, record.parts]);
             }
             Checked {
-                label: record_label(&result, group.as_deref()),
+                label: record_label(&result, group.as_deref(), code),
                 record_ref,
                 sources: sources(&input.files, &result.rows),
                 group: None,

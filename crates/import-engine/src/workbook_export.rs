@@ -36,7 +36,10 @@ pub struct MarkedSource {
 #[derive(Debug, Clone)]
 pub struct ListRow {
     pub mark: RowMark,
-    pub record: String,
+    /// Mã hóa đơn, mã trả hàng…; empty when the table has no code column.
+    pub code: String,
+    /// The row numbers in the source.
+    pub rows: String,
     pub source: String,
 }
 
@@ -199,21 +202,23 @@ impl Out {
             text(&mut sheet, formats, (at, 0), none, None, false)?;
         } else {
             let head = format_of(formats, None, Kind::Head);
-            for (col, label) in (0..).zip(["Mức độ", "Bản ghi", "Nội dung", "Nguồn"]) {
+            for (col, label) in (0..).zip(["Mức độ", "Mã chứng từ", "Dòng", "Nội dung", "Nguồn"])
+            {
                 sheet.write_string_with_format(at, col, label, &head)?;
             }
             sheet.set_freeze_panes(at + 1, 0)?;
         }
-        for (col, width) in (0..).zip([12, 24, 80, 50]) {
+        for (col, width) in (0..).zip([12, 24, 14, 80, 50]) {
             sheet.set_column_width(col, width)?;
         }
         for row in &list.rows {
             at += 1;
             let fill = Some(row.mark.fill);
             text(&mut sheet, formats, (at, 0), &row.mark.level, fill, false)?;
-            text(&mut sheet, formats, (at, 1), &row.record, None, false)?;
-            text(&mut sheet, formats, (at, 2), &row.mark.note, None, true)?;
-            text(&mut sheet, formats, (at, 3), &row.source, None, true)?;
+            text(&mut sheet, formats, (at, 1), &row.code, None, false)?;
+            text(&mut sheet, formats, (at, 2), &row.rows, None, true)?;
+            text(&mut sheet, formats, (at, 3), &row.mark.note, None, true)?;
+            text(&mut sheet, formats, (at, 4), &row.source, None, true)?;
         }
         self.workbook.push_worksheet(sheet);
         Ok(())

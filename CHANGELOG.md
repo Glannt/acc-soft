@@ -4,6 +4,11 @@ Ghi theo phiên bản ứng dụng (plan.md §16.2). Phiên bản cấu hình, s
 
 ## Chưa phát hành
 
+- **Kết quả lần chạy** có hai cột riêng: **Mã chứng từ** (mã hóa đơn, mã trả hàng) và **Dòng**. Đơn sai vài dòng thì ghi đúng các dòng đó, sai cả đơn thì ghi **Tất cả**. Tệp Excel xuất ra cũng vậy. Lần chạy đã lưu trước bản này không có mã ở các lỗi xét từng dòng.
+- Các bảng kết quả, từ đối soát tới bảng của từng bước, có thêm **cột số thứ tự** hẹp ở đầu.
+- Sửa lỗi: tên quy tắc lồng dài tràn sang ô bên cạnh và che nút ✕.
+- Thẻ tiêu chí bị cắt tên: rê chuột vào để đọc tên và điều kiện đầy đủ.
+
 ## 0.4.1 — 29/12/2026
 
 - **Nhận quy trình trùng tên** (CR-045): app hỏi **Ghi đè** quy trình đang có hay **Tạo quy trình mới**, thay vì luôn thêm " (2)". Ghi đè giữ lịch sử chạy, nhưng không hoàn tác được.

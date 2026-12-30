@@ -35,6 +35,7 @@ import type { FolderPick } from "../lib/skippedFiles";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { ConflictModal } from "./ConflictModal";
 import { CopyCode } from "./CopyCode";
+import { RowNumber, RowNumberHead } from "./RowNumber";
 import { DatePicker } from "./DatePicker";
 import { FolderFiles } from "./FolderFiles";
 import type { FolderReading } from "./FolderFiles";
@@ -1261,6 +1262,7 @@ function CheckRows({ check, head }: { check: CheckTable; head: Set<string> }) {
           rows={shown.map((line) => line.record!).filter(Boolean)}
           marks={shown.map((line) => checkMark(line.result.outcome, line.result.severity))}
           caption="Các dòng bước Kiểm tra đã đọc và kết quả"
+          start={page * PAGE_SIZE}
           onOpen={check.input.parts?.length ? setCard : undefined}
         />
       ) : (
@@ -1269,6 +1271,7 @@ function CheckRows({ check, head }: { check: CheckTable; head: Set<string> }) {
             <caption className="sr-only">Các mã bước Kiểm tra đã đọc và kết quả</caption>
             <thead>
               <tr>
+                <RowNumberHead />
                 <th scope="col">Kết quả</th>
                 <th scope="col">Mã</th>
               </tr>
@@ -1278,6 +1281,7 @@ function CheckRows({ check, head }: { check: CheckTable; head: Set<string> }) {
                 const mark = checkMark(result.outcome, result.severity);
                 return (
                   <tr key={index}>
+                    <RowNumber value={page * PAGE_SIZE + index + 1} />
                     <td className={`result-cell result-${mark.tone}`}>
                       {mark.symbol} {mark.label}
                     </td>
@@ -1374,6 +1378,7 @@ function FilterRows({
       <RowsTable
         columns={table.columns}
         rows={shown}
+        start={page * PAGE_SIZE}
         files={table.files}
         caption={
           grouped

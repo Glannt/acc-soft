@@ -14,8 +14,7 @@ export function CopyCode({ value }: { value: string }) {
     const timer = setTimeout(() => setCopied(false), 1500);
     return () => clearTimeout(timer);
   }, [copied]);
-  // A record without a code is named by its row ("Dòng 12"): nothing to copy.
-  if (!value || value === "—" || /^Dòng \d+$/.test(value)) {
+  if (!value || value === "—") {
     return <>{value}</>;
   }
   const label = copied ? `Đã sao chép ${value}` : `Sao chép ${value}`;

@@ -134,6 +134,8 @@ export interface CheckTruth {
 /** One checked record, from a preview row or a stored finding. */
 export interface CheckItem {
   label: string;
+  /** The rows blamed, as the core words them; absent in a preview. */
+  rowsText?: string;
   outcome: MatchOutcome | null;
   severity: Severity | null;
   failed: FailedRule[];
@@ -188,6 +190,11 @@ export function groupChecks(items: CheckItem[]): CheckItem[] {
     if (!seen) {
       groups.set(item.label, { ...item, failed: [...item.failed], sources: item.sources.map((s) => ({ ...s })) });
       continue;
+    }
+    // Two checks of one order blame different rows: all of them, unless one blames the whole order.
+    if (item.rowsText && item.rowsText !== seen.rowsText) {
+      const both = [seen.rowsText, item.rowsText].filter(Boolean).join(", ").split(", ");
+      seen.rowsText = both.includes("Tất cả") ? "Tất cả" : [...new Set(both)].sort((a, b) => Number(a) - Number(b)).join(", ");
     }
     seen.failed.push(...item.failed.filter((f) => !seen.failed.some((g) => g.name === f.name && g.message === f.message)));
     for (const source of item.sources) {

@@ -564,6 +564,8 @@ pub struct EditorFindingView {
     /// `USER_DEFINED` for a user check ("Quy tắc do bạn tạo").
     pub origin: Option<String>,
     pub record: Option<String>,
+    /// The rows it blames: numbers, or "Tất cả" for the whole order.
+    pub rows_text: String,
     /// The step that made it.
     pub node_id: Option<String>,
     pub sources: Vec<EditorSourceView>,
@@ -653,7 +655,7 @@ fn filter_view(t: audit_core::workflow_store::FilterTable) -> FilterTableView {
 }
 
 /// The file, sheet and rows a finding's evidence points at.
-fn evidence_sources(evidence: &serde_json::Value) -> Vec<EditorSourceView> {
+pub(crate) fn evidence_sources(evidence: &serde_json::Value) -> Vec<EditorSourceView> {
     evidence["sources"]
         .as_array()
         .map(|sources| {
@@ -676,6 +678,7 @@ fn editor_finding(finding: audit_core::Finding) -> EditorFindingView {
     EditorFindingView {
         origin: text("origin"),
         record: text("record"),
+        rows_text: audit_core::user_steps::rows_text(evidence),
         node_id: text("node"),
         sources,
         rule_code: finding.rule_code,
@@ -1035,6 +1038,8 @@ pub struct RunCheckView {
     /// `INSUFFICIENT_DATA` when the record lacked data.
     pub outcome: Option<String>,
     pub record: Option<String>,
+    /// The rows it blames: numbers, or "Tất cả" for the whole order.
+    pub rows_text: String,
     pub failed_rules: Vec<FailedRuleView>,
     pub sources: Vec<EditorSourceView>,
 }
@@ -1054,6 +1059,7 @@ fn check_view(id: String, f: &audit_core::finding::Finding) -> Option<RunCheckVi
         severity: f.severity.as_str(),
         outcome: f.evidence["outcome"].as_str().map(str::to_string),
         record: f.evidence["record"].as_str().map(str::to_string),
+        rows_text: audit_core::user_steps::rows_text(&f.evidence),
         failed_rules: f.evidence["failed_rules"]
             .as_array()
             .map(|rules| {

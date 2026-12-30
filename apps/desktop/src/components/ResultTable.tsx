@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import type { KeyboardEvent } from "react";
 
 import { loadRunResults } from "../api";
-import { severityLabels, severityTone } from "../lib/audit";
+import { severityLabels, severityTone, splitRecord } from "../lib/audit";
 import { errorMessage } from "../lib/errors";
 import { formatNumber } from "../lib/format";
 import { cellText, signedCellText } from "../lib/reconcileSet";
@@ -24,6 +24,7 @@ import type { CheckItem, Mark, ReconcileFilter } from "../lib/resultTable";
 import type { ReconcileTableData, RunResults } from "../types";
 import { Badge } from "./Badge";
 import { CopyCode } from "./CopyCode";
+import { BlamedRows, RowNumber, RowNumberHead } from "./RowNumber";
 import { Select } from "./Select";
 import { TablePager } from "./TablePager";
 import { SearchBox } from "./SearchBox";
@@ -140,7 +141,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
     duplicates: table.rows.filter(isDuplicate).length,
   };
   const set = (change: Partial<ReconcileFilter>) => setFilter((current) => ({ ...current, ...change }));
-  const width = 3 + shownIds.length * 3 + shownGroups.length;
+  const width = 4 + shownIds.length * 3 + shownGroups.length;
   const view = usePagedRows(rows.length);
 
   return (
@@ -235,6 +236,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
           <caption className="sr-only">Bảng kết quả đối soát, mỗi mã một dòng; bấm một dòng để xem dòng nguồn</caption>
           <thead>
             <tr>
+              <RowNumberHead />
               <th scope="col">Mã</th>
               <th scope="col">Có ở</th>
               {shownIds.map((id) => (
@@ -251,6 +253,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
             </tr>
             {shownIds.length > 0 && (
               <tr>
+                <th className="row-number" />
                 <th />
                 <th />
                 {shownIds.map((id) => [
@@ -285,6 +288,7 @@ export function ReconcileResultTable({ table, left, right }: ReconcileResultTabl
                   onClick={toggle}
                   onKeyDown={onActivate(toggle)}
                 >
+                  <RowNumber value={item.index + 1} />
                   <td>
                     <CopyCode value={row.key.join(" · ")} />
                     {isDuplicate(row) && (
@@ -388,7 +392,9 @@ export function CheckResultTable({ items }: { items: CheckItem[] }) {
           <caption className="sr-only">Kết quả kiểm tra theo đơn; bấm một dòng để xem dòng nguồn</caption>
           <thead>
             <tr>
-              <th scope="col">Đơn / dòng</th>
+              <RowNumberHead />
+              <th scope="col">Mã chứng từ</th>
+              <th scope="col">Dòng</th>
               {truthNames.map((name) => (
                 <th key={name} scope="col">
                   {name}
@@ -413,9 +419,11 @@ export function CheckResultTable({ items }: { items: CheckItem[] }) {
                   onClick={toggle}
                   onKeyDown={onActivate(toggle)}
                 >
+                  <RowNumber value={index + 1} />
                   <td>
-                    <CopyCode value={item.label} />
+                    <CopyCode value={splitRecord(item.label).code ?? "—"} />
                   </td>
+                  <BlamedRows record={item.label} rowsText={item.rowsText} />
                   {(item.truths ?? []).map((t) => (
                     <td key={t.name} className={t.mark ? `result-cell result-${t.mark.tone}` : undefined}>
                       {t.mark ? <MarkSymbol mark={t.mark} /> : t.text}
@@ -448,7 +456,7 @@ export function CheckResultTable({ items }: { items: CheckItem[] }) {
                 </tr>
                 {open === index && (
                   <tr className="result-sources">
-                    <td colSpan={4 + truthNames.length} data-testid="result-sources">
+                    <td colSpan={6 + truthNames.length} data-testid="result-sources">
                       {item.sources.length === 0 ? (
                         "Không có dòng nguồn."
                       ) : (
@@ -520,6 +528,7 @@ export function ResultTables({
       groupChecks(
         own.map((check) => ({
           label: check.record ?? "—",
+          rowsText: check.rowsText,
           outcome: check.outcome,
           severity: check.severity,
           failed:

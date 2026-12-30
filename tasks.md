@@ -77,6 +77,9 @@ Câu hỏi còn mở khác: `docs/history.md` §11.1.
 | CMB-001…011 | Gộp các tệp, ngày từ dữ liệu, đơn trùng, Gom dòng học từ Pivot, tốc độ, tên bước, link hướng dẫn | P1 | CR-046 `APPROVED` 28/12/2026; spec 1.2.0 đã sửa. CMB-001 xong trừ cách lưu đơn trùng; CMB-002, 006, 009, 010, 011 và lát nền (chạy nền, tệp không đọc) `IN_REVIEW`; CMB-003 `IN_REVIEW` trừ phần thêm cột vào khai báo (Q-47.2); phần đầu CMB-005 (lọc khoảng ngày) `IN_REVIEW`; tiếp theo CMB-004, thứ tự ở CR-047 §6. Việc còn lại và hướng làm: `docs/change-requests/CR-046-con-lai.md`. Thay WF-170…174 |
 | UX-047 | Vẽ lại giao diện quy trình với BA, designer, reviewer vai kế toán, Dev | P1 | CR-047: `APPROVED` 28/12/2026, bản vẽ ở `docs/design/cr-047/`; giao diện làm theo từng lát ở CR-047 §6 |
 | UX-048 | Khóa hộp chạy khi đang chạy, giữ hộp chạy khi xem kết quả | P1 | CR-048 `IN_REVIEW` 28/12/2026; bàn giữa BA, designer, dev ở `docs/design/cr-048/` |
+| UX-049 | Tên quy tắc lồng dài nằm gọn trong ô **Thì** / **Ngược lại**, xuống dòng và đọc được hết, nút ✕ luôn bấm được | P1 | `IN_REVIEW` 30/12/2026; test ở 4 bề rộng trong `conditional-rules.e2e.ts` |
+| UX-050 | Thẻ tiêu chí: rê chuột hoặc focus bàn phím hiện tên và điều kiện đầy đủ; phép cũ `GT` hiện "lớn hơn · 3000000" | P1 | `IN_REVIEW` 30/12/2026 |
+| UX-051 | Kết quả lần chạy tách hai cột **Mã chứng từ** và **Dòng** (chỉ các dòng sai; "Tất cả" khi cả đơn), trên màn hình và ở tệp Excel xuất ra; cột STT hẹp ở các bảng kết quả | P1 | `IN_REVIEW` 30/12/2026; chủ dự án yêu cầu cùng ngày. Lần chạy lưu trước đó không có mã ở lỗi xét từng dòng |
 | WF-200 | Bảng đối soát vào được Lọc bảng | P2 | CR-023 §5 |
 | WF-196 | Trang hướng dẫn sử dụng | P1 | cần cho phát hành |
 | LIC-Q | Trả lời Q-20.19…Q-20.24 (quyền chỉ xem, `set_finding_status`, actor trong sự kiện, `settings.edit`, hạn chuỗi làm mới, `expires_at` của Grant) | P1 | CR-020 |
