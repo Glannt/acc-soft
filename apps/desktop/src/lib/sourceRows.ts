@@ -1,3 +1,4 @@
+import { formatNumber } from "./format";
 import { cellText } from "./reconcileSet";
 import type { SourceCell, SourceRow } from "../types";
 
@@ -33,6 +34,15 @@ export function rowsLabel(rows: SourceRow[], files: string[] = []): string {
   }
   return [...byFile].map(([file, numbers]) => `${files[file] ?? `tệp ${file + 1}`}: ${numbers.join(", ")}`).join("; ");
 }
+
+const ROWS_SHOWN = 20;
+const numbers = (rows: number[]) => {
+  const more = rows.length - ROWS_SHOWN;
+  return `${rows.slice(0, ROWS_SHOWN).join(", ")}${more > 0 ? ` và ${formatNumber(more)} dòng nữa` : ""}`;
+};
+/** The files a result is about, each with its rows; a file compared with itself is named once. */
+export const sourcesText = (sources: { fileName: string; rows: number[] }[]) =>
+  [...new Set(sources.map((s) => `${s.fileName}${s.rows.length > 0 ? ` · dòng ${numbers(s.rows)}` : ""}`))].join(" · ") || "—";
 
 /** "Dòng 51–100 / 312" for a page; "Không có dòng" when empty. */
 export function pageLabel(offset: number, count: number, total: number): string {

@@ -64,6 +64,7 @@ import { Badge } from './Badge';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Select, fold } from './Select';
+import { Tooltip, TooltipContent, TooltipTrigger } from './ui/tooltip';
 import { cn } from '../lib/utils';
 
 export type LibraryEntry = DefinitionVersion<CriterionDefinition>;
@@ -378,67 +379,74 @@ export function CriteriaBuilder({
           const missing = !!item.column && !known.has(item.column);
           const name = item.label || item.id;
           return (
-            <li
-              key={'lib' in pick ? `lib-${pick.lib}` : 'set' in pick ? `set-${pick.set}` : `other-${pick.other}`}
-              data-testid="library-card"
-              aria-label={name}
-              className={cn(
-                'flex touch-none items-start gap-1 rounded-md border bg-white p-2 select-none',
-                canEdit && !missing && 'cursor-grab hover:border-blue-300 active:cursor-grabbing',
-                missing && 'opacity-60',
-              )}
-              {...cardDrag(pick, name, missing)}
-            >
-              <button
-                type="button"
-                data-grip
-                className="cursor-grab touch-none pt-0.5 text-gray-400 hover:text-gray-700"
-                aria-label={`Kéo ${name}`}
-                title="Kéo vào Nếu / Thì / Ngược lại"
-              >
-                <GripVertical className="size-4" />
-              </button>
-              <div className="min-w-0 grow">
-                <div className="flex items-center gap-1">
-                  <strong className="truncate text-sm">{name}</strong>
-                  {isOwn && <Badge tone="muted">Riêng</Badge>}
-                  {missing && (
-                    <AlertTriangle className="size-3.5 text-amber-600" aria-label="Bảng vào không có cột này" />
+            <Tooltip key={'lib' in pick ? `lib-${pick.lib}` : 'set' in pick ? `set-${pick.set}` : `other-${pick.other}`} delayDuration={300} disableHoverableContent>
+              <TooltipTrigger asChild>
+                <li
+                  data-testid="library-card"
+                  aria-label={name}
+                  className={cn(
+                    'flex touch-none items-start gap-1 rounded-md border bg-white p-2 select-none',
+                    canEdit && !missing && 'cursor-grab hover:border-blue-300 active:cursor-grabbing',
+                    missing && 'opacity-60',
                   )}
-                </div>
-                <span className="muted block truncate text-xs" title={summary(item)}>
-                  {summary(item)}
-                </span>
-              </div>
-              {canEdit && (
-                <>
-                  {!('other' in pick) && (
-                    <Button size="icon-xs" variant="ghost" aria-label={`Sửa ${name}`} onClick={() => onEditCriterion(item)}>
-                      <Pencil />
-                    </Button>
-                  )}
-                  {'lib' in pick && (
-                    <Button
-                      size="icon-xs"
-                      variant="ghost"
-                      aria-label={`Xóa ${name}`}
-                      onClick={() => onDeleteCriterion(pick.lib)}
-                    >
-                      <Trash2 />
-                    </Button>
-                  )}
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    aria-label={`Dùng ${name}`}
-                    disabled={missing}
-                    onClick={() => quickAdd(pick)}
+                  {...cardDrag(pick, name, missing)}
+                >
+                  <button
+                    type="button"
+                    data-grip
+                    className="cursor-grab touch-none pt-0.5 text-gray-400 hover:text-gray-700"
+                    aria-label={`Kéo ${name}`}
                   >
-                    <Plus />
-                  </Button>
-                </>
-              )}
-            </li>
+                    <GripVertical className="size-4" />
+                  </button>
+                  <div className="min-w-0 grow">
+                    <div className="flex items-center gap-1">
+                      <strong className="truncate text-sm">{name}</strong>
+                      {isOwn && <Badge tone="muted">Riêng</Badge>}
+                      {missing && (
+                        <AlertTriangle className="size-3.5 text-amber-600" aria-label="Bảng vào không có cột này" />
+                      )}
+                    </div>
+                    <span className="muted block truncate text-xs">
+                      {summary(item)}
+                    </span>
+                  </div>
+                  {canEdit && (
+                    <>
+                      {!('other' in pick) && (
+                        <Button size="icon-xs" variant="ghost" aria-label={`Sửa ${name}`} onClick={() => onEditCriterion(item)}>
+                          <Pencil />
+                        </Button>
+                      )}
+                      {'lib' in pick && (
+                        <Button
+                          size="icon-xs"
+                          variant="ghost"
+                          aria-label={`Xóa ${name}`}
+                          onClick={() => onDeleteCriterion(pick.lib)}
+                        >
+                          <Trash2 />
+                        </Button>
+                      )}
+                      <Button
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label={`Dùng ${name}`}
+                        disabled={missing}
+                        onClick={() => quickAdd(pick)}
+                      >
+                        <Plus />
+                      </Button>
+                    </>
+                  )}
+                </li>
+              </TooltipTrigger>
+              <TooltipContent side="right" sideOffset={6} className="max-w-80 text-left wrap-anywhere">
+                <strong className="block text-sm">{name}</strong>
+                {summary(item)}
+                {canEdit && !missing && <span className="mt-1 block opacity-70">Kéo vào Nếu / Thì / Ngược lại</span>}
+              </TooltipContent>
+            </Tooltip>
           );
         })}
         {cards.length === 0 && <li className="muted text-sm">Chưa có tiêu chí.</li>}
@@ -823,7 +831,7 @@ function RuleBlock({
           {children.map((child) => (
             <div key={child} data-testid="nested-rule" className="flex items-center gap-1 rounded-md border bg-white px-2 py-1 text-sm">
               <CornerDownRight className="size-3.5 shrink-0 text-gray-400" aria-hidden />
-              <button type="button" className="link-button min-w-0 truncate" onClick={() => onGoTo(child)}>
+              <button type="button" className="link-button min-w-0 flex-initial! text-left wrap-anywhere" onClick={() => onGoTo(child)}>
                 {(() => {
                   const found = draft.rules.find((r) => r.id === child);
                   return `Quy tắc ${numberOf(child)}${found?.name ? ` · ${found.name}` : ''}`;

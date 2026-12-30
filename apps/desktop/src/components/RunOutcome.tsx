@@ -2,13 +2,15 @@ import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { loadRunRecords } from "../api";
-import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone } from "../lib/audit";
+import { USER_DEFINED, USER_RULE_LABEL, severityLabels, severityTone, splitRecord } from "../lib/audit";
 import { errorMessage } from "../lib/errors";
 import { formatNumber } from "../lib/format";
 import { matchesSearch } from "../lib/search";
+import { sourcesText } from "../lib/sourceRows";
 import type { EditorRunFinding, ListedRecords, RunRecords } from "../types";
 import { Badge } from "./Badge";
 import { CopyCode } from "./CopyCode";
+import { BlamedRows, RowNumber, RowNumberHead } from "./RowNumber";
 import { FilterField, FilterMenu } from "./FilterMenu";
 import { usePagedRows } from "./ResultTable";
 import { SearchBox } from "./SearchBox";
@@ -17,12 +19,6 @@ import { Alert, AlertDescription } from "./ui/alert";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 
 type StepName = (nodeId: string) => string;
-
-const ROWS_SHOWN = 20;
-const rowsText = (fileName: string, rows: number[]) => {
-  const more = rows.length - ROWS_SHOWN;
-  return `${fileName}${rows.length > 0 ? ` · dòng ${rows.slice(0, ROWS_SHOWN).join(", ")}` : ""}${more > 0 ? ` và ${formatNumber(more)} dòng nữa` : ""}`;
-};
 
 /**
  * The end of a run (owner, 29/12/2026): one table of what is wrong and at
@@ -105,8 +101,10 @@ function RecordTable({ listed: { total, records }, kind, stepName }: { listed: L
           <caption className="sr-only">{caption}</caption>
           <thead>
             <tr>
+              <RowNumberHead />
               <th scope="col">Kết quả</th>
-              <th scope="col">Mã / dòng</th>
+              <th scope="col">Mã chứng từ</th>
+              <th scope="col">Dòng</th>
               <th scope="col">{at}</th>
               <th scope="col">Nguồn</th>
             </tr>
@@ -114,14 +112,17 @@ function RecordTable({ listed: { total, records }, kind, stepName }: { listed: L
           <tbody>
             {view.items.map(({ index }) => {
               const record = found[index]!;
+              const sources = record.sources.map((s) => ({ fileName: s.file_name, rows: s.rows }));
               return (
                 <tr key={index}>
+                  <RowNumber value={index + 1} />
                   <td className={`result-cell result-${tone} nowrap`}>{mark}</td>
                   <td className="nowrap">
-                    <CopyCode value={record.label} />
+                    <CopyCode value={splitRecord(record.label).code ?? "—"} />
                   </td>
+                  <BlamedRows record={record.label} rowsText={record.rows} />
                   <td>{record.steps.map(stepName).join(", ")}</td>
-                  <td>{record.sources.map((s) => rowsText(s.file_name, s.rows)).join(" · ") || "—"}</td>
+                  <td>{sourcesText(sources)}</td>
                 </tr>
               );
             })}
@@ -175,9 +176,11 @@ export function FailedTable({ findings, stepName }: { findings: EditorRunFinding
           <caption className="sr-only">Lỗi của lần chạy, theo bước</caption>
           <thead>
             <tr>
+              <RowNumberHead />
               <th scope="col">Bước</th>
               <th scope="col">Mức</th>
-              <th scope="col">Mã / dòng</th>
+              <th scope="col">Mã chứng từ</th>
+              <th scope="col">Dòng</th>
               <th scope="col">Nội dung</th>
               <th scope="col">Nguồn</th>
             </tr>
@@ -187,20 +190,22 @@ export function FailedTable({ findings, stepName }: { findings: EditorRunFinding
               const finding = found[index]!;
               return (
                 <tr key={index}>
+                  <RowNumber value={index + 1} />
                   <td>{nameOf(finding)}</td>
                   <td>
                     <Badge tone={severityTone(finding.severity)}>{severityLabels[finding.severity]}</Badge>
                   </td>
                   <td className="nowrap">
-                    <CopyCode value={finding.record ?? "—"} />
+                    <CopyCode value={splitRecord(finding.record ?? "").code ?? "—"} />
                   </td>
+                  <BlamedRows record={finding.record} rowsText={finding.rowsText} />
                   <td>
                     <strong>{finding.title}</strong>
                     {finding.origin === USER_DEFINED && <span className="muted"> · {USER_RULE_LABEL}</span>}
                     <br />
                     {finding.message}
                   </td>
-                  <td>{finding.sources.map((s) => rowsText(s.fileName, s.rows)).join(" · ") || "—"}</td>
+                  <td>{sourcesText(finding.sources)}</td>
                 </tr>
               );
             })}

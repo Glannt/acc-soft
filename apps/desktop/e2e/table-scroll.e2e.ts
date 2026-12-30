@@ -29,15 +29,17 @@ test(`at ${width}×${height}, scrolling a result table moves the data, not its h
     });
   const heads = frame.locator("thead tr");
   const lastHead = heads.last().locator("th").first();
+  // The narrow STT column and the code beside it stay together.
   const firstCell = "tbody tr td:first-child";
+  const codeCell = "tbody tr td:nth-child(2)";
 
-  const before = { head: await at("thead tr:first-child th:first-child"), sub: await lastHead.evaluate((el) => Math.round(el.getBoundingClientRect().y)), cell: await at(firstCell) };
+  const before = { head: await at("thead tr:first-child th:first-child"), sub: await lastHead.evaluate((el) => Math.round(el.getBoundingClientRect().y)), cell: await at(firstCell), code: await at(codeCell) };
   await frame.evaluate((el) => {
     el.scrollTop = 200;
     el.scrollLeft = 400;
   });
   const scrolled = await frame.evaluate((el) => ({ top: el.scrollTop, left: el.scrollLeft }));
-  const after = { head: await at("thead tr:first-child th:first-child"), sub: await lastHead.evaluate((el) => Math.round(el.getBoundingClientRect().y)), cell: await at(firstCell) };
+  const after = { head: await at("thead tr:first-child th:first-child"), sub: await lastHead.evaluate((el) => Math.round(el.getBoundingClientRect().y)), cell: await at(firstCell), code: await at(codeCell) };
 
   // The header rows keep their place (and every header row stays below the one before).
   // Within 1 px: collapsed borders round.
@@ -51,6 +53,7 @@ test(`at ${width}×${height}, scrolling a result table moves the data, not its h
   // The first column keeps its x when the table scrolls sideways.
   if (scrolled.left > 0) {
     near(after.cell.x, before.cell.x);
+    near(after.code.x, before.code.x);
   }
   // Something did scroll, so the check means something.
   expect(scrolled.top + scrolled.left).toBeGreaterThan(0);

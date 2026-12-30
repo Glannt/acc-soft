@@ -4,27 +4,35 @@ import {
   findingLocation,
   reviewStatusLabels,
   reviewStatusTone,
+  rowsCell,
   ruleLabel,
   ruleSummary,
   severityLabels,
   severityTone,
+  splitRecord,
   USER_DEFINED,
   USER_RULE_LABEL,
 } from "../lib/audit";
 import { formatDate, formatDateTime, formatNumber, formatSignedMoney, policyLabel } from "../lib/format";
 import type { AuditRun, Finding, ReviewStatus } from "../types";
 import { matchesSearch } from "../lib/search";
+import { sourcesText } from "../lib/sourceRows";
 import { CopyCode } from "./CopyCode";
 import { Badge } from "./Badge";
 import { SearchBox } from "./SearchBox";
 import { FilterField, FilterMenu, FilterSwitch } from "./FilterMenu";
 import { FindingPanel } from "./FindingPanel";
 import { usePagedRows } from "./ResultTable";
+import { RowNumber, RowNumberHead } from "./RowNumber";
 import { Select } from "./Select";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "./ui/empty";
 
 type StatusFilter = "all" | ReviewStatus;
+
+/** The code to look a finding up by, and the rows it is about. */
+const codeOf = (finding: Finding) => finding.invoiceCode ?? (finding.record ? splitRecord(finding.record).code : null) ?? "—";
+const rowsOf = (finding: Finding) => (finding.record ? rowsCell(finding.record, finding.rowsText) : findingLocation(finding));
 
 interface RunFindingsProps {
   run: AuditRun;
@@ -173,11 +181,12 @@ export function RunFindings({ run, findings: all, undecided, stepName, onChanged
             <caption className="sr-only">Kết quả lần chạy ngày {formatDate(run.businessDate)}</caption>
             <thead>
               <tr>
+                <RowNumberHead />
                 <th scope="col">Bước</th>
                 <th scope="col">Mức</th>
                 <th scope="col">Xác minh</th>
                 <th scope="col">Quy tắc</th>
-                <th scope="col">Mã</th>
+                <th scope="col">Mã chứng từ</th>
                 <th scope="col">Dòng</th>
                 <th scope="col">Nội dung</th>
                 <th scope="col" className="numeric">
@@ -200,6 +209,7 @@ export function RunFindings({ run, findings: all, undecided, stepName, onChanged
                   }}
                   aria-label={`Mở chi tiết ${ruleLabel(finding.ruleCode, finding.title)} ${finding.invoiceCode ?? ""}`}
                 >
+                  <RowNumber value={index + 1} />
                   <td>{finding.nodeId ? stepName(finding.nodeId) : "—"}</td>
                   <td>
                     <Badge tone={severityTone(finding.severity)}>{severityLabels[finding.severity]}</Badge>
@@ -213,10 +223,10 @@ export function RunFindings({ run, findings: all, undecided, stepName, onChanged
                   </td>
                   <td>
                     <span className="code">
-                      <CopyCode value={finding.invoiceCode ?? "—"} />
+                      <CopyCode value={codeOf(finding)} />
                     </span>
                   </td>
-                  <td className="nowrap">{finding.record ?? findingLocation(finding)}</td>
+                  <td title={finding.sources?.length ? sourcesText(finding.sources) : undefined}>{rowsOf(finding)}</td>
                   <td className="audit-message">{finding.message}</td>
                   <td className={`numeric amount-${formatSignedMoney(finding.difference).direction}`}>{formatSignedMoney(finding.difference).text}</td>
                 </tr>

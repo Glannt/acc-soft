@@ -67,6 +67,18 @@ export function findingLocation(finding: Finding): string {
   return parts.length > 0 ? parts.join(" · ") : "—";
 }
 
+/** "HD001 · Dòng 12" → its code and its row; a record without a row is its code (an order, a key). */
+export function splitRecord(record: string): { code: string | null; row: string | null } {
+  const line = /^(?:(.*) · )?(Dòng \d+(?: \(tệp \d+\))?)$/s.exec(record);
+  return line ? { code: line[1] ?? null, row: line[2]! } : { code: record || null, row: null };
+}
+
+/** The "Dòng" column: what the core says, else the row of the label, else the whole order. */
+export function rowsCell(record: string | null, rowsText?: string): string {
+  const { code, row } = splitRecord(record ?? "");
+  return rowsText || row?.replace("Dòng ", "") || (rowsText === undefined && code ? "Tất cả" : "—");
+}
+
 export function severityTone(severity: FindingSeverity): Tone {
   switch (severity) {
     case "ERROR":

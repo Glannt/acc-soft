@@ -1,0 +1,248 @@
+{
+  "about": "Kiểm tra giảm giá theo yêu cầu của chủ dự án 29/12/2026. Cấu hình của người dùng, không phải quy tắc kế toán đã duyệt. KiotViet luôn ghi số tiền ở cột Giảm giá khi giảm theo %, nên \"giảm bằng VND\" là: Giảm giá khác 0 mà Giảm giá % bằng 0.",
+  "criteria_sets": {
+    "giam_gia_san_pham": {
+      "name": "Giảm giá 5% / 10% (trừ SALE)",
+      "criteria": [
+        {
+          "id": "sale",
+          "label": "Sản phẩm SALE",
+          "section": "Tên hàng",
+          "column": "ten_hang",
+          "test": {
+            "op": "CONTAINS_KEYWORD",
+            "keywords": [
+              "SALE"
+            ]
+          },
+          "on_missing": "UNKNOWN"
+        },
+        {
+          "id": "ma_10",
+          "label": "Tên bắt đầu bằng ATN, ASN, VN, TXN, QJN, QSN",
+          "section": "Tên hàng",
+          "column": "ten_hang",
+          "test": {
+            "op": "MATCHES",
+            "values": [
+              "ATN *",
+              "ASN *",
+              "VN *",
+              "TXN *",
+              "QJN *",
+              "QSN *"
+            ]
+          },
+          "on_missing": "UNKNOWN"
+        },
+        {
+          "id": "co_pct",
+          "label": "Có giảm giá % sản phẩm",
+          "section": "Giảm giá",
+          "column": "giam_gia_pct",
+          "test": {
+            "op": "HAS_VALUE"
+          },
+          "on_missing": "FALSE"
+        },
+        {
+          "id": "co_tien",
+          "label": "Có giảm giá tiền sản phẩm",
+          "section": "Giảm giá",
+          "column": "giam_gia",
+          "test": {
+            "op": "HAS_VALUE"
+          },
+          "on_missing": "FALSE"
+        },
+        {
+          "id": "pct_5",
+          "label": "Giảm giá % bằng 5",
+          "section": "Giảm giá",
+          "column": "giam_gia_pct",
+          "test": {
+            "op": "COMPARE",
+            "cmp": "EQ",
+            "right": {
+              "const": "5"
+            }
+          },
+          "on_missing": "FALSE"
+        },
+        {
+          "id": "pct_10",
+          "label": "Giảm giá % bằng 10",
+          "section": "Giảm giá",
+          "column": "giam_gia_pct",
+          "test": {
+            "op": "COMPARE",
+            "cmp": "EQ",
+            "right": {
+              "const": "10"
+            }
+          },
+          "on_missing": "FALSE"
+        },
+        {
+          "id": "co_hd",
+          "label": "Có giảm giá hóa đơn",
+          "section": "Giảm giá",
+          "column": "giam_gia_hoa_don",
+          "test": {
+            "op": "HAS_VALUE"
+          },
+          "on_missing": "FALSE"
+        },
+        {
+          "id": "hd_5",
+          "label": "Giảm giá hóa đơn bằng 5% Tổng tiền hàng",
+          "section": "Giảm giá",
+          "column": "giam_gia_hoa_don",
+          "test": {
+            "op": "COMPARE",
+            "cmp": "EQ",
+            "right": {
+              "op": "MUL",
+              "left": {
+                "column": "tong_tien_hang"
+              },
+              "right": {
+                "const": "0.05"
+              }
+            }
+          },
+          "on_missing": "FALSE"
+        },
+        {
+          "id": "tren_3tr",
+          "label": "Tổng tiền hàng trên 3.000.000",
+          "section": "Đơn hàng",
+          "column": "tong_tien_hang",
+          "test": {
+            "op": "GT",
+            "value": "3000000"
+          },
+          "on_missing": "UNKNOWN"
+        }
+      ],
+      "combination": {
+        "kind": "CONDITIONAL",
+        "rules": [
+          {
+            "id": "khong_sale",
+            "name": "Hàng không SALE",
+            "when": [
+              {
+                "criterion": "sale",
+                "holds": false
+              }
+            ],
+            "then": [],
+            "then_rules": [
+              "co_ma",
+              "giam_vnd"
+            ],
+            "severity": "WARNING"
+          },
+          {
+            "id": "co_ma",
+            "name": "Hàng ATN, ASN, VN, TXN, QJN, QSN giảm 10%",
+            "when": [
+              {
+                "criterion": "ma_10",
+                "holds": true
+              }
+            ],
+            "then": [
+              {
+                "criterion": "pct_10",
+                "action": "REQUIRE",
+                "message": "Không khớp theo quy tắc đã cấu hình: sản phẩm có mã ATN, ASN, VN, TXN, QJN, QSN cần giảm đúng 10%"
+              },
+              {
+                "criterion": "co_hd",
+                "action": "FORBID",
+                "message": "Không khớp theo quy tắc đã cấu hình: đơn có sản phẩm mã ATN, ASN, VN, TXN, QJN, QSN thì không giảm giá hóa đơn"
+              }
+            ],
+            "else_rules": [
+              "giam_sp"
+            ],
+            "severity": "WARNING"
+          },
+          {
+            "id": "giam_sp",
+            "name": "Hàng thường đã giảm giá trên sản phẩm",
+            "when": [
+              {
+                "criterion": "co_pct",
+                "holds": true
+              },
+              {
+                "criterion": "co_tien",
+                "holds": true,
+                "or": true
+              }
+            ],
+            "then": [
+              {
+                "criterion": "pct_5",
+                "action": "REQUIRE",
+                "message": "Không khớp theo quy tắc đã cấu hình: sản phẩm thường có giảm giá cần giảm đúng 5%"
+              },
+              {
+                "criterion": "co_hd",
+                "action": "FORBID",
+                "message": "Không khớp theo quy tắc đã cấu hình: đã giảm giá trên sản phẩm thì không giảm giá hóa đơn"
+              }
+            ],
+            "else_rules": [
+              "don_3tr"
+            ],
+            "severity": "WARNING"
+          },
+          {
+            "id": "don_3tr",
+            "name": "Đơn trên 3 triệu, sản phẩm chưa giảm giá",
+            "when": [
+              {
+                "criterion": "tren_3tr",
+                "holds": true
+              }
+            ],
+            "then": [
+              {
+                "criterion": "hd_5",
+                "action": "REQUIRE",
+                "message": "Không khớp theo quy tắc đã cấu hình: đơn trên 3.000.000 cần giảm đúng 5% trên hóa đơn hoặc trên từng sản phẩm thường"
+              }
+            ],
+            "severity": "WARNING"
+          },
+          {
+            "id": "giam_vnd",
+            "name": "Không giảm giá sản phẩm bằng VND",
+            "when": [
+              {
+                "criterion": "co_tien",
+                "holds": true
+              }
+            ],
+            "then": [
+              {
+                "criterion": "co_pct",
+                "action": "REQUIRE",
+                "message": "Không khớp theo quy tắc đã cấu hình: sản phẩm giảm giá bằng VND, không theo %"
+              }
+            ],
+            "severity": "WARNING"
+          }
+        ]
+      },
+      "severity": {
+        "INSUFFICIENT_DATA": "INFO"
+      },
+      "message": "Dữ liệu chưa đủ để kết luận — cần xác minh với chứng từ nguồn"
+    }
+  }
+}

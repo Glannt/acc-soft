@@ -155,12 +155,12 @@ fn the_same_row_number_in_two_files_gives_two_separate_findings() {
         ]
     );
     // The result table joins records by label.
-    assert_eq!(findings[0].evidence["record"], "Dòng 2");
-    assert_eq!(findings[1].evidence["record"], "Dòng 2 (tệp 2)");
+    assert_eq!(findings[0].evidence["record"], "HD1 · Dòng 2");
+    assert_eq!(findings[1].evidence["record"], "HD2 · Dòng 2 (tệp 2)");
     assert_ne!(outcomes[0].record_ref, outcomes[1].record_ref);
     assert_eq!(
         outcomes[1].record_ref,
-        json!({ "file": "b".repeat(64), "sheet": "Sheet1", "rows": [2], "group": null })
+        json!({ "file": "b".repeat(64), "sheet": "Sheet1", "rows": [2], "group": null, "code": "HD2" })
     );
 }
 

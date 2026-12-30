@@ -12,7 +12,7 @@ use workflow_engine::catalog::{ParamKind, parse_color, spec};
 use workflow_engine::{Edge, Node};
 
 use crate::finding::{Finding, Severity};
-use crate::user_steps::FileRef;
+use crate::user_steps::{FileRef, rows_text};
 
 const DEFAULT_NAME: &str = "Kết quả kiểm tra";
 
@@ -104,6 +104,18 @@ pub(crate) fn notice(
     (!parts.is_empty()).then(|| format!("Chưa đầy đủ: {}.", parts.join("; ")))
 }
 
+/// The code of a finding's record: that of its line, else its group or key.
+fn code_of(evidence: &Value) -> &str {
+    let record = text(evidence, "record");
+    evidence["record_ref"]["code"]
+        .as_str()
+        .unwrap_or(if record.starts_with("Dòng ") {
+            ""
+        } else {
+            record
+        })
+}
+
 fn list(node: &Node, findings: &[Finding], notice: Option<String>) -> ResultList {
     let source_text = |finding: &Finding| {
         let sources = finding.evidence["sources"].as_array();
@@ -126,7 +138,8 @@ fn list(node: &Node, findings: &[Finding], notice: Option<String>) -> ResultList
                 level: label.to_string(),
                 note: join_notes(&[&finding.message]),
             },
-            record: text(&finding.evidence, "record").to_string(),
+            code: code_of(&finding.evidence).to_string(),
+            rows: rows_text(&finding.evidence),
             source: source_text(finding),
         }
     });

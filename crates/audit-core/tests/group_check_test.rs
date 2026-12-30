@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use audit_core::criteria::{CriteriaSet, Outcome};
 use audit_core::definition_store::{self, DefinitionKind, LOCAL_USER};
 use audit_core::user_steps::{
-    Checks, DefRef, GroupPass, RowGroups, UserTable, check_file, check_groups,
+    Checks, DefRef, GroupPass, RowGroups, UserTable, check_file, check_groups, rows_text,
 };
 use audit_core::workflow_store::{
     RunOptions, create_workflow, rerun, run_detail, run_draft, run_from_editor, run_with,
@@ -148,6 +148,10 @@ fn a_failing_group_is_one_finding_with_every_line() {
     );
     let seen: Vec<_> = outcomes[0].lines.iter().map(|l| l.index).collect();
     assert_eq!(seen, [0, 2, 3]);
+    // Owner 30/12/2026: only the failing rows, or "Tất cả" when every one fails.
+    assert_eq!(rows_text(&finding.evidence), "2");
+    let (all, _) = check(&lines(&[("P1", NO), ("P1", NO)]), GroupPass::All);
+    assert_eq!(rows_text(&all[0].evidence), "Tất cả");
 }
 
 #[test]
@@ -177,6 +181,7 @@ fn a_group_over_two_files_names_the_rows_of_each() {
         at(&evidence["row_group"]["failing_sources"]),
         [(one, json!([2])), (two, json!([3]))]
     );
+    assert_eq!(rows_text(evidence), "2, 3");
 }
 
 #[test]

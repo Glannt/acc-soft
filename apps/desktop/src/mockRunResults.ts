@@ -95,7 +95,8 @@ export const seededResults: RunResults = {
       message: "Cần xác minh với chứng từ nguồn",
       severity: "WARNING",
       outcome: "FULL_MATCH",
-      record: "HD2",
+      record: "HD2 · Dòng 4",
+      rowsText: "4",
       failedRules: [],
       sources: [{ fileName: left.fileName, sheet: left.sheet, rows: [4] }],
     },
@@ -140,6 +141,8 @@ export const seededAuditRun: AuditRun = {
     difference: null,
     origin: "USER_DEFINED",
     record: check.record,
+    rowsText: check.rowsText,
+    sources: check.sources,
     nodeId: STEP_OF[check.ruleCode],
   })),
 };

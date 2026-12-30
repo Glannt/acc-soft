@@ -73,6 +73,10 @@ export interface Finding {
   origin?: string | null;
   /** The record a user check flagged: its row, group or reconciliation key. */
   record?: string | null;
+  /** The rows it blames, as the core words them: numbers, or "Tất cả". */
+  rowsText?: string;
+  /** The files and rows a user check's finding is about. */
+  sources?: { fileName: string; sheet: string; rows: number[] }[];
   /** The step that made it; absent in runs of the old fixed rules. */
   nodeId?: string | null;
 }
@@ -1027,6 +1031,8 @@ export interface EditorRunFinding {
   message: string;
   origin: string | null;
   record: string | null;
+  /** The rows it blames, as the core words them: numbers, or "Tất cả". */
+  rowsText?: string;
   /** The step that made it. */
   nodeId?: string | null;
   sources: { fileName: string; sheet: string; rows: number[] }[];
@@ -1043,7 +1049,7 @@ export interface RunRecords {
 export interface ListedRecords {
   total: number;
   /** The first ones; `total` counts them all. */
-  records: { label: string; steps: string[]; sources: { file_name: string; rows: number[] }[] }[];
+  records: { label: string; rows?: string; steps: string[]; sources: { file_name: string; rows: number[] }[] }[];
 }
 
 /** CR-042 §4: a workbook in a picked folder and the day its name gives (`null`: none, or two). */
@@ -1261,6 +1267,7 @@ export interface RunCheck {
   severity: Severity;
   outcome: MatchOutcome | null;
   record: string | null;
+  rowsText?: string;
   failedRules: { id: string; name: string; message: string; severity: string }[];
   sources: { fileName: string; sheet: string; rows: number[] }[];
 }

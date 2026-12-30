@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   findingLocation,
+  rowsCell,
+  splitRecord,
   nextStatuses,
   parseKeywords,
   reviewStatusLabels,
@@ -46,6 +48,25 @@ describe("audit labels", () => {
       "Báo cáo: dòng 127, 288 · Chi tiết: dòng 198",
     );
     expect(findingLocation(finding({ detailRows: [] }))).toBe("—");
+  });
+
+  it("tells the code of a record from its row", () => {
+    expect(splitRecord("HD001 · Dòng 12")).toEqual({ code: "HD001", row: "Dòng 12" });
+    expect(splitRecord("HD001 · Dòng 12 (tệp 2)")).toEqual({ code: "HD001", row: "Dòng 12 (tệp 2)" });
+    expect(splitRecord("Dòng 12")).toEqual({ code: null, row: "Dòng 12" });
+    expect(splitRecord("HD001 · Chi nhánh 1")).toEqual({ code: "HD001 · Chi nhánh 1", row: null });
+    expect(splitRecord("")).toEqual({ code: null, row: null });
+  });
+
+  it("names the failing rows, or all of them", () => {
+    expect(rowsCell("HD001", "3, 5")).toBe("3, 5");
+    expect(rowsCell("HD001", "Tất cả")).toBe("Tất cả");
+    expect(rowsCell("HD001 · Dòng 12", "12")).toBe("12");
+    expect(rowsCell("Tổng", "")).toBe("—");
+    // A preview has the label only.
+    expect(rowsCell("HD001 · Dòng 12")).toBe("12");
+    expect(rowsCell("HD001")).toBe("Tất cả");
+    expect(rowsCell("—")).toBe("Tất cả");
   });
 
   it("uses danger for errors and muted for information", () => {

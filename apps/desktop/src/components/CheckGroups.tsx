@@ -9,6 +9,7 @@ import type { CheckRecordResult, CheckTable, SourceRecord } from "../types";
 import { RowsTable } from "./FileDetailModal";
 import { FilterMenu, FilterSwitch } from "./FilterMenu";
 import { OrderCard } from "./OrderCard";
+import { RowNumber, RowNumberHead } from "./RowNumber";
 import { SearchBox } from "./SearchBox";
 import { TablePager } from "./TablePager";
 import { Button } from "./ui/button";
@@ -60,6 +61,7 @@ export function CheckGroups({ check, head }: { check: CheckTable; head: Set<stri
           <caption className="sr-only">Kết quả của từng nhóm</caption>
           <thead>
             <tr>
+              <RowNumberHead />
               <th scope="col">Kết quả</th>
               <th scope="col">Nhóm</th>
               <th scope="col">Dòng đạt</th>
@@ -75,6 +77,7 @@ export function CheckGroups({ check, head }: { check: CheckTable; head: Set<stri
               const count = (outcome: string) => (result.lines ?? []).filter((l) => l.outcome === outcome).length;
               return (
                 <tr key={index}>
+                  <RowNumber value={page * PAGE_SIZE + index + 1} />
                   <td className={`result-cell result-${mark.tone}`}>
                     {mark.symbol} {mark.label}
                   </td>

@@ -1,7 +1,7 @@
 // WF-125 (CR-014 §3): editing a "Nếu – thì" criteria set (CONDITIONAL).
 // Pure helpers; Rust validates and evaluates (WF-124) and is the authority.
 
-import { cellOf, cellProblem, cellTest, rawText, rightText } from "./cells";
+import { cellOf, cellProblem, cellTest, optionOf, rawText, rightText } from "./cells";
 import type { CellDraft, OpOption } from "./cells";
 import { SEED_OPTIONS } from "./criteriaSet";
 import type {
@@ -436,7 +436,7 @@ export function criterionSummary(
     return [rawText(c.raw, c.column, name), missingText[c.onMissing]].filter(Boolean).join(" · ");
   }
   const target = c.column ? name(c.column) : "Chưa chọn cột";
-  const option = options.find((o) => o.op === c.op);
+  const option = c.op ? optionOf(c.op, options) : undefined;
   const operand = !option
     ? ""
     : option.operand === "range"

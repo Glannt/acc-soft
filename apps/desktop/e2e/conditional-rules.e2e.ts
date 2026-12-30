@@ -61,6 +61,8 @@ test.beforeEach(async ({ page }) => {
 test("builds SALE rules from library criteria, nests one, shows the diagram, previews and saves", async ({
   page,
 }) => {
+  // One long story, about 23 s on an idle machine: 30 s is too close.
+  test.slow();
   await startNewWorkflow(page);
   await page.getByLabel("Tên quy trình mới").fill("SALE");
   await page.getByRole("button", { name: "Tạo và mở sơ đồ" }).click();
@@ -188,6 +190,49 @@ test("builds SALE rules from library criteria, nests one, shows the diagram, pre
   await nested.getByLabel("Tên quy tắc 1.1", { exact: true }).fill("R1b");
   const r1b = s.getByRole("article", { name: "R1b", exact: true });
   await expect(rule1.getByTestId("else-branch").getByTestId("nested-rule")).toHaveText(/Quy tắc 1\.1 · R1b/);
+
+  // UX-049: a long name stays inside its branch, whole, and leaves ✕ in reach.
+  const longName = "Hàng ATN, ASN, VN, TXN, QJN, QSN giảm 10% và không giảm giá hóa đơn";
+  await r1b.getByLabel("Tên quy tắc 1.1", { exact: true }).fill(longName);
+  const link = rule1.getByTestId("nested-rule");
+  await expect(link).toContainText(longName);
+  const window0 = page.viewportSize()!;
+  for (const width of [1920, window0.width, 1024, 800]) {
+    await page.setViewportSize({ width, height: 900 });
+    const box = await rule1.getByTestId("else-branch").evaluate((branch) => {
+      const edge = branch.getBoundingClientRect().right;
+      const row = branch.querySelector('[data-testid="nested-rule"]')!;
+      const name = row.querySelector(".link-button")!;
+      const cross = row.querySelector('[aria-label="Bỏ lồng"]')!;
+      return {
+        inside: [row, name, cross].every((el) => el.getBoundingClientRect().right <= edge),
+        whole: name.scrollWidth <= name.clientWidth,
+        apart: name.getBoundingClientRect().right <= cross.getBoundingClientRect().left,
+      };
+    });
+    expect(box, `nested rule at ${width}`).toEqual({ inside: true, whole: true, apart: true });
+    if (process.env.SHOTS) await rule1.screenshot({ path: `${process.env.SHOTS}/quy-tac-long-${width}.png` });
+  }
+  await page.setViewportSize(window0);
+  await s.getByRole("article", { name: longName, exact: true }).getByLabel("Tên quy tắc 1.1", { exact: true }).fill("R1b");
+
+  // UX-050: a cut criterion is read whole on hover and on keyboard focus; dragging hides it.
+  const cut = library.getByTestId("library-card").filter({ hasText: "Giảm giá hóa đơn bằng 5%/đơn hàng" });
+  const tip = page.getByRole("tooltip");
+  await cut.hover();
+  await expect(tip).toContainText("Giảm giá hóa đơn bằng 5%/đơn hàng");
+  await expect(tip).toContainText("Giảm giá hóa đơn · = bằng · 5% cột Giảm giá");
+  if (process.env.SHOTS) await s.screenshot({ path: `${process.env.SHOTS}/the-tieu-chi.png` });
+  await page.mouse.down();
+  await page.mouse.move(600, 500, { steps: 4 });
+  await expect(tip).toHaveCount(0);
+  await page.mouse.move(5, 5);
+  await page.mouse.up();
+  await cut.getByRole("button", { name: /^Kéo/ }).focus();
+  await expect(tip).toContainText("Giảm giá hóa đơn bằng 5%/đơn hàng");
+  await page.keyboard.press("Tab");
+  await library.getByRole("searchbox", { name: "Tìm tiêu chí" }).focus();
+  await expect(tip).toHaveCount(0);
   await expect(s.getByTestId("rule").nth(1)).toHaveAccessibleName("R1b");
   await r1b.getByTestId("then-branch").getByRole("button", { name: "Tiêu chí" }).click();
   await pick(page, r1b.getByRole("combobox", { name: "Tiêu chí thì 1 · R1b", exact: true }), "Giảm giá HĐ");
